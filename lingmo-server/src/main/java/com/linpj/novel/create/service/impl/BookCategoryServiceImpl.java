@@ -7,7 +7,9 @@ import com.linpj.novel.create.mapper.novel.BookCategoryMapper;
 import com.linpj.novel.create.pojo.entity.BookCategory;
 import com.linpj.novel.create.pojo.vo.BookCategoryVo;
 import com.linpj.novel.create.service.BookCategoryService;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.data.redis.serializer.SerializationException;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -19,6 +21,7 @@ import java.util.stream.Collectors;
 * @description 针对表【book_category(小说类别)】的数据库操作Service实现
 * @createDate 2025-09-09 19:56:18
 */
+@Slf4j
 @Service
 public class BookCategoryServiceImpl extends ServiceImpl<BookCategoryMapper, BookCategory>
     implements BookCategoryService {
@@ -33,8 +36,15 @@ public class BookCategoryServiceImpl extends ServiceImpl<BookCategoryMapper, Boo
     public Map<String, List<BookCategoryVo>> queryBookCategories() {
         String categoryKey = CacheConsts.REDIS_CACHE_PREFIX + "categories";
         if (Boolean.TRUE.equals(redisTemplate.hasKey(categoryKey))) {
-            Object o = redisTemplate.opsForValue().get(categoryKey);
-            return (Map<String, List<BookCategoryVo>>) o;
+            try {
+                Object cached = redisTemplate.opsForValue().get(categoryKey);
+                if (cached instanceof Map<?, ?>) {
+                    return (Map<String, List<BookCategoryVo>>) cached;
+                }
+            } catch (SerializationException | ClassCastException e) {
+                log.warn("分类缓存反序列化失败，已清除旧缓存并重建: {}", categoryKey, e);
+                redisTemplate.delete(categoryKey);
+            }
         }
         List<BookCategoryVo> list = this.list().stream().map(category -> {
             BookCategoryVo vo = new BookCategoryVo();

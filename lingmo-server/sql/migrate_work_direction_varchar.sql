@@ -11,10 +11,11 @@ DO $$
 BEGIN
     IF EXISTS (SELECT 1 FROM information_schema.columns
                WHERE table_name = 'author_info' AND column_name = 'work_direction'
-                 AND data_type = 'smallint') THEN
+                  AND data_type = 'smallint') THEN
+        ALTER TABLE author_info DROP CONSTRAINT IF EXISTS author_info_work_direction_check;
         ALTER TABLE author_info
             ALTER COLUMN work_direction TYPE VARCHAR(20)
-            USING (CASE work_direction WHEN 0 THEN '男频' WHEN 1 THEN '女频' ELSE NULL END);
+            USING (CASE work_direction::smallint WHEN 0 THEN '男频' WHEN 1 THEN '女频' ELSE NULL END);
         ALTER TABLE author_info ALTER COLUMN work_direction SET DEFAULT '男频';
     ELSE
         RAISE NOTICE 'author_info.work_direction 已为字符类型或不存在，跳过';
@@ -30,9 +31,10 @@ BEGIN
                WHERE table_name = 'book_category' AND column_name = 'work_direction'
                  AND data_type = 'smallint') THEN
         ALTER TABLE book_category DROP CONSTRAINT IF EXISTS uk_category_direction_name;
+        ALTER TABLE book_category DROP CONSTRAINT IF EXISTS book_category_work_direction_check;
         ALTER TABLE book_category
             ALTER COLUMN work_direction TYPE VARCHAR(20)
-            USING (CASE work_direction WHEN 0 THEN '男频' WHEN 1 THEN '女频' ELSE NULL END);
+            USING (CASE work_direction::smallint WHEN 0 THEN '男频' WHEN 1 THEN '女频' ELSE NULL END);
         ALTER TABLE book_category ALTER COLUMN work_direction SET DEFAULT '男频';
         ALTER TABLE book_category
             ADD CONSTRAINT uk_category_direction_name UNIQUE (work_direction, name);
@@ -48,10 +50,11 @@ DO $$
 BEGIN
     IF EXISTS (SELECT 1 FROM information_schema.columns
                WHERE table_name = 'book_info' AND column_name = 'work_direction'
-                 AND data_type = 'smallint') THEN
+                  AND data_type = 'smallint') THEN
+        ALTER TABLE book_info DROP CONSTRAINT IF EXISTS book_info_work_direction_check;
         ALTER TABLE book_info
             ALTER COLUMN work_direction TYPE VARCHAR(20)
-            USING (CASE work_direction WHEN 0 THEN '男频' WHEN 1 THEN '女频' ELSE NULL END);
+            USING (CASE work_direction::smallint WHEN 0 THEN '男频' WHEN 1 THEN '女频' ELSE NULL END);
         ALTER TABLE book_info ALTER COLUMN work_direction SET DEFAULT '男频';
     ELSE
         RAISE NOTICE 'book_info.work_direction 已为 VARCHAR 或不存在，跳过';

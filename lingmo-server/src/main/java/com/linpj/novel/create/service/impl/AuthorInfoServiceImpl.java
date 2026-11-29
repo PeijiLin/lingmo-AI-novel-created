@@ -16,6 +16,8 @@ import com.linpj.novel.create.service.UserInfoService;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Service;
 
+import java.util.UUID;
+
 /**
 * @author HL
 * @description 针对表【author_info(作者信息)】的数据库操作Service实现
@@ -40,8 +42,10 @@ public class AuthorInfoServiceImpl extends ServiceImpl<AuthorInfoMapper, AuthorI
             UserInfo userInfo = userInfoService.getById(userId);
             authorInfo = new AuthorInfo();
             authorInfo.setUserId(userId);
-            authorInfo.setPenName(userInfo != null && StringUtils.isNotBlank(userInfo.getUsername())
-                    ? userInfo.getUsername() : "作者" + userId);
+            authorInfo.setInviteCode(UUID.randomUUID().toString().replace("-", "").substring(0, 16));
+            String penName = userInfo != null && StringUtils.isNotBlank(userInfo.getUsername())
+                    ? userInfo.getUsername() : "作者" + userId;
+            authorInfo.setPenName(StringUtils.substring(penName, 0, 20));
             authorInfo.setStatus(0);
             java.util.Date now = new java.util.Date();
             authorInfo.setCreateTime(now);

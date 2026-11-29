@@ -152,7 +152,8 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo>
         BookInfo bookInfo = new BookInfo();
         bookInfo.setBookName(request.getBookName().trim());
         bookInfo.setBookDesc(request.getBookDesc());
-        bookInfo.setWorkDirection(request.getWorkDirection());
+        bookInfo.setWorkDirection(StringUtils.isNotBlank(request.getWorkDirection())
+                ? request.getWorkDirection().trim() : "男频");
         bookInfo.setAuthorId(authorId);
         bookInfo.setAuthorName(StringUtils.isNotBlank(authorName) ? authorName : request.getBookName().trim());
         bookInfo.setBookStatus(0); // 连载中
