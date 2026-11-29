@@ -66,7 +66,10 @@ public class CreateBookServiceImpl extends ServiceImpl<CreateBookMapper, CreateB
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
         Page<CreateBook> page = new Page<>(pageNum, pageSize);
-        LambdaQueryWrapper<CreateBook> wrapper = new LambdaQueryWrapper<CreateBook>().eq(CreateBook::getBookId, bookId).orderBy(true, createBookPageRequest.getSort(), CreateBook::getPublishedTime);
+        // 章节树按章号升序；publishedTime 对新章为 NULL，不能作为排序依据。
+        LambdaQueryWrapper<CreateBook> wrapper = new LambdaQueryWrapper<CreateBook>()
+                .eq(CreateBook::getBookId, bookId)
+                .orderBy(true, true, CreateBook::getNumber);
         Page<CreateBook> createBookPage = this.page(page, wrapper);
         Page<CreateBookVo> bookVoPage = new Page<>();
         bookVoPage.setCurrent(createBookPage.getCurrent());
@@ -88,6 +91,16 @@ public class CreateBookServiceImpl extends ServiceImpl<CreateBookMapper, CreateB
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "书籍信息不存在");
         }
 
+        Integer number = createBookAddRequest.getNumber();
+        if (number == null || number <= 0) {
+            number = nextChapterNumber(createBookAddRequest.getBookId());
+        }
+        String title = createBookAddRequest.getTitle();
+        title = (title == null || title.trim().isEmpty()) ? "第" + number + "章" : title.trim();
+        ThrowsUtils.throwIf(title.length() > 50, ErrorCode.PARAMS_ERROR, "章节标题不能超过50字");
+        String synopsis = createBookAddRequest.getSynopsis() == null ? "" : createBookAddRequest.getSynopsis().trim();
+        ThrowsUtils.throwIf(synopsis.length() > 200, ErrorCode.PARAMS_ERROR, "章节简介不能超过200字");
+
         Long authorId = createBookAddRequest.getAuthorId();
         if (authorId == null || authorId <= 0) {
             // 章节属于书，作者继承书作者（前端新增章节不传 authorId）
@@ -99,14 +112,35 @@ public class CreateBookServiceImpl extends ServiceImpl<CreateBookMapper, CreateB
         CreateBook createBook = new CreateBook();
 
         BeanUtil.copyProperties(createBookAddRequest, createBook);
+        createBook.setNumber(number);
+        createBook.setTitle(title);
+        createBook.setSynopsis(synopsis);
+        createBook.setNotes(synopsis);
+        createBook.setAuthorId(authorId);
         // 保存章节信息
         boolean save = this.save(createBook);
         ThrowsUtils.throwIf(!save, ErrorCode.SYSTEM_ERROR);
         return convertToVo(createBook);
     }
 
+    /** 章号缺省时取当前最大章号 +1，避免前端并发/删章后章号重复 */
+    private int nextChapterNumber(Long bookId) {
+        CreateBook last = this.getOne(new LambdaQueryWrapper<CreateBook>()
+                .eq(CreateBook::getBookId, bookId)
+                .orderByDesc(CreateBook::getNumber)
+                .last("LIMIT 1"));
+        return last == null || last.getNumber() == null ? 1 : last.getNumber() + 1;
+    }
+
     @Override
     public void updateCreateBook(CreateBook createBook) {
+        if (createBook.getTitle() != null) {
+            ThrowsUtils.throwIf(createBook.getTitle().length() > 50, ErrorCode.PARAMS_ERROR, "章节标题不能超过50字");
+        }
+        if (createBook.getSynopsis() != null) {
+            ThrowsUtils.throwIf(createBook.getSynopsis().length() > 200, ErrorCode.PARAMS_ERROR, "章节简介不能超过200字");
+            createBook.setNotes(createBook.getSynopsis());
+        }
         this.updateById(createBook);
         // 章节内容定稿 -> 发 Kafka 事件异步结算（阶段4：滚动摘要 + 人物状态抽取 + 内联伏笔补账）。
         // 消费者侧幂等（内容 hash 防重），发送失败不影响章节保存本身。
@@ -137,12 +171,16 @@ public class CreateBookServiceImpl extends ServiceImpl<CreateBookMapper, CreateB
         createBookVo.setNumber(createBook.getNumber());
         createBookVo.setWordCount(createBook.getWordCount());
         createBookVo.setStatus(createBook.getStatus());
-        createBookVo.setContent((String) createBook.getContent());
+        // JSONB 回读可能是 Map/List/PGobject，不能强转 String；统一序列化为 JSON 文本供稿纸解析。
+        Object content = createBook.getContent();
+        createBookVo.setContent(content == null ? null
+                : (content instanceof String s ? s : JsonUtil.toJson(content)));
         createBookVo.setAuthorId(createBook.getAuthorId());
         if (createBook.getTags() != null && !"{}".equals(createBook.getTags())) {
             createBookVo.setTags(JsonUtil.fromJson(createBook.getTags(), new TypeToken<List<String>>(){}.getType()));
         }
         createBookVo.setNotes(createBook.getNotes());
+        createBookVo.setSynopsis(createBook.getNotes());
         createBookVo.setPublishedTime(createBook.getPublishedTime());
         createBookVo.setUpdatedTime(createBook.getUpdatedTime());
         return createBookVo;

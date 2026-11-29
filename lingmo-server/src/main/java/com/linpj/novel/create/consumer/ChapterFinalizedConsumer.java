@@ -7,8 +7,10 @@ import com.linpj.novel.create.service.CreateBookService;
 import com.linpj.novel.create.service.ingest.EmbeddingIndexService;
 import com.linpj.novel.create.utils.JsonUtil;
 import com.linpj.novel.create.worldstate.ChapterFinalizeService;
+import com.linpj.novel.create.worldstate.WikiCuratorService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.support.Acknowledgment;
 import org.springframework.stereotype.Component;
@@ -18,12 +20,8 @@ import java.util.List;
 /**
  * 章节定稿消费者（novel.chapter.finalized，设计第七节）
  *
- * 职责：章节内容定稿（用户确认保存章节）后异步执行——
- *   1. LLM 章节摘要 -> 滚动更新 story_digest
- *   2. LLM 抽取出场人物动态状态 -> 增量维护 character_state
- *   3. 内联伏笔标记补账
- *   4. M2：章节终稿切块回灌向量库（CHAPTER 块，按 bookId+chapterNum 幂等——本书历史片段可检索）
- * 幂等：章节内容 hash（Redis）防重复投递与连续保存；RAG 回灌按章先删后插。
+ * 幂等：finalizeChapter 的 hash 未变返回 false 时，RAG 回灌与 Wiki 策展一起跳过——
+ * 改名/改简介/重复保存只写业务表，不再重复 embedding 与追加设定。
  *
  * @author HL
  */
@@ -35,13 +33,23 @@ public class ChapterFinalizedConsumer {
     private final ChapterFinalizeService chapterFinalizeService;
     private final EmbeddingIndexService embeddingIndexService;
     private final CreateBookService createBookService;
+    private final WikiCuratorService wikiCuratorService;
 
     public ChapterFinalizedConsumer(ChapterFinalizeService chapterFinalizeService,
                                      EmbeddingIndexService embeddingIndexService,
                                      CreateBookService createBookService) {
+        this(chapterFinalizeService, embeddingIndexService, createBookService, null);
+    }
+
+    @Autowired
+    public ChapterFinalizedConsumer(ChapterFinalizeService chapterFinalizeService,
+                                     EmbeddingIndexService embeddingIndexService,
+                                     CreateBookService createBookService,
+                                     WikiCuratorService wikiCuratorService) {
         this.chapterFinalizeService = chapterFinalizeService;
         this.embeddingIndexService = embeddingIndexService;
         this.createBookService = createBookService;
+        this.wikiCuratorService = wikiCuratorService;
     }
 
     @KafkaListener(topics = {CreationTopics.CHAPTER_FINALIZED}, groupId = "novel-chapter", concurrency = "3")
@@ -49,11 +57,18 @@ public class ChapterFinalizedConsumer {
         for (String message : messages) {
             try {
                 ChapterFinalizedMessage event = JsonUtil.fromJson(message, ChapterFinalizedMessage.class);
-                if (event != null && event.getBookId() != null && event.getContent() != null) {
-                    chapterFinalizeService.finalizeChapter(
-                            event.getBookId(), event.getChapterId(), event.getTitle(), event.getContent());
-                    backfillChapterChunks(event);
+                if (event == null || event.getBookId() == null || event.getContent() == null) {
+                    continue;
                 }
+                boolean processed = chapterFinalizeService.finalizeChapter(
+                        event.getBookId(), event.getChapterId(), event.getTitle(), event.getContent());
+                if (!processed) {
+                    // hash 未变/结算异常：RAG 回灌与策展一起跳过，避免重复烧 embedding 与重复追加
+                    continue;
+                }
+                Integer chapterNum = resolveChapterNum(event.getChapterId());
+                backfillChapterChunks(event, chapterNum);
+                curateWiki(event, chapterNum);
             } catch (Exception e) {
                 log.error("章节定稿事件消费失败: {}", message, e);
             }
@@ -62,9 +77,8 @@ public class ChapterFinalizedConsumer {
     }
 
     /** M2：终稿切块回灌（失败不阻塞账本主流程——RAG 是投影，缺章可重发补） */
-    private void backfillChapterChunks(ChapterFinalizedMessage event) {
+    private void backfillChapterChunks(ChapterFinalizedMessage event, Integer chapterNum) {
         try {
-            Integer chapterNum = resolveChapterNum(event.getChapterId());
             if (chapterNum == null) {
                 log.warn("章节 RAG 回灌跳过（章号不可得）: bookId={}, chapterId={}",
                         event.getBookId(), event.getChapterId());
@@ -77,6 +91,24 @@ public class ChapterFinalizedConsumer {
         } catch (Exception e) {
             log.error("章节 RAG 回灌失败: bookId={}, chapterId={}",
                     event.getBookId(), event.getChapterId(), e);
+        }
+    }
+
+    /** S4：定稿后自动策展 Wiki（单页失败由服务层隔离，这里再兜一层不影响 RAG/定稿） */
+    private void curateWiki(ChapterFinalizedMessage event, Integer chapterNum) {
+        if (wikiCuratorService == null || chapterNum == null) {
+            return;
+        }
+        try {
+            int pages = wikiCuratorService.curate(event.getBookId(), event.getChapterId(), chapterNum,
+                    event.getTitle(), event.getContent());
+            if (pages > 0) {
+                log.info("定稿策展完成: bookId={}, chapterNum={}, pages={}",
+                        event.getBookId(), chapterNum, pages);
+            }
+        } catch (Exception e) {
+            log.error("定稿策展失败（不影响章节保存）: bookId={}, chapterNum={}",
+                    event.getBookId(), chapterNum, e);
         }
     }
 

@@ -49,4 +49,10 @@ public class AiChatRequest implements Serializable {
      * 未知键/未知值服务端忽略；null/缺省 = 用模式矩阵默认。优先级：请求覆盖 > 矩阵 > L1 兜底。
      */
     Map<String, String> autonomyOverrides;
+
+    /**
+     * 章节预览模式（仅同步管道支持）：允许 userInput 为空、跳过大纲/伏笔/提案/审计落库，
+     * 成本照常入账但不计入书级预算。异步入口忽略该字段。
+     */
+    Boolean preview;
 }

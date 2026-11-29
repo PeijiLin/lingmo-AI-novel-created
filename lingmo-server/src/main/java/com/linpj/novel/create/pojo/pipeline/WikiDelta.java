@@ -1,0 +1,43 @@
+package com.linpj.novel.create.pojo.pipeline;
+
+import lombok.Data;
+
+import java.io.Serializable;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * 定稿策展产物：叙事事实 + 关系边（LLM 结构化输出契约）
+ * 只接受正文中真实出现的实体与引文；动态状态不入 attrs（权威仍在 state_fact）。
+ */
+@Data
+public class WikiDelta implements Serializable {
+
+    private List<Fact> facts = new ArrayList<>();
+    private List<Relation> relations = new ArrayList<>();
+
+    @Data
+    public static class Fact implements Serializable {
+        /** CHARACTER / LOCATION / FACTION / ITEM / WORLD_RULE */
+        private String entityType;
+        /** 实体名（须在正文出现，或由引文定位） */
+        private String name;
+        /** 追加到 canonical 的叙事事实（≤120 字） */
+        private String canonicalAppend;
+        /** 正文原文引文（必须能在正文中命中，否则丢弃） */
+        private String quote;
+        /** 0-1，缺省 0.8 */
+        private Double confidence;
+        private List<String> aliases = new ArrayList<>();
+    }
+
+    @Data
+    public static class Relation implements Serializable {
+        private String from;
+        private String to;
+        /** MENTOR / FAMILY / ALLY / ENEMY / SUBORDINATE / ROMANCE / OTHER */
+        private String relationType;
+        private String description;
+        private Double confidence;
+    }
+}

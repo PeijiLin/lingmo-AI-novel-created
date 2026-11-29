@@ -10,7 +10,7 @@
  */
 import { http } from '@/utils/http'
 import { streamSse, type SseEvent } from '@/utils/sse'
-import type { AiChatRequest, CreationTask, RunSummary } from './types'
+import type { AiChatRequest, ChapterOutline, CreationTask, RunSummary } from './types'
 
 const BASE = '/api/book/create/ai'
 
@@ -39,6 +39,11 @@ export function queryCreationTask(taskId: number): Promise<CreationTask> {
 }
 
 /** 查询 run 级执行汇总：任务 + 成功节点 + 阶段产物概览（不含正文） */
+/** 预览生成的章名/简介：读 PLANNING round 1 产物；404 时由调用方降级 */
+export function queryTaskOutline(taskId: number): Promise<ChapterOutline> {
+  return http.get<ChapterOutline>(`${BASE}/pipeline/task/${taskId}/outline`)
+}
+
 export function queryRun(runId: number): Promise<RunSummary> {
   return http.get<RunSummary>(`${BASE}/pipeline/run/${runId}`)
 }

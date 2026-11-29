@@ -32,6 +32,8 @@ export interface StageEventPayload {
   error?: string
   /** POLISHING STARTED 携带：草稿态，随后 REVISION 整稿替换 */
   draft?: boolean
+  /** COMPLETED 携带：本次运行 taskId，供预览拉取 PLANNING 产物 */
+  taskId?: number
 }
 
 export type SseEvent =

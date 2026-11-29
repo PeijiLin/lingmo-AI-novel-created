@@ -49,6 +49,9 @@ public class StageEvent implements Serializable {
      */
     private Boolean draft;
 
+    /** 本次运行的 taskId（仅 COMPLETED 携带，供预览拉取大纲产物） */
+    private Long taskId;
+
     public static StageEvent started(StageCode code, int index, int total) {
         StageEvent event = new StageEvent();
         event.setCode(code.name());
@@ -74,11 +77,16 @@ public class StageEvent implements Serializable {
     }
 
     public static StageEvent completed(boolean degraded, StageUsage usage) {
+        return completed(degraded, usage, null);
+    }
+
+    public static StageEvent completed(boolean degraded, StageUsage usage, Long taskId) {
         StageEvent event = new StageEvent();
         event.setCode(StageCode.COMPLETED.name());
         event.setStatus("COMPLETED");
         event.setDegraded(degraded);
         event.setUsage(usage);
+        event.setTaskId(taskId);
         return event;
     }
 

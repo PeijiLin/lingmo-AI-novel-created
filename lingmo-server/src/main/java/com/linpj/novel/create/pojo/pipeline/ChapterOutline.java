@@ -16,6 +16,9 @@ public class ChapterOutline implements Serializable {
     /** 章节标题 */
     private String chapterTitle;
 
+    /** 章节简介（≤120 字，2–3 句，不剧透关键转折；预览弹窗填充用） */
+    private String synopsis;
+
     /** 场景序列（按叙事顺序） */
     private List<Scene> scenes;
 

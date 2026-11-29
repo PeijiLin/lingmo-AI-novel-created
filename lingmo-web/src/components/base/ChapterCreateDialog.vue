@@ -1,0 +1,278 @@
+<script setup lang="ts">
+/**
+ * 新建章节弹窗：三要素手填 + AI 预览生成（S2）。
+ * 状态机：idle → generating → review → creating/closed
+ */
+import { computed, nextTick, reactive, ref, watch } from 'vue'
+import { Button, Dialog, Input, Select, Textarea } from '@/components/ui'
+import StreamingInkText from './StreamingInkText.vue'
+import type { ChapterDraftInput } from '@/api/chapters'
+import type { CreationMode } from '@/api/types'
+import { useChapterGeneration } from '@/composables/useChapterGeneration'
+import { countWords, tiptapDocToPlainText, textToTiptapDoc } from '@/utils/tiptap'
+import { parsePositiveInt } from '@/utils/validation'
+
+const props = withDefaults(
+  defineProps<{
+    open?: boolean
+    bookId: number
+    bookName?: string
+    nextNumber?: number
+    creating?: boolean
+  }>(),
+  { open: false, nextNumber: 1, creating: false },
+)
+
+const emit = defineEmits<{
+  'update:open': [value: boolean]
+  create: [payload: ChapterDraftInput]
+}>()
+
+const phase = ref<'idle' | 'generating' | 'review'>('idle')
+const confirmClose = ref(false)
+const form = reactive({ title: '', synopsis: '', body: '', idea: '', targetWordCount: '', pov: '' })
+const mode = ref<CreationMode>('REFINED')
+const modeOptions = [
+  { label: '稳稿 STANDARD', value: 'STANDARD' },
+  { label: '精修 REFINED（推荐）', value: 'REFINED' },
+  { label: '极致 PRECISE', value: 'PRECISE' },
+  { label: '快笔 FAST', value: 'FAST' },
+]
+
+const gen = useChapterGeneration()
+const bodyRef = ref<HTMLDivElement | null>(null)
+const stickToBottom = ref(true)
+const NEAR_BOTTOM_PX = 24
+
+const titleLength = computed(() => form.title.trim().length)
+const synopsisLength = computed(() => form.synopsis.trim().length)
+const bodyWordCount = computed(() => countWords(form.body))
+const stageLabel = computed(() =>
+  gen.state.currentStage
+    ? `${gen.state.currentStage.code}${gen.state.currentStage.status === 'REVISION' ? ` 第${gen.state.currentStage.round}轮` : ''}`
+    : '准备中…',
+)
+
+function resetForm() {
+  form.title = `第${props.nextNumber}章`
+  form.synopsis = ''
+  form.body = ''
+  form.idea = ''
+  form.targetWordCount = ''
+  form.pov = ''
+  mode.value = 'REFINED'
+  phase.value = 'idle'
+  confirmClose.value = false
+  stickToBottom.value = true
+}
+
+watch(
+  () => props.open,
+  (open) => {
+    if (open) resetForm()
+    else if (gen.state.running) gen.abort()
+  },
+)
+
+watch(
+  () => gen.state.streamText,
+  async (text, previous) => {
+    if (!text || (previous && text.length < previous.length)) stickToBottom.value = true
+    if (phase.value === 'generating' && stickToBottom.value) {
+      await nextTick()
+      const el = bodyRef.value
+      if (el) el.scrollTop = el.scrollHeight
+    }
+  },
+)
+
+function onBodyScroll() {
+  const el = bodyRef.value
+  if (!el) return
+  stickToBottom.value = el.scrollHeight - el.scrollTop - el.clientHeight <= NEAR_BOTTOM_PX
+}
+
+function onOpenChange(value: boolean) {
+  if (!value && phase.value === 'generating') {
+    confirmClose.value = true
+    return
+  }
+  if (!value) resetForm()
+  emit('update:open', value)
+}
+
+function forceClose() {
+  gen.abort()
+  resetForm()
+  emit('update:open', false)
+}
+
+async function startGenerate() {
+  if (gen.state.running || props.creating) return
+  const count = parsePositiveInt(form.targetWordCount)
+  if (form.targetWordCount.trim() && count === undefined) return
+  phase.value = 'generating'
+  confirmClose.value = false
+  try {
+    const draft = await gen.generate(
+      {
+        bookId: props.bookId,
+        userInput: form.idea.trim(),
+        // F4：请求 title 是书名；章名走 outline.chapterTitle
+        title: props.bookName,
+        creationType: '预览',
+        mode: mode.value,
+        maxRewriteRounds: mode.value === 'FAST' ? undefined : 2,
+        targetWordCount: count,
+        pov: form.pov.trim() || undefined,
+      },
+      `第${props.nextNumber}章`,
+    )
+    form.title = draft.title || `第${props.nextNumber}章`
+    form.synopsis = draft.synopsis || ''
+    form.body = tiptapDocToPlainText(draft.content as Parameters<typeof tiptapDocToPlainText>[0])
+    phase.value = 'review'
+  } catch {
+    // 错误文案由 gen.state.error 展示；保留弹窗内容供用户手填/重试
+    phase.value = 'idle'
+  }
+}
+
+function stopGenerate() {
+  gen.abort()
+  phase.value = 'idle'
+}
+
+function extractSynopsis() {
+  form.synopsis = firstParagraph(form.body).slice(0, 200)
+}
+
+function firstParagraph(text: string): string {
+  return text.split(/\r?\n+/).map((p) => p.trim()).find((p) => p.length > 0) ?? ''
+}
+
+function submit() {
+  if (props.creating) return
+  emit('create', {
+    title: form.title.trim() || `第${props.nextNumber}章`,
+    synopsis: form.synopsis.trim(),
+    content: textToTiptapDoc(form.body),
+    wordCount: bodyWordCount.value,
+  })
+  resetForm()
+}
+</script>
+
+<template>
+  <Dialog
+    :open="open"
+    title="新建章节"
+    :description="`将创建第 ${nextNumber} 章，三项均可留空后补写。`"
+    width="lg"
+    content-class="max-h-[86vh] overflow-y-auto"
+    @update:open="onOpenChange"
+  >
+    <div v-if="phase === 'generating'" class="space-y-3">
+      <div class="flex items-center justify-between text-xs text-ink-secondary">
+        <span class="font-book text-sm text-cinnabar">{{ stageLabel }}</span>
+        <span class="text-mist">{{ countWords(gen.state.streamText) }} 字</span>
+      </div>
+      <div
+        ref="bodyRef"
+        class="max-h-72 overflow-y-auto rounded-md border border-mist-line bg-paper-surface px-3 py-2"
+        aria-label="流式正文预览"
+        @scroll="onBodyScroll"
+      >
+        <StreamingInkText :text="gen.state.streamText" streaming />
+        <p v-if="!gen.state.streamText" class="text-xs text-mist">正在策划与落笔…</p>
+      </div>
+      <p class="text-xs text-mist">可随时停止接收；服务端可能仍在收尾，本次消耗不可退。</p>
+      <div class="flex justify-end gap-2">
+        <Button variant="outline" @click="stopGenerate">停止</Button>
+        <Button variant="ghost" @click="confirmClose = true">收起</Button>
+      </div>
+    </div>
+
+    <div v-else class="space-y-4">
+      <label class="block">
+        <span class="mb-1 flex items-center justify-between text-xs text-ink-secondary">
+          <span>章节名</span>
+          <span :class="titleLength > 50 ? 'text-cinnabar' : 'text-mist'">{{ titleLength }}/50</span>
+        </span>
+        <Input v-model="form.title" placeholder="第1章" maxlength="50" />
+      </label>
+
+      <label class="block">
+        <span class="mb-1 flex items-center justify-between text-xs text-ink-secondary">
+          <span>简介</span>
+          <button
+            v-if="phase === 'review' && !form.synopsis"
+            type="button"
+            class="text-cinnabar hover:underline"
+            @click="extractSynopsis"
+          >
+            从正文提取
+          </button>
+          <span v-else :class="synopsisLength > 200 ? 'text-cinnabar' : 'text-mist'">{{ synopsisLength }}/200</span>
+        </span>
+        <Textarea v-model="form.synopsis" :rows="3" maxlength="200" placeholder="一句话说明本章要发生什么…" />
+      </label>
+
+      <label class="block">
+        <span class="mb-1 flex items-center justify-between text-xs text-ink-secondary">
+          <span>正文</span>
+          <span class="text-mist">{{ bodyWordCount }} 字</span>
+        </span>
+        <Textarea v-model="form.body" :rows="8" placeholder="落笔即开篇；也可创建后在稿纸中继续写…" />
+      </label>
+
+      <p v-if="gen.state.error && phase === 'idle'" class="rounded-md bg-cinnabar/8 px-3 py-2 text-xs text-cinnabar">
+        {{ gen.state.error }}
+      </p>
+      <p v-if="phase === 'review' && gen.state.outlineFallback" class="text-xs text-cinnabar">
+        大纲不可用，已用默认章名与正文首段填充简介，可手动修改。
+      </p>
+      <p v-if="phase === 'review' && gen.state.degraded" class="text-xs text-mist">本次生成发生预算或链路降级，内容仍可编辑后采用。</p>
+
+      <details class="rounded-md border border-dashed border-mist-line px-3 py-2 text-xs text-mist">
+        <summary class="cursor-pointer select-none text-ink-secondary">AI 辅助生成</summary>
+        <div class="mt-3 space-y-3">
+          <Textarea v-model="form.idea" :rows="2" placeholder="创作想法（可留空，服务端会用默认意图）" />
+          <label class="block">
+            <span class="mb-1 block text-ink-secondary">模式</span>
+            <Select v-model="mode" :options="modeOptions" />
+          </label>
+          <div class="grid grid-cols-2 gap-3">
+            <Input v-model="form.targetWordCount" placeholder="目标字数（正整数）" />
+            <Input v-model="form.pov" placeholder="叙事视角（可选）" />
+          </div>
+          <p class="leading-relaxed">生成约 1–3 分钟。三项均为辅助填充，采用前可逐项修改；放弃不写入章节。</p>
+        </div>
+      </details>
+    </div>
+
+    <div v-if="confirmClose" class="mt-3 rounded-md border border-cinnabar/30 bg-cinnabar/8 px-3 py-2 text-xs text-ink">
+      <p>生成中，关闭将放弃本次结果（已消耗不可退）。</p>
+      <div class="mt-2 flex justify-end gap-2">
+        <Button variant="ghost" size="sm" @click="confirmClose = false">继续生成</Button>
+        <Button variant="cinnabar" size="sm" @click="forceClose">确认关闭</Button>
+      </div>
+    </div>
+
+    <template #footer>
+      <template v-if="phase === 'generating'">
+        <Button variant="ghost" @click="onOpenChange(false)">收起（不关闭）</Button>
+      </template>
+      <template v-else-if="phase === 'review'">
+        <Button variant="ghost" @click="resetForm">放弃</Button>
+        <Button variant="outline" :disabled="props.creating" @click="startGenerate">重新生成</Button>
+        <Button variant="cinnabar" :loading="props.creating" @click="submit">采用并创建</Button>
+      </template>
+      <template v-else>
+        <Button variant="ghost" :disabled="props.creating" @click="emit('update:open', false)">取消</Button>
+        <Button variant="outline" :disabled="props.creating || gen.state.running" @click="startGenerate">AI 生成</Button>
+        <Button variant="cinnabar" :loading="props.creating" @click="submit">直接创建</Button>
+      </template>
+    </template>
+  </Dialog>
+</template>

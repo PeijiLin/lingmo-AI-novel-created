@@ -32,19 +32,30 @@ import java.util.Set;
 @Service
 public class WikiPageServiceImpl implements WikiPageService {
 
+    private static final String STATUS_DRAFT = "DRAFT";
     private static final String STATUS_CANON = "CANON";
     private static final String STATUS_DEPRECATED = "DEPRECATED";
 
     private final NovelWikiPageMapper pageMapper;
     private final NovelWikiAliasMapper aliasMapper;
     private final NovelWikiAnchorMapper anchorMapper;
+    private final com.linpj.novel.create.mapper.novel.NovelWikiEdgeMapper edgeMapper;
 
     public WikiPageServiceImpl(NovelWikiPageMapper pageMapper,
                                NovelWikiAliasMapper aliasMapper,
                                NovelWikiAnchorMapper anchorMapper) {
+        this(pageMapper, aliasMapper, anchorMapper, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public WikiPageServiceImpl(NovelWikiPageMapper pageMapper,
+                               NovelWikiAliasMapper aliasMapper,
+                               NovelWikiAnchorMapper anchorMapper,
+                               com.linpj.novel.create.mapper.novel.NovelWikiEdgeMapper edgeMapper) {
         this.pageMapper = pageMapper;
         this.aliasMapper = aliasMapper;
         this.anchorMapper = anchorMapper;
+        this.edgeMapper = edgeMapper;
     }
 
     @Override
@@ -65,8 +76,39 @@ public class WikiPageServiceImpl implements WikiPageService {
         page.setCreatedAt(new Date());
         page.setUpdatedAt(new Date());
         pageMapper.insert(page);
-        replaceAliases(page.getBookId(), page.getId(), aliases);
+        insertAliases(page.getBookId(), page.getId(), aliases);
         return page;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public NovelWikiPage createPage(Long bookId, String entityType, String entityKey, String title,
+                                    String canonical, Object attrs, List<String> aliases) {
+        ThrowsUtils.throwIf(bookId == null || bookId <= 0, ErrorCode.PARAMS_ERROR, "书籍ID不能为空");
+        ThrowsUtils.throwIf(entityType == null || entityType.isBlank(), ErrorCode.PARAMS_ERROR, "实体类型不能为空");
+        ThrowsUtils.throwIf(title == null || title.isBlank(), ErrorCode.PARAMS_ERROR, "标题不能为空");
+        String key = (entityKey == null || entityKey.isBlank())
+                ? defaultEntityKey(entityType, title) : entityKey.strip();
+        NovelWikiPage seed = new NovelWikiPage();
+        seed.setBookId(bookId);
+        seed.setEntityType(entityType.strip().toUpperCase(java.util.Locale.ROOT));
+        seed.setEntityKey(key);
+        seed.setTitle(title.strip());
+        seed.setCanonical(canonical);
+        seed.setAttrs(attrs);
+        return upsertPage(seed, aliases);
+    }
+
+    private static String defaultEntityKey(String entityType, String title) {
+        String prefix = switch (entityType.toUpperCase(java.util.Locale.ROOT)) {
+            case "LOCATION" -> "loc";
+            case "FACTION" -> "faction";
+            case "ITEM" -> "item";
+            case "WORLD_RULE" -> "rule";
+            default -> entityType.toLowerCase(java.util.Locale.ROOT);
+        };
+        String normalized = normalize(title);
+        return prefix + ":" + (normalized == null || normalized.isBlank() ? title.strip() : normalized);
     }
 
     @Override
@@ -100,6 +142,9 @@ public class WikiPageServiceImpl implements WikiPageService {
         if (STATUS_DEPRECATED.equals(page.getStatus())) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "已废弃页不可变更状态；如需恢复设定请新建页");
         }
+        if (STATUS_DRAFT.equals(page.getStatus()) && STATUS_DEPRECATED.equals(targetStatus)) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "草稿页请先转正再废弃");
+        }
         if (STATUS_CANON.equals(targetStatus) || STATUS_DEPRECATED.equals(targetStatus)) {
             page.setStatus(targetStatus);
             page.setUpdatedAt(new Date());
@@ -114,6 +159,69 @@ public class WikiPageServiceImpl implements WikiPageService {
         return aliasMapper.selectList(new LambdaQueryWrapper<NovelWikiAlias>()
                         .eq(NovelWikiAlias::getPageId, pageId))
                 .stream().map(NovelWikiAlias::getAlias).toList();
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public Map<String, Object> replaceAliases(Long pageId, List<String> aliases) {
+        NovelWikiPage page = requirePage(pageId);
+        List<String> distinct = (aliases == null ? List.<String>of() : aliases).stream()
+                .filter(a -> a != null && !a.isBlank())
+                .map(String::strip)
+                .distinct()
+                .toList();
+        List<Map<String, Object>> skipped = new java.util.ArrayList<>();
+        List<String> applied = new java.util.ArrayList<>();
+        for (String alias : distinct) {
+            NovelWikiAlias occupied = aliasMapper.selectOne(new LambdaQueryWrapper<NovelWikiAlias>()
+                    .eq(NovelWikiAlias::getBookId, page.getBookId())
+                    .eq(NovelWikiAlias::getNormalized, normalize(alias))
+                    .last("limit 1"));
+            if (occupied != null && !pageId.equals(occupied.getPageId())) {
+                skipped.add(Map.of("alias", alias, "pageId", occupied.getPageId()));
+                continue;
+            }
+            applied.add(alias);
+        }
+        // 全量覆盖：先删后插在同一事务内，避免"删完未插"的中间态
+        aliasMapper.delete(new LambdaQueryWrapper<NovelWikiAlias>().eq(NovelWikiAlias::getPageId, pageId));
+        for (String alias : applied) {
+            NovelWikiAlias row = new NovelWikiAlias();
+            row.setBookId(page.getBookId());
+            row.setPageId(pageId);
+            row.setAlias(alias);
+            row.setNormalized(normalize(alias));
+            row.setCreatedAt(new Date());
+            aliasMapper.insert(row);
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("applied", applied);
+        result.put("skipped", skipped);
+        return result;
+    }
+
+    @Override
+    public NovelWikiAnchor appendAnchorIfAbsent(NovelWikiAnchor anchor) {
+        ThrowsUtils.throwIf(anchor == null || anchor.getPageId() == null
+                || anchor.getSourceType() == null, ErrorCode.PARAMS_ERROR, "依据锚点参数不完整");
+        NovelWikiAnchor existing = anchorMapper.selectOne(anchorDedupeWrapper(anchor));
+        if (existing != null) {
+            return existing;
+        }
+        if (anchor.getCreatedAt() == null) {
+            anchor.setCreatedAt(new Date());
+        }
+        try {
+            anchorMapper.insert(anchor);
+        } catch (Exception e) {
+            // 并发/旧库唯一索引可能同时插入：回查按已存在处理，不重复追加
+            existing = anchorMapper.selectOne(anchorDedupeWrapper(anchor));
+            if (existing != null) {
+                return existing;
+            }
+            throw e;
+        }
+        return anchor;
     }
 
     @Override
@@ -140,24 +248,36 @@ public class WikiPageServiceImpl implements WikiPageService {
         if (alias == null) {
             return null;
         }
-        return pageMapper.selectById(alias.getPageId());
+        NovelWikiPage page = pageMapper.selectById(alias.getPageId());
+        if (page == null || STATUS_DEPRECATED.equals(page.getStatus())) {
+            return null;
+        }
+        return page;
     }
 
     @Override
     public List<NovelWikiPage> listCanonPages(Long bookId) {
-        return pageMapper.selectList(new LambdaQueryWrapper<NovelWikiPage>()
-                .eq(NovelWikiPage::getBookId, bookId)
-                .ne(NovelWikiPage::getStatus, STATUS_DEPRECATED)
-                .orderByAsc(NovelWikiPage::getId));
+        return listPages(bookId, null, STATUS_CANON);
     }
 
     @Override
     public List<NovelWikiPage> listCanonPages(Long bookId, String entityType) {
-        return pageMapper.selectList(new LambdaQueryWrapper<NovelWikiPage>()
-                .eq(NovelWikiPage::getBookId, bookId)
-                .eq(NovelWikiPage::getEntityType, entityType)
-                .ne(NovelWikiPage::getStatus, STATUS_DEPRECATED)
-                .orderByAsc(NovelWikiPage::getId));
+        return listPages(bookId, entityType, STATUS_CANON);
+    }
+
+    @Override
+    public List<NovelWikiPage> listPages(Long bookId, String entityType, String status) {
+        LambdaQueryWrapper<NovelWikiPage> wrapper = new LambdaQueryWrapper<NovelWikiPage>()
+                .eq(NovelWikiPage::getBookId, bookId);
+        if (entityType != null && !entityType.isBlank()) {
+            wrapper.eq(NovelWikiPage::getEntityType, entityType);
+        }
+        if (status == null || status.isBlank() || STATUS_CANON.equals(status)) {
+            wrapper.eq(NovelWikiPage::getStatus, STATUS_CANON);
+        } else if (!"ALL".equalsIgnoreCase(status)) {
+            wrapper.eq(NovelWikiPage::getStatus, status);
+        }
+        return pageMapper.selectList(wrapper.orderByAsc(NovelWikiPage::getId));
     }
 
     @Override
@@ -205,12 +325,29 @@ public class WikiPageServiceImpl implements WikiPageService {
                 .eq(NovelWikiAlias::getPageId, pageId));
         anchorMapper.delete(new LambdaQueryWrapper<NovelWikiAnchor>()
                 .eq(NovelWikiAnchor::getPageId, pageId));
+        if (edgeMapper != null) {
+            edgeMapper.delete(new LambdaQueryWrapper<com.linpj.novel.create.pojo.entity.NovelWikiEdge>()
+                    .eq(com.linpj.novel.create.pojo.entity.NovelWikiEdge::getFromPageId, pageId)
+                    .or()
+                    .eq(com.linpj.novel.create.pojo.entity.NovelWikiEdge::getToPageId, pageId));
+        }
         pageMapper.deleteById(pageId);
     }
 
     // ------------------------------------------------------------------
     // 内部
     // ------------------------------------------------------------------
+
+    private static LambdaQueryWrapper<NovelWikiAnchor> anchorDedupeWrapper(NovelWikiAnchor a) {
+        LambdaQueryWrapper<NovelWikiAnchor> wrapper = new LambdaQueryWrapper<NovelWikiAnchor>()
+                .eq(NovelWikiAnchor::getPageId, a.getPageId())
+                .eq(NovelWikiAnchor::getSourceType, a.getSourceType());
+        if (a.getSourceId() == null) wrapper.isNull(NovelWikiAnchor::getSourceId);
+        else wrapper.eq(NovelWikiAnchor::getSourceId, a.getSourceId());
+        if (a.getField() == null) wrapper.isNull(NovelWikiAnchor::getField);
+        else wrapper.eq(NovelWikiAnchor::getField, a.getField());
+        return wrapper.last("limit 1");
+    }
 
     private NovelWikiPage requirePage(Long pageId) {
         ThrowsUtils.throwIf(pageId == null || pageId <= 0, ErrorCode.PARAMS_ERROR, "无效的页ID");
@@ -232,7 +369,7 @@ public class WikiPageServiceImpl implements WikiPageService {
     }
 
     /** 别名插入（书内唯一约束由 uk_wiki_alias 兜底：同别名挂他页时跳过，定位以先注册者为准） */
-    private void replaceAliases(Long bookId, Long pageId, List<String> aliases) {
+    private void insertAliases(Long bookId, Long pageId, List<String> aliases) {
         if (aliases == null || aliases.isEmpty()) {
             return;
         }

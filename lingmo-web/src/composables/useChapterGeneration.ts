@@ -1,0 +1,107 @@
+/**
+ * 章节预览生成：SSE 归约（复用 useAiCreation 的归约函数）→ 拉大纲 → 生成可编辑草稿。
+ * 预览不写业务表；采用时由调用方单次 addChapter 落库。
+ */
+import { reactive } from 'vue'
+import { runPipeline, queryTaskOutline } from '@/api/pipeline'
+import type { AiChatRequest, ChapterOutline } from '@/api/types'
+import type { ChapterDraftInput } from '@/api/chapters'
+import { countWords, textToTiptapDoc } from '@/utils/tiptap'
+import { reduceSseEvent, type StreamRunState } from './sseReducer'
+
+export interface ChapterGenerationState extends StreamRunState {
+  outline: ChapterOutline | null
+  /** Planner 降级/无产物：章名与简介走了前端兜底 */
+  outlineFallback: boolean
+}
+
+export function useChapterGeneration() {
+  const state = reactive<ChapterGenerationState>({
+    running: false,
+    stages: [],
+    currentStage: null,
+    streamText: '',
+    usage: null,
+    degraded: false,
+    error: null,
+    taskId: null,
+    outline: null,
+    outlineFallback: false,
+  })
+
+  let abortController: AbortController | null = null
+
+  function reset() {
+    state.running = true
+    state.stages = []
+    state.currentStage = null
+    state.streamText = ''
+    state.usage = null
+    state.degraded = false
+    state.error = null
+    state.taskId = null
+    state.outline = null
+    state.outlineFallback = false
+  }
+
+  /** abort 只断流：服务端仍跑完并落 artifact，宿主保留 taskId 供运行详情查看 */
+  function abort() {
+    abortController?.abort()
+    abortController = null
+    state.running = false
+    state.error = '已停止接收结果，服务端可能仍在收尾；本次消耗不可退'
+  }
+
+  function firstParagraph(text: string): string {
+    return text.split(/\r?\n+/).map((p) => p.trim()).find((p) => p.length > 0) ?? ''
+  }
+
+  function buildDraft(): ChapterDraftInput {
+    return {
+      title: (state.outline?.chapterTitle ?? '').trim().slice(0, 50),
+      synopsis: (state.outline?.synopsis ?? '').trim().slice(0, 200),
+      content: textToTiptapDoc(state.streamText),
+      wordCount: countWords(state.streamText),
+    }
+  }
+
+  async function generate(request: AiChatRequest, fallbackTitle: string): Promise<ChapterDraftInput> {
+    reset()
+    abortController = new AbortController()
+    try {
+      await runPipeline(
+        { ...request, preview: true, chapterId: undefined },
+        (event) => reduceSseEvent(event, state),
+        { signal: abortController.signal },
+      )
+      if (state.running) state.running = false
+
+      let outline: ChapterOutline | null = null
+      if (state.taskId != null) {
+        try {
+          outline = await queryTaskOutline(state.taskId)
+        } catch {
+          outline = null
+        }
+      }
+      if (!outline?.chapterTitle?.trim()) {
+        // F8：Planner 降级或大纲产物缺失时，默认章名 + 正文首段兜底，不阻塞创建
+        state.outlineFallback = true
+        outline = {
+          chapterTitle: fallbackTitle,
+          synopsis: firstParagraph(state.streamText).slice(0, 120),
+        }
+      }
+      state.outline = outline
+      return buildDraft()
+    } catch (error) {
+      if (!state.error) state.error = error instanceof Error ? error.message : '生成失败'
+      state.running = false
+      throw error
+    } finally {
+      abortController = null
+    }
+  }
+
+  return { state, generate, abort }
+}

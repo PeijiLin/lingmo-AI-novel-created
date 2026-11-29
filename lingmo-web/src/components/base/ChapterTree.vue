@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
- * 章节树（创作台左栏）：章节列表 / 当前章高亮 / 增删改选
- * 对话框（重命名 / 删除确认）由父级承载，本组件只发事件。
+ * 章节树（创作台左栏）：章节列表 / 当前章高亮 / 选章 / 新建 / 章节信息
+ * 对话框由父级承载，本组件只发事件。
  */
 import { computed } from 'vue'
 import { FileText, MoreHorizontal, Plus } from 'lucide-vue-next'
@@ -18,7 +18,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   select: [chapter: ChapterDraft]
   create: []
-  rename: [chapter: ChapterDraft]
+  info: [chapter: ChapterDraft]
 }>()
 
 const sorted = computed(() =>
@@ -67,7 +67,7 @@ const sorted = computed(() =>
                   <MoreHorizontal class="size-3.5" />
                 </Button>
               </template>
-              <DropdownItem @select="emit('rename', chapter)">重命名</DropdownItem>
+              <DropdownItem @select="emit('info', chapter)">章节信息</DropdownItem>
             </DropdownMenu>
           </div>
         </li>

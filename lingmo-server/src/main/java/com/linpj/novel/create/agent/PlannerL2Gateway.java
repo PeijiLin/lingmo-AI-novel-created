@@ -147,6 +147,7 @@ public class PlannerL2Gateway {
                 return """
                         {"type":"object","properties":{
                           "chapterTitle":{"type":"string"},
+                           "synopsis":{"type":"string","description":"章节简介，≤120字，2-3句，不剧透"},
                           "scenes":{"type":"array","minItems":1,"items":{"type":"object","properties":{
                             "location":{"type":"string"},
                             "conflict":{"type":"string","description":"阻力"},

@@ -119,15 +119,16 @@ public class ChapterFinalizeService {
      * @param bookId    书籍 ID
      * @param chapterId 章节记录 ID
      * @param title     章节标题（可空）
-     * @param content   章节正文（定稿内容）
-     */
-    public void finalizeChapter(Long bookId, Long chapterId, String title, String content) {
+      * @param content   章节正文（定稿内容）
+      * @return true=本次确实处理（消费者据此回灌 RAG + 策展 Wiki）；hash 未变/异常返回 false
+      */
+    public boolean finalizeChapter(Long bookId, Long chapterId, String title, String content) {
         if (bookId == null || content == null || content.isBlank()) {
-            return;
+            return false;
         }
         if (isDuplicate(chapterId, content)) {
             log.info("章节内容未变化，跳过定稿结算: bookId={}, chapterId={}", bookId, chapterId);
-            return;
+            return false;
         }
         try {
             // 0. 内联伏笔标记补账（幂等：同描述已存在则跳过）
@@ -192,8 +193,10 @@ public class ChapterFinalizeService {
                     bookId, chapterId,
                     storyDigestService.getDigest(bookId) == null ? 0 : storyDigestService.getDigest(bookId).length(),
                     snapshots.size());
+            return true;
         } catch (Exception e) {
             log.error("章节定稿结算失败（不影响章节保存）: bookId={}, chapterId={}", bookId, chapterId, e);
+            return false;
         }
     }
 

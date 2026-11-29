@@ -397,7 +397,7 @@ public class CreationPipelineService {
         }
         if (!failed) {
             usage.setElapsedMs(System.currentTimeMillis() - startAt);
-            emitter.emitStage(StageEvent.completed(degraded, usage));
+            emitter.emitStage(StageEvent.completed(degraded, usage, taskId));
             creationTaskService.completeTask(taskId, degraded,
                     Math.toIntExact(Math.min(Integer.MAX_VALUE, usage.getTotalTokens())), usage.getElapsedMs());
         }
@@ -745,7 +745,7 @@ public class CreationPipelineService {
         creationTaskService.advanceStage(taskId, StageCode.PLANNING.name());
         // F2 断点续跑（M5-F2）：同任务同输入的 PLANNING 已成功 → 恢复产物不重跑（零重复计费）。
         // 复用条件三重判定：checkpoint 存在 + 输入哈希一致（作者指令未变）+ 产物本体仍在（outline 账本可查）
-        if (checkpointService != null && request.getChapterId() != null
+        if (!request.isPreview() && checkpointService != null && request.getChapterId() != null
                 && checkpointService.isResumable(taskId, NODE_PLANNING, planningInputHash(request))) {
             ChapterOutline resumed = outlineStoreService.loadLatest(
                     request.getBookId(), request.getChapterId());
@@ -766,7 +766,10 @@ public class CreationPipelineService {
                 log.warn("Planner 返回空大纲，降级为直接续写: bookId={}", request.getBookId());
                 return new PlanOutcome(null, true);
             }
-            outlineStoreService.saveOutline(request.getBookId(), request.getChapterId(), outline);
+            // 预览只留 artifact（供 /pipeline/task/{id}/outline 读取），不写大纲正典账本
+            if (!request.isPreview()) {
+                outlineStoreService.saveOutline(request.getBookId(), request.getChapterId(), outline);
+            }
             saveArtifact(taskId, StageCode.PLANNING, 1, outline, planResult.tokens());
             // N3 细纲预审（v2.0 设计 5.1）：仅记录与落档，阻塞决策待人审卡点（B4/M3）
             runOutlineRuleCheck(request, taskId, outline, features);
@@ -902,6 +905,9 @@ public class CreationPipelineService {
 
     /** 伏笔记账：Planner 声明的 PLANT/RESOLVE + 终稿内联标记（均在终稿采纳后入账） */
     private void settleLedger(PipelineRequest request, Long taskId, ChapterOutline outline, String draft) {
+        if (request.isPreview()) {
+            return;
+        }
         if (outline != null && outline.getPlotOps() != null && !outline.getPlotOps().isEmpty()) {
             try {
                 plotThreadService.applyPlotOperations(request.getBookId(), request.getChapterId(), outline.getPlotOps());
@@ -920,7 +926,7 @@ public class CreationPipelineService {
      * 仅在 Writer L2 生效（L1 路径无提案账，proposalsOf 空集直接跳过——零开销）。
      */
     private void settleProposals(PipelineRequest request, Long taskId) {
-        if (proposalCommitGate == null || taskId == null || request.getBookId() == null) {
+        if (request.isPreview() || proposalCommitGate == null || taskId == null || request.getBookId() == null) {
             return;
         }
         try {
@@ -1284,10 +1290,15 @@ public class CreationPipelineService {
         if (finalDraftGate == null || draft == null || draft.isBlank()) {
             return new GatedDraft(draft, false);
         }
+        boolean preview = request.isPreview();
         try {
             List<SensitiveTerms.Hit> hits = finalDraftGate.scan(draft);
             if (hits.isEmpty()) {
-                finalDraftGate.recordPass(request.getBookId(), request.getChapterId(), draft.length());
+                if (preview) {
+                    log.debug("预览定稿 gate 通过（dryRun 不写审计）: bookId={}", request.getBookId());
+                } else {
+                    finalDraftGate.recordPass(request.getBookId(), request.getChapterId(), draft.length());
+                }
                 return new GatedDraft(draft, false);
             }
             log.warn("定稿前词表命中，进入修复式改写: bookId={}, chapterId={}, hits={}",
@@ -1297,23 +1308,32 @@ public class CreationPipelineService {
                     writerContext, draft, FinalDraftGate.repairReport(hits), 1, chunk -> { });
             List<SensitiveTerms.Hit> recheck = finalDraftGate.scan(repaired.text());
             if (recheck.isEmpty()) {
-                finalDraftGate.recordRewrite(request.getBookId(), request.getChapterId(), hits,
-                        repaired.text().length());
+                if (preview) {
+                    log.debug("预览修复式改写命中已清除（dryRun 不写审计）: bookId={}", request.getBookId());
+                } else {
+                    finalDraftGate.recordRewrite(request.getBookId(), request.getChapterId(), hits,
+                            repaired.text().length());
+                }
                 saveArtifact(taskId, StageCode.WRITING, POST_GATE_ROUND,
                         Map.of("action", FinalDraftGate.ACTION_REWRITE,
                                 "hits", FinalDraftGate.describe(hits),
-                                "text", repaired.text()), repaired.tokens());
+                                "text", repaired.text(),
+                                "preview", preview), repaired.tokens());
                 return new GatedDraft(repaired.text(), true);
             }
-            // 修复一次仍有命中：照常交付（不阻塞），同时进人审队列，由人决定删改/豁免/改词表
-            log.warn("修复式改写后仍命中，转人审队列: bookId={}, chapterId={}, hits={}",
+            // 修复一次仍有命中：照常交付（不阻塞）。正常路径进人审队列；预览只记日志/artifact
+            log.warn("修复式改写后仍命中{}: bookId={}, chapterId={}, hits={}",
+                    preview ? "（预览 dryRun 不入人审）" : "，转人审队列",
                     request.getBookId(), request.getChapterId(), FinalDraftGate.describe(recheck));
-            finalDraftGate.recordManualReview(request.getBookId(), request.getChapterId(), recheck,
-                    repaired.text().length());
+            if (!preview) {
+                finalDraftGate.recordManualReview(request.getBookId(), request.getChapterId(), recheck,
+                        repaired.text().length());
+            }
             saveArtifact(taskId, StageCode.WRITING, POST_GATE_ROUND,
                     Map.of("action", FinalDraftGate.ACTION_MANUAL_REVIEW,
                             "hits", FinalDraftGate.describe(recheck),
-                            "text", repaired.text()), repaired.tokens());
+                            "text", repaired.text(),
+                            "preview", preview), repaired.tokens());
             return new GatedDraft(repaired.text(), true);
         } catch (Exception e) {
             log.warn("定稿前 gate 故障，按原文交付: bookId={}, chapterId={}, cause={}",
@@ -1481,7 +1501,7 @@ public class CreationPipelineService {
      * 幂等（同描述已存在则跳过），失败不中断管道。
      */
     private void settlePlotLedger(PipelineRequest request, String draft) {
-        if (draft == null || request.getBookId() == null) {
+        if (request.isPreview() || draft == null || request.getBookId() == null) {
             return;
         }
         try {
@@ -1549,6 +1569,9 @@ public class CreationPipelineService {
     }
 
     private void validate(PipelineRequest request) {
+        if (request.isPreview() && (request.getUserInput() == null || request.getUserInput().isBlank())) {
+            request.setUserInput("请基于本书世界观、人物与前情，生成新章节的章名、简介与正文草稿。");
+        }
         if (request.getMode() == null) {
             request.setMode(CreationMode.FAST);
         }
@@ -1568,6 +1591,10 @@ public class CreationPipelineService {
         Map<String, Object> snapshot = new LinkedHashMap<>();
         snapshot.put("mode", request.getMode().name());
         snapshot.put("maxRewriteRounds", request.getMaxRewriteRounds());
+        // 预览任务打标：书级预算聚合按此键排除，成本账本仍照常入账
+        if (request.isPreview()) {
+            snapshot.put("preview", true);
+        }
         snapshot.put("features", pipelineFeatures.merged(request.getFeatures()));
         // R0 自主性快照：仅 enabled 时落 params（OFF = params 逐字节现状，基线 diff 安全）。
         // E5 分组自变量 = 该快照（enabled + 节点级 level/maxSteps/tokenBudget）——

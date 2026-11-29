@@ -91,11 +91,13 @@ public class CreationTaskServiceImpl extends ServiceImpl<CreationTaskMapper, Cre
             return 0;
         }
         try {
-            // 聚合在库侧完成；FAILED 任务的消耗同样计入（烧掉的钱不因任务失败而消失）
+            // 聚合在库侧完成；FAILED 任务的消耗同样计入（烧掉的钱不因任务失败而消失）。
+            // 预览任务 params.preview=true：成本照记，但不占书级配额（反复预览不该烧穿硬上限）
             java.util.List<Object> rows = this.listObjs(
                     new com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<CreationTask>()
                             .select("COALESCE(SUM(total_tokens), 0)")
-                            .eq("book_id", bookId));
+                            .eq("book_id", bookId)
+                            .apply("COALESCE(params ->> 'preview', 'false') <> 'true'"));
             if (rows == null || rows.isEmpty() || rows.get(0) == null) {
                 return 0;
             }

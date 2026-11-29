@@ -8,7 +8,10 @@ import com.linpj.novel.create.exception.ThrowsUtils;
 import com.linpj.novel.create.pojo.dto.AiChatRequest;
 import com.linpj.novel.create.pojo.entity.CreationStageArtifact;
 import com.linpj.novel.create.pojo.entity.CreationTask;
+import com.linpj.novel.create.pojo.pipeline.ChapterOutline;
 import com.linpj.novel.create.pojo.pipeline.PipelineRequest;
+import com.linpj.novel.create.pojo.pipeline.StageCode;
+import com.linpj.novel.create.utils.JsonUtil;
 import com.linpj.novel.create.pipeline.CreationPipelineService;
 import com.linpj.novel.create.security.InputGuard;
 import com.linpj.novel.create.security.PrecheckVerdict;
@@ -40,6 +43,8 @@ import reactor.core.publisher.Flux;
 @RestController
 @RequestMapping("/api/book/create/ai")
 public class CreationPipelineController {
+
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(CreationPipelineController.class);
 
     private final CreationPipelineService creationPipelineService;
     private final CreationTaskService creationTaskService;
@@ -77,6 +82,11 @@ public class CreationPipelineController {
     @PostMapping("/pipeline/async")
     public BaseResponse<Long> submitAsyncPipeline(@RequestBody AiChatRequest request) {
         validate(request);
+        if (Boolean.TRUE.equals(request.getPreview())) {
+            // preview 是同步管道独有语义：异步入口忽略，避免后台任务误当预览执行
+            log.warn("异步入口忽略 preview 参数，按正常整章任务执行: bookId={}", request.getBookId());
+            request.setPreview(false);
+        }
         return ResultUtils.success(creationPipelineService.submitAsyncTask(PipelineRequest.from(request)));
     }
 
@@ -89,6 +99,31 @@ public class CreationPipelineController {
         CreationTask task = creationTaskService.getById(id);
         ThrowsUtils.throwIf(task == null, ErrorCode.NOT_FOUND_ERROR, "任务不存在");
         return ResultUtils.success(task);
+    }
+
+    /**
+     * 预览生成的章名/简介：读 PLANNING round 1 产物（运行内落档），无产物返回 404 走前端降级。
+     * 与 §/pipeline/task/{id} 共用任务存在性校验；老任务没有 preview 标记也能读产物。
+     */
+    @GetMapping("/pipeline/task/{id}/outline")
+    public BaseResponse<ChapterOutline> queryTaskOutline(@PathVariable("id") Long id) {
+        ThrowsUtils.throwIf(id == null || id <= 0, ErrorCode.PARAMS_ERROR);
+        CreationTask task = creationTaskService.getById(id);
+        ThrowsUtils.throwIf(task == null, ErrorCode.NOT_FOUND_ERROR, "任务不存在");
+        CreationStageArtifact record = artifactMapper.selectOne(
+                new LambdaQueryWrapper<CreationStageArtifact>()
+                        .eq(CreationStageArtifact::getTaskId, id)
+                        .eq(CreationStageArtifact::getStage, StageCode.PLANNING.name())
+                        .eq(CreationStageArtifact::getRound, 1)
+                        .orderByDesc(CreationStageArtifact::getId)
+                        .last("LIMIT 1"));
+        ThrowsUtils.throwIf(record == null || record.getArtifact() == null,
+                ErrorCode.NOT_FOUND_ERROR, "大纲产物不存在");
+        Object raw = record.getArtifact();
+        ChapterOutline outline = raw instanceof ChapterOutline o ? o
+                : JsonUtil.fromJson(JsonUtil.toJson(raw), ChapterOutline.class);
+        ThrowsUtils.throwIf(outline == null, ErrorCode.NOT_FOUND_ERROR, "大纲产物解析失败");
+        return ResultUtils.success(outline);
     }
 
     /**
@@ -135,8 +170,13 @@ public class CreationPipelineController {
         ThrowsUtils.throwIf(request == null, ErrorCode.PARAMS_ERROR);
         ThrowsUtils.throwIf(request.getBookId() == null || request.getBookId() <= 0,
                 ErrorCode.PARAMS_ERROR, "bookId 不能为空");
-        ThrowsUtils.throwIf(StringUtils.isBlank(request.getUserInput()),
-                ErrorCode.PARAMS_ERROR, "userInput 不能为空");
+        if (Boolean.TRUE.equals(request.getPreview()) && StringUtils.isBlank(request.getUserInput())) {
+            // 预览允许没写"创作想法"：服务端补默认意图，前端仍保留引导文案
+            request.setUserInput("请基于本书世界观、人物与前情，生成新章节的章名、简介与正文草稿。");
+        } else {
+            ThrowsUtils.throwIf(StringUtils.isBlank(request.getUserInput()),
+                    ErrorCode.PARAMS_ERROR, "userInput 不能为空");
+        }
 
         PrecheckVerdict verdict = inputGuard.precheck(request);
         if (verdict.blocked()) {

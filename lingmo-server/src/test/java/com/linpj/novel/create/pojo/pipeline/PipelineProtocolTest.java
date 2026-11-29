@@ -237,4 +237,28 @@ class PipelineProtocolTest {
         zero.setMaxRewriteRounds(0);
         assertEquals(1, PipelineRequest.from(zero).getMaxRewriteRounds(), "下限 1");
     }
+
+    @Test
+    void previewFlagDefaultsFalseAndPropagates() throws Exception {
+        AiChatRequest plain = new AiChatRequest();
+        plain.setBookId(1L);
+        assertFalse(PipelineRequest.from(plain).isPreview(), "老请求缺键视为非预览");
+
+        AiChatRequest preview = objectMapper.readValue(
+                "{\"bookId\":1,\"preview\":true}", AiChatRequest.class);
+        assertTrue(PipelineRequest.from(preview).isPreview());
+    }
+
+    @Test
+    void completedEventCarriesTaskIdAndOutlineCarriesSynopsis() throws Exception {
+        StageEvent event = StageEvent.completed(false, null, 88L);
+        String json = objectMapper.writeValueAsString(event);
+        assertTrue(json.contains("\"taskId\":88"));
+        assertEquals(88L, objectMapper.readValue(json, StageEvent.class).getTaskId());
+
+        ChapterOutline outline = objectMapper.readValue(
+                "{\"chapterTitle\":\"雪夜\",\"synopsis\":\"铸钟坊重开炉\"}", ChapterOutline.class);
+        assertEquals("雪夜", outline.getChapterTitle());
+        assertEquals("铸钟坊重开炉", outline.getSynopsis());
+    }
 }

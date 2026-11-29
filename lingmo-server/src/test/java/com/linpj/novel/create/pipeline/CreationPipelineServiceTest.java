@@ -1572,4 +1572,95 @@ class CreationPipelineServiceTest {
         verify(creationTaskService).completeTask(any(), eq(true), anyInt(), anyLong());
         verify(criticAgent, never()).verifyPolish(any(), anyString());
     }
+
+    // ------------------------------------------------------------------
+    // S2：preview dryRun（安全修复照做，落库旁路全跳过）
+    // ------------------------------------------------------------------
+
+    private PipelineRequest previewRequest(CreationMode mode) {
+        PipelineRequest r = request(mode);
+        r.setPreview(true);
+        r.setUserInput("");
+        return r;
+    }
+
+    @Test
+    void previewRepairsButSkipsAuditAndPlotLedger() {
+        stubWriterContext();
+        when(writerAgent.write(any(), any())).thenReturn(new WriterAgent.WriteResult("他被肢解了", 100L));
+        when(writerAgent.rewrite(any(), contains("肢解"), any(), eq(1), any()))
+                .thenReturn(new WriterAgent.WriteResult("他战死了", 80L));
+
+        serviceWithGate().runAsync(1L, previewRequest(CreationMode.FAST));
+
+        // 修复式改写不可让渡，但审计/人审/伏笔账本在预览里一律不写
+        verify(writerAgent).rewrite(any(), contains("肢解"), any(), eq(1), any());
+        verify(safetyAudit, never()).record(any(), any(), any(), any(), any());
+        verify(plotThreadService, never()).extractInlinePlotMarks(anyString());
+        verify(creationTaskService).completeTask(eq(1L), eq(false), anyInt(), anyLong());
+    }
+
+    @Test
+    void previewStillEnqueuesNothingWhenRepairFails() {
+        stubWriterContext();
+        when(writerAgent.write(any(), any())).thenReturn(new WriterAgent.WriteResult("他被肢解了", 100L));
+        when(writerAgent.rewrite(any(), anyString(), any(), eq(1), any()))
+                .thenReturn(new WriterAgent.WriteResult("他仍被肢解", 70L));
+
+        serviceWithGate().runAsync(1L, previewRequest(CreationMode.FAST));
+
+        verify(safetyAudit, never()).record(any(), any(), any(), eq("MANUAL_REVIEW"), any());
+        verify(artifactMapper).insert(argThat((CreationStageArtifact a) ->
+                a.getRound() == 95 && Boolean.TRUE.equals(((Map<?, ?>) a.getArtifact()).get("preview"))));
+    }
+
+    @Test
+    void previewRefinedKeepsPlanningArtifactButSkipsOutlineLedger() {
+        ChapterOutline outline = outline();
+        outline.setSynopsis("雪夜归山，铸钟坊重开炉。");
+        stubWriterContext();
+        stubCriticContext();
+        stubPlannerContext();
+        when(plannerAgent.plan(any())).thenReturn(new PlannerAgent.PlanResult(outline, 80L));
+        when(writerAgent.write(any(), any())).thenReturn(new WriterAgent.WriteResult("原稿", 100L));
+        when(criticAgent.review(any())).thenReturn(new CriticAgent.ReviewResult(report(true, 8), 40L));
+        when(polisherAgent.polish(anyString(), any(), any()))
+                .thenReturn(new PolisherAgent.PolishResult("润色终稿", 60L));
+        when(criticAgent.verifyPolish(any(), anyString()))
+                .thenReturn(new CriticAgent.ReviewResult(report(true, 9), 30L));
+
+        service.runAsync(1L, previewRequest(CreationMode.REFINED));
+
+        verify(outlineStoreService, never()).saveOutline(any(), any(), any());
+        verify(artifactMapper).insert(argThat((CreationStageArtifact a) ->
+                "PLANNING".equals(a.getStage()) && a.getRound() == 1));
+        verify(plotThreadService, never()).applyPlotOperations(any(), any(), any());
+        verify(creationTaskService).completeTask(eq(1L), eq(false), anyInt(), anyLong());
+    }
+
+    @Test
+    void previewFillsDefaultIntentWhenUserInputBlank() {
+        stubWriterContext();
+        when(writerAgent.write(any(), any())).thenReturn(new WriterAgent.WriteResult("正文", 100L));
+
+        PipelineRequest req = previewRequest(CreationMode.FAST);
+        service.runAsync(1L, req);
+
+        assertTrue(req.getUserInput() != null && !req.getUserInput().isBlank(),
+                "预览空想法须由服务端补默认意图");
+        verify(creationTaskService).completeTask(eq(1L), eq(false), anyInt(), anyLong());
+    }
+
+    @Test
+    void completedStageEventCarriesTaskId() throws Exception {
+        when(creationTaskService.createRunningTask(any(), any(), any(), any())).thenReturn(77L);
+        stubWriterContext();
+        when(writerAgent.write(any(), any())).thenReturn(new WriterAgent.WriteResult("正文", 100L));
+
+        List<ServerSentEvent<String>> events = runAndCollect(request(CreationMode.FAST));
+
+        StageEvent completed = stageEvents(events).stream()
+                .filter(s -> "COMPLETED".equals(s.getCode())).findFirst().orElseThrow();
+        assertEquals(77L, completed.getTaskId());
+    }
 }

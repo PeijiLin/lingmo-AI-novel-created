@@ -1,0 +1,70 @@
+/**
+ * SSE 事件归约（useAiCreation 与章节预览共用）
+ *
+ * 锁定的语义：REVISION 之后的 content 是整稿替换而非追加；
+ * COMPLETED/FAILED 终止运行；POLISHING 草稿态期间不可采纳。
+ */
+import type { SseEvent, StageUsage } from '@/utils/sse'
+
+export interface StreamStage {
+  code: string
+  status: string
+  index?: number
+  total?: number
+  round?: number
+}
+
+export interface StreamRunState {
+  running: boolean
+  stages: StreamStage[]
+  currentStage: StreamStage | null
+  streamText: string
+  usage: StageUsage | null
+  degraded: boolean
+  error: string | null
+  taskId?: number | null
+}
+
+export interface StreamPatch {
+  text?: string
+  draft?: boolean
+  status?: 'streaming' | 'ready' | 'adopted' | 'dismissed'
+}
+
+export function reduceSseEvent(
+  event: SseEvent,
+  state: StreamRunState,
+  patch?: (patch: StreamPatch) => void,
+): void {
+  if (event.type === 'stage') {
+    const s = event.stage
+    if (s.status === 'STARTED') {
+      const progress: StreamStage = { code: s.code, status: s.status, index: s.index, total: s.total }
+      state.stages.push(progress)
+      state.currentStage = progress
+      patch?.({ draft: !!s.draft })
+    } else if (s.status === 'REVISION') {
+      // 后端语义：REVISION 之后的 content 是整稿替换，不是追加。
+      state.streamText = ''
+      patch?.({ text: '', draft: false })
+      const progress: StreamStage = { code: s.code, status: s.status, round: s.round }
+      state.stages.push(progress)
+      state.currentStage = progress
+    } else if (s.code === 'COMPLETED') {
+      state.degraded = !!s.degraded
+      state.usage = s.usage ?? null
+      state.taskId = s.taskId ?? state.taskId ?? null
+      state.running = false
+      patch?.({ status: 'ready', draft: false })
+    } else if (s.code === 'FAILED') {
+      state.error = s.error || '流水线执行失败'
+      state.running = false
+      patch?.({ status: 'dismissed', draft: false })
+    }
+    return
+  }
+  if (event.type === 'content') {
+    state.streamText += event.text
+    patch?.({ text: state.streamText })
+  }
+}

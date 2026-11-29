@@ -99,6 +99,8 @@ export interface ChapterDraft {
   wordCount?: number
   content?: unknown
   authorId?: number
+  /** 章节简介（映射到后端 create_book.notes） */
+  synopsis?: string
   createTime?: string
   updateTime?: string
 }
@@ -258,6 +260,17 @@ export interface AiChatRequest {
   targetWordCount?: number
   /** 叙事视角约束；不传则后端 RC-12 POV 规则静默 */
   pov?: string
+  /** 章节预览（仅同步管道支持）：dryRun，不写大纲/伏笔/审计/人审；异步忽略 */
+  preview?: boolean
+}
+
+/** Planner 产出的章节大纲（预览弹窗的章名/简介来源） */
+export interface ChapterOutline {
+  chapterTitle?: string
+  synopsis?: string
+  scenes?: unknown[]
+  characterIds?: number[]
+  plotOps?: unknown[]
 }
 
 /** SSE stage 事件 code（后端 StageCode） */
@@ -283,6 +296,8 @@ export interface StageEvent {
   error?: string
   /** POLISHING STARTED 携带：当前为草稿态，随后 REVISION 会整稿替换 */
   draft?: boolean
+  /** COMPLETED 携带：本次运行 taskId，用于拉取预览大纲 */
+  taskId?: number
 }
 
 /** 异步创作任务（creation_task） */
@@ -314,6 +329,83 @@ export interface RunSummary {
   task: CreationTask
   succeededNodes: string[]
   artifacts: RunArtifactSummary[]
+}
+
+/* ---------------- Wiki 正典页与图谱 ---------------- */
+
+export type WikiEntityType = 'CHARACTER' | 'LOCATION' | 'FACTION' | 'ITEM' | 'WORLD_RULE'
+export type WikiPageStatus = 'DRAFT' | 'CANON' | 'DEPRECATED'
+
+export interface WikiPage {
+  id?: number
+  bookId?: number
+  entityType?: WikiEntityType | string
+  entityId?: number
+  entityKey?: string
+  title?: string
+  canonical?: string
+  attrs?: Record<string, unknown> | string
+  status?: WikiPageStatus | string
+  version?: number
+  createdAt?: string
+  updatedAt?: string
+}
+
+export interface WikiPageDetail {
+  page: WikiPage
+  aliases: string[]
+}
+
+export interface WikiAnchor {
+  id?: number
+  bookId?: number
+  pageId?: number
+  field?: string
+  sourceType?: string
+  sourceId?: number
+  chapterNum?: number
+  quote?: string
+  confidence?: number
+  createdAt?: string
+}
+
+export interface AliasSkip {
+  alias: string
+  pageId: number
+}
+
+export interface AliasReplaceResult {
+  applied: string[]
+  skipped: AliasSkip[]
+}
+
+export interface WikiGraphNode {
+  id?: number
+  pageId?: number
+  title?: string
+  entityType?: string
+  status?: string
+}
+
+export interface WikiGraphEdge {
+  from?: number
+  to?: number
+  relationType?: string
+  description?: string
+  chapterNum?: number
+  confidence?: number
+  source?: 'WIKI' | 'RELATIONSHIP'
+}
+
+export interface WikiGraphData {
+  nodes: WikiGraphNode[]
+  edges: WikiGraphEdge[]
+}
+
+export interface WikiBootstrapResult {
+  characterPages?: number
+  worldRulePages?: number
+  settingChunks?: number
 }
 
 /* ---------------- 质量治理（成本 / 人审 / 规则豁免） ---------------- */

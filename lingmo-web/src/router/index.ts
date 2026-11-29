@@ -84,6 +84,12 @@ const router = createRouter({
       props: true,
     },
     {
+      path: '/wiki/:bookId',
+      name: 'wiki',
+      component: () => import('@/views/WikiView.vue'),
+      props: true,
+    },
+    {
       path: '/knowledgeBaseList',
       name: 'knowledgeBaseList',
       component: () => import('@/views/KnowledgeBaseListView.vue'),

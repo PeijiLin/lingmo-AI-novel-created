@@ -5,6 +5,7 @@ import com.linpj.novel.create.mapper.novel.NovelWikiAliasMapper;
 import com.linpj.novel.create.mapper.novel.NovelWikiAnchorMapper;
 import com.linpj.novel.create.mapper.novel.NovelWikiPageMapper;
 import com.linpj.novel.create.pojo.entity.NovelWikiAlias;
+import com.linpj.novel.create.pojo.entity.NovelWikiAnchor;
 import com.linpj.novel.create.pojo.entity.NovelWikiPage;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -64,6 +65,105 @@ class WikiPageServiceImplTest {
         page.setCanonical("页卡正文");
         page.setAttrs(Map.of("gender", "男"));
         return page;
+    }
+
+    @Test
+    void createPage生成实体键并写别名() {
+        when(pageMapper.selectOne(any())).thenReturn(null);
+
+        NovelWikiPage created = service.createPage(1L, "LOCATION", null, "青云山", "东境第一山",
+                Map.of("region", "东境"), List.of("青云", "青云山脉"));
+
+        assertEquals("loc:青云山", created.getEntityKey());
+        assertEquals("CANON", created.getStatus());
+        assertEquals(1, created.getVersion());
+        verify(aliasMapper, org.mockito.Mockito.times(2)).insert(any(NovelWikiAlias.class));
+    }
+
+    @Test
+    void createPage拒绝空标题与角色类型由控制器负责() {
+        org.junit.jupiter.api.Assertions.assertThrows(com.linpj.novel.create.exception.BusinessException.class,
+                () -> service.createPage(1L, "LOCATION", null, "  ", null, null, List.of()));
+    }
+
+    @Test
+    void alias全量覆盖并返回冲突回执() {
+        NovelWikiPage target = page("LOCATION", "loc:青云山", "青云山");
+        target.setId(5L);
+        when(pageMapper.selectById(5L)).thenReturn(target);
+        NovelWikiAlias occupied = new NovelWikiAlias();
+        occupied.setBookId(1L);
+        occupied.setPageId(9L);
+        when(aliasMapper.selectOne(any())).thenReturn(occupied, null);
+
+        Map<String, Object> result = service.replaceAliases(5L, List.of("冲突名", "新别名"));
+
+        assertEquals(List.of("新别名"), result.get("applied"));
+        assertEquals(1, ((List<?>) result.get("skipped")).size());
+        verify(aliasMapper).delete(any());
+        verify(aliasMapper, org.mockito.Mockito.times(1)).insert(any(NovelWikiAlias.class));
+    }
+
+    @Test
+    void alias覆盖时同页已有别名不视为冲突() {
+        NovelWikiPage target = page("LOCATION", "loc:青云山", "青云山");
+        target.setId(5L);
+        when(pageMapper.selectById(5L)).thenReturn(target);
+        NovelWikiAlias own = new NovelWikiAlias();
+        own.setBookId(1L);
+        own.setPageId(5L);
+        when(aliasMapper.selectOne(any())).thenReturn(own);
+
+        Map<String, Object> result = service.replaceAliases(5L, List.of("青云"));
+
+        assertEquals(List.of("青云"), result.get("applied"));
+        assertTrue(((List<?>) result.get("skipped")).isEmpty());
+    }
+
+    @Test
+    void 锚点按同页同来源同字段去重() {
+        NovelWikiAnchor existing = new NovelWikiAnchor();
+        existing.setId(7L);
+        when(anchorMapper.selectOne(any())).thenReturn(existing);
+
+        NovelWikiAnchor incoming = new NovelWikiAnchor();
+        incoming.setPageId(5L);
+        incoming.setSourceType("CHAPTER");
+        incoming.setSourceId(11L);
+        incoming.setField("CANON");
+        NovelWikiAnchor result = service.appendAnchorIfAbsent(incoming);
+
+        assertEquals(7L, result.getId());
+        verify(anchorMapper, never()).insert(any(NovelWikiAnchor.class));
+    }
+
+    @Test
+    void 废弃页不参与别名定位() {
+        NovelWikiPage deprecated = page("LOCATION", "loc:青云山", "青云山");
+        deprecated.setId(5L);
+        deprecated.setStatus("DEPRECATED");
+        NovelWikiAlias alias = new NovelWikiAlias();
+        alias.setPageId(5L);
+        when(aliasMapper.selectOne(any())).thenReturn(alias);
+        when(pageMapper.selectById(5L)).thenReturn(deprecated);
+
+        assertNull(service.locateByAlias(1L, "青云山"));
+    }
+
+    @Test
+    void 草稿页可转正但废弃页不可复活() {
+        NovelWikiPage draft = page("LOCATION", "loc:青云山", "青云山");
+        draft.setId(5L);
+        draft.setStatus("DRAFT");
+        when(pageMapper.selectById(5L)).thenReturn(draft);
+
+        assertEquals("CANON", service.changeStatus(5L, "CANON").getStatus());
+        NovelWikiPage deprecated = page("LOCATION", "loc:青云山", "青云山");
+        deprecated.setId(5L);
+        deprecated.setStatus("DEPRECATED");
+        when(pageMapper.selectById(5L)).thenReturn(deprecated);
+        org.junit.jupiter.api.Assertions.assertThrows(com.linpj.novel.create.exception.BusinessException.class,
+                () -> service.changeStatus(5L, "CANON"));
     }
 
     // ------------------------------------------------------------------

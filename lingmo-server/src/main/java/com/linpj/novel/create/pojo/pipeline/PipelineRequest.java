@@ -53,6 +53,9 @@ public class PipelineRequest implements Serializable {
     /** 视角约束（如"第三人称限知"；可空：未配置时 RC-12 POV 规则静默） */
     private String pov;
 
+    /** 章节预览：dryRun 语义（安全修复照做，但不写大纲/伏笔/提案/审计/人审） */
+    private boolean preview;
+
     /** 由通用请求构建管道请求（mode/maxRewriteRounds 缺省走默认值） */
     public static PipelineRequest from(AiChatRequest request) {
         PipelineRequest pipelineRequest = new PipelineRequest();
@@ -74,6 +77,7 @@ public class PipelineRequest implements Serializable {
         pipelineRequest.setAutonomyOverrides(request.getAutonomyOverrides());
         pipelineRequest.setTargetWordCount(request.getTargetWordCount());
         pipelineRequest.setPov(request.getPov());
+        pipelineRequest.setPreview(Boolean.TRUE.equals(request.getPreview()));
         return pipelineRequest;
     }
 }

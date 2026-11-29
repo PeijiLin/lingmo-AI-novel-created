@@ -65,6 +65,11 @@ public class CreateBookVo implements Serializable {
     private String notes;
 
     /**
+     * 章节简介（来源于 create_book.notes）
+     */
+    private String synopsis;
+
+    /**
      * 发布时间
      */
     private Date publishedTime;

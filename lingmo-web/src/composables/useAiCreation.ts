@@ -7,18 +7,13 @@
 import { computed, reactive, readonly } from 'vue'
 import { runPipeline, submitAsyncPipeline, queryCreationTask } from '@/api/pipeline'
 import type { AiChatRequest, CreationMode } from '@/api/types'
-import type { SseEvent, StageUsage } from '@/utils/sse'
+import type { StageUsage } from '@/utils/sse'
+import { reduceSseEvent, type StreamStage } from './sseReducer'
 
 export type AiAction = '续写' | '润色' | '审校'
 export type RunChannel = 'sync' | 'async'
 
-export interface StageProgress {
-  code: string
-  status: string
-  index?: number
-  total?: number
-  round?: number
-}
+export type StageProgress = StreamStage
 
 /** 朱批卡数据（稿纸边际旁注，规范签名元素） */
 export interface VermilionNote {
@@ -119,39 +114,8 @@ export function useAiCreation() {
     if (note) Object.assign(note, patch)
   }
 
-  function handleSseEvent(event: SseEvent, noteId: number) {
-    if (event.type === 'stage') {
-      const s = event.stage
-      if (s.status === 'STARTED') {
-        const progress: StageProgress = { code: s.code, status: s.status, index: s.index, total: s.total }
-        state.stages.push(progress)
-        state.currentStage = progress
-        // 润色阶段先发草稿：此期间内容会被终稿整体替换，禁止采纳/保存
-        patchNote(noteId, { draft: !!s.draft })
-      } else if (s.status === 'REVISION') {
-        // 后端语义：REVISION 之后的 content 是整稿替换，不是追加。
-        // 不清空会把重写前旧稿与新稿拼接，采纳后污染稿纸。
-        state.streamText = ''
-        patchNote(noteId, { text: '', draft: false })
-        const progress: StageProgress = { code: s.code, status: s.status, round: s.round }
-        state.stages.push(progress)
-        state.currentStage = progress
-      } else if (s.code === 'COMPLETED') {
-        state.degraded = !!s.degraded
-        state.usage = s.usage ?? null
-        state.running = false
-        patchNote(noteId, { status: 'ready', draft: false })
-      } else if (s.code === 'FAILED') {
-        state.error = s.error || '流水线执行失败'
-        state.running = false
-        patchNote(noteId, { status: 'dismissed', draft: false })
-      }
-      return
-    }
-    if (event.type === 'content') {
-      state.streamText += event.text
-      patchNote(noteId, { text: state.streamText })
-    }
+  function handleSseEvent(event: Parameters<typeof reduceSseEvent>[0], noteId: number) {
+    reduceSseEvent(event, state, (patch) => patchNote(noteId, patch))
   }
 
   async function runSync(options: RunOptions): Promise<void> {

@@ -4,7 +4,7 @@
  * 角色卡建、改、删 + 世界观素材入库（供 AI 续写检索）。
  */
 import { onMounted, reactive, ref } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { PenLine, Plus, Trash } from 'lucide-vue-next'
 import AppShell from '@/layouts/AppShell.vue'
 import { Button, Card, Dialog, Input, Skeleton, Textarea } from '@/components/ui'
@@ -25,6 +25,7 @@ import {
 import type { CharacterCardVo, CharacterRelationship, KbSourceVo } from '@/api/types'
 
 const route = useRoute()
+const router = useRouter()
 const toast = useToast()
 
 const bookId = Number(route.params.id)
@@ -283,10 +284,13 @@ onMounted(async () => {
         <h1 class="font-book text-xl font-semibold text-ink">知识库</h1>
         <p class="mt-1 text-xs text-ink-secondary">角色卡与世界观素材，供 AI 续写时检索。</p>
       </div>
-      <Button variant="cinnabar" size="sm" @click="openCreate">
-        <Plus class="size-3.5" />
-        新建角色卡
-      </Button>
+      <div class="flex items-center gap-2">
+        <Button variant="outline" size="sm" @click="router.push(`/wiki/${bookId}`)">Wiki 正典</Button>
+        <Button variant="cinnabar" size="sm" @click="openCreate">
+          <Plus class="size-3.5" />
+          新建角色卡
+        </Button>
+      </div>
     </div>
 
     <!-- 角色卡 -->

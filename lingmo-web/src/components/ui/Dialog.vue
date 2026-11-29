@@ -18,6 +18,8 @@ const props = withDefaults(
     description?: string
     /** 内容宽度：sm 360 / md 480 / lg 640 */
     width?: 'sm' | 'md' | 'lg'
+    /** 内容区附加类（长表单可加 max-h-[85vh] overflow-y-auto） */
+    contentClass?: string
   }>(),
   { width: 'md' },
 )
@@ -43,6 +45,7 @@ const widthClass = {
           'rounded-lg border border-mist-line bg-paper-surface shadow-card-hover',
           'transition-all duration-200 ease-[var(--ease-paper)] data-[state=closed]:opacity-0 data-[state=open]:opacity-100',
           widthClass,
+          props.contentClass,
         )"
       >
         <header

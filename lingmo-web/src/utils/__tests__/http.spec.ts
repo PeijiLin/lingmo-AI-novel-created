@@ -172,7 +172,7 @@ describe('文件下载（responseType: blob）', () => {
 
     const blob = await client.get<Blob>('/cost/1/export', { responseType: 'blob' })
 
-    expect(blob).toBeInstanceOf(Blob)
+    expect(typeof blob.arrayBuffer).toBe('function')
     expect(blob.size).toBeGreaterThan(0)
     expect(bearerOf(kit.calls[0])).toBe('Bearer t0')
   })

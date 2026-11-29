@@ -3,7 +3,7 @@
  */
 import { ref } from 'vue'
 import type { ChapterDraft } from '@/api/types'
-import { addChapter, pageChapterDrafts, updateChapter } from '@/api/chapters'
+import { addChapter, pageChapterDrafts, updateChapter, updateChapterMeta, type ChapterDraftInput } from '@/api/chapters'
 
 export function useChapters(bookId: number) {
   const chapters = ref<ChapterDraft[]>([])
@@ -16,7 +16,7 @@ export function useChapters(bookId: number) {
     try {
       // 拉全量章节（创作台场景章节数有限，pageSize 取大页）
       const page = await pageChapterDrafts({ bookId, pageNum: 1, pageSize: 200 })
-      // 后端按 number 升序未保证，前端稳定排序
+      // 后端已按 number 升序，这里再稳定排一次以防接口差异
       chapters.value = [...(page.records ?? [])].sort((a, b) => (a.number ?? 0) - (b.number ?? 0))
       if (!currentChapter.value && chapters.value.length > 0) {
         currentChapter.value = chapters.value[0]
@@ -32,15 +32,13 @@ export function useChapters(bookId: number) {
     return chapter
   }
 
-  async function create(title: string, authorId?: number): Promise<ChapterDraft> {
-    const number = chapters.value.length + 1
-    const draft = await addChapter({
-      bookId,
-      title,
-      number,
-      authorId,
-      wordCount: 0,
-    })
+  /** 章号取当前 max(number)+1，而非数组长度（删章/乱序时不会撞号） */
+  function nextNumber(): number {
+    return Math.max(0, ...chapters.value.map((c) => c.number ?? 0)) + 1
+  }
+
+  async function create(payload: ChapterDraftInput): Promise<ChapterDraft> {
+    const draft = await addChapter({ ...payload, bookId, number: nextNumber() })
     chapters.value.push(draft)
     currentChapter.value = draft
     return draft
@@ -75,5 +73,25 @@ export function useChapters(bookId: number) {
     }
   }
 
-  return { chapters, currentChapter, loading, saving, loadAll, select, create, save }
+  /** 仅改标题/简介：不发 content，避免触发章节定稿结算 */
+  async function saveMeta(payload: { id: number; title: string; synopsis: string }): Promise<void> {
+    saving.value = true
+    try {
+      await updateChapterMeta(payload)
+      const idx = chapters.value.findIndex((c) => c.id === payload.id)
+      if (idx !== -1) {
+        chapters.value[idx] = { ...chapters.value[idx], title: payload.title, synopsis: payload.synopsis }
+      }
+      if (currentChapter.value?.id === payload.id) {
+        // 原地改字段，保持引用不变：CreatorView 的 watch 只替换引用时才 setDoc，
+        // 否则会把用户尚未保存的正文覆盖掉。
+        currentChapter.value.title = payload.title
+        currentChapter.value.synopsis = payload.synopsis
+      }
+    } finally {
+      saving.value = false
+    }
+  }
+
+  return { chapters, currentChapter, loading, saving, loadAll, select, create, save, saveMeta, nextNumber }
 }

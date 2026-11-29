@@ -16,7 +16,7 @@ import lombok.Data;
  * @author HL
  * @TableName create_book
  */
-@TableName(value ="create_book")
+@TableName(value ="create_book", autoResultMap = true)
 @Data
 public class CreateBook implements Serializable {
     /**
@@ -67,9 +67,13 @@ public class CreateBook implements Serializable {
     private String tags;
 
     /**
-     * 
+     *
      */
     private String notes;
+
+    /** 章节简介：API 层名称，持久化映射到 notes；不对应数据库列 */
+    @TableField(exist = false)
+    private String synopsis;
 
     /**
      * 

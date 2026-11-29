@@ -33,9 +33,14 @@ public class CreateBookAddRequest implements Serializable {
     private Integer wordCount;
 
     /**
-     *
+     * Tiptap JSON 文档或 JSON 字符串
      */
-    private String content;
+    private Object content;
+
+    /**
+     * 章节简介（映射到 create_book.notes，≤200 字）
+     */
+    private String synopsis;
 
     /**
      *

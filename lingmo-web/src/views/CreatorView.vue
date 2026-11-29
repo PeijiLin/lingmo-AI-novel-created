@@ -9,8 +9,10 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Sparkles, Save, Send, History, ShieldCheck, ListTree, Maximize2, Minimize2 } from 'lucide-vue-next'
 import CreationShell from '@/layouts/CreationShell.vue'
-import { Button, Dialog, Input, Sheet } from '@/components/ui'
+import { Button, Sheet } from '@/components/ui'
 import ChapterTree from '@/components/base/ChapterTree.vue'
+import ChapterCreateDialog from '@/components/base/ChapterCreateDialog.vue'
+import ChapterInfoDialog from '@/components/base/ChapterInfoDialog.vue'
 import DraftPaper from '@/components/base/DraftPaper.vue'
 import PipelinePanel from '@/components/base/PipelinePanel.vue'
 import PipelineRunInspector from '@/components/base/PipelineRunInspector.vue'
@@ -20,11 +22,12 @@ import { useToast } from '@/composables/useToast'
 import { useReviewQueue } from '@/composables/useReviewQueue'
 import { explainAiError } from '@/utils/aiError'
 import { useChapters } from '@/composables/useChapters'
+import type { ChapterDraftInput } from '@/api/chapters'
 import { useAiCreation, type AiAction } from '@/composables/useAiCreation'
 import { useMotionPreference } from '@/composables/useMotionPreference'
 import { getBookInfo, publishBook } from '@/api/books'
 import type { BookInfoVo, ChapterDraft, CreationMode } from '@/api/types'
-import { textToTiptapDoc } from '@/utils/tiptap'
+import { countWords, tiptapDocToPlainText, textToTiptapDoc } from '@/utils/tiptap'
 import { parsePositiveInt } from '@/utils/validation'
 
 const route = useRoute()
@@ -79,6 +82,13 @@ const pendingReviewCount = computed(() => {
 
 onMounted(async () => {
   await Promise.all([loadBook(), chapters.loadAll()])
+  // 溯源入口：/creator/{bookId}?chapter={chapterId} 定位到指定章节
+  const requested = Number(route.query.chapter)
+  if (Number.isFinite(requested) && requested > 0) {
+    const target = chapters.chapters.value.find((c) => c.id === requested)
+    if (target) chapters.select(target)
+    else toast.warning('未找到指定章节', '已停留在当前章节')
+  }
   applyChapter(chapters.currentChapter.value)
 })
 
@@ -105,13 +115,15 @@ async function handleSave() {
     return
   }
   try {
+    const doc = paperRef.value.getDoc() ?? { type: 'doc', content: [] }
     await chapters.save({
       id: chapter.id,
       title: chapterTitle.value.trim() || `第${chapter.number ?? '?'}章`,
-      wordCount: paperRef.value.wordCount ?? 0,
-      content: paperRef.value.getDoc() ?? { type: 'doc', content: [] },
+      // 与新建弹窗、章节树保持同一字数口径（Tiptap CharacterCount 会多算标点）
+      wordCount: countWords(tiptapDocToPlainText(doc)),
+      content: doc,
     })
-    toast.success('草稿已保存')
+    toast.success('草稿已保存', '定稿结算后 Wiki 正典会自动沉淀新事实')
   } catch (err) {
     toast.error('保存失败', err instanceof Error ? err.message : undefined)
   }
@@ -142,47 +154,42 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 
 /* ---------------- 章节操作 ---------------- */
 
-async function handleCreateChapter() {
-  const next = (chapters.chapters.value.length ?? 0) + 1
+const createDialogOpen = ref(false)
+const creatingChapter = ref(false)
+
+function handleCreateChapter() {
+  createDialogOpen.value = true
+}
+
+async function handleCreateConfirm(payload: ChapterDraftInput) {
+  creatingChapter.value = true
   try {
-    await chapters.create(`第${next}章`, undefined)
-    toast.success(`已开新章：第${next}章`)
+    const draft = await chapters.create(payload)
+    createDialogOpen.value = false
+    toast.success(`已创建 ${draft.title || `第${draft.number}章`}`)
   } catch (err) {
     toast.error('新增章节失败', err instanceof Error ? err.message : undefined)
+  } finally {
+    creatingChapter.value = false
   }
 }
 
-const renameTarget = ref<ChapterDraft | null>(null)
-const renameTitle = ref('')
+const infoTarget = ref<ChapterDraft | null>(null)
 
-function openRename(chapter: ChapterDraft) {
-  renameTarget.value = chapter
-  renameTitle.value = chapter.title ?? ''
+function openInfo(chapter: ChapterDraft) {
+  infoTarget.value = chapter
 }
 
-async function confirmRename() {
-  const target = renameTarget.value
-  if (!target?.id || !paperRef.value) return
-  const title = renameTitle.value.trim()
-  if (!title) {
-    toast.warning('章节标题不能为空')
-    return
-  }
+async function confirmInfo(payload: { id: number; title: string; synopsis: string }) {
+  const target = infoTarget.value
+  if (!target) return
   try {
-    await chapters.save({
-      id: target.id,
-      title,
-      wordCount: target.id === currentChapter.value?.id ? (paperRef.value.wordCount ?? 0) : (target.wordCount ?? 0),
-      content:
-        target.id === currentChapter.value?.id
-          ? (paperRef.value.getDoc() ?? { type: 'doc', content: [] })
-          : (target.content ?? { type: 'doc', content: [] }),
-    })
-    if (target.id === currentChapter.value?.id) chapterTitle.value = title
-    renameTarget.value = null
-    toast.success('章节已重命名')
+    await chapters.saveMeta(payload)
+    if (target.id === currentChapter.value?.id) chapterTitle.value = payload.title
+    infoTarget.value = null
+    toast.success('章节信息已更新')
   } catch (err) {
-    toast.error('重命名失败', err instanceof Error ? err.message : undefined)
+    toast.error('更新章节信息失败', err instanceof Error ? err.message : undefined)
   }
 }
 
@@ -236,7 +243,8 @@ function buildRequest(act: AiAction) {
     request: {
       bookId,
       chapterId: currentChapter.value?.id,
-      title: chapterTitle.value.trim() || undefined,
+      // F4：请求 title 语义是书名，章名随 outline.chapterTitle，不再把章名当书名
+      title: book.value?.bookName || undefined,
       userInput,
       creationType,
       mode: effectiveMode,
@@ -380,6 +388,10 @@ const runInspectorOpen = ref(false)
           <Maximize2 v-else class="size-3.5" />
           <span class="hidden sm:inline">{{ focusMode ? '退出专注' : '专注' }}</span>
         </Button>
+        <!-- 正典设定：AI 写作的权威来源 -->
+        <Button variant="ghost" size="sm" aria-label="正典设定" @click="router.push(`/wiki/${bookId}`)">
+          <span class="hidden sm:inline">正典</span>
+        </Button>
         <!-- 人审队列：Sheet 内处理，不卸载稿纸 -->
         <Button variant="outline" size="sm" aria-label="人审队列" @click="reviewSheetOpen = true">
           <ShieldCheck class="size-3.5 text-cinnabar" />
@@ -408,7 +420,7 @@ const runInspectorOpen = ref(false)
         :loading="chapters.loading.value"
         @select="chapters.select"
         @create="handleCreateChapter"
-        @rename="openRename"
+        @info="openInfo"
       />
     </template>
 
@@ -464,19 +476,25 @@ const runInspectorOpen = ref(false)
     </template>
   </CreationShell>
 
-  <!-- 重命名对话框 -->
-  <Dialog
-    :open="!!renameTarget"
-    title="重命名章节"
-    width="sm"
-    @update:open="(v) => !v && (renameTarget = null)"
-  >
-    <Input v-model="renameTitle" placeholder="章节标题" maxlength="50" @keydown.enter="confirmRename" />
-    <template #footer>
-      <Button variant="ghost" @click="renameTarget = null">取消</Button>
-      <Button variant="cinnabar" @click="confirmRename">保存</Button>
-    </template>
-  </Dialog>
+  <!-- 新建章节：章名 / 简介 / 正文三要素 -->
+  <ChapterCreateDialog
+    :open="createDialogOpen"
+    :book-id="bookId"
+    :book-name="book?.bookName"
+    :next-number="chapters.nextNumber()"
+    :creating="creatingChapter"
+    @update:open="createDialogOpen = $event"
+    @create="handleCreateConfirm"
+  />
+
+  <!-- 章节信息：仅标题 + 简介，不带正文 -->
+  <ChapterInfoDialog
+    :open="!!infoTarget"
+    :chapter="infoTarget"
+    :saving="chapters.saving.value"
+    @update:open="(v) => !v && (infoTarget = null)"
+    @save="confirmInfo"
+  />
 
   <!-- 窄屏：流水线 + 朱批抽屉 -->
   <Sheet v-model:open="pipelineSheetOpen" title="AI 流水线与朱批" width-class="w-[min(92vw,22rem)]">
@@ -514,7 +532,7 @@ const runInspectorOpen = ref(false)
       :loading="chapters.loading.value"
       @select="(chapter) => { chapters.select(chapter); chapterSheetOpen = false }"
       @create="handleCreateChapter"
-      @rename="openRename"
+      @info="openInfo"
     />
   </Sheet>
 
