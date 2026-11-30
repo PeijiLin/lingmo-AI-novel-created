@@ -8,6 +8,7 @@ import {
   neighborsOf,
   nodeRadius,
   relationTone,
+  reviewFlags,
   wikiPageByCharacter,
 } from '../relationGraph'
 import type { CharacterRelationship, WikiPage } from '@/api/types'
@@ -112,3 +113,16 @@ describe('relationGraph · 布局与聚焦', () => {
   })
 })
 
+describe('relationGraph · 冲突标记', () => {
+  it('按角色聚合冲突与待证断言数量，忽略无角色归属的条目', () => {
+    const flags = reviewFlags([
+      { characterId: 10 },
+      { characterId: 10 },
+      { characterId: 11 },
+      { characterId: undefined },
+    ])
+    expect(flags.get(10)).toBe(2)
+    expect(flags.get(11)).toBe(1)
+    expect(flags.has(0)).toBe(false)
+  })
+})

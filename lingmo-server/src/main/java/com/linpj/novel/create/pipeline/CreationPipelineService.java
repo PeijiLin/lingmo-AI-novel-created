@@ -1468,6 +1468,7 @@ public class CreationPipelineService {
                 CriticAgent.ReviewResult reviewed =
                         criticL2Gateway.review(request, criticContext, taskId, criticNodeId, emitter);
                 if (reviewed != null) {
+                    emitter.emitStage(StageEvent.review(reviewed.report()));
                     return reviewed;
                 }
             } catch (Exception e) {
@@ -1475,7 +1476,12 @@ public class CreationPipelineService {
                         taskId, criticNodeId, e.getMessage());
             }
         }
-        return reviewDraftL1(criticContext);
+        CriticAgent.ReviewResult result = reviewDraftL1(criticContext);
+        // 六维墨评随 SSE 下发：前端在审校阶段即时画横条，低于阈值的维度点朱砂
+        if (result != null && result.report() != null) {
+            emitter.emitStage(StageEvent.review(result.report()));
+        }
+        return result;
     }
 
     /** L1 现状调用：失败降级视为通过（Critic 假阳性会把对的改坏，宁可放过不可改错） */

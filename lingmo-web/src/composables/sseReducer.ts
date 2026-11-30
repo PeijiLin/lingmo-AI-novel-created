@@ -5,6 +5,7 @@
  * COMPLETED/FAILED 终止运行；POLISHING 草稿态期间不可采纳。
  */
 import type { SseEvent, StageUsage } from '@/utils/sse'
+import type { ReviewDigest } from '@/api/types'
 
 export interface StreamStage {
   code: string
@@ -25,6 +26,8 @@ export interface StreamRunState {
   taskId?: number | null
   /** 手动中止（区别于失败：卷轴收虚线而非断笔） */
   aborted?: boolean
+  /** 六维墨评摘要（CRITIC / REVIEW 事件携带） */
+  review?: ReviewDigest | null
 }
 
 export interface StreamPatch {
@@ -52,6 +55,9 @@ export function reduceSseEvent(
       const progress: StreamStage = { code: s.code, status: s.status, round: s.round }
       state.stages.push(progress)
       state.currentStage = progress
+    } else if (s.status === 'REVIEW' && s.review) {
+      // 墨评只补充摘要，不推进阶段、不重置正文缓冲
+      state.review = s.review
     } else if (s.code === 'COMPLETED') {
       state.degraded = !!s.degraded
       state.usage = s.usage ?? null

@@ -9,9 +9,11 @@ import { ArrowLeft, ChevronLeft, ChevronRight, Pause, Play } from 'lucide-vue-ne
 import AppShell from '@/layouts/AppShell.vue'
 import { Badge, Button, Sheet } from '@/components/ui'
 import RelationGraph from '@/components/base/RelationGraph.vue'
+import ReviewSheet from '@/components/base/ReviewSheet.vue'
 import { listCharacterCards, listCharacterRelationships } from '@/api/knowledge'
 import { listWikiAnchors, listWikiPages } from '@/api/wiki'
 import { pageChapterDrafts } from '@/api/chapters'
+import { getReviewOverview } from '@/api/governance'
 import type { CharacterCardVo, CharacterRelationship, WikiAnchor } from '@/api/types'
 import {
   chapterDomain,
@@ -19,6 +21,7 @@ import {
   edgeStateAt,
   layoutGraph,
   neighborsOf,
+  reviewFlags,
   wikiPageByCharacter,
   type RelationEdgeView,
   type RelationNodeView,
@@ -46,6 +49,11 @@ const highlightIds = ref<number[] | null>(null)
 const drawerOpen = ref(false)
 const anchors = ref<WikiAnchor[]>([])
 const anchorsLoading = ref(false)
+/** 人审待办（正典冲突 + 待证断言）按角色聚合，供朱砂脉冲环使用 */
+const conflictIds = ref<number[]>([])
+const reviewOpen = ref(false)
+const reviewInitialType = ref<'conflict' | 'assertion'>('conflict')
+const reviewCharacterId = ref<number | null>(null)
 
 const maxChapter = computed(() => chapterDomain(chapterCount.value, relations.value))
 const degrees = computed(() => degreeByCharacter(relations.value))
@@ -123,6 +131,15 @@ async function load() {
   } finally {
     loading.value = false
   }
+  // 人审待办不阻塞图谱；失败时只是不画脉冲环
+  try {
+    const overview = await getReviewOverview(bookId)
+    conflictIds.value = [
+      ...reviewFlags([...(overview?.conflict ?? []), ...(overview?.assertion ?? [])]).keys(),
+    ]
+  } catch {
+    conflictIds.value = []
+  }
 }
 
 async function onSelect(id: number) {
@@ -146,6 +163,12 @@ function closeDrawer() {
   drawerOpen.value = false
   selectedId.value = null
   highlightIds.value = null
+}
+
+function openReview(characterId: number) {
+  reviewCharacterId.value = characterId
+  reviewInitialType.value = 'conflict'
+  reviewOpen.value = true
 }
 
 function stopPlay() {
@@ -209,7 +232,9 @@ onBeforeUnmount(stopPlay)
             :nodes="nodes"
             :edges="edges"
             :highlight-ids="highlightIds"
+            :conflict-ids="conflictIds"
             @select="onSelect"
+            @review="openReview"
           />
         </div>
       </main>
@@ -287,6 +312,16 @@ onBeforeUnmount(stopPlay)
             查看正典页
           </Button>
           <p v-else class="mt-2 text-xs text-mist">该角色尚未同步正典页。</p>
+          <Button
+            v-if="selectedId != null && conflictIds.includes(selectedId)"
+            data-open-review
+            variant="outline"
+            size="sm"
+            class="mt-2 border-cinnabar/40 text-cinnabar"
+            @click="openReview(selectedId!)"
+          >
+            查看冲突
+          </Button>
           <p v-if="anchorsLoading" class="mt-2 text-xs text-mist">依据装载中…</p>
           <ul v-else-if="sortedAnchors.length" class="mt-2 space-y-1">
             <li v-for="anchor in sortedAnchors" :key="anchor.id" class="rounded-md bg-paper px-2.5 py-1.5 text-xs text-ink-secondary">
@@ -306,5 +341,13 @@ onBeforeUnmount(stopPlay)
         </section>
       </div>
     </Sheet>
+
+    <ReviewSheet
+      :open="reviewOpen"
+      :book-id="bookId"
+      :initial-type="reviewInitialType"
+      :focus-character-id="reviewCharacterId"
+      @update:open="reviewOpen = $event"
+    />
   </AppShell>
 </template>

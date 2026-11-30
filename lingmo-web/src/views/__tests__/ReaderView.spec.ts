@@ -9,6 +9,8 @@ const books = vi.hoisted(() => ({
 }))
 vi.mock('@/api/books', () => books)
 
+const wiki = vi.hoisted(() => ({ listWikiPages: vi.fn(), getWikiPage: vi.fn() }))
+vi.mock('@/api/wiki', () => wiki)
 
 const route = vi.hoisted(() => ({ params: { id: '1' }, query: {} as Record<string, string> }))
 vi.mock('vue-router', () => ({ useRoute: () => route }))
@@ -28,8 +30,10 @@ const chapters = [
 async function mountReader() {
   books.getBookInfo.mockResolvedValue({ id: 1, bookName: '测试书' })
   books.pageChapters.mockResolvedValue({ records: chapters, total: 2 })
-  books.getChapterContent.mockResolvedValue({ content: '正文内容' })
+  books.getChapterContent.mockResolvedValue({ content: '李三遇见王五，正文内容。' })
   books.reportChapterRead.mockResolvedValue(undefined)
+  wiki.listWikiPages.mockResolvedValue([{ id: 100, entityType: 'CHARACTER', title: '李三', canonical: '持剑的游侠', status: 'CANON' }])
+  wiki.getWikiPage.mockResolvedValue({ page: { id: 100, title: '李三' }, aliases: ['李三', '王五'] })
   const wrapper = mount(ReaderView, {
     global: {
       stubs: {
@@ -85,6 +89,47 @@ describe('ReaderView · 阅读侧签名', () => {
     const ticks = wrapper.findAll('[data-spine-tick]')
     expect(ticks).toHaveLength(2)
     expect(ticks[1].attributes('data-read')).toBe('true')
+    wrapper.unmount()
+  })
+
+  it('角色浮注默认关闭，开启后为别名加虚线标注', async () => {
+    const wrapper = await mountReader()
+    expect(wrapper.find('[data-alias]').exists()).toBe(false)
+    await wrapper.find('[aria-label="阅读设置"]').trigger('click')
+    const toggle = wrapper.findAll('button').find((b) => b.text().includes('角色浮注'))
+    expect(toggle).toBeTruthy()
+    await toggle!.trigger('click')
+    await flushPromises()
+    const marks = wrapper.findAll('[data-alias]')
+    expect(marks.map((m) => m.attributes('data-alias')).sort()).toEqual(['李三', '王五'].sort())
+    expect(marks[0].find('.alias-card').exists()).toBe(true)
+    expect(marks[0].find('.alias-card').text()).toContain('持剑的游侠')
+    wrapper.unmount()
+  })
+
+  it('章末以墨尽分隔并预告下一章', async () => {
+    const wrapper = await mountReader()
+    const end = wrapper.find('[data-chapter-end]')
+    expect(end.exists()).toBe(true)
+    expect(end.text()).toContain('墨尽')
+    expect(end.text()).toContain('第二章 云涌')
+    await end.find('button').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('第二章 云涌')
+    expect(wrapper.find('[data-chapter-end]').exists()).toBe(false)
+    expect(wrapper.find('[data-book-end]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('读完的书在末章盖「读完」印', async () => {
+    localStorage.setItem('novel_finished_books', JSON.stringify({ 1: 100 }))
+    localStorage.setItem(
+      'novel_read_progress',
+      JSON.stringify({ '1:12': { chapterId: 12, scrollY: 0, updatedAt: 1 } }),
+    )
+    const wrapper = await mountReader()
+    expect(wrapper.find('[data-book-end]').exists()).toBe(true)
+    expect(wrapper.find('[data-finish-seal]').text()).toBe('读完')
     wrapper.unmount()
   })
 

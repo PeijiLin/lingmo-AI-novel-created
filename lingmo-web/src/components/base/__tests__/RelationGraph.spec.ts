@@ -90,4 +90,21 @@ describe('RelationGraph · 渲染', () => {
     wrapper.unmount()
   })
 
+  it('冲突角色显示朱砂脉冲环，点击环发出 review 而非 select', async () => {
+    const wrapper = mountGraph({ nodes, edges: [edge()], conflictIds: [10] })
+    const node = wrapper.find('[data-node-id="10"]')
+    expect(node.attributes('data-conflict')).toBe('true')
+    const ring = wrapper.find('[data-node-id="10"] [data-conflict-ring]')
+    expect(ring.exists()).toBe(true)
+    await ring.trigger('click')
+    expect(wrapper.emitted('review')).toEqual([[10]])
+    expect(wrapper.emitted('select')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('无冲突角色不渲染脉冲环', () => {
+    const wrapper = mountGraph({ nodes, edges: [edge()] })
+    expect(wrapper.find('[data-conflict-ring]').exists()).toBe(false)
+    wrapper.unmount()
+  })
 })

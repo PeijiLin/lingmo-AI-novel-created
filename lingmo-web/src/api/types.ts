@@ -276,7 +276,33 @@ export interface ChapterOutline {
 /** SSE stage 事件 code（后端 StageCode） */
 export type StageCode = 'PLANNING' | 'WRITING' | 'CRITIC' | 'POLISHING' | 'COMPLETED' | 'FAILED'
 /** SSE stage 事件 status */
-export type StageStatus = 'STARTED' | 'REVISION' | 'COMPLETED' | 'FAILED'
+export type StageStatus = 'STARTED' | 'REVISION' | 'REVIEW' | 'COMPLETED' | 'FAILED'
+
+/** 六维墨评摘要（SSE stage.review / run 详情 artifacts[].review） */
+export interface ReviewDigest {
+  approved?: boolean
+  overallScore?: number
+  readOnScore?: number
+  summary?: string
+  scores?: Record<string, number>
+  lowDimensions?: string[]
+  issues?: Array<{
+    severity?: string
+    type?: string
+    evidence?: string
+    problem?: string
+    suggestion?: string
+  }>
+}
+
+export const REVIEW_DIMENSIONS = [
+  { code: 'PLOT_ADVANCE', label: '情节推进' },
+  { code: 'CHARACTER', label: '人物' },
+  { code: 'CONFLICT', label: '冲突' },
+  { code: 'PACING', label: '节奏' },
+  { code: 'PROSE', label: '文笔' },
+  { code: 'ENDING_HOOK', label: '章末钩子' },
+] as const
 
 export interface StageUsage {
   stages: number
@@ -298,6 +324,8 @@ export interface StageEvent {
   draft?: boolean
   /** COMPLETED 携带：本次运行 taskId，用于拉取预览大纲 */
   taskId?: number
+  /** REVIEW 携带：六维墨评摘要 */
+  review?: ReviewDigest
 }
 
 /** 异步创作任务（creation_task） */
@@ -324,6 +352,7 @@ export interface RunArtifactSummary {
   round: number
   tokens: number
   createdAt: string
+  review?: ReviewDigest
 }
 export interface RunSummary {
   task: CreationTask

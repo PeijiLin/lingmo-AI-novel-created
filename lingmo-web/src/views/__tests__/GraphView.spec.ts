@@ -10,11 +10,13 @@ const wiki = vi.hoisted(() => ({
   listWikiAnchors: vi.fn(),
 }))
 const chapters = vi.hoisted(() => ({ pageChapterDrafts: vi.fn() }))
+const governance = vi.hoisted(() => ({ getReviewOverview: vi.fn() }))
 const router = vi.hoisted(() => ({ push: vi.fn() }))
 
 vi.mock('@/api/knowledge', () => knowledge)
 vi.mock('@/api/wiki', () => wiki)
 vi.mock('@/api/chapters', () => chapters)
+vi.mock('@/api/governance', () => governance)
 vi.mock('vue-router', () => ({
   useRoute: () => ({ params: { bookId: '1' }, query: {} }),
   useRouter: () => router,
@@ -55,6 +57,13 @@ function stubApi() {
     records: Array.from({ length: 5 }, (_, i) => ({ id: i + 1, number: i + 1 })),
     total: 5,
   })
+  governance.getReviewOverview.mockResolvedValue({
+    counts: { conflict: 1, assertion: 1, safety: 0, unmet: 0 },
+    conflict: [{ id: 1, characterId: 10, conflictKind: '年龄变更' }],
+    assertion: [{ id: 2, characterId: 11, assertionType: '身份待证' }],
+    safety: [],
+    unmet: [],
+  })
 }
 
 async function mountGraph() {
@@ -63,6 +72,10 @@ async function mountGraph() {
     global: {
       stubs: {
         AppShell: { template: '<div><slot /></div>' },
+        ReviewSheet: {
+          template: '<div data-review-sheet :data-open="String(open)" :data-initial-type="initialType" />',
+          props: ['open', 'bookId', 'initialType'],
+        },
         Sheet: { template: '<div><slot /></div>', props: ['open'] },
       },
     },
@@ -105,6 +118,27 @@ describe('GraphView · 章节滑杆', () => {
     wrapper.unmount()
   })
 
+  it('冲突角色显示脉冲环，点击进入人审抽屉的冲突页', async () => {
+    const wrapper = await mountGraph()
+    expect(wrapper.find('[data-node-id="10"]').attributes('data-conflict')).toBe('true')
+    expect(wrapper.find('[data-node-id="11"]').attributes('data-conflict')).toBe('true')
+    expect(wrapper.find('[data-node-id="10"] [data-conflict-ring]').exists()).toBe(true)
+    await wrapper.find('[data-node-id="10"] [data-conflict-ring]').trigger('click')
+    const sheet = wrapper.find('[data-review-sheet]')
+    expect(sheet.attributes('data-open')).toBe('true')
+    expect(sheet.attributes('data-initial-type')).toBe('conflict')
+    wrapper.unmount()
+  })
+
+  it('角色抽屉里提供查看冲突入口', async () => {
+    const wrapper = await mountGraph()
+    await wrapper.find('[data-node-id="10"]').trigger('click')
+    expect(wrapper.text()).toContain('查看冲突')
+    await wrapper.find('[data-open-review]').trigger('click')
+    expect(wrapper.find('[data-review-sheet]').attributes('data-open')).toBe('true')
+    wrapper.unmount()
+  })
+
   it('没有关系边时展示空状态文案', async () => {
     knowledge.listCharacterCards.mockResolvedValue(cards)
     knowledge.listCharacterRelationships.mockResolvedValue([])
@@ -115,7 +149,11 @@ describe('GraphView · 章节滑杆', () => {
       global: {
         stubs: {
           AppShell: { template: '<div><slot /></div>' },
-          Sheet: { template: '<div><slot /></div>', props: ['open'] },
+          ReviewSheet: {
+          template: '<div data-review-sheet :data-open="String(open)" :data-initial-type="initialType" />',
+          props: ['open', 'bookId', 'initialType'],
+        },
+        Sheet: { template: '<div><slot /></div>', props: ['open'] },
         },
       },
     })

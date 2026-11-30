@@ -16,6 +16,12 @@ describe('parseReaderSettings', () => {
 
   it('保留合法值', () => {
     expect(parseReaderSettings(JSON.stringify({ fontSize: 20, lineHeight: 1.75, theme: 'night' })))
-      .toEqual({ fontSize: 20, lineHeight: 1.75, theme: 'night' })
+      .toEqual({ fontSize: 20, lineHeight: 1.75, theme: 'night', aliases: false })
+  })
+
+  it('角色浮注默认关闭，可显式开启', () => {
+    expect(parseReaderSettings('{}').aliases).toBe(false)
+    expect(parseReaderSettings(JSON.stringify({ aliases: true })).aliases).toBe(true)
+    expect(parseReaderSettings(JSON.stringify({ aliases: 'yes' })).aliases).toBe(false)
   })
 })

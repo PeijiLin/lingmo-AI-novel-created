@@ -37,6 +37,33 @@ describe('useAiCreation · SSE 缓冲语义', () => {
     script.events = []
   })
 
+  it('REVIEW 事件填充六维墨评摘要，不改变正文缓冲', async () => {
+    const { ai, run } = playback([
+      { type: 'stage', stage: { code: 'WRITING', status: 'STARTED', index: 1, total: 2 } },
+      { type: 'content', text: '正文' },
+      {
+        type: 'stage',
+        stage: {
+          code: 'CRITIC',
+          status: 'REVIEW',
+          review: {
+            approved: false,
+            overallScore: 6,
+            readOnScore: 4,
+            scores: { PLOT_ADVANCE: 4, ENDING_HOOK: 2 },
+            lowDimensions: ['ENDING_HOOK'],
+          },
+        },
+      },
+    ])
+
+    await run()
+
+    expect(ai.state.review?.scores?.ENDING_HOOK).toBe(2)
+    expect(ai.state.review?.lowDimensions).toEqual(['ENDING_HOOK'])
+    expect(ai.state.streamText).toBe('正文')
+  })
+
   it('REVISION 清空缓冲，后续 content 为整稿替换而非追加', async () => {
     const { ai, run } = playback([
       { type: 'stage', stage: { code: 'WRITING', status: 'STARTED', index: 1, total: 2 } },

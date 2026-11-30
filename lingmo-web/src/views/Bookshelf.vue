@@ -12,6 +12,7 @@ import BookScrollCard from '@/components/base/BookScrollCard.vue'
 import { useToast } from '@/composables/useToast'
 import { listShelfBooks } from '@/api/shelf'
 import type { BookInfoVo } from '@/api/types'
+import { FINISHED_BOOKS_KEY, isFinished, parseFinished, type FinishedMap } from '@/utils/readingFinish'
 
 const router = useRouter()
 const toast = useToast()
@@ -20,6 +21,7 @@ const books = ref<BookInfoVo[]>([])
 const loading = ref(false)
 
 const readProgress = ref<Record<number, number>>({})
+const finishedMap = ref<FinishedMap>({})
 
 function loadProgress() {
   try {
@@ -27,6 +29,7 @@ function loadProgress() {
   } catch {
     readProgress.value = {}
   }
+  finishedMap.value = parseFinished(localStorage.getItem(FINISHED_BOOKS_KEY))
 }
 
 async function loadBooks() {
@@ -85,6 +88,7 @@ onMounted(() => {
           v-for="book in books"
           :key="book.id"
           :book="book"
+          :finished="book.id != null && isFinished(finishedMap, book.id)"
           @open="open"
         />
       </div>

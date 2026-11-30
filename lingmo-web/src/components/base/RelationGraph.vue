@@ -5,6 +5,7 @@
  */
 import { computed, ref } from 'vue'
 import { Button } from '@/components/ui'
+import InkEmpty from './InkEmpty.vue'
 import {
   edgeWidth,
   nodeRadius,
@@ -19,12 +20,15 @@ const props = withDefaults(
     edges: RelationEdgeView[]
     /** 聚焦时的一跳集合；为 null 表示不聚焦 */
     highlightIds?: number[] | null
+    /** 有人审待办的角色 ID，显示朱砂脉冲环 */
+    conflictIds?: number[]
   }>(),
-  { highlightIds: null },
+  { highlightIds: null, conflictIds: () => [] },
 )
 
 const emit = defineEmits<{
   select: [characterId: number]
+  review: [characterId: number]
 }>()
 
 const scale = ref(1)
@@ -34,6 +38,7 @@ const positions = computed(() => new Map(props.nodes.map((node) => [node.id, nod
 const highlighted = computed(() =>
   props.highlightIds == null ? null : new Set(props.highlightIds),
 )
+const conflicts = computed(() => new Set(props.conflictIds))
 /** 未来边（chapterFrom 未到）不画笔；历史边保留虚线 */
 const visibleEdges = computed(() => props.edges.filter((edge) => edge.state !== 'future'))
 
@@ -70,9 +75,7 @@ function titleOf(edge: RelationEdgeView): string {
     </div>
 
     <div class="relative min-h-0 flex-1 overflow-hidden bg-paper">
-      <p v-if="nodes.length === 0" class="px-4 py-10 text-center text-xs leading-relaxed text-mist">
-        {{ EMPTY_HINT }}
-      </p>
+      <InkEmpty v-if="nodes.length === 0" :text="EMPTY_HINT" />
       <template v-else>
         <svg viewBox="-300 -260 600 520" class="size-full" role="img" aria-label="人物关系谱">
           <g data-graph-canvas :transform="`scale(${scale})`">
@@ -101,6 +104,7 @@ function titleOf(edge: RelationEdgeView): string {
               :key="`n-${node.id}`"
               :data-node-id="node.id"
               :data-synced="String(node.synced)"
+              :data-conflict="conflicts.has(node.id) ? 'true' : undefined"
               :transform="`translate(${node.x}, ${node.y})`"
               :class="nodeDim(node.id) ? 'relation-dim' : ''"
               class="cursor-pointer outline-none transition-opacity duration-150 focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
@@ -110,7 +114,21 @@ function titleOf(edge: RelationEdgeView): string {
               @keydown.enter="emit('select', node.id)"
               @keydown.space.prevent="emit('select', node.id)"
             >
-                            <circle
+              <circle
+                v-if="conflicts.has(node.id)"
+                data-conflict-ring
+                class="motion-conflict-pulse cursor-pointer"
+                :r="nodeRadius(node.degree) + 7"
+                fill="none"
+                stroke="var(--cinnabar)"
+                stroke-width="1.5"
+                role="button"
+                tabindex="0"
+                :aria-label="`查看 ${node.name} 的人审待办`"
+                @click.stop="emit('review', node.id)"
+                @keydown.enter.stop="emit('review', node.id)"
+              />
+              <circle
                 :r="nodeRadius(node.degree)"
                 :fill="node.synced ? 'var(--ink-indigo)' : 'var(--paper-surface)'"
                 fill-opacity="0.14"
@@ -138,6 +156,7 @@ function titleOf(edge: RelationEdgeView): string {
       <span class="flex items-center gap-1"><span class="h-px w-4 bg-ink-indigo" />当前</span>
       <span class="flex items-center gap-1"><span class="h-px w-4 border-t border-dashed border-mist" />历史失效</span>
       <span class="flex items-center gap-1"><span class="size-2 rounded-full border border-dashed border-mist" />未同步正典</span>
+      <span class="flex items-center gap-1"><span class="size-2 rounded-full border border-cinnabar" />朱砂脉冲 = 人审待办</span>
       <span class="ml-auto">线宽 = 关系强度</span>
     </div>
   </div>

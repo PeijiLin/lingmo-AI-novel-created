@@ -126,6 +126,16 @@ export function chapterDomain(chapterCount: number, edges: CharacterRelationship
   return max
 }
 
+/** 按角色 ID 聚合人审待办数量（冲突 + 待证断言），忽略没有角色归属的条目 */
+export function reviewFlags(items: Array<{ characterId?: number }>): Map<number, number> {
+  const flags = new Map<number, number>()
+  for (const item of items) {
+    if (item.characterId == null || item.characterId <= 0) continue
+    flags.set(item.characterId, (flags.get(item.characterId) ?? 0) + 1)
+  }
+  return flags
+}
+
 /** 角色 ID → 正典页映射（同一角色多页时取第一张非废弃页） */
 export function wikiPageByCharacter(pages: WikiPage[]): Map<number, WikiPage> {
   const map = new Map<number, WikiPage>()

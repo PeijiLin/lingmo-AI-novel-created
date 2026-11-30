@@ -312,6 +312,12 @@ async function runWithNoteCapture(
   return created?.id ?? -1
 }
 
+function adoptDraft(text: string) {
+  if (!text || !paperRef.value) return
+  paperRef.value.appendText(text)
+  toast.success('已用此稿', '正文已落到章末')
+}
+
 function handleAdopt(noteId: number) {
   const note = ai.notes.find((n) => n.id === noteId)
   if (!note || note.status === 'adopted') return
@@ -471,6 +477,7 @@ const runInspectorOpen = ref(false)
           :has-selection="hasSelection"
           @run="handleRun"
           @abort="ai.abort"
+          @adopt-draft="adoptDraft"
         />
       </div>
     </template>
@@ -509,6 +516,7 @@ const runInspectorOpen = ref(false)
       :has-selection="hasSelection"
       @run="(a) => { pipelineSheetOpen = false; handleRun(a) }"
       @abort="ai.abort"
+      @adopt-draft="adoptDraft"
     />
     <section v-if="activeNotes.length" class="mt-4" aria-label="朱批列表">
       <h3 class="font-book text-sm font-semibold text-ink">朱批（{{ activeNotes.length }}）</h3>

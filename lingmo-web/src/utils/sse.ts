@@ -34,6 +34,8 @@ export interface StageEventPayload {
   draft?: boolean
   /** COMPLETED 携带：本次运行 taskId，供预览拉取 PLANNING 产物 */
   taskId?: number
+  /** REVIEW 携带：六维墨评摘要 */
+  review?: import('@/api/types').ReviewDigest
 }
 
 export type SseEvent =

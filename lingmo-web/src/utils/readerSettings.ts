@@ -6,6 +6,8 @@ export interface ReaderSettings {
   fontSize: number
   lineHeight: number
   theme: ReaderTheme
+  /** 角色名悬浮卡（基于 wiki 别名）；默认关闭，避免误伤正文 */
+  aliases: boolean
 }
 
 export const READER_SETTINGS_KEY = 'novel_reader_settings'
@@ -14,6 +16,7 @@ export const DEFAULT_READER_SETTINGS: ReaderSettings = {
   fontSize: 17,
   lineHeight: 1.9,
   theme: 'paper',
+  aliases: false,
 }
 
 const LINE_HEIGHTS = [1.6, 1.75, 1.9, 2.1]
@@ -38,7 +41,8 @@ export function parseReaderSettings(raw: string | null | undefined): ReaderSetti
     const theme = THEMES.includes(obj.theme as ReaderTheme)
       ? (obj.theme as ReaderTheme)
       : DEFAULT_READER_SETTINGS.theme
-    return { fontSize, lineHeight, theme }
+    const aliases = obj.aliases === true || obj.aliases === 'true' || obj.aliases === '1'
+    return { fontSize, lineHeight, theme, aliases }
   } catch {
     return { ...DEFAULT_READER_SETTINGS }
   }

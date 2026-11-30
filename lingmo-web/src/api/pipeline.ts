@@ -48,6 +48,14 @@ export function queryRun(runId: number): Promise<RunSummary> {
   return http.get<RunSummary>(`${BASE}/pipeline/run/${runId}`)
 }
 
+/** PRECISE 双稿对比：甲乙稿正文、token 用量与择优结果 */
+export function queryDrafts(runId: number): Promise<{
+  drafts: Array<{ variant?: number; text?: string; tokens?: number; rejected?: boolean }>
+  winner?: string | null
+}> {
+  return http.get(`${BASE}/pipeline/run/${runId}/drafts`)
+}
+
 /* ---------------- 旧五端点（非流式，兼容保留） ---------------- */
 
 export function polishContent(request: AiChatRequest): Promise<string[]> {

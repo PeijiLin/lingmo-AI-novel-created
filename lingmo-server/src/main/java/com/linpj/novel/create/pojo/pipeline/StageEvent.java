@@ -52,6 +52,9 @@ public class StageEvent implements Serializable {
     /** 本次运行的 taskId（仅 COMPLETED 携带，供预览拉取大纲产物） */
     private Long taskId;
 
+    /** 六维评审摘要（仅 CRITIC / REVIEW 携带，供前端墨评横条展示） */
+    private ReviewDigest review;
+
     public static StageEvent started(StageCode code, int index, int total) {
         StageEvent event = new StageEvent();
         event.setCode(code.name());
@@ -65,6 +68,15 @@ public class StageEvent implements Serializable {
     public static StageEvent draft(StageCode code, int index, int total) {
         StageEvent event = started(code, index, total);
         event.setDraft(Boolean.TRUE);
+        return event;
+    }
+
+    /** Critic 完成后的六维评审事件：不推进阶段，只补充可读的分维摘要 */
+    public static StageEvent review(ReviewReport report) {
+        StageEvent event = new StageEvent();
+        event.setCode(StageCode.CRITIC.name());
+        event.setStatus("REVIEW");
+        event.setReview(ReviewDigest.from(report));
         return event;
     }
 

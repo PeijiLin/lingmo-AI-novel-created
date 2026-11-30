@@ -3,10 +3,13 @@
  * 四档流水线面板（规范 4.2 创作工作台核心交互）
  * 模式选择 → 同步/异步通道 → 动作（续写/润色/审校）→ 阶段进度墨线 → token 用量
  */
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { Play, Square, Sparkles, Layers, GitCompareArrows, TriangleAlert } from 'lucide-vue-next'
 import { Badge, Button, Input, Select } from '@/components/ui'
 import PipelineScroll from './PipelineScroll.vue'
+import ReviewInk from './ReviewInk.vue'
+import DraftCompare from './DraftCompare.vue'
+import { queryDrafts } from '@/api/pipeline'
 import { cn } from '@/utils/cn'
 import { stageNames } from '@/utils/pipelineScroll'
 import type { CreationMode } from '@/api/types'
@@ -29,7 +32,11 @@ const pov = defineModel<string>('pov', { required: true })
 const emit = defineEmits<{
   run: [action: AiAction]
   abort: []
+  adoptDraft: [text: string]
 }>()
+
+const drafts = ref<Array<{ variant?: number; text?: string; tokens?: number; rejected?: boolean }>>([])
+const draftWinner = ref<string | null>(null)
 
 interface ModeOption {
   value: CreationMode
@@ -62,6 +69,25 @@ const effectiveMode = computed<CreationMode>(() => {
   if (action.value === '审校' && (mode.value === 'FAST' || mode.value === 'STANDARD')) return 'REFINED'
   return mode.value
 })
+
+/** PRECISE 运行结束后按 taskId 拉取甲乙稿；其他档位不请求 */
+watch(
+  [() => props.state.taskId, () => props.state.running, effectiveMode],
+  async ([taskId, running, currentMode]) => {
+    if (running || !taskId || currentMode !== 'PRECISE') {
+      drafts.value = []
+      return
+    }
+    try {
+      const result = await queryDrafts(taskId)
+      drafts.value = result.drafts ?? []
+      draftWinner.value = result.winner ?? null
+    } catch {
+      drafts.value = []
+    }
+  },
+  { immediate: true },
+)
 
 function pickMode(value: CreationMode) {
   mode.value = value
@@ -186,6 +212,17 @@ function pickMode(value: CreationMode) {
           :error="state.error"
           :degraded="state.degraded"
           :aborted="state.aborted"
+        />
+      </div>
+
+      <div v-if="state.review" class="mt-3">
+        <ReviewInk :digest="state.review" />
+      </div>
+      <div v-if="drafts.length" class="mt-3">
+        <DraftCompare
+          :drafts="drafts"
+          :winner="draftWinner"
+          @adopt="emit('adoptDraft', $event)"
         />
       </div>
 

@@ -13,8 +13,10 @@ const props = withDefaults(
     book: BookInfoVo
     /** 可点击（跳详情/创作台）；Vue 布尔转型缺省为 false，故显式默认 true */
     interactive?: boolean
+    /** 本地读完标记：书封盖印并露出书签丝带 */
+    finished?: boolean
   }>(),
-  { interactive: true },
+  { interactive: true, finished: false },
 )
 
 const emit = defineEmits<{
@@ -59,6 +61,15 @@ const metaParts = computed(() => {
           {{ book.bookName }}
         </span>
       </div>
+      <!-- 读完：书签丝带 + 朱印（只做 transform / opacity 的轻动效） -->
+      <template v-if="finished">
+        <span data-bookmark-ribbon class="bookmark-ribbon" aria-hidden="true" />
+        <span
+          data-finish-seal
+          class="finish-seal motion-seal absolute bottom-2 right-2 flex size-9 items-center justify-center rounded-sm border border-cinnabar font-book text-xs font-bold text-cinnabar"
+          aria-label="已读完"
+        >读完</span>
+      </template>
     </div>
 
     <!-- 书名与元信息 -->
@@ -82,5 +93,27 @@ const metaParts = computed(() => {
 .vertical-title {
   writing-mode: vertical-rl;
   letter-spacing: 0.15em;
+}
+
+.bookmark-ribbon {
+  position: absolute;
+  top: -2px;
+  right: 20%;
+  width: 10px;
+  height: 46px;
+  background: var(--cinnabar);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 76%, 0 100%);
+  opacity: 0.85;
+  transition: transform 200ms var(--ease-paper);
+}
+
+.group:hover .bookmark-ribbon {
+  transform: translateY(3px);
+}
+
+.finish-seal {
+  background: var(--paper-surface);
+  box-shadow: 0 1px 3px rgba(46, 64, 84, 0.12);
+  transform: rotate(-7deg);
 }
 </style>

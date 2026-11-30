@@ -45,6 +45,8 @@ export interface AiRunState {
   taskStatus: string | null
   /** 手动中止：区别于失败 */
   aborted: boolean
+  /** 六维墨评摘要 */
+  review: import('@/api/types').ReviewDigest | null
 }
 
 let noteSeq = 0
@@ -75,6 +77,7 @@ export function useAiCreation() {
     taskId: null,
     taskStatus: null,
     aborted: false,
+    review: null,
   })
 
   const notes = reactive<VermilionNote[]>([])
@@ -98,6 +101,7 @@ export function useAiCreation() {
     state.taskId = null
     state.taskStatus = null
     state.aborted = false
+    state.review = null
   }
 
   function openNote(action: AiAction, label: string, anchorPos: number): number {

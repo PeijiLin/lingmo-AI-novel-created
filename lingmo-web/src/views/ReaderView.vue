@@ -10,10 +10,20 @@ import { ArrowLeft, ArrowRight, BookOpen, List, Minus, Plus, Settings2 } from 'l
 import AppShell from '@/layouts/AppShell.vue'
 import { Button, Sheet } from '@/components/ui'
 import SpineInk from '@/components/base/SpineInk.vue'
+import InkEmpty from '@/components/base/InkEmpty.vue'
 import { useToast } from '@/composables/useToast'
 import { useMotionPreference } from '@/composables/useMotionPreference'
 import { getBookInfo, getChapterContent, pageChapters, reportChapterRead } from '@/api/books'
-import type { BookChapterVo, BookInfoVo } from '@/api/types'
+import { getWikiPage, listWikiPages } from '@/api/wiki'
+import type { BookChapterVo, BookInfoVo, WikiPage, WikiPageDetail } from '@/api/types'
+import { buildAliasIndex, segmentByAliases, type AliasEntry } from '@/utils/aliasHover'
+import {
+  FINISHED_BOOKS_KEY,
+  isFinished,
+  markFinished,
+  parseFinished,
+  type FinishedMap,
+} from '@/utils/readingFinish'
 import { cn } from '@/utils/cn'
 import {
   parseReaderSettings,
@@ -94,6 +104,12 @@ const progressMap = ref(parseReadingProgress(readStorage(READ_PROGRESS_KEY)))
 const reported = ref<ReportedMap>(parseReported(readStorage(READ_REPORTED_KEY, true)))
 const readDelta = ref(0)
 
+/* ---------------- 角色浮注（wiki 别名） ---------------- */
+const aliasEntries = ref<AliasEntry[]>([])
+const aliasSegments = computed(() =>
+  settings.value.aliases ? segmentByAliases(content.value, aliasEntries.value) : [],
+)
+
 function saveProgress(chapterId: number, scrollY: number) {
   progressMap.value = setEntry(progressMap.value, bookId, makeReadingEntry(chapterId, scrollY))
   writeStorage(READ_PROGRESS_KEY, JSON.stringify(progressMap.value))
@@ -102,6 +118,9 @@ function saveProgress(chapterId: number, scrollY: number) {
 const idx = computed(() => chapters.value.findIndex((c) => c.id === current.value?.id))
 const hasPrev = computed(() => idx.value > 0)
 const hasNext = computed(() => idx.value >= 0 && idx.value < chapters.value.length - 1)
+const nextChapter = computed(() => (hasNext.value ? chapters.value[idx.value + 1] : null))
+const finishedMap = ref<FinishedMap>(parseFinished(readStorage(FINISHED_BOOKS_KEY)))
+const bookFinished = computed(() => isFinished(finishedMap.value, bookId))
 
 /** 书脊已读淡痕：只认本书进度记录里的章节，不靠「当前章之前都算读过」猜测 */
 const readIds = computed(() =>
@@ -162,6 +181,11 @@ function onScroll() {
   const el = document.documentElement
   const max = el.scrollHeight - el.clientHeight
   progress.value = max > 0 ? Math.min(1, window.scrollY / max) : 0
+  // 末章读到近底部：本地盖「读完」印，幂等且不影响正文
+  if (!hasNext.value && chapters.value.length > 0 && progress.value >= 0.9 && !bookFinished.value) {
+    finishedMap.value = markFinished(finishedMap.value, bookId)
+    writeStorage(FINISHED_BOOKS_KEY, JSON.stringify(finishedMap.value))
+  }
 }
 
 function onKeydown(e: KeyboardEvent) {
@@ -186,8 +210,33 @@ watch(dirOpen, async (open) => {
     ?.scrollIntoView({ block: 'nearest' })
 })
 
+/** 别名索引不阻塞正文；只取正典角色页，上限 60 页防止首屏请求风暴 */
+async function loadAliases() {
+  try {
+    const pages: WikiPage[] = (await listWikiPages(bookId, {
+      entityType: 'CHARACTER',
+      status: 'CANON',
+    })) ?? []
+    const details: Record<number, WikiPageDetail> = {}
+    const slice = pages.filter((p) => p.id != null).slice(0, 60)
+    await Promise.all(
+      slice.map(async (page) => {
+        try {
+          details[page.id!] = await getWikiPage(page.id!)
+        } catch {
+          /* 单页详情失败不影响其他别名 */
+        }
+      }),
+    )
+    aliasEntries.value = buildAliasIndex(slice, details, pages)
+  } catch {
+    aliasEntries.value = []
+  }
+}
+
 async function load() {
   loading.value = true
+  void loadAliases()
   try {
     book.value = await getBookInfo(bookId)
     const page = await pageChapters({ pageNum: 1, pageSize: 500, bookInfoId: bookId })
@@ -334,6 +383,19 @@ onBeforeUnmount(() => {
         </div>
         <button
           type="button"
+          :aria-pressed="settings.aliases"
+          :class="cn(
+            'rounded-sm border px-2 py-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40',
+            settings.aliases
+              ? 'border-cinnabar/50 bg-cinnabar-wash text-cinnabar'
+              : 'border-mist-line hover:text-ink',
+          )"
+          @click="settings = { ...settings, aliases: !settings.aliases }; persistSettings()"
+        >
+          角色浮注{{ settings.aliases ? '开' : '关' }}
+        </button>
+        <button
+          type="button"
           :aria-pressed="motion.enabled.value"
           :class="cn(
             'rounded-sm border px-2 py-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40',
@@ -360,14 +422,24 @@ onBeforeUnmount(() => {
 
           <article v-else class="font-read text-justify text-ink">
             <h1 class="mb-6 text-center font-book text-2xl font-semibold">{{ current?.chapterName }}</h1>
-            <div class="whitespace-pre-wrap">{{ content }}</div>
+            <div v-if="settings.aliases && aliasSegments.length" class="whitespace-pre-wrap">
+              <template v-for="(segment, i) in aliasSegments" :key="i">
+                <span v-if="segment.entry" class="alias-mark" :data-alias="segment.entry.alias" tabindex="0">
+                  {{ segment.text }}
+                  <span class="alias-card" role="tooltip">
+                    <strong>{{ segment.entry.title }}</strong>
+                    <span>{{ segment.entry.summary }}</span>
+                  </span>
+                </span>
+                <template v-else>{{ segment.text }}</template>
+              </template>
+            </div>
+            <div v-else class="whitespace-pre-wrap">{{ content }}</div>
           </article>
         </div>
       </div>
 
-      <p v-if="!loading && chapters.length === 0" class="py-20 text-center text-sm text-ink-secondary">
-        这本书还没有可读章节。
-      </p>
+      <InkEmpty v-if="!loading && chapters.length === 0" text="这本书还没有可读章节。" />
 
       <!-- 翻页 -->
       <nav v-if="chapters.length" class="mt-12 flex items-center justify-between gap-4 border-t border-mist-line pt-6">
@@ -381,6 +453,31 @@ onBeforeUnmount(() => {
           <ArrowRight class="size-4" />
         </Button>
       </nav>
+
+      <!-- 章末：墨尽分隔 + 下一章折页预告；末章盖「读完」印 -->
+      <section v-if="hasNext && nextChapter" data-chapter-end class="mx-auto mt-10 max-w-2xl px-6 sm:px-8">
+        <div class="chapter-end-ink" aria-hidden="true">墨尽</div>
+        <button
+          type="button"
+          class="next-fold group flex w-full items-center justify-between gap-3 rounded-r-md border border-l-2 border-l-cinnabar/50 border-mist-line bg-paper-surface px-4 py-3 text-left transition-transform duration-[var(--dur-page)] ease-[var(--ease-paper)] hover:translate-x-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+          @click="go(1)"
+        >
+          <span>
+            <span class="block text-[10px] tracking-wide text-mist">下一章 · 折页预告</span>
+            <span class="font-book text-sm text-ink">{{ nextChapter.chapterName }}</span>
+          </span>
+          <span class="font-book text-xs text-cinnabar">翻过去 →</span>
+        </button>
+      </section>
+      <section v-else-if="chapters.length" data-book-end class="mx-auto mt-10 max-w-2xl px-6 text-center sm:px-8">
+        <div class="chapter-end-ink" aria-hidden="true">墨尽 · 全书终</div>
+        <span
+          v-if="bookFinished"
+          data-finish-seal
+          class="finish-seal motion-seal mx-auto mt-6 flex size-14 rotate-[-8deg] items-center justify-center rounded-sm border-2 border-cinnabar font-book text-lg font-bold text-cinnabar"
+          aria-label="已读完"
+        >读完</span>
+      </section>
     </div>
     </div>
 
@@ -406,3 +503,86 @@ onBeforeUnmount(() => {
     </Sheet>
   </AppShell>
 </template>
+
+<style scoped>
+/* 角色浮注：点状下划线 + 纸面小签；只展示，不遮挡正文排版 */
+.alias-mark {
+  position: relative;
+  cursor: help;
+  text-decoration-line: underline;
+  text-decoration-style: dotted;
+  text-decoration-color: var(--cinnabar);
+  text-underline-offset: 3px;
+  outline: none;
+}
+
+.alias-card {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 6px);
+  z-index: 30;
+  display: none;
+  min-width: 9rem;
+  max-width: 16rem;
+  transform: translateX(-50%);
+  border: 1px solid var(--mist-line);
+  border-radius: 0.25rem;
+  background: var(--paper-surface);
+  padding: 0.4rem 0.6rem;
+  box-shadow: var(--shadow-card);
+  font-size: 11px;
+  line-height: 1.5;
+  text-align: left;
+  white-space: normal;
+}
+
+.alias-card strong {
+  display: block;
+  font-family: var(--font-book);
+  color: var(--ink);
+}
+
+.alias-card span {
+  color: var(--ink-secondary);
+}
+
+.alias-mark:hover .alias-card,
+.alias-mark:focus-visible .alias-card {
+  display: block;
+}
+
+/* 章末墨尽：一条淡墨分隔，字随墨色沉下去 */
+.chapter-end-ink {
+  position: relative;
+  margin-bottom: 1.25rem;
+  color: var(--mist);
+  font-family: var(--font-book);
+  font-size: 11px;
+  letter-spacing: 0.4em;
+  text-align: center;
+}
+
+.chapter-end-ink::before,
+.chapter-end-ink::after {
+  position: absolute;
+  top: 50%;
+  width: 28%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--mist-line));
+  content: '';
+}
+
+.chapter-end-ink::before {
+  left: 8%;
+}
+
+.chapter-end-ink::after {
+  right: 8%;
+  transform: scaleX(-1);
+}
+
+.finish-seal {
+  background: var(--paper-surface);
+  box-shadow: 0 1px 4px rgba(46, 64, 84, 0.1);
+}
+</style>

@@ -10,6 +10,8 @@ import com.linpj.novel.create.pojo.entity.CreationStageArtifact;
 import com.linpj.novel.create.pojo.entity.CreationTask;
 import com.linpj.novel.create.pojo.pipeline.ChapterOutline;
 import com.linpj.novel.create.pojo.pipeline.PipelineRequest;
+import com.linpj.novel.create.pojo.pipeline.ReviewDigest;
+import com.linpj.novel.create.pojo.pipeline.ReviewReport;
 import com.linpj.novel.create.pojo.pipeline.StageCode;
 import com.linpj.novel.create.utils.JsonUtil;
 import com.linpj.novel.create.pipeline.CreationPipelineService;
@@ -25,6 +27,8 @@ import org.springframework.http.MediaType;
 import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.web.bind.annotation.*;
 import reactor.core.publisher.Flux;
+
+import java.util.Map;
 
 /**
  * 多智能体创作管道入口（设计第二节）
@@ -157,9 +161,65 @@ public class CreationPipelineController {
             item.put("round", record.getRound());
             item.put("tokens", record.getTokens());
             item.put("createdAt", record.getCreatedAt());
+            ReviewReport review = asReviewReport(record.getArtifact());
+            if (review != null) {
+                item.put("review", ReviewDigest.from(review));
+            }
             summary.add(item);
         }
         return summary;
+    }
+
+    /** 评审产物可能是实体对象（刚落库）或 JSONB 读回的 Map，统一转成 ReviewReport */
+    private ReviewReport asReviewReport(Object raw) {
+        if (raw == null) {
+            return null;
+        }
+        if (raw instanceof ReviewReport report) {
+            return report;
+        }
+        try {
+            return JsonUtil.fromJson(JsonUtil.toJson(raw), ReviewReport.class);
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    /** PRECISE 双稿对比：甲稿 / 乙稿正文与择优结果，供前端并排「墨色深浅」对比 */
+    @GetMapping("/pipeline/run/{runId}/drafts")
+    public BaseResponse<java.util.Map<String, Object>> queryDrafts(@PathVariable("runId") Long runId) {
+        ThrowsUtils.throwIf(runId == null || runId <= 0, ErrorCode.PARAMS_ERROR);
+        CreationTask task = creationTaskService.getById(runId);
+        ThrowsUtils.throwIf(task == null, ErrorCode.NOT_FOUND_ERROR, "任务不存在");
+
+        java.util.List<CreationStageArtifact> records = artifactMapper.selectList(
+                new LambdaQueryWrapper<CreationStageArtifact>()
+                        .eq(CreationStageArtifact::getTaskId, runId)
+                        .orderByAsc(CreationStageArtifact::getId));
+        java.util.List<java.util.Map<String, Object>> drafts = new java.util.ArrayList<>();
+        String winner = null;
+        for (CreationStageArtifact record : records) {
+            Object raw = record.getArtifact();
+            if (!(raw instanceof Map<?, ?> map)) {
+                continue;
+            }
+            if ("CRITIC".equals(record.getStage()) && map.get("winner") != null) {
+                winner = String.valueOf(map.get("winner"));
+            }
+            if (!"WRITING".equals(record.getStage()) || map.get("text") == null) {
+                continue;
+            }
+            java.util.Map<String, Object> draft = new java.util.LinkedHashMap<>();
+            draft.put("variant", map.get("variant"));
+            draft.put("text", map.get("text"));
+            draft.put("tokens", record.getTokens());
+            draft.put("rejected", record.getRound() != null && record.getRound() >= 90);
+            drafts.add(draft);
+        }
+        java.util.Map<String, Object> data = new java.util.LinkedHashMap<>();
+        data.put("drafts", drafts);
+        data.put("winner", winner);
+        return ResultUtils.success(data);
     }
 
     /**

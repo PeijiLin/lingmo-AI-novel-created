@@ -113,6 +113,33 @@
   }
 }
 
+/** 朱砂脉冲：人审待办节点的呼吸环，只动 transform / opacity。 */
+@keyframes conflict-pulse {
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: scale(0.94);
+  }
+  50% {
+    opacity: 0.9;
+    transform: scale(1.08);
+  }
+}
+
+/** 空状态：一滴墨晕开后停住，不做无限循环。 */
+@keyframes ink-blot {
+  from {
+    opacity: 0;
+    filter: blur(3px);
+    transform: scale(0.25);
+  }
+  to {
+    opacity: 1;
+    filter: blur(0);
+    transform: scale(1);
+  }
+}
+
 .motion-ink-reveal {
   display: inline;
   animation: ink-reveal var(--dur-ink) var(--ease-ink) both;
@@ -154,6 +181,17 @@
   transform-origin: left center;
 }
 
+/** 朱砂脉冲：SVG circle 以自身中心缩放。 */
+.motion-conflict-pulse {
+  animation: conflict-pulse 1.8s var(--ease-ink) infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.motion-ink-blot {
+  animation: ink-blot 1.2s var(--ease-ink) both;
+}
+
 html[data-motion='off'] .motion-ink-reveal,
 html[data-motion='off'] .motion-connector,
 html[data-motion='off'] .motion-note-enter,
@@ -162,7 +200,9 @@ html[data-motion='off'] .motion-cut,
 html[data-motion='off'] .motion-ink-drop,
 html[data-motion='off'] .motion-ink-land,
 html[data-motion='off'] .motion-page-enter,
-html[data-motion='off'] .motion-brush-sweep {
+html[data-motion='off'] .motion-brush-sweep,
+html[data-motion='off'] .motion-conflict-pulse,
+html[data-motion='off'] .motion-ink-blot {
   animation: none !important;
 }
 
@@ -175,7 +215,9 @@ html[data-motion='off'] .motion-brush-sweep {
   .motion-ink-drop,
   .motion-ink-land,
   .motion-page-enter,
-  .motion-brush-sweep {
+  .motion-brush-sweep,
+  .motion-conflict-pulse,
+  .motion-ink-blot {
     animation: none !important;
   }
 }

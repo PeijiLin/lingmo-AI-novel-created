@@ -10,10 +10,17 @@ import { useToast } from '@/composables/useToast'
 import { useReviewQueue } from '@/composables/useReviewQueue'
 import type { ReviewType } from '@/api/types'
 
-const props = defineProps<{
-  open: boolean
-  bookId: number
-}>()
+const props = withDefaults(
+  defineProps<{
+    open: boolean
+    bookId: number
+    /** 外部入口指定首屏页签（如关系谱冲突出入口落在正典冲突） */
+    initialType?: ReviewType
+    /** 外部入口来自哪个角色，命中条目加朱砂描边 */
+    focusCharacterId?: number | null
+  }>(),
+  { initialType: 'conflict', focusCharacterId: null },
+)
 
 const emit = defineEmits<{ 'update:open': [value: boolean] }>()
 
@@ -32,7 +39,10 @@ const typeOptions: { value: ReviewType; label: string }[] = [
 watch(
   () => props.open,
   (open) => {
-    if (open) void queue.load()
+    if (open) {
+      activeType.value = props.initialType
+      void queue.load()
+    }
   },
   { immediate: true },
 )
@@ -70,6 +80,13 @@ function titleOf(type: ReviewType, item: Record<string, unknown>) {
   if (type === 'conflict') return `角色 #${item.characterId ?? '—'}`
   if (type === 'assertion') return `角色 #${item.characterId ?? '—'}`
   return String(item.detail ?? '安全审计记录').slice(0, 80)
+}
+
+function isFocused(item: unknown): boolean {
+  return (
+    props.focusCharacterId != null &&
+    Number(field(item, 'characterId') ?? 0) === props.focusCharacterId
+  )
 }
 
 async function decide(type: ReviewType, id: number | undefined, accept: boolean) {
@@ -118,7 +135,9 @@ async function decide(type: ReviewType, id: number | undefined, accept: boolean)
           <li
             v-for="(item, i) in (queue.overview.value?.[opt.value] ?? [])"
             :key="Number(field(item, 'id') ?? i)"
-            class="rounded-md border border-mist-line bg-paper-surface px-3 py-2.5"
+            :data-focused="isFocused(item) ? 'true' : undefined"
+            class="rounded-md border bg-paper-surface px-3 py-2.5"
+            :class="isFocused(item) ? 'border-cinnabar/60' : 'border-mist-line'"
           >
             <div class="flex items-start gap-2">
               <ShieldCheck class="mt-0.5 size-3.5 shrink-0 text-cinnabar" />
