@@ -5,7 +5,7 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>3.4.5</version>
+        <version>3.4.13</version>
         <relativePath/> <!-- lookup parent from repository -->
     </parent>
     <groupId>com.linpj.novel.create</groupId>
@@ -30,14 +30,15 @@
 
     <properties>
         <java.version>17</java.version>
-        <spring-boot.version>3.4.5</spring-boot.version>
+        <spring-boot.version>3.4.13</spring-boot.version>
         <!-- 源码编码：中文 Windows 下 mvn 默认 GBK 读取源码会导致中文注释/字符串编译失败（IDEA 默认 UTF-8 故此前未暴露） -->
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
         <mybatis-plus.version>3.5.14</mybatis-plus.version>
-        <!-- 已知问题：knife4j 4.5.0 与 Boot 3.4.5（spring-web 6.2）二进制不兼容（ControllerAdviceBean
-             NoSuchMethodError → /v3/api-docs 500）。暂无适配版本，等 knife4j 发布适配 Boot 3.4 的新版后升级 -->
-        <knife4j.version>4.5.0</knife4j.version>
+        <!-- knife4j-next 5.9.1 依赖 springdoc 2.9.1；其 swagger-ui 资源映射需要 spring-web >= 6.2.8
+             （spring-projects/spring-boot#34986）。Boot 3.4.5 的 6.2.6 会在启动时报
+             "No more pattern data allowed after **"，故升级到 3.4.13（仍为 3.4.x）。 -->
+        <knife4j.version>5.9.1</knife4j.version>
         <hutool.version>5.8.16</hutool.version>
         <bcrypt.version>0.10.2</bcrypt.version>
         <jjwt.version>0.9.1</jjwt.version>
@@ -110,7 +111,7 @@
             <artifactId>mybatis-plus-jsqlparser</artifactId>
         </dependency>
         <dependency>
-            <groupId>com.github.xiaoymin</groupId>
+            <groupId>com.baizhukui</groupId>
             <artifactId>knife4j-openapi3-jakarta-spring-boot-starter</artifactId>
             <version>${knife4j.version}</version>
         </dependency>

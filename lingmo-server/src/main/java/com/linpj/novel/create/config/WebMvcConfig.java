@@ -37,6 +37,8 @@ public class WebMvcConfig implements WebMvcConfigurer {
                         "/favicon.ico",
                         "/doc.html",
                         "/webjars/**",
+                        "/swagger-ui.html",
+                        "/swagger-ui/**",
                         "/swagger-resources/**",
                         "/v3/api-docs/**",
                         "/static/**"
