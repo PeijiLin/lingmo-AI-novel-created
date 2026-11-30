@@ -90,6 +90,12 @@ const router = createRouter({
       props: true,
     },
     {
+      path: '/graph/:bookId',
+      name: 'graph',
+      component: () => import('@/views/GraphView.vue'),
+      props: true,
+    },
+    {
       path: '/knowledgeBaseList',
       name: 'knowledgeBaseList',
       component: () => import('@/views/KnowledgeBaseListView.vue'),

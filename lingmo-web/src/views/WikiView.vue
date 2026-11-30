@@ -266,6 +266,7 @@ onMounted(async () => {
       <span class="text-xs text-mist">正典页为 AI 写作的权威来源；动态状态仍在世界状态账本</span>
       <div class="ml-auto flex items-center gap-2">
         <Button variant="outline" size="sm" @click="bootstrap">初始化正典</Button>
+        <Button variant="outline" size="sm" @click="router.push(`/graph/${bookId}`)">关系谱</Button>
         <Button variant="cinnabar" size="sm" @click="createOpen = true">新建设定页</Button>
         <Button variant="ghost" size="sm" class="xl:hidden" @click="graphTab = !graphTab">图谱</Button>
       </div>

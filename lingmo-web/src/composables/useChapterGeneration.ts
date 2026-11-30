@@ -27,6 +27,7 @@ export function useChapterGeneration() {
     taskId: null,
     outline: null,
     outlineFallback: false,
+    aborted: false,
   })
 
   let abortController: AbortController | null = null
@@ -42,6 +43,7 @@ export function useChapterGeneration() {
     state.taskId = null
     state.outline = null
     state.outlineFallback = false
+    state.aborted = false
   }
 
   /** abort 只断流：服务端仍跑完并落 artifact，宿主保留 taskId 供运行详情查看 */
@@ -49,6 +51,7 @@ export function useChapterGeneration() {
     abortController?.abort()
     abortController = null
     state.running = false
+    state.aborted = true
     state.error = '已停止接收结果，服务端可能仍在收尾；本次消耗不可退'
   }
 

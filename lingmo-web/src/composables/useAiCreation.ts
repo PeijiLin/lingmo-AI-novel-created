@@ -43,6 +43,8 @@ export interface AiRunState {
   error: string | null
   taskId: number | null
   taskStatus: string | null
+  /** 手动中止：区别于失败 */
+  aborted: boolean
 }
 
 let noteSeq = 0
@@ -72,6 +74,7 @@ export function useAiCreation() {
     error: null,
     taskId: null,
     taskStatus: null,
+    aborted: false,
   })
 
   const notes = reactive<VermilionNote[]>([])
@@ -94,6 +97,7 @@ export function useAiCreation() {
     state.error = null
     state.taskId = null
     state.taskStatus = null
+    state.aborted = false
   }
 
   function openNote(action: AiAction, label: string, anchorPos: number): number {
@@ -220,6 +224,7 @@ export function useAiCreation() {
       pollTimer = null
     }
     state.running = false
+    state.aborted = true
     state.error = '已手动中止'
   }
 

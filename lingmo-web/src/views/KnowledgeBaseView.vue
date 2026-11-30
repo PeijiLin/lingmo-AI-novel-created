@@ -286,6 +286,7 @@ onMounted(async () => {
       </div>
       <div class="flex items-center gap-2">
         <Button variant="outline" size="sm" @click="router.push(`/wiki/${bookId}`)">Wiki 正典</Button>
+        <Button variant="outline" size="sm" @click="router.push(`/graph/${bookId}`)">关系谱</Button>
         <Button variant="cinnabar" size="sm" @click="openCreate">
           <Plus class="size-3.5" />
           新建角色卡

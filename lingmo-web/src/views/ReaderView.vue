@@ -9,7 +9,9 @@ import { useRoute } from 'vue-router'
 import { ArrowLeft, ArrowRight, BookOpen, List, Minus, Plus, Settings2 } from 'lucide-vue-next'
 import AppShell from '@/layouts/AppShell.vue'
 import { Button, Sheet } from '@/components/ui'
+import SpineInk from '@/components/base/SpineInk.vue'
 import { useToast } from '@/composables/useToast'
+import { useMotionPreference } from '@/composables/useMotionPreference'
 import { getBookInfo, getChapterContent, pageChapters, reportChapterRead } from '@/api/books'
 import type { BookChapterVo, BookInfoVo } from '@/api/types'
 import { cn } from '@/utils/cn'
@@ -39,6 +41,7 @@ import {
 
 const route = useRoute()
 const toast = useToast()
+const motion = useMotionPreference()
 
 const bookId = Number(route.params.id)
 const requestedChapterId = Number(route.query.chapterId) || undefined
@@ -99,6 +102,21 @@ function saveProgress(chapterId: number, scrollY: number) {
 const idx = computed(() => chapters.value.findIndex((c) => c.id === current.value?.id))
 const hasPrev = computed(() => idx.value > 0)
 const hasNext = computed(() => idx.value >= 0 && idx.value < chapters.value.length - 1)
+
+/** 书脊已读淡痕：只认本书进度记录里的章节，不靠「当前章之前都算读过」猜测 */
+const readIds = computed(() =>
+  Object.entries(progressMap.value)
+    .filter(([key]) => key.startsWith(`${bookId}:`))
+    .map(([, entry]) => entry.chapterId),
+)
+
+/** 换章才重播翻页动画；章内正文加载不重复触发 */
+const pageKey = computed(() => current.value?.id ?? 0)
+
+function onSpineSelect(index: number) {
+  const target = chapters.value[index]
+  if (target) void openChapter(target)
+}
 
 async function openChapter(chapter: BookChapterVo) {
   const chapterId = chapter.id
@@ -218,17 +236,27 @@ onBeforeUnmount(() => {
 
 <template>
   <AppShell>
-    <!-- 墨线进度（顶部，随滚动晕染） -->
-    <div class="pointer-events-none fixed inset-x-0 top-0 z-40 h-0.5 bg-mist-line">
-      <div
-        class="h-full bg-ink-indigo transition-[width] duration-150 ease-[var(--ease-paper)]"
-        :style="{ width: `${progress * 100}%` }"
-      />
-    </div>
-
     <!-- 阅读栏：主题仅作用于本页容器（不含全局与目录抽屉） -->
     <div class="reader-surface" :data-theme="settings.theme">
-    <div class="mx-auto max-w-2xl px-6 py-8 sm:px-8">
+      <!-- 窄屏顶部墨线；宽屏由右侧书脊承担进度 -->
+      <div class="pointer-events-none fixed inset-x-0 top-0 z-40 h-0.5 bg-mist-line lg:hidden">
+        <div
+          data-reading-progress
+          class="h-full origin-left bg-ink-indigo transition-transform duration-150 ease-[var(--ease-paper)]"
+          :style="{ transform: `scaleX(${progress})` }"
+        />
+      </div>
+
+      <!-- 宽屏书脊：章刻度 / 墨滴 / 已读淡痕 -->
+      <SpineInk
+        :chapters="chapters"
+        :current-index="idx"
+        :progress="progress"
+        :read-ids="readIds"
+        @select="onSpineSelect"
+      />
+
+      <div class="mx-auto max-w-2xl px-6 py-8 sm:px-8">
       <div class="flex items-center justify-between gap-2">
         <button
           type="button"
@@ -304,18 +332,37 @@ onBeforeUnmount(() => {
             {{ themeLabels[theme] }}
           </button>
         </div>
+        <button
+          type="button"
+          :aria-pressed="motion.enabled.value"
+          :class="cn(
+            'rounded-sm border px-2 py-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40',
+            motion.enabled.value
+              ? 'border-cinnabar/50 bg-cinnabar-wash text-cinnabar'
+              : 'border-mist-line hover:text-ink',
+          )"
+          @click="motion.toggle()"
+        >
+          动效{{ motion.enabled.value ? '开' : '关' }}
+        </button>
       </div>
 
-      <!-- 正文：窄栏衬线；主题仅作用于本地容器 -->
-      <div class="mt-10" :style="readerStyle">
-        <article v-if="loading && !content" class="space-y-4 font-read">
-          <div v-for="i in 8" :key="i" class="h-4 animate-pulse rounded bg-mist-line/60" />
-        </article>
+      <!-- 正文：窄栏衬线；换章时纸页从右侧滑入 -->
+      <div class="mt-10 overflow-x-clip perspective-[1000px]" :style="readerStyle">
+        <div
+          :key="pageKey"
+          data-page-sheet
+          :class="motion.enabled.value ? 'motion-page-enter' : ''"
+        >
+          <article v-if="loading && !content" class="space-y-4 font-read">
+            <div v-for="i in 8" :key="i" class="h-4 animate-pulse rounded bg-mist-line/60" />
+          </article>
 
-        <article v-else class="font-read text-justify text-ink">
-          <h1 class="mb-6 text-center font-book text-2xl font-semibold">{{ current?.chapterName }}</h1>
-          <div class="whitespace-pre-wrap">{{ content }}</div>
-        </article>
+          <article v-else class="font-read text-justify text-ink">
+            <h1 class="mb-6 text-center font-book text-2xl font-semibold">{{ current?.chapterName }}</h1>
+            <div class="whitespace-pre-wrap">{{ content }}</div>
+          </article>
+        </div>
       </div>
 
       <p v-if="!loading && chapters.length === 0" class="py-20 text-center text-sm text-ink-secondary">

@@ -23,6 +23,8 @@ export interface StreamRunState {
   degraded: boolean
   error: string | null
   taskId?: number | null
+  /** 手动中止（区别于失败：卷轴收虚线而非断笔） */
+  aborted?: boolean
 }
 
 export interface StreamPatch {

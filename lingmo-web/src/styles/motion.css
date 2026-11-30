@@ -79,6 +79,40 @@
   }
 }
 
+/** 墨滴落定：只动 opacity/filter，避免覆盖 Tailwind 的居中 transform。 */
+@keyframes ink-land {
+  from {
+    opacity: 0;
+    filter: blur(2px);
+  }
+  to {
+    opacity: 1;
+    filter: blur(0);
+  }
+}
+
+/** 翻页：新一页从右侧滑入并轻轻侧转，不阻塞输入。 */
+@keyframes page-enter {
+  from {
+    opacity: 0;
+    transform: translateX(20px) rotateY(-2.5deg);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) rotateY(0);
+  }
+}
+
+/** 笔锋扫开：卷轴墨线从左往右扫过。 */
+@keyframes brush-sweep {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
 .motion-ink-reveal {
   display: inline;
   animation: ink-reveal var(--dur-ink) var(--ease-ink) both;
@@ -104,12 +138,31 @@
   animation: ink-drop 1.8s var(--ease-ink) infinite;
 }
 
+.motion-ink-land {
+  animation: ink-land var(--dur-quick) var(--ease-ink) both;
+}
+
+.motion-page-enter {
+  animation: page-enter var(--dur-page) var(--ease-brush) both;
+  transform-origin: right center;
+  will-change: transform, opacity;
+}
+
+/** 笔锋扫开：卷轴墨线进入下一段时从左往右扫过。 */
+.motion-brush-sweep {
+  animation: brush-sweep var(--dur-page) var(--ease-brush) both;
+  transform-origin: left center;
+}
+
 html[data-motion='off'] .motion-ink-reveal,
 html[data-motion='off'] .motion-connector,
 html[data-motion='off'] .motion-note-enter,
 html[data-motion='off'] .motion-seal,
 html[data-motion='off'] .motion-cut,
-html[data-motion='off'] .motion-ink-drop {
+html[data-motion='off'] .motion-ink-drop,
+html[data-motion='off'] .motion-ink-land,
+html[data-motion='off'] .motion-page-enter,
+html[data-motion='off'] .motion-brush-sweep {
   animation: none !important;
 }
 
@@ -119,7 +172,10 @@ html[data-motion='off'] .motion-ink-drop {
   .motion-note-enter,
   .motion-seal,
   .motion-cut,
-  .motion-ink-drop {
+  .motion-ink-drop,
+  .motion-ink-land,
+  .motion-page-enter,
+  .motion-brush-sweep {
     animation: none !important;
   }
 }

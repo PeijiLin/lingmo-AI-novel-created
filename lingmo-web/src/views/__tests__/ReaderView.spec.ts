@@ -1,0 +1,101 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const books = vi.hoisted(() => ({
+  getBookInfo: vi.fn(),
+  getChapterContent: vi.fn(),
+  pageChapters: vi.fn(),
+  reportChapterRead: vi.fn(),
+}))
+vi.mock('@/api/books', () => books)
+
+
+const route = vi.hoisted(() => ({ params: { id: '1' }, query: {} as Record<string, string> }))
+vi.mock('vue-router', () => ({ useRoute: () => route }))
+
+vi.mock('@/composables/useToast', () => ({
+  useToast: () => ({ error: vi.fn(), success: vi.fn(), warning: vi.fn() }),
+}))
+
+import ReaderView from '../ReaderView.vue'
+import { resetMotionPreference } from '@/composables/useMotionPreference'
+
+const chapters = [
+  { id: 11, chapterName: '第一章 风起', chapterNum: 1 },
+  { id: 12, chapterName: '第二章 云涌', chapterNum: 2 },
+]
+
+async function mountReader() {
+  books.getBookInfo.mockResolvedValue({ id: 1, bookName: '测试书' })
+  books.pageChapters.mockResolvedValue({ records: chapters, total: 2 })
+  books.getChapterContent.mockResolvedValue({ content: '正文内容' })
+  books.reportChapterRead.mockResolvedValue(undefined)
+  const wrapper = mount(ReaderView, {
+    global: {
+      stubs: {
+        AppShell: { template: '<div><slot /></div>' },
+        Sheet: { template: '<div><slot /></div>', props: ['open'] },
+      },
+    },
+  })
+  await flushPromises()
+  return wrapper
+}
+
+describe('ReaderView · 阅读侧签名', () => {
+  beforeEach(() => {
+    window.history.replaceState({}, '', '/')
+    localStorage.clear()
+    window.scrollTo = vi.fn()
+    resetMotionPreference()
+    vi.clearAllMocks()
+  })
+
+  it('动效开启时正文页带翻页动画类', async () => {
+    const wrapper = await mountReader()
+    const sheet = wrapper.find('[data-page-sheet]')
+    expect(sheet.exists()).toBe(true)
+    expect(sheet.classes()).toContain('motion-page-enter')
+    wrapper.unmount()
+  })
+
+  it('?motion=0 时不加翻页动画类', async () => {
+    window.history.replaceState({}, '', '/?motion=0')
+    const wrapper = await mountReader()
+    expect(wrapper.find('[data-page-sheet]').classes()).not.toContain('motion-page-enter')
+    wrapper.unmount()
+  })
+
+  it('顶部墨线用 scaleX 表达进度而不是 width', async () => {
+    const wrapper = await mountReader()
+    const line = wrapper.find('[data-reading-progress]')
+    expect(line.attributes('style')).toContain('scaleX(')
+    wrapper.unmount()
+  })
+
+  it('书脊把进度记录里的章节标为已读', async () => {
+    localStorage.setItem(
+      'novel_read_progress',
+      JSON.stringify({
+        '1:11': { chapterId: 11, scrollY: 0, updatedAt: 2 },
+        '1:12': { chapterId: 12, scrollY: 0, updatedAt: 1 },
+      }),
+    )
+    const wrapper = await mountReader()
+    const ticks = wrapper.findAll('[data-spine-tick]')
+    expect(ticks).toHaveLength(2)
+    expect(ticks[1].attributes('data-read')).toBe('true')
+    wrapper.unmount()
+  })
+
+  it('阅读设置面板可以关闭动效', async () => {
+    const wrapper = await mountReader()
+    await wrapper.find('[aria-label="阅读设置"]').trigger('click')
+    const toggle = wrapper.findAll('button').find((b) => b.text().includes('动效'))
+    expect(toggle).toBeTruthy()
+    await toggle!.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-page-sheet]').classes()).not.toContain('motion-page-enter')
+    wrapper.unmount()
+  })
+})

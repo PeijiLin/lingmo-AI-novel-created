@@ -6,6 +6,7 @@
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { Button, Dialog, Input, Select, Textarea } from '@/components/ui'
 import StreamingInkText from './StreamingInkText.vue'
+import PipelineScroll from './PipelineScroll.vue'
 import type { ChapterDraftInput } from '@/api/chapters'
 import type { CreationMode } from '@/api/types'
 import { useChapterGeneration } from '@/composables/useChapterGeneration'
@@ -47,11 +48,6 @@ const NEAR_BOTTOM_PX = 24
 const titleLength = computed(() => form.title.trim().length)
 const synopsisLength = computed(() => form.synopsis.trim().length)
 const bodyWordCount = computed(() => countWords(form.body))
-const stageLabel = computed(() =>
-  gen.state.currentStage
-    ? `${gen.state.currentStage.code}${gen.state.currentStage.status === 'REVISION' ? ` 第${gen.state.currentStage.round}轮` : ''}`
-    : '准备中…',
-)
 
 function resetForm() {
   form.title = `第${props.nextNumber}章`
@@ -173,9 +169,19 @@ function submit() {
     @update:open="onOpenChange"
   >
     <div v-if="phase === 'generating'" class="space-y-3">
-      <div class="flex items-center justify-between text-xs text-ink-secondary">
-        <span class="font-book text-sm text-cinnabar">{{ stageLabel }}</span>
-        <span class="text-mist">{{ countWords(gen.state.streamText) }} 字</span>
+      <div class="flex items-center gap-3">
+        <PipelineScroll
+          compact
+          class="min-w-0 flex-1"
+          :mode="mode"
+          :stages="gen.state.stages"
+          :current-stage="gen.state.currentStage"
+          :running="gen.state.running"
+          :error="gen.state.error"
+          :degraded="gen.state.degraded"
+          :aborted="gen.state.aborted"
+        />
+        <span class="shrink-0 text-xs text-mist">{{ countWords(gen.state.streamText) }} 字</span>
       </div>
       <div
         ref="bodyRef"

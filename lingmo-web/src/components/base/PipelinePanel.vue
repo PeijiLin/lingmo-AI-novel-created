@@ -4,9 +4,11 @@
  * 模式选择 → 同步/异步通道 → 动作（续写/润色/审校）→ 阶段进度墨线 → token 用量
  */
 import { computed } from 'vue'
-import { Play, Square, Sparkles, Layers, GitCompareArrows, Gauge, TriangleAlert } from 'lucide-vue-next'
+import { Play, Square, Sparkles, Layers, GitCompareArrows, TriangleAlert } from 'lucide-vue-next'
 import { Badge, Button, Input, Select } from '@/components/ui'
+import PipelineScroll from './PipelineScroll.vue'
 import { cn } from '@/utils/cn'
+import { stageNames } from '@/utils/pipelineScroll'
 import type { CreationMode } from '@/api/types'
 import type { AiAction, AiRunState, RunChannel } from '@/composables/useAiCreation'
 
@@ -42,15 +44,6 @@ const modeOptions: ModeOption[] = [
   { value: 'REFINED', name: '精修', tag: 'REFINED', desc: '立纲 → 落笔 → 审校 → 润色' },
   { value: 'PRECISE', name: '极致', tag: 'PRECISE', desc: '双稿并行择优，最慢最重' },
 ]
-
-const stageNames: Record<string, string> = {
-  PLANNING: '立纲',
-  WRITING: '落笔',
-  CRITIC: '审校',
-  POLISHING: '润色',
-  COMPLETED: '完成',
-  FAILED: '失败',
-}
 
 const canRun = computed(() => {
   if (props.state.running) return false
@@ -173,7 +166,7 @@ function pickMode(value: CreationMode) {
       </Button>
     </div>
 
-    <!-- 进度时间线（墨线 + 朱点） -->
+    <!-- 创作卷轴：横向墨线（回锋 / 断笔 / 墨尽 / 中止各有墨语） -->
     <section v-if="state.stages.length > 0 || state.running" class="mt-4" aria-label="流水线进度">
       <h3 class="flex items-center gap-2 font-book text-sm font-semibold text-ink">
         流水线
@@ -184,36 +177,17 @@ function pickMode(value: CreationMode) {
         <Badge v-else-if="state.taskStatus" variant="outline">{{ state.taskStatus }}</Badge>
       </h3>
 
-      <ol class="mt-2 space-y-0">
-        <li v-for="(stage, i) in state.stages" :key="i" class="relative flex gap-3 pb-3 last:pb-0">
-          <!-- 墨线 -->
-          <span
-            v-if="i !== state.stages.length - 1"
-            class="absolute top-4 left-[5px] h-[calc(100%-1rem)] w-px bg-mist-line"
-            aria-hidden="true"
-          />
-          <span
-            :class="cn(
-              'relative z-10 mt-0.5 size-[11px] shrink-0 rounded-full border-2',
-              stage.status === 'REVISION' ? 'border-cinnabar bg-cinnabar' : 'border-ink-indigo bg-paper-surface',
-            )"
-            aria-hidden="true"
-          />
-          <div class="min-w-0 flex-1">
-            <p class="text-[13px] leading-5 text-ink">
-              {{ stageNames[stage.code] ?? stage.code }}
-              <span v-if="stage.status === 'REVISION'" class="ml-1 text-[11px] text-cinnabar">第 {{ stage.round }} 轮重写</span>
-            </p>
-            <p v-if="stage.status === 'STARTED' && stage.total" class="text-[11px] text-mist">
-              阶段 {{ stage.index }}/{{ stage.total }}
-            </p>
-          </div>
-        </li>
-        <li v-if="state.running && state.stages.length === 0" class="flex items-center gap-2 text-xs text-ink-secondary">
-          <Gauge class="size-3.5 animate-pulse text-cinnabar" />
-          管道启动中…
-        </li>
-      </ol>
+      <div class="mt-3">
+        <PipelineScroll
+          :mode="effectiveMode"
+          :stages="state.stages"
+          :current-stage="state.currentStage"
+          :running="state.running"
+          :error="state.error"
+          :degraded="state.degraded"
+          :aborted="state.aborted"
+        />
+      </div>
 
       <!-- 异步任务态 -->
       <p v-if="state.channel === 'async' && state.taskId" class="mt-1 text-[11px] text-ink-secondary">
