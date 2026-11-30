@@ -172,8 +172,13 @@ describe('文件下载（responseType: blob）', () => {
 
     const blob = await client.get<Blob>('/cost/1/export', { responseType: 'blob' })
 
-    expect(typeof blob.arrayBuffer).toBe('function')
+    // jsdom 与 Node(undici) 的 Blob 互不 instanceof，且 jsdom Blob 没有 arrayBuffer：
+    // 断言只依赖跨运行时稳定的特征（构造器名 + size），text 可用时再回读内容。
+    expect(blob.constructor.name).toBe('Blob')
     expect(blob.size).toBeGreaterThan(0)
+    if (typeof blob.text === 'function') {
+      await expect(blob.text()).resolves.toContain('模式')
+    }
     expect(bearerOf(kit.calls[0])).toBe('Bearer t0')
   })
 
