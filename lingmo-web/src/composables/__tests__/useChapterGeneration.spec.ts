@@ -1,16 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SseEvent } from '@/utils/sse'
 
+interface RunOptions {
+  signal: AbortSignal
+}
+
 const kit = vi.hoisted(() => ({
   events: [] as SseEvent[],
   outline: vi.fn(),
-  runImpl: null as null | ((...args: any[]) => Promise<void>),
-  requests: [] as any[],
+  runImpl: null as null | ((request: unknown, onEvent: (event: SseEvent) => void, options: RunOptions) => Promise<void>),
+  requests: [] as Array<Record<string, unknown>>,
 }))
 
 vi.mock('@/api/pipeline', () => ({
-  runPipeline: (request: any, onEvent: (event: SseEvent) => void, options: any) => {
-    kit.requests.push(request)
+  runPipeline: (request: unknown, onEvent: (event: SseEvent) => void, options: RunOptions) => {
+    kit.requests.push(request as Record<string, unknown>)
     if (kit.runImpl) return kit.runImpl(request, onEvent, options)
     for (const event of kit.events) onEvent(event)
     return Promise.resolve()

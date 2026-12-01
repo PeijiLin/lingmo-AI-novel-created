@@ -2,7 +2,7 @@
 import { ref } from 'vue'
 import { Button } from '@/components/ui'
 
-const props = defineProps<{ quote: string }>()
+defineProps<{ quote: string }>()
 const emit = defineEmits<{ save: [note: string]; cancel: [] }>()
 
 const note = ref('')

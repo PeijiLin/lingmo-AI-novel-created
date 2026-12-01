@@ -3,7 +3,7 @@
  * 可搜索下拉 + 自由输入（combobox）
  * 既能从预设项中选择，也能直接输入自定义文本。
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { Check, ChevronDown } from 'lucide-vue-next'
 import { cn } from '@/utils/cn'
 
@@ -38,11 +38,6 @@ const filtered = computed(() => {
   return props.options.filter(
     (o) => o.label.toLowerCase().includes(q) || o.value.toLowerCase().includes(q),
   )
-})
-
-const showFree = computed(() => {
-  const v = query.value.trim()
-  return !!v && !props.options.some((o) => o.value === v)
 })
 
 function toggle() {
