@@ -6,13 +6,19 @@
 import { computed, ref } from 'vue'
 import type { WikiGraphData, WikiGraphEdge, WikiGraphNode } from '@/api/types'
 import { Button } from '@/components/ui'
+import InkEmpty from './InkEmpty.vue'
 
 const props = withDefaults(
   defineProps<{
     data: WikiGraphData | null
     centerId?: number
+    /** P2 v2：只显示指定实体类型；空/未传显示全部 */
+    entityTypes?: string[]
+    /** P2 v2：「只看本章」——只保留 presentPageIds 命中的节点 */
+    onlyChapter?: boolean
+    presentPageIds?: Set<number>
   }>(),
-  { data: null },
+  { data: null, entityTypes: undefined, onlyChapter: false, presentPageIds: undefined },
 )
 
 const emit = defineEmits<{ select: [pageId: number] }>()
@@ -21,10 +27,32 @@ const AGGREGATE_THRESHOLD = 80
 const mode = ref<'center' | 'panorama'>('center')
 const scale = ref(1)
 
-const aggregated = computed(() => (props.data?.nodes.length ?? 0) > AGGREGATE_THRESHOLD)
+/** P2 v2：实体类型筛选 + 本章出现过滤，先于聚合与布局。 */
+const baseData = computed<WikiGraphData>(() => {
+  const source = props.data ?? { nodes: [], edges: [] }
+  let nodes = source.nodes
+  let edges = source.edges
+  if (props.entityTypes && props.entityTypes.length > 0) {
+    const allow = new Set(props.entityTypes)
+    nodes = nodes.filter((n) => allow.has(n.entityType ?? ''))
+    const kept = new Set<number>()
+    for (const n of nodes) if (n.id != null) kept.add(n.id)
+    edges = edges.filter((e) => e.from != null && e.to != null && kept.has(e.from) && kept.has(e.to))
+  }
+  if (props.onlyChapter) {
+    const present = props.presentPageIds ?? new Set<number>()
+    nodes = nodes.filter((n) => n.id != null && present.has(n.id))
+    const kept = new Set<number>()
+    for (const n of nodes) if (n.id != null) kept.add(n.id)
+    edges = edges.filter((e) => e.from != null && e.to != null && kept.has(e.from) && kept.has(e.to))
+  }
+  return { nodes, edges }
+})
+
+const aggregated = computed(() => baseData.value.nodes.length > AGGREGATE_THRESHOLD)
 
 const display = computed<WikiGraphData>(() => {
-  const data = props.data ?? { nodes: [], edges: [] }
+  const data = baseData.value
   if (!aggregated.value) return data
   const counts = new Map<string, number>()
   for (const node of data.nodes) {
@@ -142,6 +170,12 @@ function edgeClass(relation?: string): string {
   return 'stroke-ink-indigo/45'
 }
 
+const emptyHint = computed(() =>
+  props.onlyChapter
+    ? '这一章还没有实体出现。'
+    : '还没有正典页。初始化或新建设定页后，这里会显示关系图谱。',
+)
+
 function select(node: WikiGraphNode & { id?: number }) {
   if (node.id == null || node.id < 0 || node.pageId == null || node.pageId < 0) return
   emit('select', node.pageId)
@@ -168,9 +202,7 @@ function label(node: WikiGraphNode): string {
     </div>
 
     <div class="min-h-0 flex-1 overflow-hidden bg-paper">
-      <p v-if="display.nodes.length === 0" class="px-4 py-8 text-center text-xs text-mist">
-        还没有正典页。初始化或新建设定页后，这里会显示关系图谱。
-      </p>
+      <InkEmpty v-if="display.nodes.length === 0" :text="emptyHint" />
       <svg v-else viewBox="-300 -260 600 520" class="size-full" role="img" aria-label="Wiki 知识图谱">
         <g :transform="`scale(${scale})`">
           <line

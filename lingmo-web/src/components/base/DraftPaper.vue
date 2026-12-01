@@ -178,6 +178,15 @@ function getPlainText(): string {
   return tiptapDocToPlainText(editor.value.getJSON())
 }
 
+/** P2：从 Wiki 拖入角色卡时插入角色名；非本应用拖拽忽略 */
+const NOVEL_CHARACTER_MIME = 'application/x-novel-character'
+function onDrop(event: DragEvent) {
+  const dt = event.dataTransfer
+  if (!dt) return
+  const name = dt.getData(NOVEL_CHARACTER_MIME)
+  if (name) appendText(name)
+}
+
 function appendText(text: string) {
   if (!editor.value) return
   const doc = textToTiptapDoc(text)
@@ -312,7 +321,12 @@ const toolbar = computed<ToolButton[]>(() => {
 </script>
 
 <template>
-  <div ref="paperEl" class="paper-shell relative flex h-full min-h-0 w-full flex-col bg-paper-surface">
+  <div
+    ref="paperEl"
+    class="paper-shell relative flex h-full min-h-0 w-full flex-col bg-paper-surface"
+    @dragover.prevent
+    @drop.prevent="onDrop"
+  >
     <!-- 工具栏 -->
     <div v-if="editor" class="flex items-center gap-0.5 border-b border-mist-line px-3 py-1.5">
       <template v-for="(btn, i) in toolbar" :key="btn.title">

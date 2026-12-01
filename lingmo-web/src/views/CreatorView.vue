@@ -5,7 +5,7 @@
  * 朱批语义：续写（章末追加）/ 润色（替换选区）/ 审校（全章修订），
  * 采纳时才真正落笔——审阅过程不污染稿纸。
  */
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Sparkles, Save, Send, History, ShieldCheck, ListTree, Maximize2, Minimize2 } from 'lucide-vue-next'
 import CreationShell from '@/layouts/CreationShell.vue'
@@ -28,6 +28,8 @@ import { useMotionPreference } from '@/composables/useMotionPreference'
 import { getBookInfo, publishBook } from '@/api/books'
 import type { BookInfoVo, ChapterDraft, CreationMode } from '@/api/types'
 import { countWords, tiptapDocToPlainText, textToTiptapDoc } from '@/utils/tiptap'
+import { playSound, unlockSound } from '@/utils/sound'
+import { consumePendingContext } from '@/utils/wikiGraphV2'
 import { parsePositiveInt } from '@/utils/validation'
 
 const route = useRoute()
@@ -90,6 +92,13 @@ onMounted(async () => {
     else toast.warning('未找到指定章节', '已停留在当前章节')
   }
   applyChapter(chapters.currentChapter.value)
+  // P2 联动写作：来自关系谱的「本章关系上下文」只插入一次
+  await nextTick()
+  const pending = consumePendingContext()
+  if (pending && paperRef.value) {
+    paperRef.value.appendText(`\n\n${pending}`)
+    toast.success('已带入本章上下文', '来自关系谱的选中关系，已追加到稿末')
+  }
 })
 
 onMounted(() => {
@@ -314,7 +323,9 @@ async function runWithNoteCapture(
 
 function adoptDraft(text: string) {
   if (!text || !paperRef.value) return
+  unlockSound()
   paperRef.value.appendText(text)
+  playSound('seal')
   toast.success('已用此稿', '正文已落到章末')
 }
 

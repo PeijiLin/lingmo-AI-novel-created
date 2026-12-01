@@ -6,10 +6,13 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Badge, Button, Dialog, Input, Select, Textarea } from '@/components/ui'
 import WikiGraph from '@/components/base/WikiGraph.vue'
+import EventTimeline from '@/components/base/EventTimeline.vue'
 import { getBookInfo } from '@/api/books'
+import * as worldApi from '@/api/world'
 import * as wikiApi from '@/api/wiki'
 import type { WikiAnchor, WikiGraphData, WikiPage, WikiPageDetail } from '@/api/types'
 import { useToast } from '@/composables/useToast'
+import { loadChapterIndex } from '@/utils/wikiGraphV2'
 
 const route = useRoute()
 const router = useRouter()
@@ -31,9 +34,36 @@ const saving = ref(false)
 const editing = ref(false)
 const showGraph = ref(true)
 const graphTab = ref(false)
+const timelineTab = ref(false)
+const worldEvents = ref<import('@/api/types').WorldEventVo[]>([])
 const aliasInput = ref('')
 const confirmDelete = ref(false)
 const form = reactive({ title: '', canonical: '', attrsText: '' })
+
+/* ---------------- P2 v2 图谱筛选 ---------------- */
+const graphEntityTypes = ref<string[]>([])
+const graphOnlyChapter = ref(false)
+const graphChapter = ref(1)
+const chapterIndex = ref<Map<number, Set<number>>>(new Map())
+const GRAPH_ENTITY_TYPES = [
+  { label: '角色', value: 'CHARACTER' },
+  { label: '地点', value: 'LOCATION' },
+  { label: '势力', value: 'FACTION' },
+  { label: '物品', value: 'ITEM' },
+  { label: '规则', value: 'WORLD_RULE' },
+]
+const presentPageIds = computed(() => chapterIndex.value.get(graphChapter.value) ?? new Set<number>())
+const maxChapter = computed(() => {
+  let max = 0
+  for (const k of chapterIndex.value.keys()) max = Math.max(max, k)
+  for (const e of graph.value?.edges ?? []) max = Math.max(max, e.chapterNum ?? 0)
+  return Math.max(1, max)
+})
+function toggleGraphType(value: string) {
+  graphEntityTypes.value = graphEntityTypes.value.includes(value)
+    ? graphEntityTypes.value.filter((v) => v !== value)
+    : [...graphEntityTypes.value, value]
+}
 
 const typeOptions = [
   { label: '全部', value: 'ALL' },
@@ -113,13 +143,42 @@ async function loadPages() {
   }
 }
 
+async function loadWorldEvents() {
+  try {
+    worldEvents.value = await worldApi.listWorldEvents(bookId)
+  } catch {
+    worldEvents.value = []
+  }
+}
+
 async function loadGraph() {
   try {
-    graph.value = await wikiApi.getWikiGraph(bookId)
+    const chapter = graphOnlyChapter.value ? graphChapter.value : undefined
+    graph.value = await wikiApi.getWikiGraph(bookId, { chapter })
   } catch {
     graph.value = { nodes: [], edges: [] }
   }
+  await rebuildChapterIndex()
 }
+
+async function rebuildChapterIndex() {
+  const nodes = graph.value?.nodes ?? []
+  const pagesForAnchors: WikiPage[] = nodes.map((n) => ({
+    id: n.pageId ?? n.id,
+    title: n.title,
+    entityType: n.entityType,
+    status: n.status,
+  }))
+  try {
+    chapterIndex.value = await loadChapterIndex(pagesForAnchors, (pageId) => wikiApi.listWikiAnchors(pageId))
+  } catch {
+    chapterIndex.value = new Map()
+  }
+}
+
+watch([graphOnlyChapter, graphChapter], () => {
+  void loadGraph()
+})
 
 async function selectPage(pageId: number) {
   selectedId.value = pageId
@@ -249,12 +308,21 @@ function jumpToChapter(anchor: WikiAnchor) {
   void router.push(`/creator/${bookId}?chapter=${anchor.sourceId ?? anchor.chapterNum}`)
 }
 
+/** P2：角色卡拖到稿纸，插入角色名 */
+function onPageDragStart(event: DragEvent, page: WikiPage) {
+  if (page.entityType !== 'CHARACTER') return
+  const name = page.title?.trim()
+  if (!name || !event.dataTransfer) return
+  event.dataTransfer.setData('application/x-novel-character', name)
+  event.dataTransfer.effectAllowed = 'copy'
+}
+
 function onGraphSelect(pageId: number) {
   void selectPage(pageId)
 }
 
 onMounted(async () => {
-  await Promise.all([loadBook(), loadPages(), loadGraph()])
+  await Promise.all([loadBook(), loadPages(), loadGraph(), loadWorldEvents()])
   if (selectedId.value != null) await selectPage(selectedId.value)
 })
 </script>
@@ -267,6 +335,7 @@ onMounted(async () => {
       <div class="ml-auto flex items-center gap-2">
         <Button variant="outline" size="sm" @click="bootstrap">初始化正典</Button>
         <Button variant="outline" size="sm" @click="router.push(`/graph/${bookId}`)">关系谱</Button>
+        <Button variant="outline" size="sm" @click="timelineTab = !timelineTab">时间图</Button>
         <Button variant="cinnabar" size="sm" @click="createOpen = true">新建设定页</Button>
         <Button variant="ghost" size="sm" class="xl:hidden" @click="graphTab = !graphTab">图谱</Button>
       </div>
@@ -290,6 +359,8 @@ onMounted(async () => {
             type="button"
             class="mb-1 w-full rounded-md px-2.5 py-2 text-left transition-colors hover:bg-paper"
             :class="page.id === selectedId ? 'bg-ink-indigo/8 text-ink-indigo' : 'text-ink-secondary'"
+            :draggable="page.entityType === 'CHARACTER'"
+            @dragstart="onPageDragStart($event, page)"
             @click="selectedId = page.id ?? null"
           >
             <span class="flex items-center gap-1.5">
@@ -382,14 +453,54 @@ onMounted(async () => {
       </main>
 
       <aside v-show="showGraph && !graphTab" class="hidden w-[380px] shrink-0 border-l border-mist-line bg-paper-surface xl:block">
-        <WikiGraph :data="graph" :center-id="selectedId ?? undefined" @select="onGraphSelect" />
+        <div class="space-y-2 border-b border-mist-line p-2">
+          <div class="flex flex-wrap gap-1">
+            <button
+              v-for="t in GRAPH_ENTITY_TYPES"
+              :key="t.value"
+              type="button"
+              class="rounded-full border px-2 py-0.5 text-[10px] transition-colors"
+              :class="graphEntityTypes.includes(t.value) ? 'border-cinnabar bg-cinnabar-wash text-cinnabar' : 'border-mist-line text-mist hover:text-ink'"
+              :aria-pressed="graphEntityTypes.includes(t.value)"
+              @click="toggleGraphType(t.value)"
+            >{{ t.label }}</button>
+          </div>
+          <label class="flex items-center gap-2 text-[10px] text-mist">
+            <input v-model="graphOnlyChapter" type="checkbox" />
+            只看本章
+          </label>
+          <label v-if="graphOnlyChapter" class="flex items-center gap-2 text-[10px] text-mist">
+            第 {{ graphChapter }} 章
+            <input v-model.number="graphChapter" type="range" min="1" :max="maxChapter" class="flex-1" />
+          </label>
+        </div>
+        <WikiGraph
+          :data="graph"
+          :center-id="selectedId ?? undefined"
+          :entity-types="graphEntityTypes"
+          :only-chapter="graphOnlyChapter"
+          :present-page-ids="presentPageIds"
+          @select="onGraphSelect"
+        />
       </aside>
       <div v-if="graphTab" class="fixed inset-0 z-30 bg-paper-surface p-3 xl:hidden">
         <Button variant="ghost" size="sm" class="mb-2" @click="graphTab = false">关闭图谱</Button>
         <div class="h-[calc(100vh-6rem)]">
-          <WikiGraph :data="graph" :center-id="selectedId ?? undefined" @select="onGraphSelect" />
+          <WikiGraph
+            :data="graph"
+            :center-id="selectedId ?? undefined"
+            :entity-types="graphEntityTypes"
+            :only-chapter="graphOnlyChapter"
+            :present-page-ids="presentPageIds"
+            @select="onGraphSelect"
+          />
         </div>
       </div>
+      <Dialog :open="timelineTab" title="事件时间图" width="lg" @update:open="timelineTab = $event">
+        <div class="h-[70vh] w-full">
+          <EventTimeline :events="worldEvents" @jump="(c) => router.push(`/creator/${bookId}?chapter=${c}`)" />
+        </div>
+      </Dialog>
     </div>
 
     <Dialog :open="createOpen" title="新建设定页" width="md" content-class="max-h-[86vh] overflow-y-auto" @update:open="createOpen = $event">
