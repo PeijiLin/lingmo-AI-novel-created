@@ -23,6 +23,21 @@ describe('DraftPaper 稿纸挂载', () => {
     wrapper.unmount()
   })
 
+  it('从 Wiki 拖入角色卡时插入角色名；非本应用拖拽忽略', async () => {
+    const wrapper = mount(DraftPaper, { props: { notes: [] }, attachTo: document.body })
+    await vi.waitFor(() => expect(wrapper.find('.paper-editor .ProseMirror').exists()).toBe(true))
+
+    const makeDT = (mime: string, value: string) => ({ getData: (t: string) => (t === mime ? value : '') })
+    await wrapper.trigger('dragover')
+    await wrapper.trigger('drop', { dataTransfer: makeDT('application/x-novel-character', '沈砚') })
+    expect((wrapper.vm as unknown as { getPlainText: () => string }).getPlainText()).toContain('沈砚')
+
+    const before = (wrapper.vm as unknown as { getPlainText: () => string }).getPlainText()
+    await wrapper.trigger('drop', { dataTransfer: makeDT('text/plain', '外来文本') })
+    expect((wrapper.vm as unknown as { getPlainText: () => string }).getPlainText()).toBe(before)
+    wrapper.unmount()
+  })
+
   it('加载空 doc 后仍保留可编辑段落', async () => {
     const wrapper = mount(DraftPaper, { props: { notes: [] }, attachTo: document.body })
     await nextTick()

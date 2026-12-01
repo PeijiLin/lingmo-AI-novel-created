@@ -403,6 +403,19 @@ export interface AliasSkip {
   pageId: number
 }
 
+export interface WorldEventVo {
+  id?: number
+  chapterNum?: number | null
+  sceneNo?: number | null
+  dayIndex?: number | null
+  timeKind?: string
+  narrativeMode?: string
+  eventDesc?: string
+  location?: string
+  participants?: number[]
+  causedBy?: number | null
+}
+
 export interface AliasReplaceResult {
   applied: string[]
   skipped: AliasSkip[]

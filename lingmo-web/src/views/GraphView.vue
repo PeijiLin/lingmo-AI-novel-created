@@ -27,6 +27,8 @@ import {
   type RelationNodeView,
 } from '@/utils/relationGraph'
 import { useToast } from '@/composables/useToast'
+import { buildContextSnippet, setPendingContext } from '@/utils/wikiGraphV2'
+import type { WikiGraphEdge, WikiGraphNode } from '@/api/types'
 
 const route = useRoute()
 const router = useRouter()
@@ -46,6 +48,10 @@ let playTimer: ReturnType<typeof setInterval> | null = null
 
 const selectedId = ref<number | null>(null)
 const highlightIds = ref<number[] | null>(null)
+
+/* P2 联动写作：多选 2–3 个节点，把关系带入本章上下文 */
+const multiSelectMode = ref(false)
+const multiSelected = ref<Set<number>>(new Set())
 const drawerOpen = ref(false)
 const anchors = ref<WikiAnchor[]>([])
 const anchorsLoading = ref(false)
@@ -143,6 +149,13 @@ async function load() {
 }
 
 async function onSelect(id: number) {
+  if (multiSelectMode.value) {
+    const next = new Set(multiSelected.value)
+    if (next.has(id)) next.delete(id)
+    else if (next.size < 3) next.add(id)
+    multiSelected.value = next
+    return
+  }
   selectedId.value = id
   highlightIds.value = [...neighborsOf(id, relations.value)]
   drawerOpen.value = true
@@ -163,6 +176,35 @@ function closeDrawer() {
   drawerOpen.value = false
   selectedId.value = null
   highlightIds.value = null
+}
+
+/** 把选中的 2–3 节点及其之间的边生成上下文，sessionStorage 交接后跳创作台 */
+function bringContextToChapter() {
+  const ids = [...multiSelected.value]
+  const selectedNodes: WikiGraphNode[] = ids.map((id) => {
+    const card = cards.value.find((c) => c.id === id)
+    return {
+      id,
+      pageId: wikiByCharacter.value.get(id)?.id ?? id,
+      title: card?.name ?? `#${id}`,
+      entityType: 'CHARACTER',
+    }
+  })
+  const kept = new Set(ids)
+  const selectedEdges: WikiGraphEdge[] = relations.value
+    .filter((r) => r.fromCharacterId != null && r.toCharacterId != null
+      && kept.has(r.fromCharacterId) && kept.has(r.toCharacterId))
+    .map((r) => ({
+      from: r.fromCharacterId,
+      to: r.toCharacterId,
+      relationType: r.relationshipType,
+      description: r.description,
+      source: 'RELATIONSHIP' as const,
+    }))
+  const snippet = buildContextSnippet(selectedNodes, selectedEdges)
+  if (!snippet) return
+  setPendingContext(snippet)
+  void router.push(`/creator/${bookId}`)
 }
 
 function openReview(characterId: number) {
@@ -228,6 +270,19 @@ onBeforeUnmount(stopPlay)
         <p v-if="loading" class="px-4 py-10 text-center text-xs text-mist">装载中…</p>
         <p v-else-if="error" class="px-4 py-10 text-center text-xs text-cinnabar">加载失败：{{ error }}</p>
         <div v-else class="h-full overflow-hidden rounded-lg border border-mist-line bg-paper-surface">
+          <div class="flex flex-wrap items-center gap-2 border-b border-mist-line px-3 py-2 text-[10px] text-mist">
+            <Button variant="ghost" size="sm" :aria-pressed="multiSelectMode" @click="multiSelectMode = !multiSelectMode; multiSelected = new Set()">
+              {{ multiSelectMode ? '退出多选' : '多选带入' }}
+            </Button>
+            <span v-if="multiSelectMode">已选 {{ multiSelected.size }}/3（⌘/Ctrl 之外的点击切换）</span>
+            <Button
+              v-if="multiSelectMode"
+              variant="cinnabar"
+              size="sm"
+              :disabled="multiSelected.size < 2"
+              @click="bringContextToChapter"
+            >把这几条关系带入本章上下文</Button>
+          </div>
           <RelationGraph
             :nodes="nodes"
             :edges="edges"

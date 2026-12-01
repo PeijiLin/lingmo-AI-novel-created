@@ -55,3 +55,32 @@ describe('WikiGraph · 图谱渲染', () => {
     wrapper.unmount()
   })
 })
+
+describe('WikiGraph · P2 v2 筛选', () => {
+  const data = {
+    nodes: [
+      { id: 1, pageId: 1, title: '甲', entityType: 'CHARACTER' },
+      { id: 2, pageId: 2, title: '青云山', entityType: 'LOCATION' },
+    ],
+    edges: [{ from: 1, to: 2, relationType: 'LOCATION', source: 'WIKI' as const }],
+  }
+
+  it('entityTypes 只显示指定实体类型及其连边', () => {
+    const wrapper = mount(WikiGraph, { props: { data, entityTypes: ['CHARACTER'] } })
+    expect(wrapper.findAll('svg [data-node-id]')).toHaveLength(1)
+    expect(wrapper.text()).toContain('甲')
+    expect(wrapper.text()).not.toContain('青云山')
+    wrapper.unmount()
+  })
+
+  it('onlyChapter + presentPageIds 只显示本章出现的节点；空集合显示本章空态', async () => {
+    const wrapper = mount(WikiGraph, {
+      props: { data, onlyChapter: true, presentPageIds: new Set([1, 2]) },
+    })
+    expect(wrapper.findAll('svg [data-node-id]')).toHaveLength(2)
+    await wrapper.setProps({ presentPageIds: new Set() })
+    expect(wrapper.findAll('svg [data-node-id]')).toHaveLength(0)
+    expect(wrapper.text()).toContain('这一章还没有实体出现')
+    wrapper.unmount()
+  })
+})

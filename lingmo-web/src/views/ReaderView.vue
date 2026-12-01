@@ -25,6 +25,9 @@ import {
   type FinishedMap,
 } from '@/utils/readingFinish'
 import { cn } from '@/utils/cn'
+import AnnotationPopover from '@/components/base/AnnotationPopover.vue'
+import { addAnnotation, listAnnotations, renderAnnotatedText } from '@/utils/annotations'
+import { playSound, unlockSound } from '@/utils/sound'
 import {
   parseReaderSettings,
   READER_SETTINGS_KEY,
@@ -60,6 +63,9 @@ const book = ref<BookInfoVo | null>(null)
 const chapters = ref<BookChapterVo[]>([])
 const current = ref<BookChapterVo | null>(null)
 const content = ref('')
+const annotatedSegments = computed(() =>
+  settings.value.annotations ? renderAnnotatedText(content.value, chapterAnnotations.value) : [{ text: content.value }],
+)
 const loading = ref(false)
 const dirOpen = ref(false)
 const progress = ref(0)
@@ -67,6 +73,8 @@ const progress = ref(0)
 /* ---------------- 阅读偏好 ---------------- */
 
 const settings = ref<ReaderSettings>(parseReaderSettings(readStorage(READER_SETTINGS_KEY)))
+const chapterAnnotations = ref<ReturnType<typeof listAnnotations>>([])
+const pendingQuote = ref('')
 const settingsOpen = ref(false)
 const lineHeights = [1.6, 1.75, 1.9, 2.1]
 const themes: ReaderTheme[] = ['paper', 'sepia', 'night']
@@ -79,6 +87,22 @@ const readerStyle = computed(() => ({
 
 function persistSettings() {
   writeStorage(READER_SETTINGS_KEY, JSON.stringify(settings.value))
+}
+
+function onSelectText() {
+  if (!settings.value.annotations) return
+  const sel = window.getSelection()?.toString().trim() ?? ''
+  if (sel.length < 2) return
+  pendingQuote.value = sel
+}
+
+function saveAnnotation(note: string) {
+  const chapterId = current.value?.id
+  if (!chapterId || !pendingQuote.value) return
+  addAnnotation({ bookId, chapterId, quote: pendingQuote.value, note })
+  chapterAnnotations.value = listAnnotations(bookId, chapterId)
+  pendingQuote.value = ''
+  toast.success('朱批已落', '只在本机可见')
 }
 
 function stepFontSize(delta: number) {
@@ -148,6 +172,9 @@ async function openChapter(chapter: BookChapterVo) {
   try {
     const data = await getChapterContent(chapterId)
     content.value = data.content ?? ''
+    chapterAnnotations.value = settings.value.annotations
+      ? listAnnotations(bookId, chapterId)
+      : []
     const entry = getEntry(progressMap.value, bookId, chapterId)
     const restoreY = entry ? entry.scrollY : 0
     await nextTick()
@@ -173,8 +200,12 @@ async function openChapter(chapter: BookChapterVo) {
 }
 
 function go(delta: number) {
+  unlockSound()
   const next = chapters.value[idx.value + delta]
-  if (next) openChapter(next)
+  if (next) {
+    openChapter(next)
+    playSound('pageTurn')
+  }
 }
 
 function onScroll() {
@@ -396,6 +427,19 @@ onBeforeUnmount(() => {
         </button>
         <button
           type="button"
+          :aria-pressed="settings.annotations"
+          :class="cn(
+            'rounded-sm border px-2 py-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40',
+            settings.annotations
+              ? 'border-cinnabar/50 bg-cinnabar-wash text-cinnabar'
+              : 'border-mist-line hover:text-ink',
+          )"
+          @click="settings = { ...settings, annotations: !settings.annotations }; persistSettings()"
+        >
+          朱批{{ settings.annotations ? '开' : '关' }}
+        </button>
+        <button
+          type="button"
           :aria-pressed="motion.enabled.value"
           :class="cn(
             'rounded-sm border px-2 py-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40',
@@ -420,7 +464,7 @@ onBeforeUnmount(() => {
             <div v-for="i in 8" :key="i" class="h-4 animate-pulse rounded bg-mist-line/60" />
           </article>
 
-          <article v-else class="font-read text-justify text-ink">
+          <article v-else class="font-read text-justify text-ink" @mouseup="onSelectText">
             <h1 class="mb-6 text-center font-book text-2xl font-semibold">{{ current?.chapterName }}</h1>
             <div v-if="settings.aliases && aliasSegments.length" class="whitespace-pre-wrap">
               <template v-for="(segment, i) in aliasSegments" :key="i">
@@ -434,8 +478,20 @@ onBeforeUnmount(() => {
                 <template v-else>{{ segment.text }}</template>
               </template>
             </div>
-            <div v-else class="whitespace-pre-wrap">{{ content }}</div>
+            <div class="whitespace-pre-wrap">
+              <template v-for="(seg, i) in annotatedSegments" :key="i">
+                <mark v-if="seg.annotationId" class="bg-cinnabar-wash text-ink" :data-annotation="seg.annotationId">{{ seg.text }}</mark>
+                <span v-else>{{ seg.text }}</span>
+              </template>
+            </div>
           </article>
+          <AnnotationPopover
+            v-if="pendingQuote"
+            :quote="pendingQuote"
+            class="fixed bottom-6 left-1/2 z-40 w-72 -translate-x-1/2"
+            @save="saveAnnotation"
+            @cancel="pendingQuote = ''"
+          />
         </div>
       </div>
 
