@@ -16,5 +16,7 @@ public class WorldEventVo {
     private String eventDesc;
     private String location;
     private List<Long> participants;
+    /** 参与者展示名（按角色卡映射；缺失时前端回退显示 ID） */
+    private List<String> participantNames;
     private Long causedBy;
 }

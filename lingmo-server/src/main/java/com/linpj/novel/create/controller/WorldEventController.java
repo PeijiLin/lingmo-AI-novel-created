@@ -3,8 +3,10 @@ package com.linpj.novel.create.controller;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.linpj.novel.create.constant.BaseResponse;
 import com.linpj.novel.create.constant.ResultUtils;
+import com.linpj.novel.create.mapper.novel.CharacterCardsMapper;
 import com.linpj.novel.create.mapper.novel.CreateBookMapper;
 import com.linpj.novel.create.pojo.dto.WorldEventVo;
+import com.linpj.novel.create.pojo.entity.CharacterCards;
 import com.linpj.novel.create.pojo.entity.CreateBook;
 import com.linpj.novel.create.pojo.entity.NovelEventTimeline;
 import com.linpj.novel.create.worldstate.EventTimelineService;
@@ -28,11 +30,14 @@ public class WorldEventController {
 
     private final EventTimelineService eventTimelineService;
     private final CreateBookMapper createBookMapper;
+    private final CharacterCardsMapper characterCardsMapper;
 
     public WorldEventController(EventTimelineService eventTimelineService,
-                               CreateBookMapper createBookMapper) {
+                               CreateBookMapper createBookMapper,
+                               CharacterCardsMapper characterCardsMapper) {
         this.eventTimelineService = eventTimelineService;
         this.createBookMapper = createBookMapper;
+        this.characterCardsMapper = characterCardsMapper;
     }
 
     @GetMapping("/{bookId}/events")
@@ -52,6 +57,15 @@ public class WorldEventController {
             }
         }
 
+        // 参与者展示名：角色 ID 对读者没有意义，按角色卡映射；缺卡时保留 ID 兜底
+        Map<Long, String> nameById = new HashMap<>();
+        for (CharacterCards card : characterCardsMapper.selectList(
+                new LambdaQueryWrapper<CharacterCards>().eq(CharacterCards::getBookId, bookId))) {
+            if (card.getId() != null && card.getName() != null) {
+                nameById.put(card.getId(), card.getName());
+            }
+        }
+
         List<WorldEventVo> out = rows.stream().map(row -> {
             WorldEventVo vo = new WorldEventVo();
             vo.setId(row.getId());
@@ -65,12 +79,17 @@ public class WorldEventController {
             vo.setLocation(row.getLocation());
             Object participants = row.getParticipants();
             if (participants instanceof List<?> list) {
-                vo.setParticipants(list.stream()
+                List<Long> ids = list.stream()
                         .filter(o -> o instanceof Number)
                         .map(o -> ((Number) o).longValue())
+                        .collect(Collectors.toList());
+                vo.setParticipants(ids);
+                vo.setParticipantNames(ids.stream()
+                        .map(id -> nameById.getOrDefault(id, "#" + id))
                         .collect(Collectors.toList()));
             } else {
                 vo.setParticipants(List.of());
+                vo.setParticipantNames(List.of());
             }
             vo.setCausedBy(row.getCausedBy());
             return vo;

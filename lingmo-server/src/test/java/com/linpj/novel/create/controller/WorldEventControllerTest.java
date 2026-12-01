@@ -2,8 +2,10 @@ package com.linpj.novel.create.controller;
 
 import com.linpj.novel.create.constant.BaseResponse;
 import com.linpj.novel.create.constant.ResultUtils;
+import com.linpj.novel.create.mapper.novel.CharacterCardsMapper;
 import com.linpj.novel.create.mapper.novel.CreateBookMapper;
 import com.linpj.novel.create.pojo.dto.WorldEventVo;
+import com.linpj.novel.create.pojo.entity.CharacterCards;
 import com.linpj.novel.create.pojo.entity.CreateBook;
 import com.linpj.novel.create.pojo.entity.NovelEventTimeline;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
@@ -29,12 +31,13 @@ class WorldEventControllerTest {
 
     @Mock private EventTimelineService eventTimelineService;
     @Mock private CreateBookMapper createBookMapper;
+    @Mock private CharacterCardsMapper characterCardsMapper;
 
     private WorldEventController controller;
 
     @BeforeEach
     void setUp() {
-        controller = new WorldEventController(eventTimelineService, createBookMapper);
+        controller = new WorldEventController(eventTimelineService, createBookMapper, characterCardsMapper);
     }
 
     @Test
@@ -77,14 +80,22 @@ class WorldEventControllerTest {
         c2.setNumber(2);
         when(createBookMapper.selectList(any())).thenReturn(List.of(c1, c2));
 
+        CharacterCards card = new CharacterCards();
+        card.setId(201L);
+        card.setBookId(2L);
+        card.setName("林澈");
+        when(characterCardsMapper.selectList(any())).thenReturn(List.of(card));
+
         BaseResponse<List<WorldEventVo>> resp = controller.events(2L);
         List<WorldEventVo> data = resp.getData();
         assertEquals(2, data.size());
         assertEquals(1, data.get(0).getChapterNum());
         assertEquals(3, data.get(0).getDayIndex());
         assertEquals(List.of(201L), data.get(0).getParticipants());
+        assertEquals(List.of("林澈"), data.get(0).getParticipantNames());
         assertEquals(2, data.get(1).getChapterNum());
         assertEquals(null, data.get(1).getDayIndex());
+        assertEquals(List.of(), data.get(1).getParticipantNames());
         assertEquals(1L, data.get(1).getCausedBy());
     }
 
@@ -92,6 +103,7 @@ class WorldEventControllerTest {
     void emptyBook() {
         when(eventTimelineService.list(any(LambdaQueryWrapper.class))).thenReturn(List.of());
         when(createBookMapper.selectList(any())).thenReturn(List.of());
+        when(characterCardsMapper.selectList(any())).thenReturn(List.of());
         BaseResponse<List<WorldEventVo>> resp = controller.events(2L);
         assertTrue(resp.getData().isEmpty());
     }
