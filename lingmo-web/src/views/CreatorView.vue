@@ -288,6 +288,8 @@ async function handleRun(act: AiAction) {
       else polishRanges.delete(noteId)
     }
   } catch (err) {
+    // 手动中止不是失败：卷轴已按「停笔」收尾，不再弹红字
+    if (ai.state.aborted) return
     toast.error('AI 创作失败', explainAiError(err) ?? (err instanceof Error ? err.message : undefined))
   }
 }

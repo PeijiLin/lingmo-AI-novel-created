@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { WorldEventVo } from '@/api/types'
 
-const props = withDefaults(defineProps<{ events: WorldEventVo[] }>(), { events: () => [] })
+withDefaults(defineProps<{ events: WorldEventVo[] }>(), { events: () => [] })
 const emit = defineEmits<{ jump: [chapterNum: number] }>()
 
 function chapterOf(e: WorldEventVo): number | null {
@@ -13,6 +13,12 @@ function dayLabel(e: WorldEventVo): string {
 }
 function narrativeLabel(e: WorldEventVo): string {
   return e.narrativeMode === 'DREAM' ? '梦' : e.narrativeMode === 'FLASHBACK' ? '闪回' : ''
+}
+/** 优先展示角色名；服务端未映射时退回角色 ID，避免整行消失 */
+function participantsLabel(e: WorldEventVo): string {
+  const names = e.participantNames ?? []
+  if (names.length) return names.join('、')
+  return (e.participants ?? []).join('、')
 }
 </script>
 
@@ -40,8 +46,8 @@ function narrativeLabel(e: WorldEventVo): string {
             <span v-if="e.location" class="ml-auto text-[10px] text-mist">{{ e.location }}</span>
           </div>
           <p class="mt-1 text-sm text-ink">{{ e.eventDesc }}</p>
-          <p v-if="e.participants && e.participants.length" class="mt-1 text-[10px] text-mist">
-            参与者：{{ e.participants.join('、') }}
+          <p v-if="participantsLabel(e)" class="mt-1 text-[10px] text-mist">
+            参与者：{{ participantsLabel(e) }}
           </p>
         </button>
       </div>

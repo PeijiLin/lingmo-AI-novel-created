@@ -63,9 +63,6 @@ const book = ref<BookInfoVo | null>(null)
 const chapters = ref<BookChapterVo[]>([])
 const current = ref<BookChapterVo | null>(null)
 const content = ref('')
-const annotatedSegments = computed(() =>
-  settings.value.annotations ? renderAnnotatedText(content.value, chapterAnnotations.value) : [{ text: content.value }],
-)
 const loading = ref(false)
 const dirOpen = ref(false)
 const progress = ref(0)
@@ -130,9 +127,23 @@ const readDelta = ref(0)
 
 /* ---------------- 角色浮注（wiki 别名） ---------------- */
 const aliasEntries = ref<AliasEntry[]>([])
-const aliasSegments = computed(() =>
-  settings.value.aliases ? segmentByAliases(content.value, aliasEntries.value) : [],
-)
+
+/**
+ * 正文分段（单一数据源，避免重复渲染）：
+ * 朱批命中优先整体着色，未命中的片段再按角色别名切分——两个开关可叠加生效。
+ */
+const bodySegments = computed<Array<{ text: string; annotationId?: string; entry?: AliasEntry }>>(() => {
+  const base = settings.value.annotations
+    ? renderAnnotatedText(content.value, chapterAnnotations.value)
+    : [{ text: content.value }]
+  if (!settings.value.aliases || aliasEntries.value.length === 0) {
+    return base
+  }
+  return base.flatMap((seg) => {
+    if (seg.annotationId) return [seg]
+    return segmentByAliases(seg.text, aliasEntries.value).map((part) => ({ text: part.text, entry: part.entry }))
+  })
+})
 
 function saveProgress(chapterId: number, scrollY: number) {
   progressMap.value = setEntry(progressMap.value, bookId, makeReadingEntry(chapterId, scrollY))
@@ -466,22 +477,17 @@ onBeforeUnmount(() => {
 
           <article v-else class="font-read text-justify text-ink" @mouseup="onSelectText">
             <h1 class="mb-6 text-center font-book text-2xl font-semibold">{{ current?.chapterName }}</h1>
-            <div v-if="settings.aliases && aliasSegments.length" class="whitespace-pre-wrap">
-              <template v-for="(segment, i) in aliasSegments" :key="i">
-                <span v-if="segment.entry" class="alias-mark" :data-alias="segment.entry.alias" tabindex="0">
-                  {{ segment.text }}
+            <div class="whitespace-pre-wrap">
+              <template v-for="(seg, i) in bodySegments" :key="i">
+                <mark v-if="seg.annotationId" class="bg-cinnabar-wash text-ink" :data-annotation="seg.annotationId">{{ seg.text }}</mark>
+                <span v-else-if="seg.entry" class="alias-mark" :data-alias="seg.entry.alias" tabindex="0">
+                  {{ seg.text }}
                   <span class="alias-card" role="tooltip">
-                    <strong>{{ segment.entry.title }}</strong>
-                    <span>{{ segment.entry.summary }}</span>
+                    <strong>{{ seg.entry.title }}</strong>
+                    <span>{{ seg.entry.summary }}</span>
                   </span>
                 </span>
-                <template v-else>{{ segment.text }}</template>
-              </template>
-            </div>
-            <div class="whitespace-pre-wrap">
-              <template v-for="(seg, i) in annotatedSegments" :key="i">
-                <mark v-if="seg.annotationId" class="bg-cinnabar-wash text-ink" :data-annotation="seg.annotationId">{{ seg.text }}</mark>
-                <span v-else>{{ seg.text }}</span>
+                <template v-else>{{ seg.text }}</template>
               </template>
             </div>
           </article>

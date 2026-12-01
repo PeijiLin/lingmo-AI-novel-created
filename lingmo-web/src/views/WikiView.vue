@@ -2,7 +2,7 @@
 /**
  * Wiki 正典页工作台：类型/状态筛选 + 页卡编辑 + 别名覆盖 + 依据时间线 + 关系图谱
  */
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Badge, Button, Dialog, Input, Select, Textarea } from '@/components/ui'
 import WikiGraph from '@/components/base/WikiGraph.vue'
@@ -45,6 +45,9 @@ const graphEntityTypes = ref<string[]>([])
 const graphOnlyChapter = ref(false)
 const graphChapter = ref(1)
 const chapterIndex = ref<Map<number, Set<number>>>(new Map())
+/** 章节滑杆重载的防抖计时器与请求序号（丢弃过期响应） */
+let graphTimer: ReturnType<typeof setTimeout> | null = null
+let graphSeq = 0
 const GRAPH_ENTITY_TYPES = [
   { label: '角色', value: 'CHARACTER' },
   { label: '地点', value: 'LOCATION' },
@@ -152,17 +155,24 @@ async function loadWorldEvents() {
 }
 
 async function loadGraph() {
+  const seq = ++graphSeq
+  let nextGraph: WikiGraphData
   try {
     const chapter = graphOnlyChapter.value ? graphChapter.value : undefined
-    graph.value = await wikiApi.getWikiGraph(bookId, { chapter })
+    nextGraph = await wikiApi.getWikiGraph(bookId, { chapter })
   } catch {
-    graph.value = { nodes: [], edges: [] }
+    nextGraph = { nodes: [], edges: [] }
   }
-  await rebuildChapterIndex()
+  // 滑杆连续拖动会产生多次请求：只认最后一次，避免旧响应覆盖新章
+  if (seq !== graphSeq) return
+  graph.value = nextGraph
+  const index = await buildChapterIndexFor(nextGraph)
+  if (seq !== graphSeq) return
+  chapterIndex.value = index
 }
 
-async function rebuildChapterIndex() {
-  const nodes = graph.value?.nodes ?? []
+async function buildChapterIndexFor(data: WikiGraphData | null): Promise<Map<number, Set<number>>> {
+  const nodes = data?.nodes ?? []
   const pagesForAnchors: WikiPage[] = nodes.map((n) => ({
     id: n.pageId ?? n.id,
     title: n.title,
@@ -170,14 +180,23 @@ async function rebuildChapterIndex() {
     status: n.status,
   }))
   try {
-    chapterIndex.value = await loadChapterIndex(pagesForAnchors, (pageId) => wikiApi.listWikiAnchors(pageId))
+    return await loadChapterIndex(pagesForAnchors, (pageId) => wikiApi.listWikiAnchors(pageId))
   } catch {
-    chapterIndex.value = new Map()
+    return new Map()
   }
 }
 
+/** 滑杆每格都触发重载会打爆 anchors 请求：250ms 防抖，拖动停下再取数 */
 watch([graphOnlyChapter, graphChapter], () => {
-  void loadGraph()
+  if (graphTimer) clearTimeout(graphTimer)
+  graphTimer = setTimeout(() => {
+    graphTimer = null
+    void loadGraph()
+  }, 250)
+})
+
+onBeforeUnmount(() => {
+  if (graphTimer) clearTimeout(graphTimer)
 })
 
 async function selectPage(pageId: number) {

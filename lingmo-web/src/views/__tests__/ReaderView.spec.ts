@@ -107,6 +107,23 @@ describe('ReaderView · 阅读侧签名', () => {
     wrapper.unmount()
   })
 
+  it('角色浮注与朱批同时开启时正文只渲染一遍', async () => {
+    localStorage.setItem(
+      'novel_annotations',
+      JSON.stringify([{ id: 'a1', bookId: 1, chapterId: 11, quote: '正文内容', note: '好', createdAt: 1 }]),
+    )
+    const wrapper = await mountReader()
+    await wrapper.find('[aria-label="阅读设置"]').trigger('click')
+    const toggle = wrapper.findAll('button').find((b) => b.text().includes('角色浮注'))
+    await toggle!.trigger('click')
+    await flushPromises()
+    const article = wrapper.find('article')
+    expect(article.text().split('正文内容').length - 1).toBe(1)
+    expect(wrapper.findAll('[data-alias]')).toHaveLength(2)
+    expect(wrapper.findAll('[data-annotation]')).toHaveLength(1)
+    wrapper.unmount()
+  })
+
   it('章末以墨尽分隔并预告下一章', async () => {
     const wrapper = await mountReader()
     const end = wrapper.find('[data-chapter-end]')

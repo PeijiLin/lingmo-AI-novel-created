@@ -413,6 +413,8 @@ export interface WorldEventVo {
   eventDesc?: string
   location?: string
   participants?: number[]
+  /** 参与者展示名（后端按角色卡映射；缺失时回退显示 ID） */
+  participantNames?: string[]
   causedBy?: number | null
 }
 
