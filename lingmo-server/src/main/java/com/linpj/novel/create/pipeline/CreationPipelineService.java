@@ -102,6 +102,9 @@ public class CreationPipelineService {
     /** 定稿前安全 gate 的 artifact 轮次标记（M4-E3：命中/修复/人审队列留档） */
     private static final int POST_GATE_ROUND = 95;
 
+    /** PRECISE 择优结果的 artifact 轮次标记（A/B 谁被采纳，供双稿对比接口判定；区别于通用 ADOPTED_ROUND） */
+    private static final int PRECISE_WINNER_ROUND = 94;
+
     /** 中置流式拦截的最大重生成次数（M4-E2：一次为限，避免"拦截-重生成"死循环烧钱） */
     private static final int MAX_STREAM_REGENERATIONS = 1;
 
@@ -669,7 +672,7 @@ public class CreationPipelineService {
             budget.markDegraded();
             reviewA = degradedPassReview("预算触顶 L3：跳过择优评审，采用 A 稿");
         } else {
-            reviewA = reviewDraft(request, taskId, emitter, "CRITIC:A", resultA.text(), plan.outline());
+            reviewA = reviewDraft(request, taskId, emitter, "CRITIC:A", resultA.text(), plan.outline(), false);
         }
         // ADR-6（v2.0 M3-D2，评审 N1 必改）：convergenceGuard 开启时选优用成对比较（同批评审消除跨调用绝对分漂移），
         // 关闭时保持现状绝对分比较（TIE 取 A 避免抖动）；绝对分仅继续作为通过的门槛判定
@@ -679,9 +682,9 @@ public class CreationPipelineService {
         usage.addTokens(resultA.tokens());
         CriticAgent.ReviewResult reviewB;
         if (resultB != null && !(budget != null && budget.level().atLeast(BudgetLevel.L3))) {
-            reviewB = reviewDraft(request, taskId, emitter, "CRITIC:B", resultB.text(), plan.outline());
+            reviewB = reviewDraft(request, taskId, emitter, "CRITIC:B", resultB.text(), plan.outline(), false);
             saveArtifact(taskId, StageCode.WRITING, PRECISE_REJECTED_ROUND,
-                    Map.of("text", resultB.text(), "variant", 2, "note", "precise-rejected"), resultB.tokens());
+                    Map.of("text", resultB.text(), "variant", 2, "note", "precise-variant-2"), resultB.tokens());
             usage.addTokens(resultB.tokens());
         } else {
             reviewB = null; // 单稿降级 / 预算触顶（L3 评审降级）
@@ -706,6 +709,18 @@ public class CreationPipelineService {
         String selectedDraft = (bWins ? resultB : resultA).text();
         CriticAgent.ReviewResult selectedReview = bWins ? reviewB : reviewA;
         saveArtifact(taskId, StageCode.CRITIC, 1, selectedReview.report(), selectedReview.tokens());
+        // 采纳结果落账：双稿对比接口按此判定甲乙稿谁被采用（不依赖 convergenceGuard 开关）
+        saveArtifact(taskId, StageCode.CRITIC, PRECISE_WINNER_ROUND, Map.of(
+                "winner", bWins ? "B" : "A",
+                "variant", bWins ? 2 : 1,
+                "adoptedRound", 1,
+                "rolledBack", false,
+                "budgetExhausted", resultB == null,
+                "unmet", selectedReview.report() == null || !selectedReview.report().isApproved()), 0);
+        // 墨评只在采纳稿确定后下发一次（双稿评审两遍，前端只应看到被采纳那份）
+        if (selectedReview.report() != null) {
+            emitter.emitStage(StageEvent.review(selectedReview.report()));
+        }
         usage.addTokens(selectedReview.tokens());
         usage.setStages(usage.getStages() + 1);
         if (bWins) {
@@ -1460,6 +1475,16 @@ public class CreationPipelineService {
      */
     private CriticAgent.ReviewResult reviewDraft(PipelineRequest request, Long taskId, ProgressEmitter emitter,
                                                  String criticNodeId, String draft, ChapterOutline outline) {
+        return reviewDraft(request, taskId, emitter, criticNodeId, draft, outline, true);
+    }
+
+    /**
+     * @param announceReview 是否即时下发 REVIEW 事件。PRECISE 双稿会评审两遍，
+     *                       只在最终采纳稿确定后下发一次，避免乙稿分数覆盖甲稿
+     */
+    private CriticAgent.ReviewResult reviewDraft(PipelineRequest request, Long taskId, ProgressEmitter emitter,
+                                                 String criticNodeId, String draft, ChapterOutline outline,
+                                                 boolean announceReview) {
         CriticContext criticContext = contextAssemblyService.assembleCriticContext(request, draft, outline);
         if (autonomyProperties != null && criticL2Gateway != null && taskId != null
                 && autonomyProperties.isL2(request.getMode(), AutonomyProperties.NODE_CRITIC,
@@ -1468,7 +1493,9 @@ public class CreationPipelineService {
                 CriticAgent.ReviewResult reviewed =
                         criticL2Gateway.review(request, criticContext, taskId, criticNodeId, emitter);
                 if (reviewed != null) {
-                    emitter.emitStage(StageEvent.review(reviewed.report()));
+                    if (announceReview) {
+                        emitter.emitStage(StageEvent.review(reviewed.report()));
+                    }
                     return reviewed;
                 }
             } catch (Exception e) {
@@ -1478,7 +1505,7 @@ public class CreationPipelineService {
         }
         CriticAgent.ReviewResult result = reviewDraftL1(criticContext);
         // 六维墨评随 SSE 下发：前端在审校阶段即时画横条，低于阈值的维度点朱砂
-        if (result != null && result.report() != null) {
+        if (announceReview && result != null && result.report() != null) {
             emitter.emitStage(StageEvent.review(result.report()));
         }
         return result;

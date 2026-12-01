@@ -30,6 +30,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
@@ -105,25 +106,31 @@ class PipelineReviewExposureTest {
     }
 
     @Test
-    void run产物摘要附带评审摘要() {
-        when(artifactMapper.selectList(any()))
-                .thenReturn(List.of(artifact("CRITIC", 1, report())));
+    void run产物摘要只为评审产物附带评审摘要() {
+        when(artifactMapper.selectList(any())).thenReturn(List.of(
+                artifact("WRITING", 1, Map.of("text", "正文", "variant", 1)),
+                artifact("CRITIC", 1, report())));
 
         BaseResponse<Map<String, Object>> response = controller.queryRun(9L);
 
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> artifacts = (List<Map<String, Object>>) response.getData().get("artifacts");
-        assertEquals(1, artifacts.size());
-        Object review = artifacts.get(0).get("review");
+        assertEquals(2, artifacts.size());
+        // 非评审产物（正文 Map）不得被 Gson 解析成空报告挂上去
+        assertNull(artifacts.get(0).get("review"));
+        Object review = artifacts.get(1).get("review");
         assertTrue(review instanceof ReviewDigest);
         assertEquals(6, ((ReviewDigest) review).getScores().size());
     }
 
     @Test
-    void 双稿接口暴露甲乙稿与胜者() {
+    void 双稿接口按采纳结果标记甲乙稿() {
         when(artifactMapper.selectList(any())).thenReturn(List.of(
                 artifact("WRITING", 1, Map.of("text", "甲稿正文", "variant", 1)),
-                artifact("WRITING", 98, Map.of("text", "乙稿正文", "variant", 2, "note", "precise-rejected")),
+                artifact("WRITING", 98, Map.of("text", "乙稿正文", "variant", 2, "note", "precise-variant-2")),
+                // 定稿 gate 修复稿与重写稿没有 variant，不得混进对比
+                artifact("WRITING", 95, Map.of("text", "修复稿正文", "action", "REWRITE")),
+                artifact("WRITING", 2, Map.of("text", "重写稿正文")),
                 artifact("CRITIC", 1, Map.of("pairwise", List.of("A", "B"), "winner", "B"))
         ));
 
@@ -134,7 +141,25 @@ class PipelineReviewExposureTest {
         List<Map<String, Object>> drafts = (List<Map<String, Object>>) response.getData().get("drafts");
         assertEquals(2, drafts.size());
         assertEquals("甲稿正文", drafts.get(0).get("text"));
+        assertEquals(true, drafts.get(0).get("rejected"));
         assertEquals("乙稿正文", drafts.get(1).get("text"));
-        assertTrue((Boolean) drafts.get(1).get("rejected"));
+        assertEquals(false, drafts.get(1).get("rejected"));
+    }
+
+    @Test
+    void 双稿接口在无pairwise产物时按采纳落账判定() {
+        when(artifactMapper.selectList(any())).thenReturn(List.of(
+                artifact("WRITING", 1, Map.of("text", "甲稿正文", "variant", 1)),
+                artifact("WRITING", 98, Map.of("text", "乙稿正文", "variant", 2)),
+                artifact("CRITIC", 96, Map.of("winner", "A", "variant", 1, "adoptedRound", 1))
+        ));
+
+        BaseResponse<Map<String, Object>> response = controller.queryDrafts(9L);
+
+        assertEquals("A", response.getData().get("winner"));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> drafts = (List<Map<String, Object>>) response.getData().get("drafts");
+        assertEquals(false, drafts.get(0).get("rejected"));
+        assertEquals(true, drafts.get(1).get("rejected"));
     }
 }

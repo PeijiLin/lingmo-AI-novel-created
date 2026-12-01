@@ -161,7 +161,9 @@ public class CreationPipelineController {
             item.put("round", record.getRound());
             item.put("tokens", record.getTokens());
             item.put("createdAt", record.getCreatedAt());
-            ReviewReport review = asReviewReport(record.getArtifact());
+            // 只有 CRITIC 产物才可能是评审报告；其他阶段的 Map 会被 Gson 解析成“空报告”混淆前端
+            ReviewReport review = "CRITIC".equals(record.getStage())
+                    ? asReviewReport(record.getArtifact()) : null;
             if (review != null) {
                 item.put("review", ReviewDigest.from(review));
             }
@@ -170,19 +172,28 @@ public class CreationPipelineController {
         return summary;
     }
 
-    /** 评审产物可能是实体对象（刚落库）或 JSONB 读回的 Map，统一转成 ReviewReport */
+    /**
+     * 评审产物可能是实体对象（刚落库）或 JSONB 读回的 Map，统一转成 ReviewReport。
+     * Gson 对任意 JSON 对象都会返回非 null 实例，故必须用六维分是否存在判定“真的是评审产物”。
+     */
     private ReviewReport asReviewReport(Object raw) {
         if (raw == null) {
             return null;
         }
-        if (raw instanceof ReviewReport report) {
-            return report;
+        ReviewReport report;
+        if (raw instanceof ReviewReport direct) {
+            report = direct;
+        } else {
+            try {
+                report = JsonUtil.fromJson(JsonUtil.toJson(raw), ReviewReport.class);
+            } catch (RuntimeException e) {
+                return null;
+            }
         }
-        try {
-            return JsonUtil.fromJson(JsonUtil.toJson(raw), ReviewReport.class);
-        } catch (RuntimeException e) {
+        if (report == null || report.getDimensionScores() == null || report.getDimensionScores().isEmpty()) {
             return null;
         }
+        return report;
     }
 
     /** PRECISE 双稿对比：甲稿 / 乙稿正文与择优结果，供前端并排「墨色深浅」对比 */
@@ -196,28 +207,46 @@ public class CreationPipelineController {
                 new LambdaQueryWrapper<CreationStageArtifact>()
                         .eq(CreationStageArtifact::getTaskId, runId)
                         .orderByAsc(CreationStageArtifact::getId));
-        java.util.List<java.util.Map<String, Object>> drafts = new java.util.ArrayList<>();
+
+        // 采纳结果：pairwise 产物或采纳落账里的 winner（A/B）。未开启 convergenceGuard 时靠后者兜底
         String winner = null;
         for (CreationStageArtifact record : records) {
-            Object raw = record.getArtifact();
-            if (!(raw instanceof Map<?, ?> map)) {
+            if (!"CRITIC".equals(record.getStage())) {
                 continue;
             }
-            if ("CRITIC".equals(record.getStage()) && map.get("winner") != null) {
+            if (record.getArtifact() instanceof Map<?, ?> map && map.get("winner") != null) {
                 winner = String.valueOf(map.get("winner"));
             }
-            if (!"WRITING".equals(record.getStage()) || map.get("text") == null) {
+        }
+
+        // 只认带 variant 的 WRITING 产物（A=1 / B=2）：修复稿、重写稿没有 variant，混进来会把对比弄脏
+        java.util.Map<Integer, java.util.Map<String, Object>> byVariant = new java.util.TreeMap<>();
+        for (CreationStageArtifact record : records) {
+            if (!"WRITING".equals(record.getStage()) || !(record.getArtifact() instanceof Map<?, ?> map)) {
+                continue;
+            }
+            Object variant = map.get("variant");
+            Object text = map.get("text");
+            if (!(variant instanceof Number) || text == null) {
+                continue;
+            }
+            int index = ((Number) variant).intValue();
+            if ((index != 1 && index != 2) || byVariant.containsKey(index)) {
                 continue;
             }
             java.util.Map<String, Object> draft = new java.util.LinkedHashMap<>();
-            draft.put("variant", map.get("variant"));
-            draft.put("text", map.get("text"));
+            draft.put("variant", index);
+            draft.put("text", text);
             draft.put("tokens", record.getTokens());
-            draft.put("rejected", record.getRound() != null && record.getRound() >= 90);
-            drafts.add(draft);
+            // 采纳判定优先用 winner；老数据没有 winner 时退回轮次标记（乙稿专用轮次 ≥ 90）
+            boolean rejected = winner != null
+                    ? !winner.equals(index == 1 ? "A" : "B")
+                    : record.getRound() != null && record.getRound() >= 90;
+            draft.put("rejected", rejected);
+            byVariant.put(index, draft);
         }
         java.util.Map<String, Object> data = new java.util.LinkedHashMap<>();
-        data.put("drafts", drafts);
+        data.put("drafts", new java.util.ArrayList<>(byVariant.values()));
         data.put("winner", winner);
         return ResultUtils.success(data);
     }
