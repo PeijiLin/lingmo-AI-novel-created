@@ -6,6 +6,8 @@
  */
 import type { SseEvent, StageUsage } from '@/utils/sse'
 import type { ReviewDigest } from '@/api/types'
+import { explainPipelineError } from '@/utils/aiError'
+import { sanitizeDraftText } from '@/utils/draftText'
 
 export interface StreamStage {
   code: string
@@ -65,14 +67,15 @@ export function reduceSseEvent(
       state.running = false
       patch?.({ status: 'ready', draft: false })
     } else if (s.code === 'FAILED') {
-      state.error = s.error || '流水线执行失败'
+      state.error = explainPipelineError(s.error || '流水线执行失败')
       state.running = false
       patch?.({ status: 'dismissed', draft: false })
     }
     return
   }
   if (event.type === 'content') {
-    state.streamText += event.text
+    // 每次对完整缓冲做一次清洗，跨 chunk 的半截标记不会泄漏
+    state.streamText = sanitizeDraftText(state.streamText + event.text)
     patch?.({ text: state.streamText })
   }
 }

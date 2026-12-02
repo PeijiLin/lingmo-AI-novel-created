@@ -3,7 +3,7 @@
  * 创作工作台聚合页（规范 4.1：登录后第一落点）
  * 我的作品陈列 + 新建作品引导；无作品时首屏即引导新建。
  */
-import { onMounted, reactive, ref } from 'vue'
+import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { Feather, Plus, RefreshCw } from 'lucide-vue-next'
 import AppShell from '@/layouts/AppShell.vue'
@@ -13,6 +13,7 @@ import { useToast } from '@/composables/useToast'
 import { useAuth } from '@/composables/useAuth'
 import { createBook, listAuthorBooks, listCategories } from '@/api/books'
 import { toCategoryOptions } from '@/utils/categoryOptions'
+import { isServiceUnavailable } from '@/utils/serviceStatus'
 import type { ComboboxOption } from '@/components/ui'
 import type { BookInfoVo } from '@/api/types'
 
@@ -25,6 +26,31 @@ const loading = ref(false)
 const creating = ref(false)
 const directionOptions = ref<ComboboxOption[]>([])
 
+/* ---------------- 服务连接态（后端未就绪/代理 500 时退避重试） ---------------- */
+
+const serviceUnavailable = ref(false)
+const retryAttempt = ref(0)
+const RETRY_DELAYS = [1000, 2000, 4000]
+let retryTimer: ReturnType<typeof setTimeout> | null = null
+
+function clearRetry() {
+  if (retryTimer !== null) {
+    clearTimeout(retryTimer)
+    retryTimer = null
+  }
+}
+
+function scheduleRetry() {
+  if (retryAttempt.value >= RETRY_DELAYS.length) return
+  retryTimer = setTimeout(() => {
+    retryTimer = null
+    void loadBooks()
+  }, RETRY_DELAYS[retryAttempt.value])
+  retryAttempt.value += 1
+}
+
+onBeforeUnmount(clearRetry)
+
 /* ---------------- 新建作品 ---------------- */
 
 const createOpen = ref(false)
@@ -34,30 +60,44 @@ const createForm = reactive({
   workDirection: '',
 })
 
-async function loadBooks() {
-  if (!store.userId) return
-  loading.value = true
-  try {
-    books.value = (await listAuthorBooks(store.userId)) ?? []
-  } catch (err) {
-    toast.error('作品列表加载失败', err instanceof Error ? err.message : undefined)
-  } finally {
-    loading.value = false
-  }
-}
-
 async function loadCategories() {
   try {
     directionOptions.value = toCategoryOptions(await listCategories())
   } catch (err) {
     directionOptions.value = []
-    toast.warning('分类列表加载失败，可手动输入方向', err instanceof Error ? err.message : undefined)
+    if (!isServiceUnavailable(err)) {
+      toast.warning('分类列表加载失败，可手动输入方向', err instanceof Error ? err.message : undefined)
+    }
+  }
+}
+
+async function loadBooks() {
+  if (!store.userId) return
+  clearRetry()
+  loading.value = true
+  try {
+    const list = await listAuthorBooks(store.userId)
+    await loadCategories()
+    books.value = list ?? []
+    serviceUnavailable.value = false
+    retryAttempt.value = 0
+  } catch (err) {
+    books.value = []
+    if (isServiceUnavailable(err)) {
+      // 后端还没起来/代理 500：不弹技术黑话，给连接态并自动退避重试
+      serviceUnavailable.value = true
+      scheduleRetry()
+    } else {
+      serviceUnavailable.value = false
+      toast.error('作品列表加载失败', err instanceof Error ? err.message : undefined)
+    }
+  } finally {
+    loading.value = false
   }
 }
 
 onMounted(() => {
-  loadBooks()
-  loadCategories()
+  void loadBooks()
 })
 
 async function handleCreate() {
@@ -110,6 +150,16 @@ function openCreator(book: BookInfoVo) {
           新建作品
         </Button>
       </div>
+    </div>
+
+    <div
+      v-if="serviceUnavailable"
+      data-service-unavailable
+      class="mt-4 flex items-center gap-2 rounded-md border border-cinnabar-line bg-cinnabar-wash px-3 py-2 text-xs text-ink-secondary"
+    >
+      <RefreshCw class="size-3.5 animate-spin text-cinnabar" />
+      <span>服务连接中，请稍候…正在自动重试。</span>
+      <Button variant="ghost" size="sm" class="ml-auto" @click="loadBooks">立即重试</Button>
     </div>
 
     <!-- 作品陈列 -->

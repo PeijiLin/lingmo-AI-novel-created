@@ -23,14 +23,17 @@ import { useReviewQueue } from '@/composables/useReviewQueue'
 import { explainAiError } from '@/utils/aiError'
 import { useChapters } from '@/composables/useChapters'
 import type { ChapterDraftInput } from '@/api/chapters'
-import { useAiCreation, type AiAction } from '@/composables/useAiCreation'
+import { useAiCreation, type AiAction, type RunChannel } from '@/composables/useAiCreation'
 import { useMotionPreference } from '@/composables/useMotionPreference'
 import { getBookInfo, publishBook } from '@/api/books'
+import { listWikiPages } from '@/api/wiki'
 import type { BookInfoVo, ChapterDraft, CreationMode } from '@/api/types'
 import { countWords, tiptapDocToPlainText, textToTiptapDoc } from '@/utils/tiptap'
+import { sanitizeTiptapContent } from '@/utils/draftText'
 import { playSound, unlockSound } from '@/utils/sound'
 import { consumePendingContext } from '@/utils/wikiGraphV2'
 import { parsePositiveInt } from '@/utils/validation'
+import { loadCreatorPrefs, saveCreatorPrefs } from '@/utils/creatorPrefs'
 
 const route = useRoute()
 const router = useRouter()
@@ -54,9 +57,16 @@ const focusMode = ref(false)
 
 const currentChapter = computed<ChapterDraft | null>(() => chapters.currentChapter.value)
 
+const canonPageCount = ref(0)
+
 async function loadBook() {
   try {
-    book.value = await getBookInfo(bookId)
+    const [info, pages] = await Promise.all([
+      getBookInfo(bookId),
+      listWikiPages(bookId).catch(() => []),
+    ])
+    book.value = info
+    canonPageCount.value = pages.length
   } catch (err) {
     toast.error('作品信息加载失败', err instanceof Error ? err.message : undefined)
   }
@@ -64,7 +74,8 @@ async function loadBook() {
 
 function applyChapter(chapter: ChapterDraft | null) {
   chapterTitle.value = chapter?.title ?? ''
-  paperRef.value?.setDoc(chapter?.content ?? { type: 'doc', content: [] })
+  // P0-01：历史草稿里可能残留 <!--plot-->/markdown，载入稿纸前兜底清洗
+  paperRef.value?.setDoc(sanitizeTiptapContent(chapter?.content ?? { type: 'doc', content: [] }))
 }
 
 watch(
@@ -132,7 +143,7 @@ async function handleSave() {
       wordCount: countWords(tiptapDocToPlainText(doc)),
       content: doc,
     })
-    toast.success('草稿已保存', '定稿结算后 Wiki 正典会自动沉淀新事实')
+    toast.success('草稿已保存', '章节定稿后 Wiki 正典会异步沉淀，可在 Wiki 页查看')
   } catch (err) {
     toast.error('保存失败', err instanceof Error ? err.message : undefined)
   }
@@ -202,16 +213,27 @@ async function confirmInfo(payload: { id: number; title: string; synopsis: strin
   }
 }
 
+/** 稿纸字数变化即时同步本地章节列表，避免与章节树口径不一致。 */
+function onWordCountChange(count: number) {
+  const id = currentChapter.value?.id
+  if (id) chapters.updateLocalWordCount(id, count)
+}
+
 /* ---------------- AI 流水线（朱批闭环） ---------------- */
 
 const ai = useAiCreation()
 
-const mode = ref<CreationMode>('STANDARD')
-const maxRewriteRounds = ref('2')
-const channel = ref<'sync' | 'async'>('sync')
+const creatorPrefs = loadCreatorPrefs()
+const mode = ref<CreationMode>(creatorPrefs.mode)
+const maxRewriteRounds = ref(creatorPrefs.maxRewriteRounds)
+const channel = ref<RunChannel>(creatorPrefs.channel)
 const action = ref<AiAction>('续写')
 const targetWordCount = ref('')
 const pov = ref('')
+
+watch([mode, maxRewriteRounds, channel], ([m, rounds, c]) => {
+  saveCreatorPrefs({ mode: m, maxRewriteRounds: rounds, channel: c })
+})
 
 const selection = reactive({ from: 0, to: 0, empty: true, text: '' })
 const hasSelection = computed(() => !selection.empty && selection.text.trim().length > 0)
@@ -316,7 +338,7 @@ async function runWithNoteCapture(
         chapters.select(fresh)
         applyChapter(fresh)
       }
-      toast.success('整章任务完成', '终稿已落库并载入稿纸')
+      toast.success('整章任务完成', '终稿已生成，请在朱批中采纳；采纳并保存后才写入章节')
     },
   })
   const created = ai.notes.find((n) => !before.has(n.id))
@@ -448,6 +470,7 @@ const runInspectorOpen = ref(false)
       ref="paperRef"
       :notes="ai.notes"
       margin-notes
+      @word-count-change="onWordCountChange"
       @selection-change="Object.assign(selection, $event)"
       @adopt="handleAdopt"
       @dismiss="handleDismiss"
@@ -458,6 +481,15 @@ const runInspectorOpen = ref(false)
         <header class="flex shrink-0 items-center gap-2 border-b border-mist-line px-4 py-3">
           <Sparkles class="size-4 text-cinnabar" />
           <h2 class="font-book text-sm font-semibold text-ink">AI 流水线</h2>
+          <button
+            v-if="canonPageCount === 0"
+            type="button"
+            class="ml-1 text-[10px] text-cinnabar hover:underline"
+            title="未加载任何 Wiki 正典设定，AI 可能自由发挥"
+            @click="router.push(`/wiki/${bookId}`)"
+          >
+            未加载正典设定 · 去补充
+          </button>
           <Button
             variant="ghost"
             size="sm"
@@ -488,9 +520,12 @@ const runInspectorOpen = ref(false)
           v-model:pov="pov"
           :state="ai.state"
           :has-selection="hasSelection"
+          :notes="ai.notes"
           @run="handleRun"
           @abort="ai.abort"
           @adopt-draft="adoptDraft"
+          @adopt-note="handleAdopt"
+          @dismiss-note="handleDismiss"
         />
       </div>
     </template>
@@ -527,9 +562,12 @@ const runInspectorOpen = ref(false)
       v-model:pov="pov"
       :state="ai.state"
       :has-selection="hasSelection"
+      :notes="ai.notes"
       @run="(a) => { pipelineSheetOpen = false; handleRun(a) }"
       @abort="ai.abort"
       @adopt-draft="adoptDraft"
+      @adopt-note="handleAdopt"
+      @dismiss-note="handleDismiss"
     />
     <section v-if="activeNotes.length" class="mt-4" aria-label="朱批列表">
       <h3 class="font-book text-sm font-semibold text-ink">朱批（{{ activeNotes.length }}）</h3>

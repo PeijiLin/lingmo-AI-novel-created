@@ -33,6 +33,23 @@ describe('ReviewInk · 六维墨评', () => {
     wrapper.unmount()
   })
 
+  it('总评按 1-10、六维按 0-5 标注，完成态没有等待文案', () => {
+    const wrapper = mount(ReviewInk, { props: { digest } })
+    expect(wrapper.text()).toContain('总评 6 / 10')
+    expect(wrapper.text()).toContain('六维 0 — 5')
+    expect(wrapper.text()).not.toContain('等待审校')
+    wrapper.unmount()
+  })
+
+  it('只有总评没有六维时说明降级，而不是显示等待审校', () => {
+    const wrapper = mount(ReviewInk, { props: { digest: { overallScore: 7 } } })
+    expect(wrapper.findAll('[data-dimension]')).toHaveLength(0)
+    expect(wrapper.text()).toContain('总评 7 / 10')
+    expect(wrapper.text()).toContain('仅返回总评')
+    expect(wrapper.text()).not.toContain('等待审校')
+    wrapper.unmount()
+  })
+
   it('无分数时展示等待审校，不渲染横条', () => {
     const wrapper = mount(ReviewInk)
     expect(wrapper.findAll('[data-dimension]')).toHaveLength(0)

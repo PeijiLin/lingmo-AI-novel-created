@@ -117,6 +117,7 @@ public class CreateBookServiceImpl extends ServiceImpl<CreateBookMapper, CreateB
         createBook.setSynopsis(synopsis);
         createBook.setNotes(synopsis);
         createBook.setAuthorId(authorId);
+        createBook.setContent(sanitizeContent(createBook.getContent()));
         // 保存章节信息
         boolean save = this.save(createBook);
         ThrowsUtils.throwIf(!save, ErrorCode.SYSTEM_ERROR);
@@ -141,6 +142,7 @@ public class CreateBookServiceImpl extends ServiceImpl<CreateBookMapper, CreateB
             ThrowsUtils.throwIf(createBook.getSynopsis().length() > 200, ErrorCode.PARAMS_ERROR, "章节简介不能超过200字");
             createBook.setNotes(createBook.getSynopsis());
         }
+        createBook.setContent(sanitizeContent(createBook.getContent()));
         this.updateById(createBook);
         // 章节内容定稿 -> 发 Kafka 事件异步结算（阶段4：滚动摘要 + 人物状态抽取 + 内联伏笔补账）。
         // 消费者侧幂等（内容 hash 防重），发送失败不影响章节保存本身。
@@ -163,6 +165,22 @@ public class CreateBookServiceImpl extends ServiceImpl<CreateBookMapper, CreateB
         }
     }
 
+    /** 兜底清洗 Tiptap JSON 的文本节点，历史草稿里的内部标记不再写回、不再进定稿事件。 */
+    private static Object sanitizeContent(Object content) {
+        if (content instanceof String text) {
+            return com.linpj.novel.create.utils.DraftTextSanitizer.clean(text);
+        }
+        if (content instanceof java.util.Map<?, ?> map) {
+            java.util.Map<String, Object> copy = new java.util.LinkedHashMap<>();
+            map.forEach((key, value) -> copy.put(String.valueOf(key), sanitizeContent(value)));
+            return copy;
+        }
+        if (content instanceof java.util.List<?> list) {
+            return list.stream().map(CreateBookServiceImpl::sanitizeContent).toList();
+        }
+        return content;
+    }
+
     public CreateBookVo convertToVo(CreateBook createBook) {
         CreateBookVo createBookVo = new CreateBookVo();
         createBookVo.setId(createBook.getId());
@@ -172,7 +190,7 @@ public class CreateBookServiceImpl extends ServiceImpl<CreateBookMapper, CreateB
         createBookVo.setWordCount(createBook.getWordCount());
         createBookVo.setStatus(createBook.getStatus());
         // JSONB 回读可能是 Map/List/PGobject，不能强转 String；统一序列化为 JSON 文本供稿纸解析。
-        Object content = createBook.getContent();
+        Object content = sanitizeContent(createBook.getContent());
         createBookVo.setContent(content == null ? null
                 : (content instanceof String s ? s : JsonUtil.toJson(content)));
         createBookVo.setAuthorId(createBook.getAuthorId());

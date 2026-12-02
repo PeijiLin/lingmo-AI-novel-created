@@ -11,7 +11,6 @@ import type { Editor } from '@tiptap/core'
 import { Extension } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
 import Placeholder from '@tiptap/extension-placeholder'
-import CharacterCount from '@tiptap/extension-character-count'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import {
@@ -25,7 +24,7 @@ import {
   Minus,
 } from 'lucide-vue-next'
 import { cn } from '@/utils/cn'
-import { textToTiptapDoc, tiptapDocToPlainText } from '@/utils/tiptap'
+import { countWords, textToTiptapDoc, tiptapDocToPlainText } from '@/utils/tiptap'
 import VermilionNote from './VermilionNote.vue'
 import type { VermilionNote as VermilionNoteData } from '@/composables/useAiCreation'
 
@@ -94,9 +93,10 @@ const emit = defineEmits<{
 
 const paperEl = ref<HTMLElement | null>(null)
 
+/** 与章节列表/保存同一口径：标点不计入字数。 */
 function countWordsOf(target: Editor | undefined): number {
   if (!target) return 0
-  return target.storage.characterCount?.characters?.() ?? 0
+  return countWords(tiptapDocToPlainText(target.getJSON()))
 }
 
 /**
@@ -118,7 +118,6 @@ const editor = useEditor({
   extensions: [
     StarterKit,
     Placeholder.configure({ placeholder: '从这里落笔，写下这一章…' }),
-    CharacterCount,
     VermilionAnchor,
   ],
   content: normalizeDoc(undefined),

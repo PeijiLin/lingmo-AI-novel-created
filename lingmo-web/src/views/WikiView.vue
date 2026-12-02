@@ -13,6 +13,7 @@ import * as wikiApi from '@/api/wiki'
 import type { WikiAnchor, WikiGraphData, WikiPage, WikiPageDetail } from '@/api/types'
 import { useToast } from '@/composables/useToast'
 import { loadChapterIndex } from '@/utils/wikiGraphV2'
+import { describeBootstrapResult } from '@/utils/wikiBootstrap'
 
 const route = useRoute()
 const router = useRouter()
@@ -312,7 +313,10 @@ async function createPage() {
 async function bootstrap() {
   try {
     const result = await wikiApi.bootstrapWiki(bookId)
-    toast.success('初始化完成', `新建/已存在由后端去重，本次重建 ${result.settingChunks ?? 0} 个片段`)
+    const hint = describeBootstrapResult(result)
+    if (hint.kind === 'empty') toast.warning('没有可初始化的设定', hint.detail)
+    else if (hint.kind === 'no-chunks') toast.warning('设定页已就绪，检索片段未生成', hint.detail)
+    else toast.success('初始化完成', hint.detail)
     await Promise.all([loadPages(), loadGraph()])
   } catch (err) {
     toast.error('初始化失败', err instanceof Error ? err.message : undefined)
@@ -370,7 +374,7 @@ onMounted(async () => {
         <nav class="min-h-0 flex-1 overflow-y-auto p-2" aria-label="正典页列表">
           <p v-if="loading" class="px-2 py-3 text-xs text-mist">装载中…</p>
           <p v-else-if="filteredPages.length === 0" class="px-2 py-4 text-xs leading-relaxed text-mist">
-            还没有设定页。点右上角「初始化正典」从角色卡与世界观生成，或手动新建。
+            还没有设定页。点右上角「初始化正典」从作品简介与角色卡生成，或手动新建。
           </p>
           <button
             v-for="page in filteredPages"

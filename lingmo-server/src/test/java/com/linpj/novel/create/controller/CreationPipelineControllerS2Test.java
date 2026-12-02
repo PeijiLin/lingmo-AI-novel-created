@@ -27,6 +27,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
@@ -124,5 +125,29 @@ class CreationPipelineControllerS2Test {
         when(creationTaskService.getById(9L)).thenReturn(task);
 
         assertThrows(BusinessException.class, () -> controller.queryTaskOutline(9L));
+    }
+
+    @Test
+    void 终稿端点取最新POLISHING产物并剥离内部标记() {
+        CreationTask task = new CreationTask();
+        task.setId(9L);
+        when(creationTaskService.getById(9L)).thenReturn(task);
+
+        CreationStageArtifact writing = new CreationStageArtifact();
+        writing.setTaskId(9L);
+        writing.setStage("WRITING");
+        writing.setRound(1);
+        writing.setArtifact(Map.of("text", "旧稿"));
+        CreationStageArtifact polishing = new CreationStageArtifact();
+        polishing.setTaskId(9L);
+        polishing.setStage("POLISHING");
+        polishing.setRound(1);
+        polishing.setArtifact(Map.of("text", "正文<!--plot: 伏笔 -->尾"));
+        when(artifactMapper.selectList(any())).thenReturn(List.of(writing, polishing));
+
+        BaseResponse<Map<String, Object>> response = controller.queryTaskDraft(9L);
+
+        assertEquals("正文尾", response.getData().get("text"));
+        assertEquals("POLISHING", response.getData().get("stage"));
     }
 }

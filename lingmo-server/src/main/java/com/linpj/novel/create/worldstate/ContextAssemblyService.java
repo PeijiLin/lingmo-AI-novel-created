@@ -186,8 +186,19 @@ public class ContextAssemblyService {
     private String resolveWorldSetting(PipelineRequest request) {
         if (request.getBookId() != null) {
             BookInfo bookInfo = bookInfoService.getById(request.getBookId());
-            if (bookInfo != null && notBlank(bookInfo.getWorldSetting())) {
-                return bookInfo.getWorldSetting();
+            if (bookInfo != null) {
+                String world = bookInfo.getWorldSetting();
+                String desc = bookInfo.getBookDesc();
+                // 建书表单写的是 book_desc，world_setting 目前无写入入口；两者都作为硬约束注入
+                if (notBlank(world) && notBlank(desc)) {
+                    return world + "\n【作品简介（硬约束，不得违背）】\n" + desc;
+                }
+                if (notBlank(world)) {
+                    return world;
+                }
+                if (notBlank(desc)) {
+                    return "【作品简介（硬约束，不得违背）】\n" + desc;
+                }
             }
         }
         return request.getWorldSetting();

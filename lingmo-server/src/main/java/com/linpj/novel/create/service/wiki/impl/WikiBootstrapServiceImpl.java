@@ -144,7 +144,15 @@ public class WikiBootstrapServiceImpl implements WikiBootstrapService {
         } catch (Exception e) {
             return 0;
         }
-        if (book == null || book.getWorldSetting() == null || book.getWorldSetting().isBlank()) {
+        if (book == null) {
+            return 0;
+        }
+        // world_setting 目前没有写入入口：建书时填的是 book_desc，需回退，否则正典初始化永远空转
+        String worldSetting = book.getWorldSetting();
+        if (worldSetting == null || worldSetting.isBlank()) {
+            worldSetting = book.getBookDesc();
+        }
+        if (worldSetting == null || worldSetting.isBlank()) {
             return 0;
         }
         NovelWikiPage page = new NovelWikiPage();
@@ -152,7 +160,7 @@ public class WikiBootstrapServiceImpl implements WikiBootstrapService {
         page.setEntityType("WORLD_RULE");
         page.setEntityKey("rule:world_setting");
         page.setTitle("世界观总纲");
-        page.setCanonical(book.getWorldSetting());
+        page.setCanonical(worldSetting);
         NovelWikiPage saved = wikiPageService.upsertPage(page, List.of("世界观", "世界设定"));
         boolean isNew = saved.getVersion() != null && saved.getVersion() == 1
                 && saved.getCreatedAt() != null && saved.getCreatedAt().equals(saved.getUpdatedAt());

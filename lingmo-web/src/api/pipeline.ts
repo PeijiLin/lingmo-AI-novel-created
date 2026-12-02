@@ -44,6 +44,11 @@ export function queryTaskOutline(taskId: number): Promise<ChapterOutline> {
   return http.get<ChapterOutline>(`${BASE}/pipeline/task/${taskId}/outline`)
 }
 
+/** 异步整章任务终稿正文：供前端生成可采纳朱批，此前只能在 artifact 表里看到。 */
+export function queryFinalDraft(taskId: number): Promise<{ text: string; stage?: string; round?: number }> {
+  return http.get(`${BASE}/pipeline/task/${taskId}/draft`)
+}
+
 export function queryRun(runId: number): Promise<RunSummary> {
   return http.get<RunSummary>(`${BASE}/pipeline/run/${runId}`)
 }

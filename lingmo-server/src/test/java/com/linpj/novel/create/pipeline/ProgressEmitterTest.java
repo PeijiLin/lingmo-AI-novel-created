@@ -2,6 +2,7 @@ package com.linpj.novel.create.pipeline;
 
 import com.linpj.novel.create.pojo.pipeline.StageCode;
 import com.linpj.novel.create.pojo.pipeline.StageEvent;
+import com.linpj.novel.create.utils.DraftStreamSanitizer;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.codec.ServerSentEvent;
 
@@ -41,6 +42,30 @@ class ProgressEmitterTest {
         assertTrue(received.get(0).data().contains("\"code\":\"WRITING\""));
         assertEquals("content", received.get(1).event());
         assertTrue(received.get(1).data().contains("夜色渐沉"));
+    }
+
+    @Test
+    void contentFilterHoldsSplitMarkersUntilTheWholeCommentArrives() throws Exception {
+        ProgressEmitter emitter = ProgressEmitter.create();
+        emitter.setContentFilter(new DraftStreamSanitizer());
+        CopyOnWriteArrayList<ServerSentEvent<String>> received = new CopyOnWriteArrayList<>();
+        CountDownLatch done = new CountDownLatch(1);
+        emitter.asFlux()
+                .doOnNext(received::add)
+                .doOnComplete(done::countDown)
+                .subscribe();
+
+        emitter.emitContent("正文<!--plot: 秘密");
+        emitter.emitContent("-->之后");
+        emitter.flushContent();
+        emitter.complete();
+
+        assertTrue(done.await(5, TimeUnit.SECONDS));
+        assertEquals(2, received.size());
+        assertTrue(received.get(0).data().contains("正文"));
+        assertTrue(received.get(1).data().contains("之后"));
+        assertEquals(false, received.get(0).data().contains("plot"));
+        assertEquals(false, received.get(1).data().contains("plot"));
     }
 
     @Test

@@ -191,6 +191,31 @@ class CreateBookServiceImplTest {
     }
 
     @Test
+    void 更新章节正文时剥离Tiptap文本节点里的内部标记() {
+        doReturn(true).when(service).updateById(any(CreateBook.class));
+
+        CreateBook patch = new CreateBook();
+        patch.setId(11L);
+        patch.setBookId(6L);
+        patch.setContent(Map.of("type", "doc", "content", List.of(Map.of(
+                "type", "paragraph",
+                "content", List.of(Map.of("type", "text", "text", "正文<!--plot: 伏笔 -->尾"))))));
+
+        service.updateCreateBook(patch);
+
+        ArgumentCaptor<CreateBook> captor = ArgumentCaptor.forClass(CreateBook.class);
+        verify(service).updateById(captor.capture());
+        String json = com.linpj.novel.create.utils.JsonUtil.toJson(captor.getValue().getContent());
+        assertEquals(false, json.contains("<!--plot"));
+        assertEquals(true, json.contains("正文尾"));
+
+        ArgumentCaptor<com.linpj.novel.create.pojo.pipeline.ChapterFinalizedMessage> event =
+                ArgumentCaptor.forClass(com.linpj.novel.create.pojo.pipeline.ChapterFinalizedMessage.class);
+        verify(creationEventProducer).sendChapterFinalized(event.capture());
+        assertEquals(false, event.getValue().getContent().contains("<!--plot"));
+    }
+
+    @Test
     void 标题与简介长度边界() {
         book();
         doReturn(true).when(service).save(any(CreateBook.class));

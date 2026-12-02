@@ -27,10 +27,10 @@ const chapters = [
   { id: 12, chapterName: '第二章 云涌', chapterNum: 2 },
 ]
 
-async function mountReader() {
+async function mountReader(content = '李三遇见王五，正文内容。') {
   books.getBookInfo.mockResolvedValue({ id: 1, bookName: '测试书' })
   books.pageChapters.mockResolvedValue({ records: chapters, total: 2 })
-  books.getChapterContent.mockResolvedValue({ content: '李三遇见王五，正文内容。' })
+  books.getChapterContent.mockResolvedValue({ content })
   books.reportChapterRead.mockResolvedValue(undefined)
   wiki.listWikiPages.mockResolvedValue([{ id: 100, entityType: 'CHARACTER', title: '李三', canonical: '持剑的游侠', status: 'CANON' }])
   wiki.getWikiPage.mockResolvedValue({ page: { id: 100, title: '李三' }, aliases: ['李三', '王五'] })
@@ -147,6 +147,15 @@ describe('ReaderView · 阅读侧签名', () => {
     const wrapper = await mountReader()
     expect(wrapper.find('[data-book-end]').exists()).toBe(true)
     expect(wrapper.find('[data-finish-seal]').text()).toBe('读完')
+    wrapper.unmount()
+  })
+
+  it('历史章节里的内部标记不展示给读者', async () => {
+    const wrapper = await mountReader('# 第一章　潮汐与邮筒\n潮水退去。<!--plot: 寄件人伏笔 -->')
+    const article = wrapper.find('article').text()
+    expect(article).not.toContain('<!--')
+    expect(article).not.toContain('潮汐与邮筒')
+    expect(article).toContain('潮水退去。')
     wrapper.unmount()
   })
 

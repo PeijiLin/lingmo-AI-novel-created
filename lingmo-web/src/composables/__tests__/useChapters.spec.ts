@@ -80,6 +80,25 @@ describe('useChapters · S1 章节三要素', () => {
     expect(c.currentChapter.value?.title).toBe('新标题')
   })
 
+  it('采纳朱批后可仅更新本地字数，不触发保存也不替换正文', async () => {
+    api.pageChapterDrafts.mockResolvedValue({
+      records: [{ id: 5, number: 2, title: '第2章', wordCount: 100, content: { type: 'doc' } }],
+      total: 1,
+      size: 200,
+      current: 1,
+    })
+    const c = useChapters(1)
+    await c.loadAll()
+    const doc = c.currentChapter.value?.content
+
+    c.updateLocalWordCount(5, 150)
+
+    expect(c.chapters.value[0]?.wordCount).toBe(150)
+    expect(c.currentChapter.value?.wordCount).toBe(150)
+    expect(c.currentChapter.value?.content).toBe(doc)
+    expect(api.updateChapter).not.toHaveBeenCalled()
+  })
+
   it('全文保存保留 content 且不会误用简介接口', async () => {
     api.pageChapterDrafts.mockResolvedValue({
       records: [{ id: 5, number: 2, title: '第2章', synopsis: '简介' }],

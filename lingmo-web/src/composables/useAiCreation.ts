@@ -5,7 +5,7 @@
  * 异步：提交 taskId → 轮询 creation_task 至终态（整章生成完成后由视图重载章节）
  */
 import { computed, reactive, readonly } from 'vue'
-import { runPipeline, submitAsyncPipeline, queryCreationTask } from '@/api/pipeline'
+import { runPipeline, submitAsyncPipeline, queryCreationTask, queryFinalDraft } from '@/api/pipeline'
 import type { AiChatRequest, CreationMode } from '@/api/types'
 import type { StageUsage } from '@/utils/sse'
 import { reduceSseEvent, type StreamStage } from './sseReducer'
@@ -209,6 +209,24 @@ export function useAiCreation() {
       state.taskId = taskId
       state.taskStatus = 'RUNNING'
       await pollTask(taskId, options.onAsyncCompleted)
+      if (state.taskStatus === 'COMPLETED') {
+        // 异步管道不写章节：把 artifact 里的终稿变成可采纳的朱批，不能只说“已落库”
+        try {
+          const draft = await queryFinalDraft(taskId)
+          if (draft?.text) {
+            notes.unshift({
+              id: ++noteSeq,
+              kind: action,
+              label: `整章任务 #${taskId}`,
+              text: draft.text,
+              anchorPos: options.anchorPos ?? 0,
+              status: 'ready',
+            })
+          }
+        } catch (err) {
+          console.warn('终稿正文取回失败，任务仍为完成态', err)
+        }
+      }
     } catch (err) {
       state.running = false
       state.error = err instanceof Error ? err.message : String(err)

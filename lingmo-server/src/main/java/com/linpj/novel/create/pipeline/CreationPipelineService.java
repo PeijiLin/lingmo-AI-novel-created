@@ -330,6 +330,8 @@ public class CreationPipelineService {
                 request.getBookId(), request.getChapterId(), request.getMode().name(),
                 featureSnapshot(request));
         ProgressEmitter emitter = ProgressEmitter.create();
+        // P0-01：正文出口统一剥离伏笔注释/markdown 标记，跨 chunk 的半截标记由过滤器暂存
+        emitter.setContentFilter(new com.linpj.novel.create.utils.DraftStreamSanitizer());
         return emitter.asFlux()
                 .doOnSubscribe(subscription -> PIPELINE_SCHEDULER.schedule(() -> {
                     try {
@@ -395,11 +397,13 @@ public class CreationPipelineService {
         } catch (Exception e) {
             failed = true;
             log.error("管道执行失败: taskId={}, mode={}", taskId, request.getMode(), e);
+            emitter.flushContent();
             emitter.emitStage(StageEvent.failed(e.getMessage()));
             creationTaskService.failTask(taskId, e.getMessage());
         }
         if (!failed) {
             usage.setElapsedMs(System.currentTimeMillis() - startAt);
+            emitter.flushContent();
             emitter.emitStage(StageEvent.completed(degraded, usage, taskId));
             creationTaskService.completeTask(taskId, degraded,
                     Math.toIntExact(Math.min(Integer.MAX_VALUE, usage.getTotalTokens())), usage.getElapsedMs());
@@ -1559,7 +1563,7 @@ public class CreationPipelineService {
             record.setTaskId(taskId);
             record.setStage(stage.name());
             record.setRound(round);
-            record.setArtifact(artifact);
+            record.setArtifact(cleanArtifact(artifact));
             record.setTokens((int) Math.min(Integer.MAX_VALUE, tokens));
             record.setElapsedMs(0L);
             artifactMapper.insert(record);
@@ -1567,6 +1571,20 @@ public class CreationPipelineService {
             // 埋点落库失败不中断管道，仅记录日志
             log.error("阶段产物落库失败: taskId={}, stage={}", taskId, stage, e);
         }
+    }
+
+    /** 阶段产物落库前剥离内部标记（异步任务终稿取回也走这里）。 */
+    private static Object cleanArtifact(Object artifact) {
+        if (artifact instanceof String text) {
+            return com.linpj.novel.create.utils.DraftTextSanitizer.clean(text);
+        }
+        if (artifact instanceof java.util.Map<?, ?> map && map.get("text") instanceof String text) {
+            java.util.Map<String, Object> copy = new java.util.LinkedHashMap<>();
+            map.forEach((key, value) -> copy.put(String.valueOf(key), value));
+            copy.put("text", com.linpj.novel.create.utils.DraftTextSanitizer.clean(text));
+            return copy;
+        }
+        return artifact;
     }
 
     /**

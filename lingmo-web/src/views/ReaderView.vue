@@ -25,6 +25,7 @@ import {
   type FinishedMap,
 } from '@/utils/readingFinish'
 import { cn } from '@/utils/cn'
+import { sanitizeDraftText } from '@/utils/draftText'
 import AnnotationPopover from '@/components/base/AnnotationPopover.vue'
 import { addAnnotation, listAnnotations, renderAnnotatedText } from '@/utils/annotations'
 import { playSound, unlockSound } from '@/utils/sound'
@@ -182,7 +183,7 @@ async function openChapter(chapter: BookChapterVo) {
   loading.value = true
   try {
     const data = await getChapterContent(chapterId)
-    content.value = data.content ?? ''
+    content.value = sanitizeDraftText(data.content ?? '')
     chapterAnnotations.value = settings.value.annotations
       ? listAnnotations(bookId, chapterId)
       : []

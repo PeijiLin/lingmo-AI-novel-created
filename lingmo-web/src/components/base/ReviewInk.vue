@@ -15,12 +15,12 @@ const widthOf = (code: string) => `${(scoreOf(code) / 5) * 100}%`
     <div class="flex items-baseline gap-2">
       <h4 class="font-book text-xs font-semibold text-ink">墨评 · 六维</h4>
       <span v-if="digest?.overallScore != null" class="text-[10px] text-ink-secondary">
-        总评 {{ digest.overallScore }}
+        总评 {{ digest.overallScore }} / 10
       </span>
       <span v-if="digest?.readOnScore != null" class="text-[10px] text-mist">
         续读 {{ digest.readOnScore }}
       </span>
-      <span class="ml-auto text-[10px] text-mist">0 — 5</span>
+      <span v-if="digest?.scores && Object.keys(digest.scores).length" class="ml-auto text-[10px] text-mist">六维 0 — 5</span>
     </div>
 
     <template v-if="digest?.scores && Object.keys(digest.scores).length">
@@ -65,6 +65,9 @@ const widthOf = (code: string) => `${(scoreOf(code) / 5) * 100}%`
         </li>
       </ul>
     </template>
+    <p v-else-if="digest?.overallScore != null" class="mt-2 text-[11px] text-mist">
+      本次审校降级：仅返回总评，六维明细暂缺。
+    </p>
     <p v-else class="mt-2 text-[11px] text-mist">等待审校，六维分数会在朱批落定时洇出。</p>
   </div>
 </template>

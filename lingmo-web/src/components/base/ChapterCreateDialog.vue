@@ -11,6 +11,7 @@ import type { ChapterDraftInput } from '@/api/chapters'
 import type { CreationMode } from '@/api/types'
 import { useChapterGeneration } from '@/composables/useChapterGeneration'
 import { countWords, tiptapDocToPlainText, textToTiptapDoc } from '@/utils/tiptap'
+import { mergeGeneratedDraft, type DraftFields } from '@/utils/chapterCreate'
 import { parsePositiveInt } from '@/utils/validation'
 
 const props = withDefaults(
@@ -32,6 +33,7 @@ const emit = defineEmits<{
 const phase = ref<'idle' | 'generating' | 'review'>('idle')
 const confirmClose = ref(false)
 const form = reactive({ title: '', synopsis: '', body: '', idea: '', targetWordCount: '', pov: '' })
+const aiSuggestion = reactive<DraftFields>({ title: '', synopsis: '', body: '' })
 const mode = ref<CreationMode>('REFINED')
 const modeOptions = [
   { label: '稳稿 STANDARD', value: 'STANDARD' },
@@ -56,6 +58,7 @@ function resetForm() {
   form.idea = ''
   form.targetWordCount = ''
   form.pov = ''
+  Object.assign(aiSuggestion, { title: '', synopsis: '', body: '' })
   mode.value = 'REFINED'
   phase.value = 'idle'
   confirmClose.value = false
@@ -124,9 +127,15 @@ async function startGenerate() {
       },
       `第${props.nextNumber}章`,
     )
-    form.title = draft.title || `第${props.nextNumber}章`
-    form.synopsis = draft.synopsis || ''
-    form.body = tiptapDocToPlainText(draft.content as Parameters<typeof tiptapDocToPlainText>[0])
+    const generatedBody = tiptapDocToPlainText(draft.content as Parameters<typeof tiptapDocToPlainText>[0])
+    const merged = mergeGeneratedDraft(
+      { title: form.title, synopsis: form.synopsis, body: form.body },
+      { title: draft.title, synopsis: draft.synopsis, body: generatedBody },
+    )
+    form.title = merged.form.title
+    form.synopsis = merged.form.synopsis
+    form.body = merged.form.body
+    Object.assign(aiSuggestion, merged.suggestions)
     phase.value = 'review'
   } catch {
     // 错误文案由 gen.state.error 展示；保留弹窗内容供用户手填/重试
@@ -203,7 +212,15 @@ function submit() {
       <label class="block">
         <span class="mb-1 flex items-center justify-between text-xs text-ink-secondary">
           <span>章节名</span>
-          <span :class="titleLength > 50 ? 'text-cinnabar' : 'text-mist'">{{ titleLength }}/50</span>
+          <span class="flex items-center gap-2">
+            <button
+              v-if="phase === 'review' && aiSuggestion.title && aiSuggestion.title !== form.title"
+              type="button"
+              class="text-cinnabar hover:underline"
+              @click="form.title = aiSuggestion.title"
+            >用 AI 章名</button>
+            <span :class="titleLength > 50 ? 'text-cinnabar' : 'text-mist'">{{ titleLength }}/50</span>
+          </span>
         </span>
         <Input v-model="form.title" placeholder="第1章" maxlength="50" />
       </label>
@@ -211,15 +228,26 @@ function submit() {
       <label class="block">
         <span class="mb-1 flex items-center justify-between text-xs text-ink-secondary">
           <span>简介</span>
-          <button
-            v-if="phase === 'review' && !form.synopsis"
-            type="button"
-            class="text-cinnabar hover:underline"
-            @click="extractSynopsis"
-          >
-            从正文提取
-          </button>
-          <span v-else :class="synopsisLength > 200 ? 'text-cinnabar' : 'text-mist'">{{ synopsisLength }}/200</span>
+          <span class="flex items-center gap-2">
+            <button
+              v-if="phase === 'review' && aiSuggestion.synopsis && aiSuggestion.synopsis !== form.synopsis"
+              type="button"
+              class="text-cinnabar hover:underline"
+              @click="form.synopsis = aiSuggestion.synopsis"
+            >用 AI 简介</button>
+            <button
+              v-if="phase === 'review' && !form.synopsis"
+              type="button"
+              class="text-cinnabar hover:underline"
+              @click="extractSynopsis"
+            >
+              从正文提取
+            </button>
+            <span
+              v-if="!(phase === 'review' && !form.synopsis)"
+              :class="synopsisLength > 200 ? 'text-cinnabar' : 'text-mist'"
+            >{{ synopsisLength }}/200</span>
+          </span>
         </span>
         <Textarea v-model="form.synopsis" :rows="3" maxlength="200" placeholder="一句话说明本章要发生什么…" />
       </label>
@@ -230,6 +258,16 @@ function submit() {
           <span class="text-mist">{{ bodyWordCount }} 字</span>
         </span>
         <Textarea v-model="form.body" :rows="8" placeholder="落笔即开篇；也可创建后在稿纸中继续写…" />
+        <details
+          v-if="phase === 'review' && aiSuggestion.body && aiSuggestion.body !== form.body"
+          class="mt-2 rounded-md border border-dashed border-mist-line px-3 py-2 text-xs text-mist"
+        >
+          <summary class="cursor-pointer select-none text-ink-secondary">AI 建议正文（未替换你的正文）</summary>
+          <p class="mt-2 line-clamp-4 whitespace-pre-wrap leading-5">{{ aiSuggestion.body }}</p>
+          <Button variant="outline" size="sm" class="mt-2" @click="form.body = aiSuggestion.body">
+            替换为 AI 正文
+          </Button>
+        </details>
       </label>
 
       <p v-if="gen.state.error && phase === 'idle'" class="rounded-md bg-cinnabar/8 px-3 py-2 text-xs text-cinnabar">

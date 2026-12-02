@@ -131,6 +131,47 @@ public class CreationPipelineController {
     }
 
     /**
+     * 异步整章任务的终稿正文：供前端生成可采纳的朱批（此前产物只在 artifact 表，前端拿不到）。
+     * 优先 POLISHING，回退 WRITING；出口统一剥离内部标记。
+     */
+    @GetMapping("/pipeline/task/{id}/draft")
+    public BaseResponse<java.util.Map<String, Object>> queryTaskDraft(@PathVariable("id") Long id) {
+        ThrowsUtils.throwIf(id == null || id <= 0, ErrorCode.PARAMS_ERROR);
+        CreationTask task = creationTaskService.getById(id);
+        ThrowsUtils.throwIf(task == null, ErrorCode.NOT_FOUND_ERROR, "任务不存在");
+
+        java.util.List<CreationStageArtifact> records = artifactMapper.selectList(
+                new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<CreationStageArtifact>()
+                        .eq(CreationStageArtifact::getTaskId, id)
+                        .orderByDesc(CreationStageArtifact::getId));
+        CreationStageArtifact chosen = null;
+        for (String stage : new String[] { "POLISHING", "WRITING" }) {
+            chosen = records.stream()
+                    .filter(r -> stage.equals(r.getStage()))
+                    .filter(r -> r.getArtifact() != null)
+                    .findFirst()
+                    .orElse(null);
+            if (chosen != null) break;
+        }
+        String text = "";
+        if (chosen != null) {
+            Object artifact = chosen.getArtifact();
+            if (artifact instanceof java.util.Map<?, ?> map && map.get("text") != null) {
+                text = String.valueOf(map.get("text"));
+            } else if (artifact instanceof String raw) {
+                text = raw;
+            }
+        }
+        ThrowsUtils.throwIf(text.isBlank(), ErrorCode.NOT_FOUND_ERROR, "终稿产物不存在");
+
+        java.util.Map<String, Object> draft = new java.util.LinkedHashMap<>();
+        draft.put("text", com.linpj.novel.create.utils.DraftTextSanitizer.clean(text));
+        draft.put("stage", chosen == null ? null : chosen.getStage());
+        draft.put("round", chosen == null ? null : chosen.getRound());
+        return ResultUtils.success(draft);
+    }
+
+    /**
      * run 级执行汇总（M5-F2：断点续跑观测入口）——任务 + 节点 checkpoint + 阶段产物清单一屏。
      * 续跑前先看这里：哪些节点已成功（succeededNodes）、卡在哪个阶段（currentStage）、
      * 产物落到了哪一轮（artifacts）。

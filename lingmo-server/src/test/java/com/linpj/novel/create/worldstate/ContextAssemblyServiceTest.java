@@ -119,6 +119,21 @@ class ContextAssemblyServiceTest {
         assertEquals("前端世界观", context.getWorldSetting());
     }
 
+    @Test
+    void bookDescFeedsWriterWorldSettingWhenNoWorldSettingExists() {
+        BookInfo book = new BookInfo();
+        book.setWorldSetting(null);
+        book.setBookDesc("旧邮差林守在封港前寄出的信");
+        when(bookInfoService.getById(1L)).thenReturn(book);
+        when(characterCardsService.getCharacterCardsByProjectId(1L)).thenReturn(List.of());
+        when(characterStateService.renderStates(eq(1L), any())).thenReturn(null);
+
+        WriterContext context = service.assembleWriterContext(request(null), null);
+
+        assertTrue(context.getWorldSetting().contains("旧邮差林守"));
+        assertTrue(context.getWorldSetting().contains("作品简介"));
+    }
+
     // ------------------------------------------------------------------
     // 出场角色过滤
     // ------------------------------------------------------------------

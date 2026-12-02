@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { TOPOLOGY, buildScrollSegments, scrollOutcome } from '../pipelineScroll'
+import { TOPOLOGY, buildScrollSegments, resolveRunMode, scrollOutcome } from '../pipelineScroll'
 import type { StreamStage } from '@/composables/sseReducer'
 
 function started(code: string, index = 1, total = 4): StreamStage {
@@ -110,6 +110,20 @@ describe('pipelineScroll · 段落推导', () => {
     )
     expect(segments.find((s) => s.code === 'WRITING')?.state).toBe('done')
     expect(segments.find((s) => s.code === 'CRITIC')?.state).toBe('done')
+  })
+})
+
+describe('pipelineScroll · 本次运行实际档位', () => {
+  it('尚未运行时展示当前选择', () => {
+    expect(resolveRunMode(undefined, 'REFINED', false)).toBe('REFINED')
+  })
+
+  it('运行后即使改了选择，也保留本次运行的档位', () => {
+    expect(resolveRunMode('FAST', 'STANDARD', true)).toBe('FAST')
+  })
+
+  it('没有运行快照时回退到当前选择', () => {
+    expect(resolveRunMode(undefined, 'PRECISE', true)).toBe('PRECISE')
   })
 })
 

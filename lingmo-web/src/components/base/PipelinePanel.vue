@@ -11,14 +11,18 @@ import ReviewInk from './ReviewInk.vue'
 import DraftCompare from './DraftCompare.vue'
 import { queryDrafts } from '@/api/pipeline'
 import { cn } from '@/utils/cn'
-import { stageNames } from '@/utils/pipelineScroll'
+import { resolveRunMode, stageNames } from '@/utils/pipelineScroll'
+import { explainPipelineError } from '@/utils/aiError'
 import type { CreationMode } from '@/api/types'
-import type { AiAction, AiRunState, RunChannel } from '@/composables/useAiCreation'
+import type { AiAction, AiRunState, RunChannel, VermilionNote } from '@/composables/useAiCreation'
+import VermilionNoteCard from './VermilionNote.vue'
 
 const props = defineProps<{
   state: AiRunState
   /** 润色/审校是否可用（依赖选区） */
   hasSelection: boolean
+  /** 朱批列表：提供常驻的采纳/放弃入口，避免只在稿纸边际可见 */
+  notes?: VermilionNote[]
 }>()
 
 const mode = defineModel<CreationMode>('mode', { required: true })
@@ -33,7 +37,13 @@ const emit = defineEmits<{
   run: [action: AiAction]
   abort: []
   adoptDraft: [text: string]
+  adoptNote: [id: number]
+  dismissNote: [id: number]
 }>()
+
+const pendingNotes = computed(() =>
+  (props.notes ?? []).filter((n) => n.status === 'streaming' || n.status === 'ready'),
+)
 
 const drafts = ref<Array<{ variant?: number; text?: string; tokens?: number; rejected?: boolean }>>([])
 const draftWinner = ref<string | null>(null)
@@ -69,6 +79,14 @@ const effectiveMode = computed<CreationMode>(() => {
   if (action.value === '审校' && (mode.value === 'FAST' || mode.value === 'STANDARD')) return 'REFINED'
   return mode.value
 })
+
+/** 卷轴显示本次运行的真实档位，不被事后改选的选择覆盖。 */
+const hasRun = computed(
+  () => props.state.stages.length > 0 || props.state.taskId != null,
+)
+const displayMode = computed(() =>
+  resolveRunMode(props.state.mode ?? null, effectiveMode.value, hasRun.value),
+)
 
 /** PRECISE 运行结束后按 taskId 拉取甲乙稿；其他档位不请求 */
 watch(
@@ -205,7 +223,7 @@ function pickMode(value: CreationMode) {
 
       <div class="mt-3">
         <PipelineScroll
-          :mode="effectiveMode"
+          :mode="displayMode"
           :stages="state.stages"
           :current-stage="state.currentStage"
           :running="state.running"
@@ -226,6 +244,20 @@ function pickMode(value: CreationMode) {
         />
       </div>
 
+      <section v-if="pendingNotes.length" class="mt-4" aria-label="待采纳朱批">
+        <h3 class="font-book text-sm font-semibold text-ink">待采纳朱批（{{ pendingNotes.length }}）</h3>
+        <div class="mt-2 space-y-2">
+          <VermilionNoteCard
+            v-for="note in pendingNotes"
+            :key="note.id"
+            :note="note"
+            @adopt="emit('adoptNote', $event)"
+            @dismiss="emit('dismissNote', $event)"
+          />
+        </div>
+        <p class="mt-2 text-[11px] leading-4 text-mist">采用后才会落到稿纸；未采用的朱批不会写进章节。</p>
+      </section>
+
       <!-- 异步任务态 -->
       <p v-if="state.channel === 'async' && state.taskId" class="mt-1 text-[11px] text-ink-secondary">
         任务 #{{ state.taskId }} · {{ state.taskStatus }}<span v-if="state.currentStage"> · {{ stageNames[state.currentStage.code] ?? state.currentStage.code }}</span>
@@ -238,14 +270,25 @@ function pickMode(value: CreationMode) {
         <Badge v-if="state.usage.stages" variant="outline">{{ state.usage.stages }} 阶段</Badge>
       </div>
 
+      <p v-if="hasRun" class="mt-1 text-[11px] text-mist">本次运行档位：{{ displayMode }}</p>
+
       <p v-if="state.degraded" class="mt-2 flex items-center gap-1 text-[11px] text-cinnabar">
         <TriangleAlert class="size-3.5" />
-        部分阶段降级完成（产物仍可用，建议复核）
+        部分阶段降级完成（可能由限流或预算触发；产物仍可用，建议复核）
       </p>
 
       <p v-if="state.error" class="mt-2 rounded-md bg-cinnabar-wash px-2.5 py-1.5 text-[11px] leading-4 text-cinnabar">
-        {{ state.error }}
+        {{ explainPipelineError(state.error) }}
       </p>
+      <Button
+        v-if="state.error && !state.running"
+        variant="outline"
+        size="sm"
+        class="mt-2"
+        @click="emit('run', action)"
+      >
+        重试{{ action }}
+      </Button>
     </section>
 
     <!-- 模式说明脚注 -->

@@ -23,6 +23,9 @@ public class ProgressEmitter {
 
     private final Sinks.Many<ServerSentEvent<String>> sink;
 
+    /** 可选正文过滤器（跨 chunk 的内部标记在出口被拦下） */
+    private com.linpj.novel.create.utils.DraftStreamSanitizer contentFilter;
+
     /** 异步模式用：丢弃式发射器（不产生 SSE 流，仅驱动状态机） */
     private static final ProgressEmitter DISCARDING = new ProgressEmitter(null);
 
@@ -39,6 +42,11 @@ public class ProgressEmitter {
         return DISCARDING;
     }
 
+    /** 同步 SSE 链路启用正文过滤；异步丢弃式发射器无需设置。 */
+    public void setContentFilter(com.linpj.novel.create.utils.DraftStreamSanitizer filter) {
+        this.contentFilter = filter;
+    }
+
     /** 推送阶段事件（STARTED / REVISION / COMPLETED / FAILED） */
     public void emitStage(StageEvent event) {
         emit("stage", JsonUtil.toJson(event));
@@ -49,7 +57,22 @@ public class ProgressEmitter {
         if (text == null || text.isEmpty()) {
             return;
         }
-        emit("content", JsonUtil.toJson(Map.of("text", text)));
+        String safe = contentFilter == null ? text : contentFilter.push(text);
+        if (safe == null || safe.isEmpty()) {
+            return;
+        }
+        emit("content", JsonUtil.toJson(Map.of("text", safe)));
+    }
+
+    /** 流收尾前放行过滤器里残留的安全文本；无过滤器时为 no-op。 */
+    public void flushContent() {
+        if (contentFilter == null) {
+            return;
+        }
+        String tail = contentFilter.flush();
+        if (tail != null && !tail.isEmpty()) {
+            emit("content", JsonUtil.toJson(Map.of("text", tail)));
+        }
     }
 
     /**

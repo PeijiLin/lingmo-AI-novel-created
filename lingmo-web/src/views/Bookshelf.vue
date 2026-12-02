@@ -13,6 +13,7 @@ import { useToast } from '@/composables/useToast'
 import { listShelfBooks } from '@/api/shelf'
 import type { BookInfoVo } from '@/api/types'
 import { FINISHED_BOOKS_KEY, isFinished, parseFinished, type FinishedMap } from '@/utils/readingFinish'
+import { countReadingBooks } from '@/utils/bookshelf'
 
 const router = useRouter()
 const toast = useToast()
@@ -48,9 +49,7 @@ function open(book: BookInfoVo) {
   if (book.id) router.push(`/book/${book.id}`)
 }
 
-const readingCount = computed(
-  () => Object.values(readProgress.value).filter((id) => !!id).length,
-)
+const readingCount = computed(() => countReadingBooks(books.value, readProgress.value))
 
 onMounted(() => {
   loadProgress()
@@ -64,7 +63,7 @@ onMounted(() => {
       <div>
         <h1 class="font-book text-xl font-semibold text-ink">我的书架</h1>
         <p class="mt-1 text-xs text-ink-secondary">
-          {{ readingCount ? `在读 ${readingCount} 本 · ` : '' }}在读的书，会留下墨痕进度。
+          {{ readingCount ? `在读 ${readingCount} 本 · 阅读会留下墨痕进度。` : '收藏的书会留在这里；开始阅读后留下墨痕进度。' }}
         </p>
       </div>
       <Button variant="ghost" size="sm" :loading="loading" @click="loadBooks">

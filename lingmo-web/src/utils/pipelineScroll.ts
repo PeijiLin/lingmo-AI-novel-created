@@ -97,6 +97,15 @@ export function buildScrollSegments(
   })
 }
 
+/** 运行快照优先于当前选择：改了档位也不该篡改上一次运行的档位显示。 */
+export function resolveRunMode(
+  runMode: string | null | undefined,
+  selectedMode: string,
+  hasRun: boolean,
+): string {
+  return hasRun && runMode ? runMode : selectedMode
+}
+
 export function scrollOutcome(input: {
   running: boolean
   error?: string | null

@@ -6,13 +6,17 @@ import type { SseEvent } from '@/utils/sse'
  * 这里锁定的核心契约：REVISION 之后的 content 是整稿替换，不是追加。
  */
 const script = vi.hoisted(() => ({ events: [] as SseEvent[] }))
+const api = vi.hoisted(() => ({
+  submitAsyncPipeline: vi.fn(),
+  queryCreationTask: vi.fn(),
+  queryFinalDraft: vi.fn(),
+}))
 
 vi.mock('@/api/pipeline', () => ({
   runPipeline: async (_request: unknown, onEvent: (event: SseEvent) => void) => {
     for (const event of script.events) onEvent(event)
   },
-  submitAsyncPipeline: vi.fn(),
-  queryCreationTask: vi.fn(),
+  ...api,
 }))
 
 import { useAiCreation } from '../useAiCreation'
@@ -116,6 +120,27 @@ describe('useAiCreation · SSE 缓冲语义', () => {
     expect(ai.notes[0]?.text).toBe('终稿正文')
     expect(ai.notes[0]?.draft).toBe(false)
     expect(ai.state.usage?.totalTokens).toBe(100)
+  })
+
+  it('异步整章任务完成后拉取终稿生成待采纳朱批', async () => {
+    api.submitAsyncPipeline.mockResolvedValue(7)
+    api.queryCreationTask.mockResolvedValue({ status: 'COMPLETED' })
+    api.queryFinalDraft.mockResolvedValue({ text: '异步终稿', stage: 'WRITING' })
+
+    const ai = useAiCreation()
+    await ai.run({
+      request: { bookId: 1, userInput: '续写' },
+      action: '续写',
+      anchorPos: 0,
+      label: '本章末尾',
+      channel: 'async',
+    })
+
+    expect(ai.notes[0]).toMatchObject({
+      kind: '续写',
+      text: '异步终稿',
+      status: 'ready',
+    })
   })
 
   it('仅收到草稿事件时保持 draft=true（禁止采纳）', async () => {

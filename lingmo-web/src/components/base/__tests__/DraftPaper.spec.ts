@@ -51,6 +51,21 @@ describe('DraftPaper 稿纸挂载', () => {
     wrapper.unmount()
   })
 
+  it('工具栏字数与章节列表同口径：标点不计入字数', async () => {
+    const wrapper = mount(DraftPaper, { props: { notes: [] }, attachTo: document.body })
+    await vi.waitFor(() => expect(wrapper.find('.paper-editor .ProseMirror').exists()).toBe(true))
+
+    wrapper.vm.setDoc({
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: '暮色四合，风起。' }] }],
+    })
+    await nextTick()
+
+    expect((wrapper.vm as unknown as { wordCount: number }).wordCount).toBe(6)
+    expect(wrapper.emitted('word-count-change')?.at(-1)).toEqual([6])
+    wrapper.unmount()
+  })
+
   it('加载有正文的 doc 后正文可读', async () => {
     const wrapper = mount(DraftPaper, { props: { notes: [] }, attachTo: document.body })
     await nextTick()

@@ -73,6 +73,16 @@ export function useChapters(bookId: number) {
     }
   }
 
+  /** 采纳朱批后只同步本地字数：列表即时一致，但不写库、不替换正文 */
+  function updateLocalWordCount(id: number, count: number) {
+    for (const chapter of chapters.value) {
+      if (chapter.id === id) chapter.wordCount = count
+    }
+    if (currentChapter.value?.id === id) {
+      currentChapter.value.wordCount = count
+    }
+  }
+
   /** 仅改标题/简介：不发 content，避免触发章节定稿结算 */
   async function saveMeta(payload: { id: number; title: string; synopsis: string }): Promise<void> {
     saving.value = true
@@ -93,5 +103,17 @@ export function useChapters(bookId: number) {
     }
   }
 
-  return { chapters, currentChapter, loading, saving, loadAll, select, create, save, saveMeta, nextNumber }
+  return {
+    chapters,
+    currentChapter,
+    loading,
+    saving,
+    loadAll,
+    select,
+    create,
+    save,
+    saveMeta,
+    updateLocalWordCount,
+    nextNumber,
+  }
 }
