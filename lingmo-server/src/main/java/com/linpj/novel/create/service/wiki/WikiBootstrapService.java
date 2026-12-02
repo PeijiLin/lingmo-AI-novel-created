@@ -13,7 +13,13 @@ import java.util.List;
  */
 public interface WikiBootstrapService {
 
-    /** 初始化结果（幂等：重复执行只补缺，不覆盖已编辑内容） */
+    /**
+     * 初始化结果（幂等：重复执行只补缺，不覆盖已编辑内容）。
+     *
+     * <p>语义说明：characterPages/worldRulePages 为初始化后的「有效正典页总数」
+     * （非本次新建数——重复初始化时已存在页面也计入，供前端区分
+     * 「没有可初始化的来源」与「页面已就绪但检索片段未生成」）。
+     */
     record BootstrapResult(int characterPages, int worldRulePages, int settingChunks) {
     }
 

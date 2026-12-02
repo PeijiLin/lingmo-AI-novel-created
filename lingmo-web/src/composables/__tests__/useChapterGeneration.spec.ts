@@ -78,7 +78,9 @@ describe('useChapterGeneration · 预览生成', () => {
     const gen = useChapterGeneration()
     await gen.generate({ bookId: 1, userInput: '写' }, '第1章')
 
-    expect(gen.state.error).toBe('模型超时')
+    // 超时类错误翻译为可执行提示（QA #06：等待建议 + 草稿保留说明）
+    expect(gen.state.error).toContain('超时')
+    expect(gen.state.error).toContain('稍后重试')
     expect(gen.state.running).toBe(false)
     expect(kit.outline).not.toHaveBeenCalled()
   })

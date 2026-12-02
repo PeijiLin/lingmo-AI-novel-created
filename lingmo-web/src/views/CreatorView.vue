@@ -9,7 +9,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { useRoute, useRouter } from 'vue-router'
 import { Sparkles, Save, Send, History, ShieldCheck, ListTree, Maximize2, Minimize2 } from 'lucide-vue-next'
 import CreationShell from '@/layouts/CreationShell.vue'
-import { Button, Sheet } from '@/components/ui'
+import { Button, Dialog, Sheet } from '@/components/ui'
 import ChapterTree from '@/components/base/ChapterTree.vue'
 import ChapterCreateDialog from '@/components/base/ChapterCreateDialog.vue'
 import ChapterInfoDialog from '@/components/base/ChapterInfoDialog.vue'
@@ -23,7 +23,7 @@ import { useReviewQueue } from '@/composables/useReviewQueue'
 import { explainAiError } from '@/utils/aiError'
 import { useChapters } from '@/composables/useChapters'
 import type { ChapterDraftInput } from '@/api/chapters'
-import { useAiCreation, type AiAction, type RunChannel } from '@/composables/useAiCreation'
+import { useAiCreation, type AiAction, type RunChannel, type VermilionNote as VermilionNoteData } from '@/composables/useAiCreation'
 import { useMotionPreference } from '@/composables/useMotionPreference'
 import { getBookInfo, publishBook } from '@/api/books'
 import { listWikiPages } from '@/api/wiki'
@@ -154,7 +154,13 @@ async function handlePublish() {
   try {
     await handleSave()
     await publishBook(bookId)
-    toast.success('作品已发布', '草稿已转写为正式章节，将出现在发现与排行')
+    // 空章会被阅读目录过滤（只认有正文的章）：发布时把数量说清楚，避免“1/12 的疑惑”
+    const total = chapters.chapters.value.length
+    const empty = chapters.chapters.value.filter((c) => !c.wordCount).length
+    const detail = empty > 0
+      ? `已发布 ${total - empty}/${total} 章（${empty} 个空章暂不进入阅读目录，可继续补写后再发布）`
+      : `全部 ${total} 章已进入阅读目录，将出现在发现与排行`
+    toast.success('作品已发布', detail)
   } catch (err) {
     toast.error('发布失败', err instanceof Error ? err.message : undefined)
   } finally {
@@ -241,7 +247,7 @@ const hasSelection = computed(() => !selection.empty && selection.text.trim().le
 /** 润色朱批的原选区（采纳时替换用；运行期间选区可能漂移） */
 const polishRanges = new Map<number, { from: number; to: number }>()
 
-function buildRequest(act: AiAction) {
+function buildRequest(act: AiAction, forceMode?: CreationMode) {
   const paper = paperRef.value
   const plain = paper?.getPlainText() ?? ''
   let userInput = ''
@@ -266,9 +272,10 @@ function buildRequest(act: AiAction) {
     label = '全章审校'
   }
 
-  // 审校强制 REFINED 及以上（面板会同步显示校正后模式）
+  // 审校强制 REFINED 及以上（面板会同步显示校正后模式）；限流降级重试可强制 FAST
   const effectiveMode: CreationMode =
     act === '审校' && (mode.value === 'FAST' || mode.value === 'STANDARD') ? 'REFINED' : mode.value
+  const finalMode = forceMode ?? effectiveMode
 
   return {
     request: {
@@ -278,8 +285,8 @@ function buildRequest(act: AiAction) {
       title: book.value?.bookName || undefined,
       userInput,
       creationType,
-      mode: effectiveMode,
-      maxRewriteRounds: effectiveMode === 'FAST' ? undefined : Number(maxRewriteRounds.value),
+      mode: finalMode,
+      maxRewriteRounds: finalMode === 'FAST' ? undefined : Number(maxRewriteRounds.value),
       targetWordCount: parsePositiveInt(targetWordCount.value),
       pov: pov.value.trim() || undefined,
     },
@@ -288,7 +295,7 @@ function buildRequest(act: AiAction) {
   }
 }
 
-async function handleRun(act: AiAction) {
+async function handleRun(act: AiAction, forceMode?: CreationMode) {
   if (targetWordCount.value.trim() && parsePositiveInt(targetWordCount.value) === undefined) {
     toast.warning('目标字数需为正整数')
     return
@@ -301,7 +308,10 @@ async function handleRun(act: AiAction) {
     toast.warning('请先在稿纸上选中要润色的文字')
     return
   }
-  const { request, anchorPos, label } = buildRequest(act)
+  const { request, anchorPos, label } = buildRequest(act, forceMode)
+  if (forceMode) {
+    toast.toast('已降级为 FAST 重试', { description: '限流/超时场景改用单链路直写，绕开多阶段调用' })
+  }
   try {
     const noteId = await runWithNoteCapture(act, request, anchorPos, label)
     // 异步整章任务没有流式朱批卡（noteId 为 -1），不要把 -1 写进润色区间表
@@ -359,11 +369,40 @@ function handleAdopt(noteId: number) {
   const paper = paperRef.value
   if (!paper) return
 
+  // 审校是全章替换的重操作：先确认（QA #02），可在朱批卡「对照」里先看差异
+  if (note.kind === '审校') {
+    reviewConfirm.value = { open: true, noteId, length: note.text.length }
+    return
+  }
+  applyAdopt(note)
+}
+
+const reviewConfirm = ref<{ open: boolean; noteId: number; length: number }>({
+  open: false,
+  noteId: 0,
+  length: 0,
+})
+
+function confirmReviewAdopt() {
+  const { noteId } = reviewConfirm.value
+  const note = ai.notes.find((n) => n.id === noteId)
+  reviewConfirm.value = { open: false, noteId: 0, length: 0 }
+  if (!note) return
+  const paper = paperRef.value
+  if (!paper) return
+  paper.setDoc(textToTiptapDoc(note.text))
+  toast.success('已采纳审校稿（全章替换，可 Ctrl+Z 撤销）')
+  ai.adoptNote(noteId)
+}
+
+function applyAdopt(note: VermilionNoteData) {
+  const paper = paperRef.value
+  if (!paper) return
   if (note.kind === '续写') {
     paper.appendText(note.text)
     toast.success('续写已落到章末')
   } else if (note.kind === '润色') {
-    const range = polishRanges.get(noteId)
+    const range = polishRanges.get(note.id)
     if (range) {
       paper.replaceRange(range.from, range.to, note.text)
       toast.success('选区已替换为润色稿')
@@ -371,17 +410,52 @@ function handleAdopt(noteId: number) {
       paper.appendText(note.text)
       toast.warning('原选区已失效，润色稿已附于章末')
     }
-    polishRanges.delete(noteId)
-  } else {
-    paper.setDoc(textToTiptapDoc(note.text))
-    toast.success('已采纳审校稿（全章替换，可 Ctrl+Z 撤销）')
+    polishRanges.delete(note.id)
   }
-  ai.adoptNote(noteId)
+  ai.adoptNote(note.id)
 }
 
 function handleDismiss(noteId: number) {
   polishRanges.delete(noteId)
   ai.dismissNote(noteId)
+}
+
+/* ---------------- QA #02：对照信息与锚点定位 ---------------- */
+
+/** 朱批卡的对照来源：续写看章末、润色看原选区、审校看全章 */
+function diffFor(note: VermilionNoteData): { currentLabel: string; currentText: string; newLabel: string; newText: string } | null {
+  const paper = paperRef.value
+  if (!paper || note.status === 'streaming' || note.draft) return null
+  if (note.kind === '润色') {
+    const range = polishRanges.get(note.id)
+    return {
+      currentLabel: '原选区',
+      currentText: range ? paper.textBetween(range.from, range.to) : '（原选区已失效，采纳时将附于章末）',
+      newLabel: '润色稿',
+      newText: note.text,
+    }
+  }
+  if (note.kind === '续写') {
+    return {
+      currentLabel: '本章末尾',
+      currentText: paper.getPlainText().slice(-300),
+      newLabel: '续写稿（新增）',
+      newText: note.text,
+    }
+  }
+  return {
+    currentLabel: '当前正文',
+    currentText: paper.getPlainText(),
+    newLabel: '审校稿（全章替换）',
+    newText: note.text,
+  }
+}
+
+/** 朱批列表「定位」：滚动到稿纸落点并朱砂闪烁 */
+function handleLocateNote(noteId: number) {
+  const note = ai.notes.find((n) => n.id === noteId)
+  if (!note) return
+  paperRef.value?.scrollToAnchor(note.anchorPos)
 }
 
 const activeNotes = computed(() => ai.notes.filter((n) => n.status !== 'dismissed'))
@@ -521,11 +595,13 @@ const runInspectorOpen = ref(false)
           :state="ai.state"
           :has-selection="hasSelection"
           :notes="ai.notes"
+          :diff-for="diffFor"
           @run="handleRun"
           @abort="ai.abort"
           @adopt-draft="adoptDraft"
           @adopt-note="handleAdopt"
           @dismiss-note="handleDismiss"
+          @locate-note="handleLocateNote"
         />
       </div>
     </template>
@@ -563,11 +639,13 @@ const runInspectorOpen = ref(false)
       :state="ai.state"
       :has-selection="hasSelection"
       :notes="ai.notes"
-      @run="(a) => { pipelineSheetOpen = false; handleRun(a) }"
+      :diff-for="diffFor"
+      @run="(a, m) => { pipelineSheetOpen = false; handleRun(a, m) }"
       @abort="ai.abort"
       @adopt-draft="adoptDraft"
       @adopt-note="handleAdopt"
       @dismiss-note="handleDismiss"
+      @locate-note="handleLocateNote"
     />
     <section v-if="activeNotes.length" class="mt-4" aria-label="朱批列表">
       <h3 class="font-book text-sm font-semibold text-ink">朱批（{{ activeNotes.length }}）</h3>
@@ -576,8 +654,11 @@ const runInspectorOpen = ref(false)
           v-for="note in activeNotes"
           :key="note.id"
           :note="note"
+          :diff="diffFor(note)"
+          show-locate
           @adopt="handleAdopt"
           @dismiss="handleDismiss"
+          @locate="handleLocateNote"
         />
       </div>
     </section>
@@ -600,4 +681,21 @@ const runInspectorOpen = ref(false)
 
   <!-- 人审抽屉：保留稿纸编辑态 -->
   <ReviewSheet v-model:open="reviewSheetOpen" :book-id="bookId" />
+
+  <!-- 审校稿采纳确认：全章替换是重操作，先确认（QA #02） -->
+  <Dialog
+    :open="reviewConfirm.open"
+    title="采纳审校稿"
+    width="sm"
+    @update:open="(v) => !v && (reviewConfirm.open = false)"
+  >
+    <p class="text-sm leading-6 text-ink-secondary">
+      将以审校稿<strong class="text-ink">全章替换</strong>当前正文（{{ reviewConfirm.length }} 字）。
+      建议先在朱批卡里「对照」确认差异；替换后稿纸 Ctrl+Z 可撤销。
+    </p>
+    <template #footer>
+      <Button variant="ghost" @click="reviewConfirm.open = false">取消</Button>
+      <Button variant="cinnabar" data-confirm-review-adopt @click="confirmReviewAdopt">替换全章</Button>
+    </template>
+  </Dialog>
 </template>

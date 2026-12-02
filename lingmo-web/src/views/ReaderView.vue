@@ -26,6 +26,7 @@ import {
 } from '@/utils/readingFinish'
 import { cn } from '@/utils/cn'
 import { sanitizeDraftText } from '@/utils/draftText'
+import { chapterLabel } from '@/utils/readerChapters'
 import AnnotationPopover from '@/components/base/AnnotationPopover.vue'
 import { addAnnotation, listAnnotations, renderAnnotatedText } from '@/utils/annotations'
 import { playSound, unlockSound } from '@/utils/sound'
@@ -151,10 +152,18 @@ function saveProgress(chapterId: number, scrollY: number) {
   writeStorage(READ_PROGRESS_KEY, JSON.stringify(progressMap.value))
 }
 
-const idx = computed(() => chapters.value.findIndex((c) => c.id === current.value?.id))
+const idx = computed(() => readableChapters.value.findIndex((c) => c.id === current.value?.id))
 const hasPrev = computed(() => idx.value > 0)
-const hasNext = computed(() => idx.value >= 0 && idx.value < chapters.value.length - 1)
-const nextChapter = computed(() => (hasNext.value ? chapters.value[idx.value + 1] : null))
+const hasNext = computed(() => idx.value >= 0 && idx.value < readableChapters.value.length - 1)
+const nextChapter = computed(() => (hasNext.value ? readableChapters.value[idx.value + 1] : null))
+
+/** 可读章节：空章（wordCount 为 0）不进目录/计数/预告；字数未知的历史数据不误杀 */
+const readableChapters = computed(() =>
+  chapters.value.filter((c) => c.wordCount == null || c.wordCount > 0),
+)
+/** 章号只拼一次：目录/正文标题/下一章预告共用同一展示名 */
+const labelOf = (ch: BookChapterVo | null | undefined) =>
+  chapterLabel(ch?.chapterName, ch?.chapterNum ?? undefined)
 const finishedMap = ref<FinishedMap>(parseFinished(readStorage(FINISHED_BOOKS_KEY)))
 const bookFinished = computed(() => isFinished(finishedMap.value, bookId))
 
@@ -288,7 +297,10 @@ async function load() {
     const savedId = resolveChapterId(getLatestEntry(progressMap.value, bookId), chapterIds)
     const targetId = requestedChapterId ?? savedId
     const target =
-      chapters.value.find((c) => c.id === targetId) ?? chapters.value[0] ?? null
+      chapters.value.find((c) => c.id === targetId)
+      ?? readableChapters.value[0]
+      ?? chapters.value[0]
+      ?? null
     if (target) await openChapter(target)
   } catch (err) {
     toast.error('阅读页加载失败', err instanceof Error ? err.message : undefined)
@@ -341,7 +353,7 @@ onBeforeUnmount(() => {
 
       <!-- 宽屏书脊：章刻度 / 墨滴 / 已读淡痕 -->
       <SpineInk
-        :chapters="chapters"
+        :chapters="readableChapters"
         :current-index="idx"
         :progress="progress"
         :read-ids="readIds"
@@ -477,7 +489,7 @@ onBeforeUnmount(() => {
           </article>
 
           <article v-else class="font-read text-justify text-ink" @mouseup="onSelectText">
-            <h1 class="mb-6 text-center font-book text-2xl font-semibold">{{ current?.chapterName }}</h1>
+            <h1 class="mb-6 text-center font-book text-2xl font-semibold">{{ labelOf(current) }}</h1>
             <div class="whitespace-pre-wrap">
               <template v-for="(seg, i) in bodySegments" :key="i">
                 <mark v-if="seg.annotationId" class="bg-cinnabar-wash text-ink" :data-annotation="seg.annotationId">{{ seg.text }}</mark>
@@ -502,15 +514,15 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <InkEmpty v-if="!loading && chapters.length === 0" text="这本书还没有可读章节。" />
+      <InkEmpty v-if="!loading && readableChapters.length === 0" text="这本书还没有可读章节。" />
 
       <!-- 翻页 -->
-      <nav v-if="chapters.length" class="mt-12 flex items-center justify-between gap-4 border-t border-mist-line pt-6">
+      <nav v-if="readableChapters.length" class="mt-12 flex items-center justify-between gap-4 border-t border-mist-line pt-6">
         <Button variant="outline" :disabled="!hasPrev" @click="go(-1)">
           <ArrowLeft class="size-4" />
           上一章
         </Button>
-        <span class="text-xs text-mist">{{ idx + 1 }} / {{ chapters.length }}</span>
+        <span class="text-xs text-mist">{{ idx + 1 }} / {{ readableChapters.length }}</span>
         <Button variant="outline" :disabled="!hasNext" @click="go(1)">
           下一章
           <ArrowRight class="size-4" />
@@ -527,12 +539,12 @@ onBeforeUnmount(() => {
         >
           <span>
             <span class="block text-[10px] tracking-wide text-mist">下一章 · 折页预告</span>
-            <span class="font-book text-sm text-ink">{{ nextChapter.chapterName }}</span>
+            <span class="font-book text-sm text-ink">{{ labelOf(nextChapter) }}</span>
           </span>
           <span class="font-book text-xs text-cinnabar">翻过去 →</span>
         </button>
       </section>
-      <section v-else-if="chapters.length" data-book-end class="mx-auto mt-10 max-w-2xl px-6 text-center sm:px-8">
+      <section v-else-if="readableChapters.length" data-book-end class="mx-auto mt-10 max-w-2xl px-6 text-center sm:px-8">
         <div class="chapter-end-ink" aria-hidden="true">墨尽 · 全书终</div>
         <span
           v-if="bookFinished"
@@ -547,7 +559,7 @@ onBeforeUnmount(() => {
     <!-- 目录抽屉 -->
     <Sheet v-model:open="dirOpen" title="目录" width-class="w-[min(92vw,20rem)]">
       <ul class="space-y-0.5">
-        <li v-for="ch in chapters" :key="ch.id">
+        <li v-for="ch in readableChapters" :key="ch.id">
           <button
             type="button"
             :data-chapter-id="ch.id"
@@ -558,7 +570,7 @@ onBeforeUnmount(() => {
             )"
             @click="dirOpen = false; openChapter(ch)"
           >
-            <span class="truncate">{{ ch.chapterName }}</span>
+            <span class="truncate">{{ labelOf(ch) }}</span>
             <BookOpen v-if="current?.id === ch.id" class="size-3.5 shrink-0 text-cinnabar" />
           </button>
         </li>

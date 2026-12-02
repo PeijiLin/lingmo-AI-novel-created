@@ -55,6 +55,7 @@ class WikiBootstrapServiceImplTest {
 
         NovelWikiPage saved = new NovelWikiPage();
         saved.setId(9L);
+        saved.setEntityType("WORLD_RULE");
         saved.setVersion(1);
         Date now = new Date();
         saved.setCreatedAt(now);
@@ -69,5 +70,33 @@ class WikiBootstrapServiceImplTest {
         ArgumentCaptor<NovelWikiPage> captor = ArgumentCaptor.forClass(NovelWikiPage.class);
         verify(wikiPageService).upsertPage(captor.capture(), anyList());
         assertEquals(book.getBookDesc(), captor.getValue().getCanonical());
+    }
+
+    @Test
+    void 页面已存在且Embedding不可用时仍返回有效页总数() {
+        BookInfo book = new BookInfo();
+        book.setId(3L);
+        book.setBookDesc("旧邮差林守在封港前寄出的信");
+        when(bookInfoService.getById(3L)).thenReturn(book);
+        when(characterCardsService.getCharacterCardsByProjectId(3L)).thenReturn(List.of());
+
+        // 已存在的世界观页：version>1 且时间不同 → 本次没有新建
+        NovelWikiPage existing = new NovelWikiPage();
+        existing.setId(9L);
+        existing.setEntityType("WORLD_RULE");
+        existing.setVersion(2);
+        existing.setCreatedAt(new Date(1000L));
+        existing.setUpdatedAt(new Date(2000L));
+        when(wikiPageService.upsertPage(any(NovelWikiPage.class), anyList())).thenReturn(existing);
+        when(wikiPageService.listCanonPages(3L)).thenReturn(List.of(existing));
+        // Embedding 服务不可用：0 片段
+        when(embeddingIndexService.indexSettingContent(eq(3L), eq(9L), anyString())).thenReturn(0);
+
+        var result = service.bootstrap(3L);
+
+        // 有效页总数为 1（不是本次新建数 0），前端据此提示「页已就绪、检索片段未生成」而非误判为空
+        assertEquals(1, result.worldRulePages());
+        assertEquals(0, result.characterPages());
+        assertEquals(0, result.settingChunks());
     }
 }

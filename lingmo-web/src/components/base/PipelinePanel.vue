@@ -4,7 +4,7 @@
  * 模式选择 → 同步/异步通道 → 动作（续写/润色/审校）→ 阶段进度墨线 → token 用量
  */
 import { computed, ref, watch } from 'vue'
-import { Play, Square, Sparkles, Layers, GitCompareArrows, TriangleAlert } from 'lucide-vue-next'
+import { Play, Square, Sparkles, Layers, GitCompareArrows, TriangleAlert, Zap } from 'lucide-vue-next'
 import { Badge, Button, Input, Select } from '@/components/ui'
 import PipelineScroll from './PipelineScroll.vue'
 import ReviewInk from './ReviewInk.vue'
@@ -12,10 +12,10 @@ import DraftCompare from './DraftCompare.vue'
 import { queryDrafts } from '@/api/pipeline'
 import { cn } from '@/utils/cn'
 import { resolveRunMode, stageNames } from '@/utils/pipelineScroll'
-import { explainPipelineError } from '@/utils/aiError'
+import { classifyAiError, type AiErrorClass } from '@/utils/aiError'
 import type { CreationMode } from '@/api/types'
 import type { AiAction, AiRunState, RunChannel, VermilionNote } from '@/composables/useAiCreation'
-import VermilionNoteCard from './VermilionNote.vue'
+import VermilionNoteCard, { type NoteDiffInfo } from './VermilionNote.vue'
 
 const props = defineProps<{
   state: AiRunState
@@ -23,6 +23,8 @@ const props = defineProps<{
   hasSelection: boolean
   /** 朱批列表：提供常驻的采纳/放弃入口，避免只在稿纸边际可见 */
   notes?: VermilionNote[]
+  /** 每枚朱批的对照信息（当前内容 vs AI 建议）；不提供则不显示对照入口 */
+  diffFor?: (note: VermilionNote) => NoteDiffInfo | null
 }>()
 
 const mode = defineModel<CreationMode>('mode', { required: true })
@@ -34,16 +36,35 @@ const targetWordCount = defineModel<string>('targetWordCount', { required: true 
 const pov = defineModel<string>('pov', { required: true })
 
 const emit = defineEmits<{
-  run: [action: AiAction]
+  run: [action: AiAction, forceMode?: CreationMode]
   abort: []
   adoptDraft: [text: string]
   adoptNote: [id: number]
   dismissNote: [id: number]
+  locateNote: [id: number]
 }>()
 
 const pendingNotes = computed(() =>
   (props.notes ?? []).filter((n) => n.status === 'streaming' || n.status === 'ready'),
 )
+
+/* ---------------- 错误分类（QA #06：等待建议 + 降级 FAST 重试） ---------------- */
+
+const errorClass = computed<AiErrorClass | null>(() =>
+  props.state.error ? classifyAiError(props.state.error) : null,
+)
+
+/** 限流/超时且当前不是 FAST：给一条「降档重跑」的活路（审校强制 REFINED+，不参与降档） */
+const canFastRetry = computed(() => {
+  const cls = errorClass.value
+  return (
+    !!cls &&
+    (cls.code === 'rate_limited' || cls.code === 'timeout') &&
+    !props.state.running &&
+    action.value !== '审校' &&
+    mode.value !== 'FAST'
+  )
+})
 
 const drafts = ref<Array<{ variant?: number; text?: string; tokens?: number; rejected?: boolean }>>([])
 const draftWinner = ref<string | null>(null)
@@ -251,11 +272,14 @@ function pickMode(value: CreationMode) {
             v-for="note in pendingNotes"
             :key="note.id"
             :note="note"
+            :diff="diffFor ? diffFor(note) : null"
+            show-locate
             @adopt="emit('adoptNote', $event)"
             @dismiss="emit('dismissNote', $event)"
+            @locate="emit('locateNote', $event)"
           />
         </div>
-        <p class="mt-2 text-[11px] leading-4 text-mist">采用后才会落到稿纸；未采用的朱批不会写进章节。</p>
+        <p class="mt-2 text-[11px] leading-4 text-mist">先「定位」到落点、「对照」确认变更，再采纳；未采用的朱批不会写进章节。</p>
       </section>
 
       <!-- 异步任务态 -->
@@ -277,18 +301,25 @@ function pickMode(value: CreationMode) {
         部分阶段降级完成（可能由限流或预算触发；产物仍可用，建议复核）
       </p>
 
-      <p v-if="state.error" class="mt-2 rounded-md bg-cinnabar-wash px-2.5 py-1.5 text-[11px] leading-4 text-cinnabar">
-        {{ explainPipelineError(state.error) }}
+      <p v-if="state.error" data-pipeline-error class="mt-2 rounded-md bg-cinnabar-wash px-2.5 py-1.5 text-[11px] leading-4 text-cinnabar">
+        {{ errorClass?.message ?? state.error }}<span v-if="errorClass?.waitSec">（建议等待约 {{ errorClass.waitSec }} 秒）</span>
       </p>
-      <Button
-        v-if="state.error && !state.running"
-        variant="outline"
-        size="sm"
-        class="mt-2"
-        @click="emit('run', action)"
-      >
-        重试{{ action }}
-      </Button>
+      <div v-if="state.error && !state.running" class="mt-2 flex items-center gap-2">
+        <Button variant="outline" size="sm" @click="emit('run', action)">
+          重试{{ action }}
+        </Button>
+        <Button
+          v-if="canFastRetry"
+          data-fast-retry
+          variant="outline"
+          size="sm"
+          :title="'限流/超时场景改用 FAST 单链路直写，绕开多阶段调用'"
+          @click="emit('run', action, 'FAST')"
+        >
+          <Zap class="size-3.5" />
+          降级 FAST 重试
+        </Button>
+      </div>
     </section>
 
     <!-- 模式说明脚注 -->

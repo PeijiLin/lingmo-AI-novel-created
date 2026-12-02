@@ -51,11 +51,18 @@ public class WikiBootstrapServiceImpl implements WikiBootstrapService {
         if (bookId == null || bookId <= 0) {
             return new BootstrapResult(0, 0, 0);
         }
-        int characterPages = bootstrapCharacterPages(bookId);
-        int worldRulePages = bootstrapWorldSettingPage(bookId);
+        int characterCreated = bootstrapCharacterPages(bookId);
+        int worldRuleCreated = bootstrapWorldSettingPage(bookId);
         int settingChunks = rebuildSettingChunks(bookId);
-        log.info("Wiki 初始化: bookId={}, characterPages={}, worldRulePages={}, settingChunks={}",
-                bookId, characterPages, worldRulePages, settingChunks);
+        // 返回的是「有效页总数」而非「本次新建数」：重复初始化时 Embedding 不可用
+        // 不得被误判为「没有可初始化的设定」（页面已存在只是本次没有新建）。
+        List<NovelWikiPage> canonPages = wikiPageService.listCanonPages(bookId);
+        int characterPages = (int) canonPages.stream()
+                .filter(p -> "CHARACTER".equals(p.getEntityType())).count();
+        int worldRulePages = (int) canonPages.stream()
+                .filter(p -> "WORLD_RULE".equals(p.getEntityType())).count();
+        log.info("Wiki 初始化: bookId={}, 新建角色页={}, 新建世界观页={}, 有效页 char={}, world={}, settingChunks={}",
+                bookId, characterCreated, worldRuleCreated, characterPages, worldRulePages, settingChunks);
         return new BootstrapResult(characterPages, worldRulePages, settingChunks);
     }
 

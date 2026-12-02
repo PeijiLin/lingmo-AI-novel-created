@@ -81,3 +81,56 @@ describe('VermilionNote 流式自动滚动', () => {
     wrapper.unmount()
   })
 })
+
+describe('VermilionNote 对照与定位（QA #02）', () => {
+  const diff = {
+    currentLabel: '原选区',
+    currentText: '夜色渐沉。',
+    newLabel: '润色稿',
+    newText: '暮色四合，夜色渐沉。',
+  }
+
+  it('提供对照信息时显示「对照」按钮，点开后并排展示两栏', async () => {
+    const wrapper = mount(VermilionNote, {
+      props: { note: noteWith('暮色四合。', 'ready'), diff },
+    })
+    const toggle = wrapper.find('[aria-label="查看对照"]')
+    expect(toggle.exists()).toBe(true)
+    expect(wrapper.find('[data-note-diff]').exists()).toBe(false)
+
+    await toggle.trigger('click')
+    const diffBox = wrapper.find('[data-note-diff]')
+    expect(diffBox.exists()).toBe(true)
+    expect(diffBox.text()).toContain('原选区')
+    expect(diffBox.text()).toContain('润色稿')
+    expect(diffBox.text()).toContain('夜色渐沉')
+    wrapper.unmount()
+  })
+
+  it('不提供对照信息时没有对照按钮', () => {
+    const wrapper = mount(VermilionNote, { props: { note: noteWith('稿', 'ready') } })
+    expect(wrapper.find('[aria-label="查看对照"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('showLocate 时「定位」发出 locate 事件', async () => {
+    const wrapper = mount(VermilionNote, {
+      props: { note: noteWith('稿', 'ready'), showLocate: true },
+    })
+    await wrapper.find('[aria-label="定位到稿纸锚点"]').trigger('click')
+    expect(wrapper.emitted('locate')).toEqual([[1]])
+    wrapper.unmount()
+  })
+
+  it('采纳方式按朱批类型说明（续写=追加，审校=全章替换）', () => {
+    const continuation = mount(VermilionNote, { props: { note: noteWith('稿', 'ready') } })
+    expect(continuation.text()).toContain('采纳后追加到本章末尾')
+    continuation.unmount()
+
+    const review = mount(VermilionNote, {
+      props: { note: { id: 2, kind: '审校', label: '全章审校', text: '稿', anchorPos: 0, status: 'ready' } },
+    })
+    expect(review.text()).toContain('全章替换')
+    review.unmount()
+  })
+})

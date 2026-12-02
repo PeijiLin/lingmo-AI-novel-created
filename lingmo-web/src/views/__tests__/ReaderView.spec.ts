@@ -21,15 +21,16 @@ vi.mock('@/composables/useToast', () => ({
 
 import ReaderView from '../ReaderView.vue'
 import { resetMotionPreference } from '@/composables/useMotionPreference'
+import type { BookChapterVo } from '@/api/types'
 
-const chapters = [
+const chapters: BookChapterVo[] = [
   { id: 11, chapterName: '第一章 风起', chapterNum: 1 },
   { id: 12, chapterName: '第二章 云涌', chapterNum: 2 },
 ]
 
-async function mountReader(content = '李三遇见王五，正文内容。') {
+async function mountReader(content = '李三遇见王五，正文内容。', records: BookChapterVo[] = chapters) {
   books.getBookInfo.mockResolvedValue({ id: 1, bookName: '测试书' })
-  books.pageChapters.mockResolvedValue({ records: chapters, total: 2 })
+  books.pageChapters.mockResolvedValue({ records, total: records.length })
   books.getChapterContent.mockResolvedValue({ content })
   books.reportChapterRead.mockResolvedValue(undefined)
   wiki.listWikiPages.mockResolvedValue([{ id: 100, entityType: 'CHARACTER', title: '李三', canonical: '持剑的游侠', status: 'CANON' }])
@@ -156,6 +157,34 @@ describe('ReaderView · 阅读侧签名', () => {
     expect(article).not.toContain('<!--')
     expect(article).not.toContain('潮汐与邮筒')
     expect(article).toContain('潮水退去。')
+    wrapper.unmount()
+  })
+
+  it('章名自带编号时标题只显示一次编号', async () => {
+    const wrapper = await mountReader('正文内容。', [
+      { id: 11, chapterName: '第1章 第1章 雨夜来信', chapterNum: 1, wordCount: 800 },
+    ])
+    expect(wrapper.find('article h1').text()).toBe('第1章 雨夜来信')
+    wrapper.unmount()
+  })
+
+  it('无编号章名按章号补一次编号', async () => {
+    const wrapper = await mountReader('正文内容。', [
+      { id: 11, chapterName: '雨夜来信', chapterNum: 1, wordCount: 800 },
+    ])
+    expect(wrapper.find('article h1').text()).toBe('第1章 雨夜来信')
+    wrapper.unmount()
+  })
+
+  it('空章不进入目录与阅读计数，下一章预告不指向空章', async () => {
+    const wrapper = await mountReader('正文内容。', [
+      { id: 11, chapterName: '第一章 风起', chapterNum: 1, wordCount: 1200 },
+      { id: 12, chapterName: '第二章 云涌', chapterNum: 2, wordCount: 0 },
+    ])
+    expect(wrapper.findAll('[data-spine-tick]')).toHaveLength(1)
+    expect(wrapper.text()).toContain('1 / 1')
+    expect(wrapper.find('[data-chapter-end]').exists()).toBe(false)
+    expect(wrapper.find('[data-book-end]').exists()).toBe(true)
     wrapper.unmount()
   })
 

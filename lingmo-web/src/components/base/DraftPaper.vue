@@ -198,6 +198,16 @@ function replaceRange(from: number, to: number, text: string) {
   editor.value.chain().focus().deleteRange({ from, to }).insertContentAt(from, doc).run()
 }
 
+/** 取稿纸指定区间的纯文本（润色朱批对照用） */
+function textBetween(from: number, to: number): string {
+  const view = editor.value?.view
+  if (!view) return ''
+  const end = view.state.doc.content.size
+  const f = Math.min(Math.max(from, 0), end)
+  const t = Math.min(Math.max(to, 0), end)
+  return view.state.doc.textBetween(f, t, '\n')
+}
+
 function focus() {
   editor.value?.commands.focus()
 }
@@ -207,7 +217,45 @@ function getEndPos(): number {
   return editor.value?.state.doc.content.size ?? 0
 }
 
-defineExpose({ setDoc, getDoc, getPlainText, appendText, replaceRange, focus, getEndPos, wordCount })
+defineExpose({ setDoc, getDoc, getPlainText, appendText, replaceRange, textBetween, scrollToAnchor, focus, getEndPos, wordCount })
+
+/* ---------------- 锚点定位（QA #02：朱批列表点击后跳到稿纸落点并闪一下） ---------------- */
+
+const scrollEl = ref<HTMLElement | null>(null)
+
+function scrollToAnchor(pos: number) {
+  const view = editor.value?.view
+  const el = scrollEl.value
+  if (!view || !el) return
+  const p = Math.min(Math.max(pos, 0), view.state.doc.content.size)
+  try {
+    const coords = view.coordsAtPos(p)
+    const elRect = el.getBoundingClientRect()
+    el.scrollTo({ top: el.scrollTop + (coords.top - elRect.top) - 96, behavior: 'smooth' })
+  } catch {
+    // 锚点越界（文档已变）：尽力滚到末尾
+    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
+  }
+  flashAnchor(p)
+}
+
+/** 定位后朱砂闪两下，随后退回常规锚定样式（不污染 ProseMirror 状态） */
+function flashAnchor(pos: number) {
+  try {
+    const view = editor.value?.view
+    if (!view) return
+    const { node } = view.domAtPos(pos)
+    const block = (node instanceof HTMLElement ? node : node.parentElement)?.closest(
+      'p, h2, blockquote',
+    ) as HTMLElement | null
+    if (block) {
+      block.classList.add('anchor-flash')
+      setTimeout(() => block.classList.remove('anchor-flash'), 1600)
+    }
+  } catch {
+    /* 忽略：高亮是锦上添花 */
+  }
+}
 
 /* ---------------- 浮动朱批层定位 ---------------- */
 
@@ -350,7 +398,7 @@ const toolbar = computed<ToolButton[]>(() => {
     </div>
 
     <!-- 稿纸主体 -->
-    <div class="relative min-h-0 flex-1 overflow-y-auto bg-paper">
+    <div ref="scrollEl" class="relative min-h-0 flex-1 overflow-y-auto bg-paper">
       <div
         class="paper-column relative mx-auto w-full max-w-6xl px-6 py-10 lg:px-10"
         :class="hasMarginNotes ? 'lg:pr-[19.5rem]' : ''"
@@ -428,5 +476,15 @@ const toolbar = computed<ToolButton[]>(() => {
 .draft-paper-prose .vermilion-anchor {
   background: linear-gradient(to right, rgba(180, 68, 59, 0.04), transparent 24%);
   box-shadow: inset 2px 0 0 var(--cinnabar-line);
+}
+
+/* 锚点定位闪烁：两下朱砂晕开（QA #02） */
+@keyframes anchor-flash-ink {
+  0%, 100% { background: transparent; }
+  25%, 60% { background: rgba(180, 68, 59, 0.14); }
+}
+
+.draft-paper-prose .anchor-flash {
+  animation: anchor-flash-ink 1.6s ease;
 }
 </style>

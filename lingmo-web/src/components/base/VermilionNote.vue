@@ -5,18 +5,35 @@
  * 朱砂红底卡、墨色文字、细朱线连接锚点、可折叠。
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ChevronDown, Loader2, Check, X, PenLine } from 'lucide-vue-next'
+import { ChevronDown, Loader2, Check, X, PenLine, GitCompareArrows, Locate } from 'lucide-vue-next'
 import type { VermilionNote } from '@/composables/useAiCreation'
 import { useMotionPreference } from '@/composables/useMotionPreference'
 import StreamingInkText from './StreamingInkText.vue'
+import NoteDiffPreview from './NoteDiffPreview.vue'
 
-const props = defineProps<{
-  note: VermilionNote
-}>()
+/** 采纳前对照信息（QA #02：采用前先看「将改什么」） */
+export interface NoteDiffInfo {
+  currentLabel: string
+  currentText: string
+  newLabel: string
+  newText: string
+}
+
+const props = withDefaults(
+  defineProps<{
+    note: VermilionNote
+    /** 提供时展示「对照」入口：当前内容 vs AI 建议 */
+    diff?: NoteDiffInfo | null
+    /** 朱批列表场景：提供「定位到稿纸锚点」入口（稿纸边际卡不需要） */
+    showLocate?: boolean
+  }>(),
+  { diff: null, showLocate: false },
+)
 
 const emit = defineEmits<{
   adopt: [id: number]
   dismiss: [id: number]
+  locate: [id: number]
 }>()
 
 const collapsed = ref(false)
@@ -45,6 +62,15 @@ const kindLabel = computed(() => {
 const streaming = computed(() => props.note.status === 'streaming')
 /** 润色草稿态：终稿尚未替换前不允许采纳 */
 const draft = computed(() => !!props.note.draft)
+
+const diffOpen = ref(false)
+
+/** 采纳方式的明确提示：不是所有朱批都是「替换」 */
+const applyHint = computed(() => {
+  if (props.note.kind === '续写') return '采纳后追加到本章末尾'
+  if (props.note.kind === '润色') return '采纳后替换原选区（选区失效时附于章末）'
+  return '采纳后全章替换（稿纸 Ctrl+Z 可撤销）'
+})
 
 /* ---------------- 流式正文自动贴底 ---------------- */
 
@@ -140,6 +166,12 @@ onMounted(() => {
         <Loader2 class="size-3" />
         草稿 · 待终稿替换
       </p>
+
+      <!-- 对照（QA #02）：采纳前看「将改什么」 -->
+      <NoteDiffPreview
+        v-if="diffOpen && props.diff && !streaming && !draft"
+        v-bind="props.diff"
+      />
     </div>
 
     <footer v-if="!collapsed && !streaming" class="mt-2.5 flex items-center justify-between gap-2">
@@ -155,6 +187,28 @@ onMounted(() => {
       </span>
       <span v-else-if="note.status === 'dismissed'" class="text-[11px] text-mist">已放弃</span>
       <template v-else>
+        <p v-if="!draft" class="text-[10px] text-mist">{{ applyHint }}</p>
+        <div class="mt-1 flex items-center gap-2">
+        <button
+          v-if="!draft && props.diff"
+          type="button"
+          class="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs text-ink-secondary transition-colors duration-150 ease-[var(--ease-paper)] hover:bg-paper hover:text-ink"
+          :aria-label="diffOpen ? '收起对照' : '查看对照'"
+          @click="diffOpen = !diffOpen"
+        >
+          <GitCompareArrows class="size-3.5" />
+          对照
+        </button>
+        <button
+          v-if="showLocate"
+          type="button"
+          class="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs text-ink-secondary transition-colors duration-150 ease-[var(--ease-paper)] hover:bg-paper hover:text-ink"
+          aria-label="定位到稿纸锚点"
+          @click="emit('locate', note.id)"
+        >
+          <Locate class="size-3.5" />
+          定位
+        </button>
         <button
           v-if="!draft"
           type="button"
@@ -172,6 +226,7 @@ onMounted(() => {
           <X class="size-3.5" />
           放弃
         </button>
+        </div>
       </template>
     </footer>
   </div>

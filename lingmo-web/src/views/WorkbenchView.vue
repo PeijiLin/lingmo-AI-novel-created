@@ -29,6 +29,7 @@ const directionOptions = ref<ComboboxOption[]>([])
 /* ---------------- 服务连接态（后端未就绪/代理 500 时退避重试） ---------------- */
 
 const serviceUnavailable = ref(false)
+const serviceRetryExhausted = ref(false)
 const retryAttempt = ref(0)
 const RETRY_DELAYS = [1000, 2000, 4000]
 let retryTimer: ReturnType<typeof setTimeout> | null = null
@@ -41,12 +42,23 @@ function clearRetry() {
 }
 
 function scheduleRetry() {
-  if (retryAttempt.value >= RETRY_DELAYS.length) return
+  if (retryAttempt.value >= RETRY_DELAYS.length) {
+    // 退避耗尽：不再假装「正在自动重试」，给出终态与手动入口
+    serviceRetryExhausted.value = true
+    return
+  }
   retryTimer = setTimeout(() => {
     retryTimer = null
     void loadBooks()
   }, RETRY_DELAYS[retryAttempt.value])
   retryAttempt.value += 1
+}
+
+/** 手动重试：重置退避预算，重新进入连接态 */
+function retryNow() {
+  retryAttempt.value = 0
+  serviceRetryExhausted.value = false
+  void loadBooks()
 }
 
 onBeforeUnmount(clearRetry)
@@ -80,6 +92,7 @@ async function loadBooks() {
     await loadCategories()
     books.value = list ?? []
     serviceUnavailable.value = false
+    serviceRetryExhausted.value = false
     retryAttempt.value = 0
   } catch (err) {
     books.value = []
@@ -157,9 +170,10 @@ function openCreator(book: BookInfoVo) {
       data-service-unavailable
       class="mt-4 flex items-center gap-2 rounded-md border border-cinnabar-line bg-cinnabar-wash px-3 py-2 text-xs text-ink-secondary"
     >
-      <RefreshCw class="size-3.5 animate-spin text-cinnabar" />
-      <span>服务连接中，请稍候…正在自动重试。</span>
-      <Button variant="ghost" size="sm" class="ml-auto" @click="loadBooks">立即重试</Button>
+      <RefreshCw :class="['size-3.5 text-cinnabar', serviceRetryExhausted ? '' : 'animate-spin']" />
+      <span v-if="serviceRetryExhausted">仍无法连接服务，请确认后端已启动后再试。</span>
+      <span v-else>服务连接中，请稍候…正在自动重试。</span>
+      <Button variant="ghost" size="sm" class="ml-auto" @click="retryNow">立即重试</Button>
     </div>
 
     <!-- 作品陈列 -->

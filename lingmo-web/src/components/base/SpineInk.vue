@@ -7,6 +7,7 @@
 import { computed, ref } from 'vue'
 import type { BookChapterVo } from '@/api/types'
 import { spinePosition, spineTicks } from '@/utils/readingSpine'
+import { chapterLabel } from '@/utils/readerChapters'
 
 const props = withDefaults(
   defineProps<{
@@ -39,8 +40,9 @@ function isRead(index: number): boolean {
 }
 
 function labelFor(index: number): string {
-  const name = props.chapters[index]?.chapterName
-  return `第${index + 1}章${name ? ` ${name}` : ''}`
+  const chapter = props.chapters[index]
+  // 章号只出现一次：章名自带编号时去重，且优先用真实 chapterNum 而不是 index+1
+  return chapterLabel(chapter?.chapterName, chapter?.chapterNum ?? index + 1)
 }
 </script>
 

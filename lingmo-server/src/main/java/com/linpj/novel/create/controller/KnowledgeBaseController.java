@@ -12,8 +12,9 @@ import com.linpj.novel.create.pojo.entity.KnowledgeBase;
 import com.linpj.novel.create.pojo.entity.NovelKbSource;
 import com.linpj.novel.create.pojo.vo.KnowledgeBaseVo;
 import com.linpj.novel.create.service.KnowledgeBaseService;
-import lombok.AllArgsConstructor;
+import com.linpj.novel.create.utils.AiKeyProbe;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -27,6 +28,13 @@ import java.util.Map;
 public class KnowledgeBaseController {
 
     private final KnowledgeBaseService knowledgeBaseService;
+
+    /** AI Key 只用于能力探测（QA #10），响应里永不回显 key 或配置文件名 */
+    @Value("${spring.ai.openai.chat.api-key:}")
+    private String chatApiKey;
+
+    @Value("${spring.ai.openai.embedding.api-key:}")
+    private String embeddingApiKey;
 
     @Autowired
     public KnowledgeBaseController(KnowledgeBaseService knowledgeBaseService) {
@@ -76,6 +84,17 @@ public class KnowledgeBaseController {
         }
         knowledgeBaseService.removeSource(id);
         return ResultUtils.success(null, "素材已删除");
+    }
+
+    /**
+     * AI 能力探测（QA #10）：前端据此在入库前置灰入口，避免用户点了才报技术错。
+     * 只返回两个布尔，不暴露 key / base-url / 配置文件名。
+     */
+    @GetMapping("/capability")
+    public BaseResponse<Map<String, Boolean>> capability() {
+        return ResultUtils.success(Map.of(
+                "chatConfigured", AiKeyProbe.isConfigured(chatApiKey),
+                "embeddingConfigured", AiKeyProbe.isConfigured(embeddingApiKey)));
     }
 
     private Long toLong(Object value) {

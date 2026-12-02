@@ -55,6 +55,16 @@ export function listKbSources(bookId: number): Promise<KbSourceVo[]> {
   return http.get<KbSourceVo[]>(`/knowledgeBase/${bookId}/sources`)
 }
 
+/** AI 能力探测（QA #10）：只返回布尔，供入库入口前置置灰；查询失败视为未知（fail-open） */
+export interface KbCapability {
+  chatConfigured?: boolean
+  embeddingConfigured?: boolean
+}
+
+export function queryKbCapability(): Promise<KbCapability> {
+  return http.get<KbCapability>('/knowledgeBase/capability')
+}
+
 /** 删除单个素材（级联清文本块与向量） */
 export function removeKbSource(id: number): Promise<void> {
   return http.post<void>('/knowledgeBase/source/remove', { id })

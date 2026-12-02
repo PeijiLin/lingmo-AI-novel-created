@@ -3,7 +3,7 @@
  * 知识库详情（规范 4.2：角色 / 世界观 / 素材）
  * 角色卡建、改、删 + 世界观素材入库（供 AI 续写检索）。
  */
-import { onMounted, reactive, ref } from 'vue'
+import { onMounted, reactive, ref, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { PenLine, Plus, Trash } from 'lucide-vue-next'
 import AppShell from '@/layouts/AppShell.vue'
@@ -18,11 +18,14 @@ import {
   listCharacterRelationships,
   listKbSources,
   pageKnowledgeBase,
+  queryKbCapability,
   removeKbSource,
   updateCharacterCard,
   uploadKbContent,
+  type KbCapability,
 } from '@/api/knowledge'
 import type { CharacterCardVo, CharacterRelationship, KbSourceVo } from '@/api/types'
+import { isEmbeddingReady } from '@/utils/kbCapability'
 
 const route = useRoute()
 const router = useRouter()
@@ -198,6 +201,20 @@ const material = ref('')
 const uploading = ref(false)
 const sources = ref<KbSourceVo[]>([])
 
+/* ---------------- AI 能力探测（QA #10：未配置时前置置灰，不等到报错） ---------------- */
+
+const aiCapability = ref<KbCapability | null>(null)
+/** 探测失败保持可用（fail-open）：辅助端点挂掉不能禁掉主流程 */
+const embeddingReady = computed(() => isEmbeddingReady(aiCapability.value))
+
+async function loadCapability() {
+  try {
+    aiCapability.value = await queryKbCapability()
+  } catch {
+    aiCapability.value = null
+  }
+}
+
 async function loadSources() {
   try {
     sources.value = (await listKbSources(bookId)) ?? []
@@ -252,6 +269,10 @@ async function submitMaterial() {
     toast.warning('先写一段世界观 / 素材')
     return
   }
+  if (!embeddingReady.value) {
+    toast.warning('Embedding 服务未配置，入库暂不可用', '素材可先留在这里，待管理员配置后再入库')
+    return
+  }
   uploading.value = true
   try {
     const id = await ensureKb()
@@ -271,6 +292,7 @@ async function submitMaterial() {
 }
 
 onMounted(async () => {
+  void loadCapability()
   await loadCharacters()
   await ensureKb()
   await loadSources()
@@ -341,8 +363,15 @@ onMounted(async () => {
       <h2 class="font-book text-base font-semibold text-ink">世界观素材</h2>
       <div class="mt-3 rounded-lg border border-mist-line bg-paper-surface p-4 shadow-card">
         <Textarea v-model="material" :rows="3" placeholder="写下一段世界观设定或剧情素材，入库后与 AI 续写时检索…" />
+        <p
+          v-if="!embeddingReady"
+          data-embedding-unavailable
+          class="mt-2 text-xs text-cinnabar"
+        >
+          Embedding 服务未配置，入库暂不可用；素材可先写在上方，待配置后再入库。
+        </p>
         <div class="mt-2 flex justify-end">
-          <Button variant="outline" size="sm" :loading="uploading" @click="submitMaterial">入库</Button>
+          <Button variant="outline" size="sm" :loading="uploading" :disabled="!embeddingReady" @click="submitMaterial">入库</Button>
         </div>
       </div>
 
