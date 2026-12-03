@@ -176,15 +176,15 @@ describe('ReaderView · 阅读侧签名', () => {
     wrapper.unmount()
   })
 
-  it('空章不进入目录与阅读计数，下一章预告不指向空章', async () => {
+  it('以服务端可读目录为准，保留字数为零的有效正文', async () => {
     const wrapper = await mountReader('正文内容。', [
       { id: 11, chapterName: '第一章 风起', chapterNum: 1, wordCount: 1200 },
       { id: 12, chapterName: '第二章 云涌', chapterNum: 2, wordCount: 0 },
     ])
-    expect(wrapper.findAll('[data-spine-tick]')).toHaveLength(1)
-    expect(wrapper.text()).toContain('1 / 1')
-    expect(wrapper.find('[data-chapter-end]').exists()).toBe(false)
-    expect(wrapper.find('[data-book-end]').exists()).toBe(true)
+    expect(wrapper.findAll('[data-spine-tick]')).toHaveLength(2)
+    expect(wrapper.text()).toContain('1 / 2')
+    expect(wrapper.find('[data-chapter-end]').text()).toContain('云涌')
+    expect(wrapper.find('[data-book-end]').exists()).toBe(false)
     wrapper.unmount()
   })
 

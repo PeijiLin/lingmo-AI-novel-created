@@ -42,6 +42,10 @@ public class BookChapter implements Serializable {
      */
     private Integer wordCount;
 
+    private Long sourceDraftId;
+
+    private Long sourceContentRevision;
+
     /**
      * 1-收费 0-免费
      */

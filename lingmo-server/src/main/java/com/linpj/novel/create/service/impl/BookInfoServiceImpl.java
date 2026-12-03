@@ -1,7 +1,9 @@
 package com.linpj.novel.create.service.impl;
 import java.time.Duration;
 import java.util.Collection;
-import java.util.Comparator;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -14,10 +16,12 @@ import com.linpj.novel.create.context.UserStatusContext;
 import com.linpj.novel.create.exception.BusinessException;
 import com.linpj.novel.create.exception.ErrorCode;
 import com.linpj.novel.create.exception.ThrowsUtils;
+import com.linpj.novel.create.mapper.novel.BookChapterMapper;
 import com.linpj.novel.create.mapper.novel.BookInfoMapper;
 import com.linpj.novel.create.mapper.novel.CreateBookMapper;
 import com.linpj.novel.create.pojo.dto.BookCreateRequest;
 import com.linpj.novel.create.pojo.dto.BookPageRequest;
+import com.linpj.novel.create.pojo.dto.BookPublishRequest;
 import com.linpj.novel.create.pojo.entity.AuthorInfo;
 import com.linpj.novel.create.pojo.entity.BookChapter;
 import com.linpj.novel.create.pojo.entity.BookContent;
@@ -28,6 +32,7 @@ import com.linpj.novel.create.service.AuthorInfoService;
 import com.linpj.novel.create.service.BookChapterService;
 import com.linpj.novel.create.service.BookContentService;
 import com.linpj.novel.create.service.BookInfoService;
+import com.linpj.novel.create.utils.ChapterText;
 import com.linpj.novel.create.utils.CommonHandle;
 import com.linpj.novel.create.utils.JsonUtil;
 import jakarta.annotation.Resource;
@@ -36,6 +41,8 @@ import org.apache.commons.lang3.StringUtils;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
 * @author HL
@@ -172,86 +179,151 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo>
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void publishBook(Long bookId) {
+        publishBook(new BookPublishRequest(bookId, null));
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void publishBook(BookPublishRequest request) {
+        Long bookId = request.bookId();
         ThrowsUtils.throwIf(bookId == null || bookId <= 0, ErrorCode.PARAMS_ERROR);
-        BookInfo bookInfo = this.getById(bookId);
+        Map<Long, Long> requested = requestedVersions(request.chapters());
+        // 同书发布串行，章节锁覆盖版本校验到事务提交。
+        BookInfo bookInfo = this.getOne(new LambdaQueryWrapper<BookInfo>()
+                .eq(BookInfo::getId, bookId).last("FOR UPDATE"));
         ThrowsUtils.throwIf(bookInfo == null, ErrorCode.NOT_FOUND_ERROR, "作品不存在");
 
         List<CreateBook> drafts = createBookMapper.selectList(
-                new LambdaQueryWrapper<CreateBook>().eq(CreateBook::getBookId, bookId));
-        if (drafts == null || drafts.isEmpty()) {
-            throw new BusinessException(ErrorCode.PARAMS_ERROR, "尚无章节草稿可发布");
+                new LambdaQueryWrapper<CreateBook>()
+                        .eq(CreateBook::getBookId, bookId)
+                        .in(!requested.isEmpty(), CreateBook::getId, requested.keySet())
+                        .orderByAsc(CreateBook::getNumber)
+                        .last("FOR UPDATE"));
+        ThrowsUtils.throwIf(!requested.isEmpty() && drafts.size() != requested.size(),
+                ErrorCode.PARAMS_ERROR, "所选章节不存在或不属于该作品");
+        List<PublicationDraft> publishable = new ArrayList<>();
+        for (CreateBook draft : drafts) {
+            ThrowsUtils.throwIf(!requested.isEmpty()
+                            && !requested.get(draft.getId()).equals(draft.getContentRevision()),
+                    ErrorCode.CONFLICT_ERROR, "章节版本已变化，请重新加载后选择发布");
+            String text = ChapterText.plainText(draft.getContent());
+            if (ChapterText.isEmpty(text) && requested.isEmpty()) {
+                continue;
+            }
+            ThrowsUtils.throwIf(ChapterText.isEmpty(text), ErrorCode.PARAMS_ERROR,
+                    "第" + draft.getNumber() + "章没有可发布正文");
+            ThrowsUtils.throwIf(draft.getNumber() == null || draft.getNumber() <= 0,
+                    ErrorCode.PARAMS_ERROR, "存在缺少有效章号的草稿");
+            publishable.add(new PublicationDraft(draft, text));
         }
-        // 按章节序号排序（未设置序号放最后）
-        drafts.sort(Comparator.comparing(CreateBook::getNumber, Comparator.nullsLast(Integer::compareTo)));
+        ThrowsUtils.throwIf(publishable.isEmpty(), ErrorCode.PARAMS_ERROR, "尚无非空章节草稿可发布");
 
-        // 该书已发布的章节：number -> chapter（用于幂等更新）
         List<BookChapter> existingChapters = bookChapterService.list(
                 new LambdaQueryWrapper<BookChapter>().eq(BookChapter::getBookId, bookId));
-        Map<Integer, BookChapter> existingByNum = new java.util.HashMap<>();
+        Map<Integer, BookChapter> existingByNum = new HashMap<>();
         for (BookChapter c : existingChapters) {
-            if (c.getChapterNum() != null) {
-                existingByNum.put(c.getChapterNum(), c);
-            }
+            existingByNum.put(c.getChapterNum(), c);
         }
 
-        int totalWords = 0;
-        BookChapter lastChapter = null;
-        for (CreateBook draft : drafts) {
-            String plain = contentToPlainText(draft.getContent());
-            int wordCount = draft.getWordCount() != null ? draft.getWordCount() : plain.length();
-            totalWords += wordCount;
-
-            BookChapter chapter = existingByNum.get(draft.getNumber());
-            if (chapter == null) {
-                chapter = new BookChapter();
-                chapter.setBookId(bookId);
-                chapter.setChapterNum(draft.getNumber());
-                chapter.setIsVip(0);
-                java.util.Date now = new java.util.Date();
-                chapter.setCreateTime(now);
-                chapter.setUpdateTime(now);
-            }
-            chapter.setChapterName(draft.getTitle());
-            chapter.setWordCount(wordCount);
-            chapter.setUpdateTime(new java.util.Date());
-            if (chapter.getId() == null) {
-                bookChapterService.save(chapter);
-            } else {
-                bookChapterService.updateById(chapter);
-            }
-
-            // 内容：以 chapterId 幂等写 book_content
-            BookContent existingContent = bookContentService.getOne(
-                    new LambdaQueryWrapper<BookContent>().eq(BookContent::getChapterId, chapter.getId()));
-            if (existingContent == null) {
-                BookContent content = new BookContent();
-                content.setChapterId(chapter.getId());
-                content.setContent(plain);
-                java.util.Date now = new java.util.Date();
-                content.setCreateTime(now);
-                content.setUpdateTime(now);
-                bookContentService.save(content);
-            } else {
-                existingContent.setContent(plain);
-                existingContent.setUpdateTime(new java.util.Date());
-                bookContentService.updateById(existingContent);
-            }
-            lastChapter = chapter;
+        Date now = new Date();
+        List<Long> changedChapterIds = new ArrayList<>();
+        for (PublicationDraft publication : publishable) {
+            changedChapterIds.add(writePublication(
+                    publication, existingByNum.get(publication.draft().getNumber()), now));
         }
 
-        // 回写 book_info：字数 / 最新章节 / 连载状态
-        java.util.Date now = new java.util.Date();
-        bookInfo.setWordCount(totalWords);
-        if (lastChapter != null) {
-            bookInfo.setLastChapterId(lastChapter.getId());
-            bookInfo.setLastChapterName(lastChapter.getChapterName());
-            bookInfo.setLastChapterUpdateTime(now);
+        List<BookChapter> readable = bookChapterService.list(BookChapterMapper.readableChapters(bookId));
+        ThrowsUtils.throwIf(readable.isEmpty(), ErrorCode.SYSTEM_ERROR, "发布后未找到有效正文");
+        BookChapter lastChapter = readable.get(readable.size() - 1);
+        BookInfo update = new BookInfo();
+        update.setId(bookId);
+        update.setWordCount(readable.stream().map(BookChapter::getWordCount)
+                .filter(java.util.Objects::nonNull).mapToInt(Integer::intValue).sum());
+        update.setLastChapterId(lastChapter.getId());
+        update.setLastChapterName(lastChapter.getChapterName());
+        update.setLastChapterUpdateTime(lastChapter.getUpdateTime());
+        update.setBookStatus(0);
+        update.setUpdateTime(now);
+        ThrowsUtils.throwIf(!this.updateById(update), ErrorCode.SYSTEM_ERROR, "更新作品发布统计失败");
+
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    clearPublicationCaches(bookId, changedChapterIds);
+                }
+            });
+        } else {
+            clearPublicationCaches(bookId, changedChapterIds);
         }
-        bookInfo.setBookStatus(0); // 连载中
-        bookInfo.setUpdateTime(now);
-        this.updateById(bookInfo);
-        // 刷新列表与榜单缓存
+    }
+
+    private static Map<Long, Long> requestedVersions(List<BookPublishRequest.ChapterVersion> chapters) {
+        if (chapters == null) {
+            return Map.of();
+        }
+        ThrowsUtils.throwIf(chapters.isEmpty(), ErrorCode.PARAMS_ERROR, "请至少选择一章发布");
+        Map<Long, Long> requested = new HashMap<>();
+        for (BookPublishRequest.ChapterVersion chapter : chapters) {
+            ThrowsUtils.throwIf(chapter == null || chapter.chapterId() == null || chapter.chapterId() <= 0
+                            || chapter.contentRevision() == null || chapter.contentRevision() <= 0,
+                    ErrorCode.PARAMS_ERROR, "章节 ID 和版本必须为正整数");
+            ThrowsUtils.throwIf(requested.putIfAbsent(chapter.chapterId(), chapter.contentRevision()) != null,
+                    ErrorCode.PARAMS_ERROR, "所选章节重复");
+        }
+        return requested;
+    }
+
+    private Long writePublication(PublicationDraft publication, BookChapter chapter, Date now) {
+        CreateBook draft = publication.draft();
+        if (chapter == null) {
+            chapter = new BookChapter();
+            chapter.setBookId(draft.getBookId());
+            chapter.setChapterNum(draft.getNumber());
+            chapter.setIsVip(0);
+            chapter.setCreateTime(now);
+        }
+        chapter.setChapterName(draft.getTitle());
+        chapter.setWordCount(ChapterText.countWords(publication.text()));
+        chapter.setSourceDraftId(draft.getId());
+        chapter.setSourceContentRevision(draft.getContentRevision());
+        chapter.setUpdateTime(now);
+        boolean saved = chapter.getId() == null ? bookChapterService.save(chapter) : bookChapterService.updateById(chapter);
+        ThrowsUtils.throwIf(!saved || chapter.getId() == null, ErrorCode.SYSTEM_ERROR, "写入发布章节失败");
+
+        BookContent content = bookContentService.getOne(new LambdaQueryWrapper<BookContent>()
+                .eq(BookContent::getChapterId, chapter.getId()));
+        if (content == null) {
+            content = new BookContent();
+            content.setChapterId(chapter.getId());
+            content.setCreateTime(now);
+        }
+        content.setContent(publication.text());
+        content.setUpdateTime(now);
+        saved = content.getId() == null ? bookContentService.save(content) : bookContentService.updateById(content);
+        ThrowsUtils.throwIf(!saved, ErrorCode.SYSTEM_ERROR, "写入发布正文失败");
+
+        int updated = createBookMapper.recordPublication(draft.getId(), draft.getContentRevision(), now);
+        ThrowsUtils.throwIf(updated != 1, ErrorCode.SYSTEM_ERROR, "更新草稿发布时间失败");
+        return chapter.getId();
+    }
+
+    private void clearPublicationCaches(Long bookId, List<Long> chapterIds) {
         clearBookListCache();
+        try {
+            List<String> keys = new ArrayList<>(chapterIds.stream()
+                    .map(id -> CacheConsts.BOOK_CONTENT_CACHE_KEY + id).toList());
+            var directoryKeys = redisTemplate.keys(CacheConsts.BOOK_CHAPTER_LIST_CACHE_KEY + ":" + bookId + ":*");
+            if (directoryKeys != null) {
+                keys.addAll(directoryKeys);
+            }
+            redisTemplate.delete(keys);
+        } catch (Exception e) {
+            log.warn("清理发布章节缓存失败: bookId={}", bookId, e);
+        }
+    }
+
+    private record PublicationDraft(CreateBook draft, String text) {
     }
 
     @Override
@@ -285,66 +357,6 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo>
      */
     private AuthorInfo resolveAuthorInfo(Long userId, boolean createIfAbsent) {
         return authorInfoService.resolveByUserId(userId, createIfAbsent);
-    }
-
-    /**
-     * 章节内容转纯文本（兼容 Tiptap JSONB 结构与纯文本字符串）。
-     */
-    private String contentToPlainText(Object content) {
-        if (content == null) {
-            return "";
-        }
-        if (content instanceof String) {
-            // 可能是纯文本，也可能是 JSON 字符串；尝试解析
-            String s = (String) content;
-            if (s.startsWith("{") || s.startsWith("[")) {
-                try {
-                    Object parsed = JsonUtil.fromJson(s, Object.class);
-                    if (parsed != null) {
-                        return nodeToPlainText(parsed).trim();
-                    }
-                } catch (Exception ignore) {
-                    return s;
-                }
-            }
-            return s;
-        }
-        return nodeToPlainText(content).trim();
-    }
-
-    /**
-     * 递归提取 Tiptap 文档节点文本。
-     */
-    private String nodeToPlainText(Object node) {
-        if (node == null) {
-            return "";
-        }
-        StringBuilder sb = new StringBuilder();
-        if (node instanceof Map<?, ?> map) {
-            String type = String.valueOf(map.get("type"));
-            Object content = map.get("content");
-            if (content instanceof List<?> list) {
-                for (Object child : list) {
-                    sb.append(nodeToPlainText(child));
-                }
-            } else if (content != null) {
-                sb.append(nodeToPlainText(content));
-            }
-            Object text = map.get("text");
-            if (text != null) {
-                sb.append(text);
-            }
-            if (("paragraph".equals(type) || "heading".equals(type)) && sb.length() > 0) {
-                sb.append("\n");
-            }
-        } else if (node instanceof List<?> list) {
-            for (Object child : list) {
-                sb.append(nodeToPlainText(child));
-            }
-        } else if (node != null) {
-            sb.append(node);
-        }
-        return sb.toString();
     }
 
     private void clearBookListCache() {

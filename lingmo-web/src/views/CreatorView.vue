@@ -25,7 +25,7 @@ import { useChapters } from '@/composables/useChapters'
 import type { ChapterDraftInput } from '@/api/chapters'
 import { useAiCreation, type AiAction, type RunChannel, type VermilionNote as VermilionNoteData } from '@/composables/useAiCreation'
 import { useMotionPreference } from '@/composables/useMotionPreference'
-import { getBookInfo, publishBook } from '@/api/books'
+import { getBookInfo, publishBook, type ChapterPublishVersion } from '@/api/books'
 import { listWikiPages } from '@/api/wiki'
 import type { BookInfoVo, ChapterDraft, CreationMode } from '@/api/types'
 import { countWords, tiptapDocToPlainText, textToTiptapDoc } from '@/utils/tiptap'
@@ -127,12 +127,16 @@ onMounted(() => {
 
 const saving = computed(() => chapters.saving.value)
 const publishing = ref(false)
+const publishDialogOpen = ref(false)
+const publishCandidates = ref<(ChapterPublishVersion & { title: string; number?: number })[]>([])
+const selectedPublishIds = ref<number[]>([])
 
-async function handleSave() {
+/** 返回是否保存成功：发布流程必须据此决定是否继续，不能吞掉失败。 */
+async function saveDraft(): Promise<boolean> {
   const chapter = currentChapter.value
   if (!chapter?.id || !paperRef.value) {
     toast.warning('请先选择或创建章节')
-    return
+    return false
   }
   try {
     const doc = paperRef.value.getDoc() ?? { type: 'doc', content: [] }
@@ -144,23 +148,55 @@ async function handleSave() {
       content: doc,
     })
     toast.success('草稿已保存', '章节定稿后 Wiki 正典会异步沉淀，可在 Wiki 页查看')
+    return true
   } catch (err) {
     toast.error('保存失败', err instanceof Error ? err.message : undefined)
+    return false
   }
 }
 
+async function handleSave() {
+  await saveDraft()
+}
+
 async function handlePublish() {
+  const currentId = currentChapter.value?.id
   publishing.value = true
   try {
-    await handleSave()
-    await publishBook(bookId)
-    // 空章会被阅读目录过滤（只认有正文的章）：发布时把数量说清楚，避免“1/12 的疑惑”
-    const total = chapters.chapters.value.length
-    const empty = chapters.chapters.value.filter((c) => !c.wordCount).length
-    const detail = empty > 0
-      ? `已发布 ${total - empty}/${total} 章（${empty} 个空章暂不进入阅读目录，可继续补写后再发布）`
-      : `全部 ${total} 章已进入阅读目录，将出现在发现与排行`
-    toast.success('作品已发布', detail)
+    if (!(await saveDraft())) return
+    publishCandidates.value = chapters.chapters.value.flatMap((chapter) => {
+      const text = tiptapDocToPlainText(sanitizeTiptapContent(chapter.content))
+      if (!chapter.id || !chapter.contentRevision || !text.replace(/[\u0085\u200b]/g, '').trim()) return []
+      return [{
+        chapterId: chapter.id,
+        contentRevision: chapter.contentRevision,
+        title: chapter.title || '未命名章节',
+        number: chapter.number,
+      }]
+    })
+    if (!publishCandidates.value.length) {
+      toast.warning('没有可发布的章节', '请先保存至少一章正文')
+      return
+    }
+    selectedPublishIds.value = publishCandidates.value
+      .filter((chapter) => chapter.chapterId === currentId).map((chapter) => chapter.chapterId)
+    publishDialogOpen.value = true
+  } finally {
+    publishing.value = false
+  }
+}
+
+async function confirmPublish() {
+  const selection = publishCandidates.value
+    .filter(({ chapterId }) => selectedPublishIds.value.includes(chapterId))
+    .map(({ chapterId, contentRevision }) => ({ chapterId, contentRevision }))
+  if (publishing.value || !selection.length) return
+  publishing.value = true
+  try {
+    await publishBook(bookId, selection)
+    publishDialogOpen.value = false
+    toast.success('作品已发布', `已发布 ${selection.length} 章`)
+    void loadBook()
   } catch (err) {
     toast.error('发布失败', err instanceof Error ? err.message : undefined)
   } finally {
@@ -521,7 +557,7 @@ const runInspectorOpen = ref(false)
           <Save class="size-3.5" />
           <span class="hidden sm:inline">保存草稿</span>
         </Button>
-        <Button variant="cinnabar" size="sm" aria-label="发布" :loading="publishing" @click="handlePublish">
+        <Button variant="cinnabar" size="sm" aria-label="发布" :loading="publishing" :disabled="saving" @click="handlePublish">
           <Send class="size-3.5" />
           <span class="hidden sm:inline">发布</span>
         </Button>
@@ -681,6 +717,32 @@ const runInspectorOpen = ref(false)
 
   <!-- 人审抽屉：保留稿纸编辑态 -->
   <ReviewSheet v-model:open="reviewSheetOpen" :book-id="bookId" />
+
+  <Dialog
+    :open="publishDialogOpen"
+    title="选择发布章节"
+    description="勾选要公开的章节。其他章节保留原有发布状态。"
+    @update:open="(open) => !publishing && (publishDialogOpen = open)"
+  >
+    <fieldset class="max-h-[50vh] space-y-2 overflow-y-auto" :disabled="publishing">
+      <label v-for="chapter in publishCandidates" :key="chapter.chapterId" class="flex items-center gap-3 py-2">
+        <input v-model="selectedPublishIds" type="checkbox" :value="chapter.chapterId" />
+        <span>第 {{ chapter.number }} 章 · {{ chapter.title }}</span>
+      </label>
+    </fieldset>
+    <template #footer>
+      <Button variant="ghost" :disabled="publishing" @click="publishDialogOpen = false">取消</Button>
+      <Button
+        variant="cinnabar"
+        aria-label="确认发布"
+        :disabled="selectedPublishIds.length === 0"
+        :loading="publishing"
+        @click="confirmPublish"
+      >
+        发布 {{ selectedPublishIds.length }} 章
+      </Button>
+    </template>
+  </Dialog>
 
   <!-- 审校稿采纳确认：全章替换是重操作，先确认（QA #02） -->
   <Dialog

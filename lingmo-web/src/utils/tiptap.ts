@@ -32,7 +32,7 @@ export function tiptapDocToPlainText(doc: JSONContent | null | undefined): strin
   const paragraphs: string[] = []
 
   function walk(node: JSONContent) {
-    if (node.type === 'paragraph' || node.type === 'heading') {
+    if (node.type === 'paragraph' || node.type === 'heading' || node.type === 'codeBlock') {
       const text = collectText(node)
       if (text.length > 0) paragraphs.push(text)
       return
@@ -43,6 +43,7 @@ export function tiptapDocToPlainText(doc: JSONContent | null | undefined): strin
 
   function collectText(node: JSONContent): string {
     if (node.type === 'text') return typeof node.text === 'string' ? node.text : ''
+    if (node.type === 'hardBreak') return '\n'
     if (Array.isArray(node.content)) return node.content.map(collectText).join('')
     return ''
   }

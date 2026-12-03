@@ -3,6 +3,7 @@ package com.linpj.novel.create.config;
 import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.config.GlobalConfig;
+import com.baomidou.mybatisplus.extension.plugins.MybatisPlusInterceptor;
 import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
 import org.apache.ibatis.session.SqlSessionFactory;
 import org.mybatis.spring.SqlSessionTemplate;
@@ -29,9 +30,11 @@ public class NovelDataSourceConfig {
 
     @Bean
     @Primary
-    public SqlSessionFactory novelSqlSessionFactory(@Qualifier("novelDataSource") DataSource dataSource) throws Exception {
+    public SqlSessionFactory novelSqlSessionFactory(@Qualifier("novelDataSource") DataSource dataSource,
+                                                    MybatisPlusInterceptor interceptor) throws Exception {
         MybatisSqlSessionFactoryBean bean = new MybatisSqlSessionFactoryBean();
         bean.setDataSource(dataSource);
+        bean.setPlugins(interceptor);
         // 可选：设置 MyBatis-Plus 全局配置
         MybatisConfiguration configuration = new MybatisConfiguration();
         configuration.setMapUnderscoreToCamelCase(true);

@@ -56,18 +56,23 @@ public class CreationBookController {
      * @return
      */
     @PutMapping("/update")
-    public BaseResponse<Void> updateCreateBook(@RequestBody CreateBookUpdateRequest request) {
+    public BaseResponse<Long> updateCreateBook(@RequestBody CreateBookUpdateRequest request) {
         ThrowsUtils.throwIf(request == null, ErrorCode.PARAMS_ERROR);
         CreateBook persisted = ownership.requireOwnedChapter(request.id());
+        Long revision = persisted.getContentRevision();
+        ThrowsUtils.throwIf(request.expectedContentRevision() != null
+                        && !request.expectedContentRevision().equals(revision),
+                ErrorCode.CONFLICT_ERROR, "章节已被更新，请保留当前编辑内容并重新打开章节");
         CreateBook update = new CreateBook();
         update.setId(persisted.getId());
         update.setBookId(persisted.getBookId());
+        update.setContentRevision(revision);
         update.setTitle(request.title());
         update.setSynopsis(request.synopsis());
         update.setWordCount(request.wordCount());
         update.setContent(request.content());
         createBookService.updateCreateBook(update);
-        return ResultUtils.success(null, "更新成功");
+        return ResultUtils.success(update.getContentRevision(), "更新成功");
     }
 
     @GetMapping("/book/author")

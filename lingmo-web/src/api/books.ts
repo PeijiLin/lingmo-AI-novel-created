@@ -59,8 +59,13 @@ export function createBook(payload: {
  * 发布作品（create_book 草稿 → book_chapter + book_content，幂等）。
  * 后端 PUT /book/publish 已就绪。
  */
-export function publishBook(bookId: number): Promise<unknown> {
-  return http.put<unknown>('/book/publish', { bookId })
+export interface ChapterPublishVersion {
+  chapterId: number
+  contentRevision: number
+}
+
+export function publishBook(bookId: number, chapters: ChapterPublishVersion[]): Promise<unknown> {
+  return http.put<unknown>('/book/publish', { bookId, chapters })
 }
 
 /**

@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.linpj.novel.create.mapper.novel.CreationTaskMapper;
 import com.linpj.novel.create.pojo.entity.CreationTask;
+import com.linpj.novel.create.pojo.pipeline.CreationTaskKind;
 import com.linpj.novel.create.pojo.pipeline.PipelineFinalResult;
 import com.linpj.novel.create.service.CreationTaskService;
 import com.linpj.novel.create.utils.JsonUtil;
@@ -54,6 +55,7 @@ public class CreationTaskServiceImpl extends ServiceImpl<CreationTaskMapper, Cre
         return this.update(new LambdaUpdateWrapper<CreationTask>()
                 .eq(CreationTask::getId, taskId)
                 .eq(CreationTask::getStatus, "PENDING")
+                .eq(CreationTask::getTaskKind, CreationTaskKind.LEGACY_CHAPTER)
                 .set(CreationTask::getStatus, "RUNNING"));
     }
 

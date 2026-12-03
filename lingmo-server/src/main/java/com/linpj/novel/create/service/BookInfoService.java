@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.IService;
 import com.linpj.novel.create.pojo.dto.BookCreateRequest;
 import com.linpj.novel.create.pojo.dto.BookPageRequest;
+import com.linpj.novel.create.pojo.dto.BookPublishRequest;
 import com.linpj.novel.create.pojo.entity.BookInfo;
 import com.linpj.novel.create.pojo.vo.BookInfoListVo;
 
@@ -31,11 +32,11 @@ public interface BookInfoService extends IService<BookInfo> {
     BookInfoListVo createBook(BookCreateRequest request);
 
     /**
-     * 发布作品：把该书全部章节草稿（create_book）转写为展示侧章节（book_chapter + book_content），
-     * 并回写 book_info 的字数/最新章节/连载状态。
-     * @param bookId 作品 id
+     * 兼容旧调用，发布该书所有非空草稿。
      */
     void publishBook(Long bookId);
+
+    void publishBook(BookPublishRequest request);
 
     /**
      * 阅读量 +1（阅读器打开章节时上报）

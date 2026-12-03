@@ -10,6 +10,7 @@ import com.linpj.novel.create.pojo.entity.BookContent;
 import com.linpj.novel.create.pojo.vo.BookContentVo;
 import com.linpj.novel.create.service.BookChapterService;
 import com.linpj.novel.create.service.BookContentService;
+import com.linpj.novel.create.utils.ChapterText;
 import org.springframework.beans.BeanUtils;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
@@ -38,18 +39,21 @@ public class BookContentServiceImpl extends ServiceImpl<BookContentMapper, BookC
         }
 
         // 构建缓存键
-        String cacheKey = CacheConsts.REDIS_CACHE_PREFIX + "content::" + chapterId;
+        String cacheKey = CacheConsts.BOOK_CONTENT_CACHE_KEY + chapterId;
         // 尝试从缓存获取
-        BookContentVo cachedContent = (BookContentVo) redisTemplate.opsForValue().get(cacheKey);
-        if (cachedContent != null) {
+        Object cached = redisTemplate.opsForValue().get(cacheKey);
+        if (cached instanceof BookContentVo cachedContent) {
             return cachedContent;
+        }
+        if ("".equals(cached)) {
+            return null;
         }
 
         // 缓存未命中，查询数据库
         BookContent bookContent = this.getOne(new LambdaQueryWrapper<BookContent>()
                 .eq(BookContent::getChapterId, chapterId));
 
-        if (bookContent == null) {
+        if (bookContent == null || ChapterText.isEmpty(bookContent.getContent())) {
             // 将空结果缓存，防止缓存穿透
             redisTemplate.opsForValue().set(cacheKey, "", Duration.ofMinutes(5));
             return null;

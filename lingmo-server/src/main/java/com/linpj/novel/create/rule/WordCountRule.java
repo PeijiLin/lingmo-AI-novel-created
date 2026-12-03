@@ -1,9 +1,10 @@
 package com.linpj.novel.create.rule;
 
+import com.linpj.novel.create.utils.ChapterText;
+import com.linpj.novel.create.utils.DraftTextSanitizer;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
-import java.util.regex.Pattern;
 
 /**
  * RC-11 字数偏离（设计 6.7：字数偏离目标 >30%，low 硬）
@@ -19,9 +20,6 @@ public class WordCountRule implements ConsistencyRule {
 
     /** 偏差阈值 30%（设计 6.7 定值） */
     static final double DEVIATION_LIMIT = 0.30;
-
-    private static final Pattern INLINE_PLOT_MARK = Pattern.compile("<!--plot:.*?-->", Pattern.DOTALL);
-    private static final Pattern WHITESPACE = Pattern.compile("\\s+");
 
     @Override
     public String id() {
@@ -50,9 +48,7 @@ public class WordCountRule implements ConsistencyRule {
         if (draft == null || draft.isBlank() || target == null || target <= 0) {
             return List.of();
         }
-        String clean = WHITESPACE.matcher(
-                INLINE_PLOT_MARK.matcher(draft).replaceAll("")).replaceAll("");
-        int actual = clean.length();
+        int actual = ChapterText.countWords(DraftTextSanitizer.clean(draft));
         double deviation = Math.abs(actual - target) / (double) target;
         if (deviation <= DEVIATION_LIMIT) {
             return List.of();

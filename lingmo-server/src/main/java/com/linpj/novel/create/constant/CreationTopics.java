@@ -13,6 +13,8 @@ public final class CreationTopics {
     /** 章节内容定稿（消费者生成章节摘要滚动更新 story_digest + 抽取人物状态补账） */
     public static final String CHAPTER_FINALIZED = "novel.chapter.finalized";
 
+    public static final String BOOK_CREATION = "novel.book.creation";
+
     private CreationTopics() {
     }
 }

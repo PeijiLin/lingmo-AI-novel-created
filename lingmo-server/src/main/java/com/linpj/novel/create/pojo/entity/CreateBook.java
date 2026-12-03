@@ -45,6 +45,9 @@ public class CreateBook implements Serializable {
      */
     private Integer wordCount;
 
+    @com.baomidou.mybatisplus.annotation.Version
+    private Long contentRevision;
+
     /**
      * 
      */

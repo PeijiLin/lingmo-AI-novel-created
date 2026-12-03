@@ -152,15 +152,10 @@ function saveProgress(chapterId: number, scrollY: number) {
   writeStorage(READ_PROGRESS_KEY, JSON.stringify(progressMap.value))
 }
 
-const idx = computed(() => readableChapters.value.findIndex((c) => c.id === current.value?.id))
+const idx = computed(() => chapters.value.findIndex((c) => c.id === current.value?.id))
 const hasPrev = computed(() => idx.value > 0)
-const hasNext = computed(() => idx.value >= 0 && idx.value < readableChapters.value.length - 1)
-const nextChapter = computed(() => (hasNext.value ? readableChapters.value[idx.value + 1] : null))
-
-/** 可读章节：空章（wordCount 为 0）不进目录/计数/预告；字数未知的历史数据不误杀 */
-const readableChapters = computed(() =>
-  chapters.value.filter((c) => c.wordCount == null || c.wordCount > 0),
-)
+const hasNext = computed(() => idx.value >= 0 && idx.value < chapters.value.length - 1)
+const nextChapter = computed(() => (hasNext.value ? chapters.value[idx.value + 1] : null))
 /** 章号只拼一次：目录/正文标题/下一章预告共用同一展示名 */
 const labelOf = (ch: BookChapterVo | null | undefined) =>
   chapterLabel(ch?.chapterName, ch?.chapterNum ?? undefined)
@@ -298,7 +293,7 @@ async function load() {
     const targetId = requestedChapterId ?? savedId
     const target =
       chapters.value.find((c) => c.id === targetId)
-      ?? readableChapters.value[0]
+      ?? chapters.value[0]
       ?? chapters.value[0]
       ?? null
     if (target) await openChapter(target)
@@ -353,7 +348,7 @@ onBeforeUnmount(() => {
 
       <!-- 宽屏书脊：章刻度 / 墨滴 / 已读淡痕 -->
       <SpineInk
-        :chapters="readableChapters"
+        :chapters="chapters"
         :current-index="idx"
         :progress="progress"
         :read-ids="readIds"
@@ -514,15 +509,15 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <InkEmpty v-if="!loading && readableChapters.length === 0" text="这本书还没有可读章节。" />
+      <InkEmpty v-if="!loading && chapters.length === 0" text="这本书还没有可读章节。" />
 
       <!-- 翻页 -->
-      <nav v-if="readableChapters.length" class="mt-12 flex items-center justify-between gap-4 border-t border-mist-line pt-6">
+      <nav v-if="chapters.length" class="mt-12 flex items-center justify-between gap-4 border-t border-mist-line pt-6">
         <Button variant="outline" :disabled="!hasPrev" @click="go(-1)">
           <ArrowLeft class="size-4" />
           上一章
         </Button>
-        <span class="text-xs text-mist">{{ idx + 1 }} / {{ readableChapters.length }}</span>
+        <span class="text-xs text-mist">{{ idx + 1 }} / {{ chapters.length }}</span>
         <Button variant="outline" :disabled="!hasNext" @click="go(1)">
           下一章
           <ArrowRight class="size-4" />
@@ -544,7 +539,7 @@ onBeforeUnmount(() => {
           <span class="font-book text-xs text-cinnabar">翻过去 →</span>
         </button>
       </section>
-      <section v-else-if="readableChapters.length" data-book-end class="mx-auto mt-10 max-w-2xl px-6 text-center sm:px-8">
+      <section v-else-if="chapters.length" data-book-end class="mx-auto mt-10 max-w-2xl px-6 text-center sm:px-8">
         <div class="chapter-end-ink" aria-hidden="true">墨尽 · 全书终</div>
         <span
           v-if="bookFinished"
@@ -559,7 +554,7 @@ onBeforeUnmount(() => {
     <!-- 目录抽屉 -->
     <Sheet v-model:open="dirOpen" title="目录" width-class="w-[min(92vw,20rem)]">
       <ul class="space-y-0.5">
-        <li v-for="ch in readableChapters" :key="ch.id">
+        <li v-for="ch in chapters" :key="ch.id">
           <button
             type="button"
             :data-chapter-id="ch.id"

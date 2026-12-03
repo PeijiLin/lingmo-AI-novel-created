@@ -23,7 +23,6 @@ import java.util.Objects;
 @MappedJdbcTypes(JdbcType.OTHER)// JSONB对应JdbcType.OTHER
 public class JsonbTypeHandler extends JacksonTypeHandler {
 
-    private static final PGobject jsonObject = new PGobject();
     private static final String JSONB = "jsonb";
     private static final String JSON = "json";
 
@@ -37,6 +36,7 @@ public class JsonbTypeHandler extends JacksonTypeHandler {
     @Override
     public void setNonNullParameter(PreparedStatement ps, int i, Object parameter, JdbcType jdbcType) throws SQLException {
         if (ps != null) {
+            PGobject jsonObject = new PGobject();
             jsonObject.setType(JSONB);
             jsonObject.setValue(toJson(parameter));
             ps.setObject(i, jsonObject);

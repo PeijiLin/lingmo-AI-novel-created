@@ -17,6 +17,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.dao.DuplicateKeyException;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -56,7 +57,7 @@ class CreateBookServiceImplTest {
         BookInfo book = new BookInfo();
         book.setId(6L);
         book.setAuthorId(8L);
-        when(bookInfoService.getById(6L)).thenReturn(book);
+        when(bookInfoService.getOne(any(LambdaQueryWrapper.class))).thenReturn(book);
         return book;
     }
 
@@ -79,6 +80,47 @@ class CreateBookServiceImplTest {
         ArgumentCaptor<CreateBook> captor = ArgumentCaptor.forClass(CreateBook.class);
         verify(service).save(captor.capture());
         assertEquals(8L, captor.getValue().getAuthorId());
+    }
+
+    @Test
+    void 新增时按正文重算字数() {
+        book();
+        doReturn(true).when(service).save(any(CreateBook.class));
+        CreateBookAddRequest request = request();
+        request.setWordCount(999);
+        request.setContent("""
+                {"type":"doc","content":[
+                {"type":"paragraph","content":[{"type":"text","text":"你好 AI42"}]},
+                {"type":"paragraph","content":[{"type":"text","text":"12"}]}]}
+                """);
+
+        assertEquals(4, service.addCreateBook(request).getWordCount());
+    }
+
+    @Test
+    void 空文档清零而元数据更新不信任客户端字数() {
+        doReturn(true).when(service).updateById(any(CreateBook.class));
+        CreateBook patch = new CreateBook();
+        patch.setWordCount(999);
+        patch.setContent(Map.of("type", "doc", "content", List.of(Map.of("type", "paragraph"))));
+        service.updateCreateBook(patch);
+        assertEquals(0, patch.getWordCount());
+
+        patch.setContent(null);
+        patch.setWordCount(999);
+        service.updateCreateBook(patch);
+        assertNull(patch.getWordCount());
+    }
+
+    @Test
+    void 新增时同书重复章号返回业务冲突() {
+        book();
+        org.mockito.Mockito.doThrow(new DuplicateKeyException("duplicate chapter number"))
+                .when(service).save(any(CreateBook.class));
+
+        BusinessException error = assertThrows(BusinessException.class, () -> service.addCreateBook(request()));
+
+        assertEquals(40900, error.getCode());
     }
 
     @Test

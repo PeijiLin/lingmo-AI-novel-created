@@ -4,7 +4,6 @@ import cn.hutool.core.bean.BeanUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
-import com.fasterxml.jackson.databind.JsonNode;
 import com.google.gson.reflect.TypeToken;
 import com.linpj.novel.create.exception.BusinessException;
 import com.linpj.novel.create.exception.ErrorCode;
@@ -19,9 +18,12 @@ import com.linpj.novel.create.service.BookInfoService;
 import com.linpj.novel.create.service.CreateBookService;
 import com.linpj.novel.create.mapper.novel.CreateBookMapper;
 import com.linpj.novel.create.producer.CreationEventProducer;
+import com.linpj.novel.create.utils.ChapterText;
 import com.linpj.novel.create.utils.JsonUtil;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
@@ -81,12 +83,14 @@ public class CreateBookServiceImpl extends ServiceImpl<CreateBookMapper, CreateB
     }
 
     @Override
+    @Transactional
     public CreateBookVo addCreateBook(CreateBookAddRequest createBookAddRequest) {
         // 参数校验
         if (createBookAddRequest.getBookId() == null || createBookAddRequest.getBookId() <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
-        BookInfo bookInfo = bookInfoService.getById(createBookAddRequest.getBookId());
+        BookInfo bookInfo = bookInfoService.getOne(new LambdaQueryWrapper<BookInfo>()
+                .eq(BookInfo::getId, createBookAddRequest.getBookId()).last("FOR UPDATE"));
         if (bookInfo == null) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "书籍信息不存在");
         }
@@ -113,21 +117,26 @@ public class CreateBookServiceImpl extends ServiceImpl<CreateBookMapper, CreateB
 
         BeanUtil.copyProperties(createBookAddRequest, createBook);
         createBook.setNumber(number);
+        createBook.setContentRevision(1L);
         createBook.setTitle(title);
         createBook.setSynopsis(synopsis);
         createBook.setNotes(synopsis);
         createBook.setAuthorId(authorId);
         createBook.setContent(sanitizeContent(createBook.getContent()));
-        // 保存章节信息
-        boolean save = this.save(createBook);
-        ThrowsUtils.throwIf(!save, ErrorCode.SYSTEM_ERROR);
+        createBook.setWordCount(ChapterText.countWords(ChapterText.plainText(createBook.getContent())));
+        try {
+            ThrowsUtils.throwIf(!this.save(createBook), ErrorCode.SYSTEM_ERROR);
+        } catch (DuplicateKeyException e) {
+            throw new BusinessException(ErrorCode.CONFLICT_ERROR, "章号已被使用，请刷新章节列表后重试");
+        }
         return convertToVo(createBook);
     }
 
-    /** 章号缺省时取当前最大章号 +1，避免前端并发/删章后章号重复 */
+    /** 章号缺省时取当前最大章号 +1，并发冲突由唯一索引拦截。 */
     private int nextChapterNumber(Long bookId) {
         CreateBook last = this.getOne(new LambdaQueryWrapper<CreateBook>()
                 .eq(CreateBook::getBookId, bookId)
+                .gt(CreateBook::getNumber, 0)
                 .orderByDesc(CreateBook::getNumber)
                 .last("LIMIT 1"));
         return last == null || last.getNumber() == null ? 1 : last.getNumber() + 1;
@@ -143,7 +152,10 @@ public class CreateBookServiceImpl extends ServiceImpl<CreateBookMapper, CreateB
             createBook.setNotes(createBook.getSynopsis());
         }
         createBook.setContent(sanitizeContent(createBook.getContent()));
-        this.updateById(createBook);
+        createBook.setWordCount(createBook.getContent() == null ? null
+                : ChapterText.countWords(ChapterText.plainText(createBook.getContent())));
+        ThrowsUtils.throwIf(!this.updateById(createBook), ErrorCode.CONFLICT_ERROR,
+                "章节已被更新，请保留当前编辑内容并重新打开章节");
         // 章节内容定稿 -> 发 Kafka 事件异步结算（阶段4：滚动摘要 + 人物状态抽取 + 内联伏笔补账）。
         // 消费者侧幂等（内容 hash 防重），发送失败不影响章节保存本身。
         if (createBook.getContent() != null) {
@@ -188,6 +200,7 @@ public class CreateBookServiceImpl extends ServiceImpl<CreateBookMapper, CreateB
         createBookVo.setTitle(createBook.getTitle());
         createBookVo.setNumber(createBook.getNumber());
         createBookVo.setWordCount(createBook.getWordCount());
+        createBookVo.setContentRevision(createBook.getContentRevision());
         createBookVo.setStatus(createBook.getStatus());
         // JSONB 回读可能是 Map/List/PGobject，不能强转 String；统一序列化为 JSON 文本供稿纸解析。
         Object content = sanitizeContent(createBook.getContent());

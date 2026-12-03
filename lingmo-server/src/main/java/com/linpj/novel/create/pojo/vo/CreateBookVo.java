@@ -39,6 +39,8 @@ public class CreateBookVo implements Serializable {
      */
     private Integer wordCount;
 
+    private Long contentRevision;
+
     /**
      * 状态
      */

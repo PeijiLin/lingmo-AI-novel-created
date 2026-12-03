@@ -3,6 +3,7 @@ package com.linpj.novel.create.consumer;
 import com.linpj.novel.create.constant.CreationTopics;
 import com.linpj.novel.create.pojo.entity.CreationTask;
 import com.linpj.novel.create.pojo.pipeline.AsyncCreationTaskMessage;
+import com.linpj.novel.create.pojo.pipeline.CreationTaskKind;
 import com.linpj.novel.create.producer.CreationEventProducer;
 import com.linpj.novel.create.service.CreationTaskService;
 import com.linpj.novel.create.pipeline.CreationPipelineService;
@@ -104,6 +105,7 @@ public class CreationTaskConsumer {
         try {
             List<CreationTask> crashed = creationTaskService.lambdaQuery()
                     .eq(CreationTask::getStatus, "RUNNING")
+                    .eq(CreationTask::getTaskKind, CreationTaskKind.LEGACY_CHAPTER)
                     .list();
             if (crashed == null || crashed.isEmpty()) {
                 return;
@@ -117,6 +119,7 @@ public class CreationTaskConsumer {
                 creationTaskService.lambdaUpdate()
                         .eq(CreationTask::getId, task.getId())
                         .eq(CreationTask::getStatus, "RUNNING")
+                        .eq(CreationTask::getTaskKind, CreationTaskKind.LEGACY_CHAPTER)
                         .set(CreationTask::getStatus, "PENDING")
                         .update();
                 creationEventProducer.sendCreationTask(message);

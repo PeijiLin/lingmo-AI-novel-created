@@ -4,7 +4,7 @@
  * 同步：SSE stage 进度时间线 + content 流式正文 → 朱批卡实时生长
  * 异步：提交 taskId → 轮询 creation_task 至终态（整章生成完成后由视图重载章节）
  */
-import { computed, reactive, readonly } from 'vue'
+import { computed, getCurrentScope, onScopeDispose, reactive, readonly } from 'vue'
 import { runPipeline, submitAsyncPipeline, queryCreationTask, queryFinalDraft } from '@/api/pipeline'
 import type { AiChatRequest, CreationMode } from '@/api/types'
 import type { StageUsage } from '@/utils/sse'
@@ -84,6 +84,32 @@ export function useAiCreation() {
 
   let abortController: AbortController | null = null
   let pollTimer: ReturnType<typeof setTimeout> | null = null
+  let resolvePoll: (() => void) | null = null
+  /** 每次 run/abort 递增：迟到的在途响应属于旧 run，不得改写新 run 的状态。 */
+  let runGeneration = 0
+
+  function stopPolling() {
+    if (pollTimer) {
+      clearTimeout(pollTimer)
+      pollTimer = null
+    }
+  }
+
+  function finishPoll() {
+    const resolve = resolvePoll
+    resolvePoll = null
+    resolve?.()
+  }
+
+  if (getCurrentScope()) {
+    onScopeDispose(() => {
+      runGeneration += 1
+      stopPolling()
+      finishPoll()
+      abortController?.abort()
+      state.running = false
+    })
+  }
 
   const isRunning = computed(() => state.running)
 
@@ -162,57 +188,65 @@ export function useAiCreation() {
     }
   }
 
-  async function pollTask(taskId: number, onDone: RunOptions['onAsyncCompleted']): Promise<void> {
+  /** 一直等到任务终态（或中止/超时）；只 await 一次轮询会让 run 在第一轮就提前 resolve。 */
+  function pollTask(taskId: number, generation: number): Promise<void> {
     const deadline = Date.now() + 10 * 60 * 1000
-    const tick = async () => {
-      if (Date.now() > deadline) {
-        state.error = '异步任务超时未完成（10 分钟）'
-        state.running = false
-        return
-      }
-      try {
-        const task = await queryCreationTask(taskId)
-        state.taskStatus = task.status ?? null
-        state.currentStage = task.currentStage
-          ? { code: task.currentStage, status: 'RUNNING' }
-          : state.currentStage
-        if (task.status === 'COMPLETED') {
+    return new Promise<void>((resolve) => {
+      resolvePoll = resolve
+      const tick = async () => {
+        if (generation !== runGeneration) return
+        if (Date.now() > deadline) {
+          state.error = '异步任务超时未完成（10 分钟）'
           state.running = false
-          state.degraded = !!task.degraded
-          state.usage = task.totalTokens
-            ? { stages: 0, totalTokens: task.totalTokens, elapsedMs: task.elapsedMs ?? 0 }
-            : null
-          onDone?.({ usage: state.usage ?? undefined, degraded: state.degraded })
-          return
+          return finishPoll()
         }
-        if (task.status === 'FAILED') {
-          state.running = false
-          state.error = task.error || '异步任务失败'
-          return
+        try {
+          const task = await queryCreationTask(taskId)
+          if (generation !== runGeneration) return
+          state.taskStatus = task.status ?? null
+          state.currentStage = task.currentStage
+            ? { code: task.currentStage, status: 'RUNNING' }
+            : state.currentStage
+          if (task.status === 'COMPLETED') {
+            state.degraded = !!task.degraded
+            state.usage = task.totalTokens
+              ? { stages: 0, totalTokens: task.totalTokens, elapsedMs: task.elapsedMs ?? 0 }
+              : null
+            return finishPoll()
+          }
+          if (task.status === 'FAILED') {
+            state.running = false
+            state.error = task.error || '异步任务失败'
+            return finishPoll()
+          }
+        } catch (err) {
+          // 轮询瞬时失败容忍，下轮重试
+          console.warn('轮询任务进度失败，将重试', err)
         }
-      } catch (err) {
-        // 轮询瞬时失败容忍，下轮重试
-        console.warn('轮询任务进度失败，将重试', err)
+        if (generation !== runGeneration) return
+        pollTimer = setTimeout(tick, 3000)
       }
-      pollTimer = setTimeout(tick, 3000)
-    }
-    await tick()
+      void tick()
+    })
   }
 
-  async function runAsync(options: RunOptions): Promise<void> {
+  async function runAsync(options: RunOptions, generation: number): Promise<void> {
     const { request, action } = options
     const mode = request.mode ?? 'FAST'
     resetRun(action, mode, 'async')
     state.taskStatus = 'PENDING'
     try {
       const taskId = await submitAsyncPipeline({ ...request, mode })
+      if (generation !== runGeneration) return
       state.taskId = taskId
       state.taskStatus = 'RUNNING'
-      await pollTask(taskId, options.onAsyncCompleted)
+      await pollTask(taskId, generation)
+      if (generation !== runGeneration) return
       if (state.taskStatus === 'COMPLETED') {
         // 异步管道不写章节：把 artifact 里的终稿变成可采纳的朱批，不能只说“已落库”
         try {
           const draft = await queryFinalDraft(taskId)
+          if (generation !== runGeneration) return
           if (draft?.text) {
             notes.unshift({
               id: ++noteSeq,
@@ -224,10 +258,15 @@ export function useAiCreation() {
             })
           }
         } catch (err) {
+          if (generation !== runGeneration) return
           console.warn('终稿正文取回失败，任务仍为完成态', err)
         }
+        // 终稿可取（或已确认取回失败）后才结束本次运行、通知调用方。
+        state.running = false
+        options.onAsyncCompleted?.({ usage: state.usage ?? undefined, degraded: state.degraded })
       }
     } catch (err) {
+      if (generation !== runGeneration) return
       state.running = false
       state.error = err instanceof Error ? err.message : String(err)
       throw err
@@ -236,15 +275,15 @@ export function useAiCreation() {
 
   function run(options: RunOptions): Promise<void> {
     if (state.running) return Promise.reject(new Error('创作流水线正在执行中'))
-    return (options.channel ?? 'sync') === 'async' ? runAsync(options) : runSync(options)
+    const generation = ++runGeneration
+    return (options.channel ?? 'sync') === 'async' ? runAsync(options, generation) : runSync(options)
   }
 
   function abort() {
+    runGeneration += 1
     abortController?.abort()
-    if (pollTimer) {
-      clearTimeout(pollTimer)
-      pollTimer = null
-    }
+    stopPolling()
+    finishPoll()
     state.running = false
     state.aborted = true
     state.error = '已手动中止'

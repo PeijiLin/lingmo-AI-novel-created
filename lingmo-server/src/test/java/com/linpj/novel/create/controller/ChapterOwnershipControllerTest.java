@@ -13,7 +13,6 @@ import com.linpj.novel.create.service.CreateBookService;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
-import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -34,9 +33,10 @@ class ChapterOwnershipControllerTest {
         ReadingController reading = new ReadingController(null, books, null, null, ownership);
 
         assertThrows(BusinessException.class,
-                () -> controller.updateCreateBook(new CreateBookUpdateRequest(3L, "正文", null, null, null)));
+                () -> controller.updateCreateBook(new CreateBookUpdateRequest(3L, "正文", null, null, null, 1L)));
         assertThrows(BusinessException.class, () -> controller.createBookPageByBookId(page));
-        assertThrows(BusinessException.class, () -> reading.publishBook(Map.of("bookId", 5L)));
+        assertThrows(BusinessException.class, () -> reading.publishBook(
+                new com.linpj.novel.create.pojo.dto.BookPublishRequest(5L, null)));
         verifyNoInteractions(chapters, books);
     }
 
@@ -47,12 +47,29 @@ class ChapterOwnershipControllerTest {
         existing.setBookId(5L);
         when(ownership.requireOwnedChapter(3L)).thenReturn(existing);
 
-        controller.updateCreateBook(new CreateBookUpdateRequest(3L, "标题", null, 2, "正文"));
+        existing.setContentRevision(2L);
+        controller.updateCreateBook(new CreateBookUpdateRequest(3L, "标题", null, 2, "正文", 2L));
 
         ArgumentCaptor<CreateBook> patch = ArgumentCaptor.forClass(CreateBook.class);
         verify(chapters).updateCreateBook(patch.capture());
         assertEquals(5L, patch.getValue().getBookId());
         assertEquals("正文", patch.getValue().getContent());
+        assertEquals(2L, patch.getValue().getContentRevision());
+    }
+
+    @Test
+    void staleEditorRevisionIsRejectedBeforeWriting() {
+        CreateBook existing = new CreateBook();
+        existing.setId(3L);
+        existing.setBookId(5L);
+        existing.setContentRevision(2L);
+        when(ownership.requireOwnedChapter(3L)).thenReturn(existing);
+
+        BusinessException conflict = assertThrows(BusinessException.class, () ->
+                controller.updateCreateBook(new CreateBookUpdateRequest(3L, "标题", null, 2, "旧稿", 1L)));
+
+        assertEquals(40900, conflict.getCode());
+        verifyNoInteractions(chapters);
     }
 
     @Test

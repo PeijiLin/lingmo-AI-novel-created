@@ -1,6 +1,5 @@
 package com.linpj.novel.create.service.impl;
 
-import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.linpj.novel.create.constant.CacheConsts;
@@ -53,9 +52,8 @@ public class BookChapterServiceImpl extends ServiceImpl<BookChapterMapper, BookC
             log.warn("从Redis获取章节列表缓存失败，将从数据库查询");
         }
         Page<BookChapter> page = new Page<>(chapterPageRequest.getPageNum(), chapterPageRequest.getPageSize());
-        LambdaUpdateWrapper<BookChapter> wrapper = new LambdaUpdateWrapper<>();
-        wrapper.eq(BookChapter::getBookId, chapterPageRequest.getBookInfoId());
-        Page<BookChapter> chapterPage = this.page(page, wrapper);
+        Page<BookChapter> chapterPage = this.page(page,
+                BookChapterMapper.readableChapters(chapterPageRequest.getBookInfoId()));
         Page<BookChapterVo> chapterVoPage = new Page<>();
         chapterVoPage.setSize(chapterPage.getSize());
         chapterVoPage.setCurrent(chapterPage.getCurrent());

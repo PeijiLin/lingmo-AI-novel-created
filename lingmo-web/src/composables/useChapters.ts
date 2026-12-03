@@ -44,15 +44,24 @@ export function useChapters(bookId: number) {
     return draft
   }
 
+  function expectedRevision(id: number): { expectedContentRevision?: number } {
+    const draft = currentChapter.value?.id === id
+      ? currentChapter.value
+      : chapters.value.find((chapter) => chapter.id === id)
+    return draft?.contentRevision == null ? {} : { expectedContentRevision: draft.contentRevision }
+  }
+
   async function save(payload: { id: number; title: string; wordCount: number; content: unknown }): Promise<void> {
     saving.value = true
     try {
-      await updateChapter({ id: payload.id, title: payload.title, wordCount: payload.wordCount, content: payload.content })
+      const revision = await updateChapter({ ...payload, ...expectedRevision(payload.id) })
+      const committed = typeof revision === 'number' ? { contentRevision: revision } : {}
       // 同步本地列表
       const idx = chapters.value.findIndex((c) => c.id === payload.id)
       if (idx !== -1) {
         chapters.value[idx] = {
           ...chapters.value[idx],
+          ...committed,
           title: payload.title,
           wordCount: payload.wordCount,
           content: payload.content,
@@ -63,6 +72,7 @@ export function useChapters(bookId: number) {
         // 若这里丢了 content，保存后稿纸会被空文档覆盖。
         currentChapter.value = {
           ...currentChapter.value,
+          ...committed,
           title: payload.title,
           wordCount: payload.wordCount,
           content: payload.content,
@@ -87,16 +97,18 @@ export function useChapters(bookId: number) {
   async function saveMeta(payload: { id: number; title: string; synopsis: string }): Promise<void> {
     saving.value = true
     try {
-      await updateChapterMeta(payload)
+      const revision = await updateChapterMeta({ ...payload, ...expectedRevision(payload.id) })
+      const committed = typeof revision === 'number' ? { contentRevision: revision } : {}
       const idx = chapters.value.findIndex((c) => c.id === payload.id)
       if (idx !== -1) {
-        chapters.value[idx] = { ...chapters.value[idx], title: payload.title, synopsis: payload.synopsis }
+        chapters.value[idx] = { ...chapters.value[idx], ...committed, title: payload.title, synopsis: payload.synopsis }
       }
       if (currentChapter.value?.id === payload.id) {
         // 原地改字段，保持引用不变：CreatorView 的 watch 只替换引用时才 setDoc，
         // 否则会把用户尚未保存的正文覆盖掉。
         currentChapter.value.title = payload.title
         currentChapter.value.synopsis = payload.synopsis
+        if (typeof revision === 'number') currentChapter.value.contentRevision = revision
       }
     } finally {
       saving.value = false

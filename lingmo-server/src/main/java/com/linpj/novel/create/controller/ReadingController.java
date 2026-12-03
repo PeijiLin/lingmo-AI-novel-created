@@ -7,6 +7,7 @@ import com.linpj.novel.create.exception.ErrorCode;
 import com.linpj.novel.create.exception.ThrowsUtils;
 import com.linpj.novel.create.pojo.dto.BookCreateRequest;
 import com.linpj.novel.create.pojo.dto.BookPageRequest;
+import com.linpj.novel.create.pojo.dto.BookPublishRequest;
 import com.linpj.novel.create.pojo.dto.ChapterPageRequest;
 import com.linpj.novel.create.pojo.vo.BookCategoryVo;
 import com.linpj.novel.create.pojo.vo.BookChapterVo;
@@ -96,10 +97,10 @@ public class ReadingController {
      * 发布作品：章节草稿（create_book）转展示侧章节，并回写作品统计。
      */
     @PutMapping("/publish")
-    public BaseResponse<Void> publishBook(@RequestBody Map<String, Object> payload) {
-        Long bookId = toLong(payload == null ? null : payload.get("bookId"));
-        ownership.requireOwnedBook(bookId);
-        bookInfoService.publishBook(bookId);
+    public BaseResponse<Void> publishBook(@RequestBody BookPublishRequest request) {
+        ThrowsUtils.throwIf(request == null, ErrorCode.PARAMS_ERROR);
+        ownership.requireOwnedBook(request.bookId());
+        bookInfoService.publishBook(request);
         return ResultUtils.success(null, "发布成功");
     }
 

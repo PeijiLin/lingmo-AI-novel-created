@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.linpj.novel.create.pojo.pipeline.CreationTaskKind;
 import com.linpj.novel.create.utils.JsonbTypeHandler;
 import lombok.Data;
 
@@ -26,6 +27,18 @@ public class CreationTask implements Serializable {
     private Long bookId;
 
     private Long chapterId;
+
+    private Long bookRunId;
+
+    private Long bookPlanId;
+
+    private CreationTaskKind taskKind;
+
+    private Long executionGeneration;
+
+    private Date leaseUntil;
+
+    private Date heartbeatAt;
 
     /** FAST / STANDARD / REFINED / PRECISE */
     private String mode;
@@ -55,4 +68,8 @@ public class CreationTask implements Serializable {
     private Date createdAt;
 
     private Date updatedAt;
+
+    public boolean legacyChapter() {
+        return taskKind == null || taskKind == CreationTaskKind.LEGACY_CHAPTER;
+    }
 }

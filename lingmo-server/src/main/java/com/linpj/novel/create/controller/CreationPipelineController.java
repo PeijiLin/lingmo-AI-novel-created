@@ -104,9 +104,7 @@ public class CreationPipelineController {
     @GetMapping("/pipeline/task/{id}")
     public BaseResponse<CreationTask> queryTask(@PathVariable("id") Long id) {
         ThrowsUtils.throwIf(id == null || id <= 0, ErrorCode.PARAMS_ERROR);
-        CreationTask task = creationTaskService.getById(id);
-        ThrowsUtils.throwIf(task == null, ErrorCode.NOT_FOUND_ERROR, "任务不存在");
-        ownership.requireOwnedBook(task.getBookId());
+        CreationTask task = requireLegacyTask(id);
         return ResultUtils.success(task);
     }
 
@@ -117,9 +115,7 @@ public class CreationPipelineController {
     @GetMapping("/pipeline/task/{id}/outline")
     public BaseResponse<ChapterOutline> queryTaskOutline(@PathVariable("id") Long id) {
         ThrowsUtils.throwIf(id == null || id <= 0, ErrorCode.PARAMS_ERROR);
-        CreationTask task = creationTaskService.getById(id);
-        ThrowsUtils.throwIf(task == null, ErrorCode.NOT_FOUND_ERROR, "任务不存在");
-        ownership.requireOwnedBook(task.getBookId());
+        requireLegacyTask(id);
         CreationStageArtifact record = artifactMapper.selectOne(
                 new LambdaQueryWrapper<CreationStageArtifact>()
                         .eq(CreationStageArtifact::getTaskId, id)
@@ -143,9 +139,7 @@ public class CreationPipelineController {
     @GetMapping("/pipeline/task/{id}/draft")
     public BaseResponse<java.util.Map<String, Object>> queryTaskDraft(@PathVariable("id") Long id) {
         ThrowsUtils.throwIf(id == null || id <= 0, ErrorCode.PARAMS_ERROR);
-        CreationTask task = creationTaskService.getById(id);
-        ThrowsUtils.throwIf(task == null, ErrorCode.NOT_FOUND_ERROR, "任务不存在");
-        ownership.requireOwnedBook(task.getBookId());
+        CreationTask task = requireLegacyTask(id);
 
         ThrowsUtils.throwIf(!"COMPLETED".equals(task.getStatus()), ErrorCode.NOT_FOUND_ERROR, "终稿尚未提交");
         var result = creationTaskService.findChapterResult(id);
@@ -193,9 +187,7 @@ public class CreationPipelineController {
     @GetMapping("/pipeline/run/{runId}")
     public BaseResponse<java.util.Map<String, Object>> queryRun(@PathVariable("runId") Long runId) {
         ThrowsUtils.throwIf(runId == null || runId <= 0, ErrorCode.PARAMS_ERROR);
-        CreationTask task = creationTaskService.getById(runId);
-        ThrowsUtils.throwIf(task == null, ErrorCode.NOT_FOUND_ERROR, "任务不存在");
-        ownership.requireOwnedBook(task.getBookId());
+        CreationTask task = requireLegacyTask(runId);
 
         java.util.Map<String, Object> run = new java.util.LinkedHashMap<>();
         run.put("task", task);
@@ -256,9 +248,7 @@ public class CreationPipelineController {
     @GetMapping("/pipeline/run/{runId}/drafts")
     public BaseResponse<java.util.Map<String, Object>> queryDrafts(@PathVariable("runId") Long runId) {
         ThrowsUtils.throwIf(runId == null || runId <= 0, ErrorCode.PARAMS_ERROR);
-        CreationTask task = creationTaskService.getById(runId);
-        ThrowsUtils.throwIf(task == null, ErrorCode.NOT_FOUND_ERROR, "任务不存在");
-        ownership.requireOwnedBook(task.getBookId());
+        requireLegacyTask(runId);
 
         java.util.List<CreationStageArtifact> records = artifactMapper.selectList(
                 new LambdaQueryWrapper<CreationStageArtifact>()
@@ -343,5 +333,12 @@ public class CreationPipelineController {
             safetyAuditService.record(request.getBookId(), "PRE", verdict.category(), "FLAG",
                     "reason=" + verdict.reason());
         }
+    }
+
+    private CreationTask requireLegacyTask(Long id) {
+        CreationTask task = creationTaskService.getById(id);
+        ThrowsUtils.throwIf(task == null || !task.legacyChapter(), ErrorCode.NOT_FOUND_ERROR, "任务不存在");
+        ownership.requireOwnedBook(task.getBookId());
+        return task;
     }
 }

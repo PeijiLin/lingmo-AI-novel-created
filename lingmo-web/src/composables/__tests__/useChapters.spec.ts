@@ -116,4 +116,25 @@ describe('useChapters · S1 章节三要素', () => {
     expect(api.updateChapterMeta).not.toHaveBeenCalled()
     expect(c.currentChapter.value?.content).toEqual(doc)
   })
+
+  it('保存时提交当前版本并使用服务端返回的新版本', async () => {
+    api.pageChapterDrafts.mockResolvedValue({
+      records: [{ id: 5, number: 2, title: '第2章', contentRevision: 7 }],
+      total: 1,
+      size: 200,
+      current: 1,
+    })
+    api.updateChapter.mockResolvedValueOnce(8)
+    api.updateChapterMeta.mockResolvedValueOnce(9)
+    const c = useChapters(1)
+    await c.loadAll()
+
+    await c.save({ id: 5, title: '第2章', wordCount: 2, content: '正文' })
+    await c.saveMeta({ id: 5, title: '新标题', synopsis: '' })
+
+    expect(api.updateChapter).toHaveBeenCalledWith(expect.objectContaining({ expectedContentRevision: 7 }))
+    expect(api.updateChapterMeta).toHaveBeenCalledWith(expect.objectContaining({ expectedContentRevision: 8 }))
+    expect(c.currentChapter.value?.contentRevision).toBe(9)
+    expect(c.chapters.value[0]?.contentRevision).toBe(9)
+  })
 })

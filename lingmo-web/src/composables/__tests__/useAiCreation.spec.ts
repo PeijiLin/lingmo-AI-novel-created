@@ -1,4 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { effectScope } from 'vue'
+import type { CreationTask } from '@/api/types'
+import type { RunOptions } from '../useAiCreation'
 import type { SseEvent } from '@/utils/sse'
 
 /**
@@ -152,5 +155,183 @@ describe('useAiCreation · SSE 缓冲语义', () => {
     await run()
 
     expect(ai.notes[0]?.draft).toBe(true)
+  })
+})
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason: Error) => void
+  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no })
+  return { promise, resolve, reject }
+}
+
+const asyncOptions: RunOptions = {
+  request: { bookId: 1, userInput: '续写' },
+  action: '续写',
+  anchorPos: 12,
+  label: '本章末尾',
+  channel: 'async',
+}
+
+describe('useAiCreation · 异步运行生命周期', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.resetAllMocks()
+    api.submitAsyncPipeline.mockResolvedValue(7)
+    api.queryCreationTask.mockResolvedValue({ id: 7, status: 'RUNNING' })
+    api.queryFinalDraft.mockResolvedValue({ text: '异步终稿', stage: 'WRITING' })
+  })
+
+  afterEach(() => {
+    vi.clearAllTimers()
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  it('等待多轮至完成才返回，取回一次可采纳终稿并通知完成', async () => {
+    api.queryCreationTask
+      .mockResolvedValueOnce({ id: 7, status: 'PENDING' })
+      .mockResolvedValueOnce({ id: 7, status: 'RUNNING', currentStage: 'WRITING' })
+      .mockResolvedValueOnce({ id: 7, status: 'COMPLETED', totalTokens: 123, elapsedMs: 456, degraded: true })
+    const ai = useAiCreation()
+    const onAsyncCompleted = vi.fn(() => {
+      expect(ai.notes[0]?.text).toBe('异步终稿')
+    })
+    let settled = false
+    const run = ai.run({ ...asyncOptions, onAsyncCompleted }).then(() => { settled = true })
+
+    await vi.advanceTimersByTimeAsync(0)
+    expect(settled).toBe(false)
+    expect(ai.state.running).toBe(true)
+    expect(api.queryFinalDraft).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(ai.state.currentStage?.code).toBe('WRITING')
+    expect(onAsyncCompleted).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(3000)
+    await run
+
+    expect(ai.notes).toHaveLength(1)
+    expect(ai.notes[0]).toMatchObject({ text: '异步终稿', status: 'ready', anchorPos: 12 })
+    expect(api.queryFinalDraft).toHaveBeenCalledExactlyOnceWith(7)
+    expect(onAsyncCompleted).toHaveBeenCalledExactlyOnceWith({
+      usage: { stages: 0, totalTokens: 123, elapsedMs: 456 }, degraded: true,
+    })
+    expect(ai.state.running).toBe(false)
+    expect(ai.state.taskStatus).toBe('COMPLETED')
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('等待下一轮时中止会结束前端等待并清理定时器，保留后台 taskId', async () => {
+    const ai = useAiCreation()
+    const onAsyncCompleted = vi.fn()
+    const run = ai.run({ ...asyncOptions, onAsyncCompleted })
+    await vi.advanceTimersByTimeAsync(0)
+    ai.abort()
+    await run
+    await vi.advanceTimersByTimeAsync(9000)
+
+    expect(ai.state).toMatchObject({ running: false, aborted: true, taskId: 7, taskStatus: 'RUNNING' })
+    expect(api.queryCreationTask).toHaveBeenCalledTimes(1)
+    expect(api.queryFinalDraft).not.toHaveBeenCalled()
+    expect(onAsyncCompleted).not.toHaveBeenCalled()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('中止后的在途 RUNNING 响应不会重新创建轮询', async () => {
+    const pending = deferred<CreationTask>()
+    api.queryCreationTask.mockReturnValueOnce(pending.promise)
+    const ai = useAiCreation()
+    const run = ai.run(asyncOptions)
+    await vi.advanceTimersByTimeAsync(0)
+    ai.abort()
+    pending.resolve({ id: 7, status: 'RUNNING', currentStage: 'OLD' })
+    await run
+    await vi.advanceTimersByTimeAsync(9000)
+
+    expect(ai.state.currentStage).toBeNull()
+    expect(api.queryCreationTask).toHaveBeenCalledTimes(1)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it.each(['COMPLETED', 'FAILED'] as const)('旧轮询 %s 响应不污染新 run 或调用旧回调', async (status) => {
+    const pending = deferred<CreationTask>()
+    api.queryCreationTask.mockReturnValueOnce(pending.promise)
+    api.submitAsyncPipeline.mockResolvedValueOnce(7).mockResolvedValueOnce(8)
+    const ai = useAiCreation()
+    const onAsyncCompleted = vi.fn()
+    const oldRun = ai.run({ ...asyncOptions, onAsyncCompleted })
+    await vi.advanceTimersByTimeAsync(0)
+    ai.abort()
+    const newRun = ai.run(asyncOptions)
+    await vi.advanceTimersByTimeAsync(0)
+    pending.resolve({ id: 7, status, currentStage: 'OLD', error: '旧任务失败' })
+    await oldRun
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(ai.state).toMatchObject({ taskId: 8, taskStatus: 'RUNNING', running: true, error: null })
+    expect(ai.state.currentStage).toBeNull()
+    expect(onAsyncCompleted).not.toHaveBeenCalled()
+    expect(api.queryFinalDraft).not.toHaveBeenCalled()
+    expect(ai.notes).toHaveLength(0)
+    api.queryCreationTask.mockResolvedValueOnce({ id: 8, status: 'COMPLETED' })
+    await vi.advanceTimersByTimeAsync(3000)
+    await newRun
+    expect(api.queryFinalDraft).toHaveBeenCalledExactlyOnceWith(8)
+    expect(ai.notes[0]?.text).toBe('异步终稿')
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it.each(['resolve', 'reject'] as const)('旧提交迟到 %s 不改写新 run', async (outcome) => {
+    const pending = deferred<number>()
+    api.submitAsyncPipeline.mockReturnValueOnce(pending.promise).mockResolvedValueOnce(8)
+    const ai = useAiCreation()
+    const oldRun = ai.run(asyncOptions).catch(() => {})
+    ai.abort()
+    const newRun = ai.run(asyncOptions)
+    await vi.advanceTimersByTimeAsync(0)
+    if (outcome === 'resolve') pending.resolve(7)
+    else pending.reject(new Error('旧提交失败'))
+    await oldRun
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(ai.state).toMatchObject({ taskId: 8, taskStatus: 'RUNNING', running: true, error: null })
+    expect(api.queryCreationTask.mock.calls).toEqual([[8]])
+    ai.abort()
+    await newRun
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('终稿取回期间仍属于本次运行，中止后的旧终稿不能插入新 run', async () => {
+    const pending = deferred<{ text: string }>()
+    api.queryCreationTask.mockResolvedValueOnce({ id: 7, status: 'COMPLETED' })
+    api.queryFinalDraft.mockReturnValueOnce(pending.promise)
+    api.submitAsyncPipeline.mockResolvedValueOnce(7).mockResolvedValueOnce(8)
+    const ai = useAiCreation()
+    const onAsyncCompleted = vi.fn()
+    const oldRun = ai.run({ ...asyncOptions, onAsyncCompleted })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(ai.state.running).toBe(true)
+    ai.abort()
+    const newRun = ai.run(asyncOptions)
+    await vi.advanceTimersByTimeAsync(0)
+    pending.resolve({ text: '旧终稿' })
+    await oldRun
+
+    expect(ai.notes).toHaveLength(0)
+    expect(ai.state).toMatchObject({ taskId: 8, running: true, taskStatus: 'RUNNING' })
+    expect(onAsyncCompleted).not.toHaveBeenCalled()
+    ai.abort()
+    await newRun
+  })
+
+  it('所属作用域销毁时停止轮询，不继续更新已离开的视图', async () => {
+    const scope = effectScope()
+    const ai = scope.run(() => useAiCreation())!
+    const run = ai.run(asyncOptions)
+    await vi.advanceTimersByTimeAsync(0)
+    scope.stop()
+    expect(vi.getTimerCount()).toBe(0)
+    expect(ai.state.running).toBe(false)
+    await run
   })
 })

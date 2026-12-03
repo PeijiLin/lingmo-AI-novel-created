@@ -35,7 +35,9 @@ public class CacheConsts {
     /**
      * 小说章节列表缓存key
      */
-    public static final String BOOK_CHAPTER_LIST_CACHE_KEY = "book:chapter:list";
+    public static final String BOOK_CHAPTER_LIST_CACHE_KEY = "book:chapter:list:v2";
+
+    public static final String BOOK_CONTENT_CACHE_KEY = REDIS_CACHE_PREFIX + "content:v2:";
 
     /**
      * 缓存配置常量

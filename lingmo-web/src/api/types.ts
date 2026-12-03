@@ -92,6 +92,7 @@ export interface BookContentVo {
 
 /** 章节稿（content 为 Tiptap JSON 文档，或其 JSON 字符串） */
 export interface ChapterDraft {
+  contentRevision?: number
   id?: number
   bookId?: number
   title?: string
