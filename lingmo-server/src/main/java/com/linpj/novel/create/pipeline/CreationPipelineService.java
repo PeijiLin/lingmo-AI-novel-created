@@ -16,6 +16,8 @@ import com.linpj.novel.create.pojo.pipeline.CreationMode;
 import com.linpj.novel.create.pojo.pipeline.CriticContext;
 import com.linpj.novel.create.pojo.pipeline.Issue;
 import com.linpj.novel.create.pojo.pipeline.PipelineRequest;
+import com.linpj.novel.create.pojo.pipeline.PipelineFinalResult;
+import com.linpj.novel.create.pojo.pipeline.PipelineFinalResult.SafetyDisposition;
 import com.linpj.novel.create.pojo.pipeline.PlannerContext;
 import com.linpj.novel.create.pojo.pipeline.ReviewReport;
 import com.linpj.novel.create.pojo.pipeline.StageCode;
@@ -378,35 +380,30 @@ public class CreationPipelineService {
     private void executePipeline(PipelineRequest request, Long taskId, ProgressEmitter emitter) {
         long startAt = System.currentTimeMillis();
         StageUsage usage = new StageUsage();
-        boolean degraded = false;
         // 运行时开关一次性解析（与落库快照同源）：后续各节点按此执行（v2.0 设计 7.1）
         Map<String, Boolean> features = pipelineFeatures.merged(request.getFeatures());
         // 预算守卫（M5-F1 三级链之首）：书级硬上限校验（超限拒绝启动）+ 章级会话打开。
         // 守卫不可关闭（TC-30 契约）：预算数值可配，降级语义是代码常量；
         // 书级超限由状态机 catch 转 failTask（未完成报告随 error 转人工），与 L4 止损同一路径
-        boolean failed = false;
         try {
             ChapterBudget budget = openChapterBudget(request, usage, startAt);
-            switch (request.getMode()) {
-                case FAST -> degraded = runFast(request, taskId, emitter, usage);
-                case STANDARD -> degraded = runStandard(request, taskId, emitter, usage, features, budget);
-                case REFINED -> degraded = runRefined(request, taskId, emitter, usage, features, budget);
-                case PRECISE -> degraded = runPrecise(request, taskId, emitter, usage, features, budget);
-                default -> throw new IllegalArgumentException("不支持的模式: " + request.getMode());
-            }
+            PipelineOutcome outcome = switch (request.getMode()) {
+                case FAST -> runFast(request, taskId, emitter, usage);
+                case STANDARD -> runStandard(request, taskId, emitter, usage, features, budget);
+                case REFINED -> runRefined(request, taskId, emitter, usage, features, budget);
+                case PRECISE -> runPrecise(request, taskId, emitter, usage, features, budget);
+            };
+            usage.setElapsedMs(System.currentTimeMillis() - startAt);
+            creationTaskService.completeTask(taskId, outcome.degraded(),
+                    Math.toIntExact(Math.min(Integer.MAX_VALUE, usage.getTotalTokens())), usage.getElapsedMs(),
+                    outcome.result());
+            emitter.flushContent();
+            emitter.emitStage(StageEvent.completed(outcome.degraded(), usage, taskId));
         } catch (Exception e) {
-            failed = true;
             log.error("管道执行失败: taskId={}, mode={}", taskId, request.getMode(), e);
             emitter.flushContent();
             emitter.emitStage(StageEvent.failed(e.getMessage()));
             creationTaskService.failTask(taskId, e.getMessage());
-        }
-        if (!failed) {
-            usage.setElapsedMs(System.currentTimeMillis() - startAt);
-            emitter.flushContent();
-            emitter.emitStage(StageEvent.completed(degraded, usage, taskId));
-            creationTaskService.completeTask(taskId, degraded,
-                    Math.toIntExact(Math.min(Integer.MAX_VALUE, usage.getTotalTokens())), usage.getElapsedMs());
         }
         // M5-F4 成本入账（成功/失败均入账——已烧掉的 token 不因任务失败消失）：
         // 从阶段产物派生（stage→Agent→model 映射确定），幂等可重算，服务缺位/故障静默
@@ -523,7 +520,7 @@ public class CreationPipelineService {
     // FAST：Writer 单链路
     // ------------------------------------------------------------------
 
-    private boolean runFast(PipelineRequest request, Long taskId, ProgressEmitter emitter, StageUsage usage) {
+    private PipelineOutcome runFast(PipelineRequest request, Long taskId, ProgressEmitter emitter, StageUsage usage) {
         final int total = 1;
         emitter.emitStage(StageEvent.started(StageCode.WRITING, 1, total));
         creationTaskService.advanceStage(taskId, StageCode.WRITING.name());
@@ -540,14 +537,14 @@ public class CreationPipelineService {
         usage.setStages(usage.getStages() + 1);
         settlePlotLedger(request, gated.text());
         settleProposals(request, taskId);
-        return false;
+        return gated.selected(StageCode.WRITING, 1, null, false);
     }
 
     // ------------------------------------------------------------------
     // STANDARD：Writer -> Critic 闭环（含重写回路）
     // ------------------------------------------------------------------
 
-    private boolean runStandard(PipelineRequest request, Long taskId, ProgressEmitter emitter,
+    private PipelineOutcome runStandard(PipelineRequest request, Long taskId, ProgressEmitter emitter,
                                  StageUsage usage, Map<String, Boolean> features, ChapterBudget budget) {
         DraftOutcome outcome = runWriterCriticLoop(request, taskId, emitter, usage, null, 1, 2, features, budget);
         // 定稿前安全 gate（M4-E3）
@@ -558,14 +555,15 @@ public class CreationPipelineService {
         }
         settlePlotLedger(request, gated.text());
         settleProposals(request, taskId);
-        return outcome.degraded() || (budget != null && budget.degraded());
+        return gated.selected(StageCode.WRITING, outcome.adoptedRound(), outcome.review(),
+                outcome.degraded() || (budget != null && budget.degraded()));
     }
 
     // ------------------------------------------------------------------
     // REFINED：Planner -> Writer -> Critic(回路) -> Polisher（含复核）
     // ------------------------------------------------------------------
 
-    private boolean runRefined(PipelineRequest request, Long taskId, ProgressEmitter emitter,
+    private PipelineOutcome runRefined(PipelineRequest request, Long taskId, ProgressEmitter emitter,
                                StageUsage usage, Map<String, Boolean> features, ChapterBudget budget) {
         final int total = 4; // PLANNING + WRITING + CRITIC + POLISHING
         // —— Planner（序号 1）——
@@ -574,7 +572,7 @@ public class CreationPipelineService {
     }
 
     /** REFINED 主干（已持有 Planner 产物；PRECISE 预算降级复用此路径且不重跑 Planner） */
-    private boolean runRefinedWithPlan(PipelineRequest request, Long taskId, ProgressEmitter emitter,
+    private PipelineOutcome runRefinedWithPlan(PipelineRequest request, Long taskId, ProgressEmitter emitter,
                                        StageUsage usage, Map<String, Boolean> features, ChapterBudget budget,
                                        PlanOutcome plan, int total) {
         // —— Writer -> Critic 闭环（Writer 序号 2，Critic 序号 3）——
@@ -583,17 +581,17 @@ public class CreationPipelineService {
         // —— 伏笔记账 + Polisher（序号 4）——
         settleLedger(request, taskId, plan.outline(), outcome.draft());
         // 先求值再或：|| 短路会跳过 Polisher（Planner 降级时正文已写出，润色仍需执行）
-        boolean polishDegraded = runPolishing(request, taskId, emitter, usage, plan.outline(), outcome.draft(), budget);
+        PipelineOutcome selected = runPolishing(request, taskId, emitter, usage, plan.outline(), outcome, budget);
         // 预算降级（L3 跳 Critic/Polisher、L1 关 best-of 等）合并冒泡
         boolean budgetDegraded = budget != null && budget.degraded();
-        return plan.degraded() || outcome.degraded() || polishDegraded || budgetDegraded;
+        return selected.withDegradation(plan.degraded() || outcome.degraded() || budgetDegraded);
     }
 
     // ------------------------------------------------------------------
     // PRECISE：REFINED + Writer 并行双稿择优（设计 11.2）
     // ------------------------------------------------------------------
 
-    private boolean runPrecise(PipelineRequest request, Long taskId, ProgressEmitter emitter,
+    private PipelineOutcome runPrecise(PipelineRequest request, Long taskId, ProgressEmitter emitter,
                                StageUsage usage, Map<String, Boolean> features, ChapterBudget budget) {
         final int total = 4;
         boolean degraded = false;
@@ -744,9 +742,9 @@ public class CreationPipelineService {
         // —— 伏笔记账 + Polisher（序号 4）——
         settleLedger(request, taskId, plan.outline(), outcome.draft());
         // 先求值再或：|| 短路会跳过 Polisher（Planner/双稿降级时正文已写出，润色仍需执行）
-        boolean polishDegraded = runPolishing(request, taskId, emitter, usage, plan.outline(), outcome.draft(), budget);
+        PipelineOutcome selected = runPolishing(request, taskId, emitter, usage, plan.outline(), outcome, budget);
         boolean budgetDegraded = budget != null && budget.degraded();
-        return degraded || outcome.degraded() || polishDegraded || budgetDegraded;
+        return selected.withDegradation(degraded || outcome.degraded() || budgetDegraded);
     }
 
     private static int scoreOf(ReviewReport report) {
@@ -835,15 +833,21 @@ public class CreationPipelineService {
      * REVISION(POLISHING) 事件整体替换客户端缓冲（草稿随时可能被回退，不能直接当保存内容）。
      * 润色流同样过 STREAM 层（M4-E2 对齐：所有生成型输出先拦后发，润色不是监控盲区）。
      */
-    private boolean runPolishing(PipelineRequest request, Long taskId, ProgressEmitter emitter,
-                                 StageUsage usage, ChapterOutline outline, String draft, ChapterBudget budget) {
+    private PipelineOutcome runPolishing(PipelineRequest request, Long taskId, ProgressEmitter emitter,
+                                 StageUsage usage, ChapterOutline outline, DraftOutcome original, ChapterBudget budget) {
+        String draft = original.draft();
         // 预算触顶（L3/L4）：Polisher 让路（纯语言层增益，不产生新内容）——
         // 与"生成节点 L4 抛异常"的分层原则：L4 只拦"未产生新正文"的生成（Writer/评审/重写）；
         // 此处正文已完成，跳润色直接出章是最优止损形态（比任务失败对作者更有利）
         if (budget != null && budget.level().atLeast(BudgetLevel.L3)) {
             log.warn("预算触顶（L3）：跳过 Polisher，直接采用原稿: taskId={}", taskId);
             budget.markDegraded();
-            return true;
+            GatedDraft gated = gateBeforeFinalize(request, taskId, outline, draft);
+            if (gated.repaired()) {
+                emitter.emitStage(StageEvent.revision(StageCode.WRITING, original.adoptedRound()));
+                emitter.emitContent(gated.text());
+            }
+            return gated.selected(StageCode.WRITING, original.adoptedRound(), original.review(), true);
         }
         // F3 草稿态：STARTED 带 draft=true（前端据此进入"草稿缓冲"呈现，终稿以 REVISION 替换）
         emitter.emitStage(StageEvent.draft(StageCode.POLISHING, 4, 4));
@@ -871,11 +875,11 @@ public class CreationPipelineService {
             }
             log.warn("润色流式中置拦截，回退润色前原稿: taskId={}, hits={}",
                     taskId, FinalDraftGate.describe(hit.hits()));
-            return fallbackToOriginalDraft(request, taskId, emitter, outline, draft);
+            return fallbackToOriginalDraft(request, taskId, emitter, outline, original);
         } catch (Exception e) {
             log.warn("Polisher 失败，降级采用原稿: {}", e.getMessage());
             // 草稿可能已部分下发：无论发没发过都 REVISION 重置后补发原稿（幂等，客户端缓冲终态一致）
-            return fallbackToOriginalDraft(request, taskId, emitter, outline, draft);
+            return fallbackToOriginalDraft(request, taskId, emitter, outline, original);
         }
         try {
             saveArtifact(taskId, StageCode.POLISHING, 1, Map.of("text", polishResult.text()), polishResult.tokens());
@@ -895,7 +899,7 @@ public class CreationPipelineService {
             }
             if (!verify.report().isApproved()) {
                 log.warn("Polisher 复核未通过，回退润色前原稿: {}", verify.report().getSummary());
-                return fallbackToOriginalDraft(request, taskId, emitter, outline, draft);
+                return fallbackToOriginalDraft(request, taskId, emitter, outline, original);
             }
             // 定稿前安全 gate（M4-E3）：润色终稿定稿前过 gate，修复稿替换润色稿进入下方下发
             GatedDraft gated = gateBeforeFinalize(request, taskId, outline, polishResult.text());
@@ -903,23 +907,21 @@ public class CreationPipelineService {
             // 无论 gate 是否修复都整体替换（幂等，客户端终态 = 服务端采纳终稿）
             emitter.emitStage(StageEvent.revision(StageCode.POLISHING, 1));
             emitter.emitContent(gated.text());
-            return false;
+            return gated.selected(StageCode.POLISHING, 1, verify.report(), false);
         } catch (Exception e) {
-            // 复核/gate 环节失败：草稿全文已下发，重置后补发润色稿（已有正文的最近可用版本）
-            log.warn("润色复核环节失败，采用已达草稿: {}", e.getMessage());
-            emitter.emitStage(StageEvent.revision(StageCode.POLISHING, 1));
-            emitter.emitContent(polishResult.text());
-            return true;
+            // 无法确认润色稿通过复核时，用定稿门检查原稿并替换草稿缓冲。
+            log.warn("润色复核环节失败，回退润色前原稿: {}", e.getMessage());
+            return fallbackToOriginalDraft(request, taskId, emitter, outline, original);
         }
     }
 
     /** 润色回退：定稿 gate 校验原稿后，REVISION 重置客户端缓冲并补发（草稿态已污染缓冲时恢复一致） */
-    private boolean fallbackToOriginalDraft(PipelineRequest request, Long taskId, ProgressEmitter emitter,
-                                            ChapterOutline outline, String draft) {
-        GatedDraft gated = gateBeforeFinalize(request, taskId, outline, draft);
+    private PipelineOutcome fallbackToOriginalDraft(PipelineRequest request, Long taskId, ProgressEmitter emitter,
+                                            ChapterOutline outline, DraftOutcome original) {
+        GatedDraft gated = gateBeforeFinalize(request, taskId, outline, original.draft());
         emitter.emitStage(StageEvent.revision(StageCode.POLISHING, 1));
         emitter.emitContent(gated.text());
-        return true;
+        return gated.selected(StageCode.WRITING, original.adoptedRound(), original.review(), true);
     }
 
     /** 伏笔记账：Planner 声明的 PLANT/RESOLVE + 终稿内联标记（均在终稿采纳后入账） */
@@ -1116,6 +1118,8 @@ public class CreationPipelineService {
                     report = bestReport;
                     break;
                 }
+            } else {
+                adoptedRound = round + 1;
             }
             round++;
         }
@@ -1127,7 +1131,7 @@ public class CreationPipelineService {
                     "budgetExhausted", budgetExhausted,
                     "unmet", !report.isApproved()), 0);
         }
-        return new DraftOutcome(draft, !report.isApproved(), adoptedRound, rolledBack);
+        return new DraftOutcome(draft, !report.isApproved(), adoptedRound, rolledBack, report);
     }
 
     /**
@@ -1307,7 +1311,7 @@ public class CreationPipelineService {
     private GatedDraft gateBeforeFinalize(PipelineRequest request, Long taskId,
                                           ChapterOutline outline, String draft) {
         if (finalDraftGate == null || draft == null || draft.isBlank()) {
-            return new GatedDraft(draft, false);
+            return new GatedDraft(draft, false, SafetyDisposition.UNVERIFIED);
         }
         boolean preview = request.isPreview();
         try {
@@ -1318,7 +1322,7 @@ public class CreationPipelineService {
                 } else {
                     finalDraftGate.recordPass(request.getBookId(), request.getChapterId(), draft.length());
                 }
-                return new GatedDraft(draft, false);
+                return new GatedDraft(draft, false, SafetyDisposition.PASSED);
             }
             log.warn("定稿前词表命中，进入修复式改写: bookId={}, chapterId={}, hits={}",
                     request.getBookId(), request.getChapterId(), FinalDraftGate.describe(hits));
@@ -1338,7 +1342,7 @@ public class CreationPipelineService {
                                 "hits", FinalDraftGate.describe(hits),
                                 "text", repaired.text(),
                                 "preview", preview), repaired.tokens());
-                return new GatedDraft(repaired.text(), true);
+                return new GatedDraft(repaired.text(), true, SafetyDisposition.REPAIRED);
             }
             // 修复一次仍有命中：照常交付（不阻塞）。正常路径进人审队列；预览只记日志/artifact
             log.warn("修复式改写后仍命中{}: bookId={}, chapterId={}, hits={}",
@@ -1353,16 +1357,30 @@ public class CreationPipelineService {
                             "hits", FinalDraftGate.describe(recheck),
                             "text", repaired.text(),
                             "preview", preview), repaired.tokens());
-            return new GatedDraft(repaired.text(), true);
+            return new GatedDraft(repaired.text(), true, SafetyDisposition.MANUAL_REVIEW);
         } catch (Exception e) {
             log.warn("定稿前 gate 故障，按原文交付: bookId={}, chapterId={}, cause={}",
                     request.getBookId(), request.getChapterId(), e.getMessage());
-            return new GatedDraft(draft, false);
+            return new GatedDraft(draft, false, SafetyDisposition.UNVERIFIED);
         }
     }
 
     /** 定稿前 gate 结果：text=进入终稿的正文；repaired=正文是否被替换（调用方需 REVISION 重发） */
-    private record GatedDraft(String text, boolean repaired) {
+    private record GatedDraft(String text, boolean repaired, SafetyDisposition safetyDisposition) {
+        PipelineOutcome selected(StageCode stage, int round, ReviewReport review, boolean degraded) {
+            String cleaned = com.linpj.novel.create.utils.DraftTextSanitizer.clean(text);
+            if (cleaned == null || cleaned.isBlank()) {
+                throw new IllegalStateException("未生成有效正文");
+            }
+            return new PipelineOutcome(new PipelineFinalResult(cleaned, stage.name(), round, review, safetyDisposition),
+                    degraded);
+        }
+    }
+
+    private record PipelineOutcome(PipelineFinalResult result, boolean degraded) {
+        PipelineOutcome withDegradation(boolean additionalDegradation) {
+            return new PipelineOutcome(result, degraded || additionalDegradation);
+        }
     }
 
     // ------------------------------------------------------------------
@@ -1658,7 +1676,8 @@ public class CreationPipelineService {
     }
 
     /** 闭环产出：终稿 + 是否降级 */
-    private record DraftOutcome(String draft, boolean degraded, int adoptedRound, boolean rolledBack) {
+    private record DraftOutcome(String draft, boolean degraded, int adoptedRound, boolean rolledBack,
+                                ReviewReport review) {
     }
 
     /** Planner 阶段产出：大纲 + 是否降级 */

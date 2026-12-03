@@ -29,6 +29,7 @@ Frontend commands run from `lingmo-web/` (npm; on Windows PowerShell use `npm.cm
 - No Flyway/Liquibase. `lingmo-server/sql/` is additive, not a full base schema: it contains character-card, v2 pipeline/world-state, Wiki/RAG and vector-KB DDL, but not `book_info`, `user_info`, or the other base tables. A fresh checkout needs an existing `lingmo` schema/dump.
 - Apply `lingmo-server/sql/character_cards.sql`, `lingmo-server/sql/multi_agent.sql`, then `lingmo-server/sql/wiki_rag.sql` to `lingmo`; `sql/knowledge_base.psql` is obsolete (pre-pgvector single-DB design). Pipeline tables depend on `multi_agent.sql`.
 - `lingmo-server/sql/multi_agent.sql` is GBK-encoded while the other SQL files are UTF-8; convert it to UTF-8 if psql rejects its Chinese comments.
+- Apply `lingmo-server/sql/creation_task_result.sql` after `multi_agent.sql` and before deploying code that persists final chapter selections.
 - Kafka topics (`novel.creation.task`, `novel.chapter.finalized`) are created by `KafkaConfig`; no manual topic setup.
 
 ## Knowledge base / RAG (v2, 2026-11)

@@ -11,6 +11,7 @@ import com.linpj.novel.create.pojo.entity.BookInfo;
 import com.linpj.novel.create.pojo.entity.CreationTask;
 import com.linpj.novel.create.pojo.pipeline.ChapterOutline;
 import com.linpj.novel.create.pojo.pipeline.PipelineRequest;
+import com.linpj.novel.create.pojo.pipeline.PipelineFinalResult;
 import com.linpj.novel.create.pipeline.CreationPipelineService;
 import com.linpj.novel.create.security.InputGuard;
 import com.linpj.novel.create.security.PrecheckVerdict;
@@ -135,6 +136,7 @@ class CreationPipelineControllerS2Test {
     void 终稿端点取最新POLISHING产物并剥离内部标记() {
         CreationTask task = new CreationTask();
         task.setId(9L);
+        task.setStatus("COMPLETED");
         when(creationTaskService.getById(9L)).thenReturn(task);
 
         CreationStageArtifact writing = new CreationStageArtifact();
@@ -153,5 +155,22 @@ class CreationPipelineControllerS2Test {
 
         assertEquals("正文尾", response.getData().get("text"));
         assertEquals("POLISHING", response.getData().get("stage"));
+    }
+
+    @Test
+    void draftEndpointReturnsTheCommittedSelectionWithoutReadingStageArtifacts() {
+        CreationTask task = new CreationTask();
+        task.setId(9L);
+        task.setStatus("COMPLETED");
+        when(creationTaskService.getById(9L)).thenReturn(task);
+        when(creationTaskService.findChapterResult(9L)).thenReturn(new PipelineFinalResult(
+                "选中的原稿", "WRITING", 2, null, PipelineFinalResult.SafetyDisposition.PASSED));
+
+        Map<String, Object> draft = controller.queryTaskDraft(9L).getData();
+
+        assertEquals("选中的原稿", draft.get("text"));
+        assertEquals("WRITING", draft.get("stage"));
+        assertEquals(2, draft.get("round"));
+        org.mockito.Mockito.verifyNoInteractions(artifactMapper);
     }
 }

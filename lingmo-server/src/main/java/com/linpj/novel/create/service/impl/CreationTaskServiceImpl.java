@@ -4,7 +4,9 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.linpj.novel.create.mapper.novel.CreationTaskMapper;
 import com.linpj.novel.create.pojo.entity.CreationTask;
+import com.linpj.novel.create.pojo.pipeline.PipelineFinalResult;
 import com.linpj.novel.create.service.CreationTaskService;
+import com.linpj.novel.create.utils.JsonUtil;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
@@ -56,24 +58,26 @@ public class CreationTaskServiceImpl extends ServiceImpl<CreationTaskMapper, Cre
     }
 
     @Override
-    public void completeTask(Long taskId, boolean degraded, Integer totalTokens, Long elapsedMs) {
-        CreationTask task = new CreationTask();
-        task.setId(taskId);
-        task.setStatus("COMPLETED");
-        task.setDegraded(degraded);
-        task.setTotalTokens(totalTokens);
-        task.setElapsedMs(elapsedMs);
-        updateById(task);
+    public void completeTask(Long taskId, boolean degraded, Integer totalTokens, Long elapsedMs,
+                             PipelineFinalResult result) {
+        if (baseMapper.completeWithResult(taskId, degraded, totalTokens, elapsedMs, JsonUtil.toJson(result)) != 1) {
+            throw new IllegalStateException("创作任务不再处于运行中");
+        }
+    }
+
+    @Override
+    public PipelineFinalResult findChapterResult(Long taskId) {
+        String payload = baseMapper.selectChapterResult(taskId);
+        return payload == null ? null : JsonUtil.fromJson(payload, PipelineFinalResult.class);
     }
 
     @Override
     public void failTask(Long taskId, String error) {
-        CreationTask task = new CreationTask();
-        task.setId(taskId);
-        task.setStatus("FAILED");
-        // current_stage 不赋值：updateById 按 null 跳过，保留最后推进阶段供断点续跑
-        task.setError(truncate(error));
-        updateById(task);
+        update(new LambdaUpdateWrapper<CreationTask>()
+                .eq(CreationTask::getId, taskId)
+                .eq(CreationTask::getStatus, "RUNNING")
+                .set(CreationTask::getStatus, "FAILED")
+                .set(CreationTask::getError, truncate(error)));
     }
 
     @Override

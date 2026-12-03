@@ -2,6 +2,7 @@ package com.linpj.novel.create.service;
 
 import com.baomidou.mybatisplus.extension.service.IService;
 import com.linpj.novel.create.pojo.entity.CreationTask;
+import com.linpj.novel.create.pojo.pipeline.PipelineFinalResult;
 
 /**
  * 创作任务服务：任务创建、状态推进、token 埋点
@@ -20,7 +21,10 @@ public interface CreationTaskService extends IService<CreationTask> {
     boolean markRunningIfPending(Long taskId);
 
     /** 任务完成（含降级标记与用量统计） */
-    void completeTask(Long taskId, boolean degraded, Integer totalTokens, Long elapsedMs);
+    void completeTask(Long taskId, boolean degraded, Integer totalTokens, Long elapsedMs,
+                      PipelineFinalResult result);
+
+    PipelineFinalResult findChapterResult(Long taskId);
 
     /**
      * 任务失败（不改动 current_stage：保留最后推进到的阶段，供断点续跑定位）

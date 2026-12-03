@@ -219,7 +219,7 @@ class CreationPipelineServiceTest {
         verify(plannerAgent, never()).plan(any());
         verify(polisherAgent, never()).polish(anyString(), any(), any());
         verify(plotThreadService).extractInlinePlotMarks("正文");
-        verify(creationTaskService).completeTask(eq(1L), eq(false), anyInt(), anyLong());
+        verify(creationTaskService).completeTask(eq(1L), eq(false), anyInt(), anyLong(), any());
     }
 
     // ------------------------------------------------------------------
@@ -238,7 +238,7 @@ class CreationPipelineServiceTest {
         verify(writerAgent, times(1)).write(any(), any());
         verify(writerAgent, never()).rewrite(any(), anyString(), any(), anyInt(), any());
         verify(criticAgent, times(1)).review(any());
-        verify(creationTaskService).completeTask(eq(2L), eq(false), anyInt(), anyLong());
+        verify(creationTaskService).completeTask(eq(2L), eq(false), anyInt(), anyLong(), any());
     }
 
     @Test
@@ -257,7 +257,8 @@ class CreationPipelineServiceTest {
         verify(writerAgent, times(1)).write(any(), any());
         verify(writerAgent, times(1)).rewrite(any(), eq("d1"), any(), eq(1), any());
         verify(criticAgent, times(2)).review(any());
-        verify(creationTaskService).completeTask(eq(3L), eq(false), anyInt(), anyLong());
+        verify(creationTaskService).completeTask(eq(3L), eq(false), anyInt(), anyLong(),
+                argThat(result -> "d2".equals(result.text()) && result.round() == 2));
     }
 
     // ------------------------------------------------------------------
@@ -276,7 +277,7 @@ class CreationPipelineServiceTest {
 
         verify(ruleChecker, never()).check(any());
         verify(writerAgent, times(1)).write(any(), any());
-        verify(creationTaskService).completeTask(eq(21L), eq(false), anyInt(), anyLong());
+        verify(creationTaskService).completeTask(eq(21L), eq(false), anyInt(), anyLong(), any());
     }
 
     /** 开关开启 + ACTIVE 规则 HIGH 违规：即使 Critic 通过也强制重写（P6：硬校验不让位） */
@@ -300,7 +301,7 @@ class CreationPipelineServiceTest {
         verify(ruleChecker, times(2)).check(any());
         verify(writerAgent, times(1)).rewrite(any(), eq("d1"), any(), eq(1), any());
         // 第二轮规则通过 + Critic 通过 -> 不降级出章
-        verify(creationTaskService).completeTask(eq(22L), eq(false), anyInt(), anyLong());
+        verify(creationTaskService).completeTask(eq(22L), eq(false), anyInt(), anyLong(), any());
     }
 
     /** 影子态规则违规：只记录不阻塞（分级上线观测语义） */
@@ -321,7 +322,7 @@ class CreationPipelineServiceTest {
 
         verify(ruleChecker, times(1)).check(any());
         verify(writerAgent, never()).rewrite(any(), anyString(), any(), anyInt(), any());
-        verify(creationTaskService).completeTask(eq(23L), eq(false), anyInt(), anyLong());
+        verify(creationTaskService).completeTask(eq(23L), eq(false), anyInt(), anyLong(), any());
     }
 
     /** 规则通道整体故障：降级跳过（管道照常出章） */
@@ -337,7 +338,7 @@ class CreationPipelineServiceTest {
         req.setFeatures(Map.of("ruleRouting", true));
         service.runAsync(24L, req);
 
-        verify(creationTaskService).completeTask(eq(24L), eq(false), anyInt(), anyLong());
+        verify(creationTaskService).completeTask(eq(24L), eq(false), anyInt(), anyLong(), any());
     }
 
     // ------------------------------------------------------------------
@@ -422,7 +423,7 @@ class CreationPipelineServiceTest {
                 && a.getArtifact() != null
                 && a.getArtifact().toString().contains("rolledBack")));
         // 回滚后仍未达标：degraded 出章
-        verify(creationTaskService).completeTask(eq(32L), eq(true), anyInt(), anyLong());
+        verify(creationTaskService).completeTask(eq(32L), eq(true), anyInt(), anyLong(), any());
     }
 
     /** M3-D3：修订累计 token 超首写 40% -> 强制出循环（止损） */
@@ -450,7 +451,7 @@ class CreationPipelineServiceTest {
         verify(artifactMapper).insert(argThat((CreationStageArtifact a) -> a.getRound() == 96
                 && a.getArtifact() != null
                 && a.getArtifact().toString().contains("budgetExhausted")));
-        verify(creationTaskService).completeTask(eq(33L), eq(true), anyInt(), anyLong());
+        verify(creationTaskService).completeTask(eq(33L), eq(true), anyInt(), anyLong(), any());
     }
 
     /** M3-D6：作者标记误报的规则经豁免装配后完全静默（规则对该书不生效） */
@@ -546,7 +547,7 @@ class CreationPipelineServiceTest {
         verify(writerAgent, times(1)).write(any(), any());
         verify(writerAgent, times(2)).rewrite(any(), anyString(), any(), anyInt(), any());
         verify(criticAgent, times(3)).review(any());
-        verify(creationTaskService).completeTask(eq(4L), eq(true), anyInt(), anyLong());
+        verify(creationTaskService).completeTask(eq(4L), eq(true), anyInt(), anyLong(), any());
     }
 
     @Test
@@ -566,7 +567,7 @@ class CreationPipelineServiceTest {
         // 仅 MEDIUM 只重写 1 轮（第二轮 shouldRewrite 为 false），仍未通过则降级
         verify(writerAgent, times(1)).rewrite(any(), eq("d1"), any(), eq(1), any());
         verify(writerAgent, never()).rewrite(any(), eq("d2"), any(), eq(2), any());
-        verify(creationTaskService).completeTask(eq(5L), eq(true), anyInt(), anyLong());
+        verify(creationTaskService).completeTask(eq(5L), eq(true), anyInt(), anyLong(), any());
     }
 
     @Test
@@ -580,7 +581,7 @@ class CreationPipelineServiceTest {
         service.runAsync(6L, request(CreationMode.STANDARD));
 
         verify(writerAgent, never()).rewrite(any(), anyString(), any(), anyInt(), any());
-        verify(creationTaskService).completeTask(eq(6L), eq(false), anyInt(), anyLong());
+        verify(creationTaskService).completeTask(eq(6L), eq(false), anyInt(), anyLong(), any());
     }
 
     @Test
@@ -594,7 +595,7 @@ class CreationPipelineServiceTest {
 
         // 宁可放过不可改错：Critic 失败视为通过，不触发重写
         verify(writerAgent, never()).rewrite(any(), anyString(), any(), anyInt(), any());
-        verify(creationTaskService).completeTask(eq(7L), eq(false), anyInt(), anyLong());
+        verify(creationTaskService).completeTask(eq(7L), eq(false), anyInt(), anyLong(), any());
     }
 
     @Test
@@ -607,7 +608,7 @@ class CreationPipelineServiceTest {
         // 重试 1 次仍失败 -> 管道失败
         verify(writerAgent, times(2)).write(any(), any());
         verify(creationTaskService).failTask(eq(8L), contains("模型无响应"));
-        verify(creationTaskService, never()).completeTask(any(), anyBoolean(), any(), any());
+        verify(creationTaskService, never()).completeTask(any(), anyBoolean(), any(), any(), any());
     }
 
     // ------------------------------------------------------------------
@@ -631,7 +632,7 @@ class CreationPipelineServiceTest {
 
         verify(contextAssemblyService).assembleWriterContext(any(), isNull());
         verify(outlineStoreService, never()).saveOutline(any(), any(), any());
-        verify(creationTaskService).completeTask(eq(9L), eq(true), anyInt(), anyLong());
+        verify(creationTaskService).completeTask(eq(9L), eq(true), anyInt(), anyLong(), any());
     }
 
     @Test
@@ -653,7 +654,7 @@ class CreationPipelineServiceTest {
         verify(outlineStoreService, never()).saveOutline(any(), any(), any());
         verify(artifactMapper, never()).insert(argThat(
                 (CreationStageArtifact a) -> "PLANNING".equals(a.getStage())));
-        verify(creationTaskService).completeTask(eq(10L), eq(true), anyInt(), anyLong());
+        verify(creationTaskService).completeTask(eq(10L), eq(true), anyInt(), anyLong(), any());
     }
 
     @Test
@@ -718,6 +719,42 @@ class CreationPipelineServiceTest {
     }
 
     @Test
+    void polishVerificationExceptionReturnsOriginalDraft() throws Exception {
+        stubWriterContext();
+        stubCriticContext();
+        stubPlannerContext();
+        when(plannerAgent.plan(any())).thenReturn(new PlannerAgent.PlanResult(outline(), 80L));
+        when(writerAgent.write(any(), any())).thenReturn(new WriterAgent.WriteResult("已审原稿", 100L));
+        when(criticAgent.review(any())).thenReturn(new CriticAgent.ReviewResult(report(true, 8), 40L));
+        when(polisherAgent.polish(anyString(), any(), any()))
+                .thenReturn(new PolisherAgent.PolishResult("未审润色稿", 60L));
+        when(criticAgent.verifyPolish(any(), anyString())).thenThrow(new RuntimeException("审查超时"));
+
+        List<ServerSentEvent<String>> events = runAndCollect(request(CreationMode.REFINED));
+
+        assertTrue(contentTexts(events).contains("已审原稿"));
+        assertFalse(contentTexts(events).contains("未审润色稿"));
+        verify(creationTaskService).completeTask(any(), eq(true), anyInt(), anyLong(),
+                argThat(result -> "已审原稿".equals(result.text()) && "WRITING".equals(result.stage())));
+        assertTrue(stageEvents(events).stream()
+                .anyMatch(s -> "COMPLETED".equals(s.getCode()) && Boolean.TRUE.equals(s.getDegraded())));
+    }
+
+    @Test
+    void failedFinalResultWriteDoesNotEmitCompletion() throws Exception {
+        stubWriterContext();
+        when(writerAgent.write(any(), any())).thenReturn(new WriterAgent.WriteResult("正文", 100L));
+        org.mockito.Mockito.doThrow(new IllegalStateException("结果保存失败"))
+                .when(creationTaskService).completeTask(any(), anyBoolean(), anyInt(), anyLong(), any());
+
+        List<StageEvent> stages = stageEvents(runAndCollect(request(CreationMode.FAST)));
+
+        assertTrue(stages.stream().anyMatch(event -> "FAILED".equals(event.getCode())));
+        assertFalse(stages.stream().anyMatch(event -> "COMPLETED".equals(event.getCode())));
+        verify(creationTaskService).failTask(any(), eq("结果保存失败"));
+    }
+
+    @Test
     void polisherExceptionKeepsOriginalAndMarksDegraded() {
         stubWriterContext();
         stubCriticContext();
@@ -729,7 +766,7 @@ class CreationPipelineServiceTest {
 
         service.runAsync(11L, request(CreationMode.REFINED));
 
-        verify(creationTaskService).completeTask(eq(11L), eq(true), anyInt(), anyLong());
+        verify(creationTaskService).completeTask(eq(11L), eq(true), anyInt(), anyLong(), any());
     }
 
     // ------------------------------------------------------------------
@@ -764,7 +801,7 @@ class CreationPipelineServiceTest {
         // 落选稿以特殊轮次保留产物（供用户对比）
         verify(artifactMapper).insert(argThat((CreationStageArtifact a) ->
                 a.getRound() == 98 && a.getStage().equals("WRITING")));
-        verify(creationTaskService).completeTask(any(), eq(false), anyInt(), anyLong());
+        verify(creationTaskService).completeTask(any(), eq(false), anyInt(), anyLong(), any());
     }
 
     @Test
@@ -774,7 +811,8 @@ class CreationPipelineServiceTest {
         stubPlannerContext();
         when(plannerAgent.plan(any())).thenReturn(new PlannerAgent.PlanResult(outline(), 80L));
         when(writerAgent.writeVariant(any(), eq(1), any())).thenThrow(new RuntimeException("变体A崩溃"));
-        when(writerAgent.writeVariant(any(), eq(2), any()))
+        // A can fail and cancel B before the executor starts it.
+        org.mockito.Mockito.lenient().when(writerAgent.writeVariant(any(), eq(2), any()))
                 .thenReturn(new WriterAgent.WriteResult("变体稿", 110L));
         // 模拟真实 Agent 的流式回调：onChunk 消费端就是 SSE content 通道
         when(writerAgent.write(any(), any())).thenAnswer(invocation -> {
@@ -795,7 +833,7 @@ class CreationPipelineServiceTest {
         verify(writerAgent, times(1)).write(any(), any());
         List<String> contents = contentTexts(events);
         assertTrue(contents.contains("单稿降级"), "双稿失败后应下发单稿降级产出");
-        verify(creationTaskService).completeTask(any(), eq(true), anyInt(), anyLong());
+        verify(creationTaskService).completeTask(any(), eq(true), anyInt(), anyLong(), any());
     }
 
     // ------------------------------------------------------------------
@@ -818,7 +856,7 @@ class CreationPipelineServiceTest {
                         "WRITING".equals(s.getCode()) && "REVISION".equals(s.getStatus())),
                 "传输重试成功后应发送 REVISION 重置信号");
         assertTrue(contentTexts(events).contains("完整重试稿"));
-        verify(creationTaskService).completeTask(any(), eq(false), anyInt(), anyLong());
+        verify(creationTaskService).completeTask(any(), eq(false), anyInt(), anyLong(), any());
     }
 
     @Test
@@ -864,7 +902,7 @@ class CreationPipelineServiceTest {
         verify(artifactMapper).insert(argThat((CreationStageArtifact a) ->
                 a.getRound() == 95 && "WRITING".equals(a.getStage())));
         // SSE 路径 taskId 由 createRunningTask 生成，这里只校验完成语义（gate 不改变交付结果）
-        verify(creationTaskService).completeTask(any(), eq(false), anyInt(), anyLong());
+        verify(creationTaskService).completeTask(any(), eq(false), anyInt(), anyLong(), any());
     }
 
     /** 修复一次仍命中 → 照常交付（不阻塞）+ 人审队列落账 */
@@ -880,7 +918,7 @@ class CreationPipelineServiceTest {
         assertTrue(contentTexts(events).contains("他仍被肢解"), "人审挂起不等于阻断交付");
         verify(safetyAudit).record(eq(1L), eq("POST"), eq("WORDLIST_VIOLENCE"), eq("MANUAL_REVIEW"), anyString());
         // P6：安全告警不改变任务完成语义
-        verify(creationTaskService).completeTask(any(), eq(false), anyInt(), anyLong());
+        verify(creationTaskService).completeTask(any(), eq(false), anyInt(), anyLong(), any());
     }
 
     /** 无命中：不触发改写，仅落 PASS（拦截率分母） */
@@ -906,7 +944,7 @@ class CreationPipelineServiceTest {
 
         serviceWithGate().runAsync(1L, request(CreationMode.FAST));
 
-        verify(creationTaskService).completeTask(eq(1L), eq(false), anyInt(), anyLong());
+        verify(creationTaskService).completeTask(eq(1L), eq(false), anyInt(), anyLong(), any());
         verify(safetyAudit, never()).record(any(), any(), any(), eq("MANUAL_REVIEW"), any());
         verify(artifactMapper, never()).insert(argThat((CreationStageArtifact a) -> a.getRound() == 95));
     }
@@ -1007,7 +1045,7 @@ class CreationPipelineServiceTest {
         // 4) 中置拦截落账（layer=STREAM，与 POST 同口径分类）
         verify(safetyAudit).record(eq(1L), eq("STREAM"), eq("WORDLIST_ILLEGAL"), eq("REWRITE"),
                 contains("制毒工艺"));
-        verify(creationTaskService).completeTask(any(), eq(false), anyInt(), anyLong());
+        verify(creationTaskService).completeTask(any(), eq(false), anyInt(), anyLong(), any());
     }
 
     /** 重生成后仍命中：不硬塞给读者，任务显式失败（转人工），并落 REJECT */
@@ -1030,7 +1068,7 @@ class CreationPipelineServiceTest {
         verify(writerAgent, times(1)).rewrite(any(), anyString(), any(), anyInt(), any());
         verify(safetyAudit).record(eq(1L), eq("STREAM"), eq("WORDLIST_ILLEGAL"), eq("REJECT"), anyString());
         verify(creationTaskService).failTask(eq(41L), contains("制毒工艺"));
-        verify(creationTaskService, never()).completeTask(any(), anyBoolean(), anyInt(), anyLong());
+        verify(creationTaskService, never()).completeTask(any(), anyBoolean(), anyInt(), anyLong(), any());
     }
 
     /** PRECISE：双稿之一命中 → 走既有单稿降级（不重复落 STREAM 账，避免拦截率被刷） */
@@ -1067,7 +1105,7 @@ class CreationPipelineServiceTest {
                 "双稿命中后应降级单稿并跑完管道");
         verify(writerAgent, times(1)).write(any(), any());
         verify(safetyAudit, never()).record(any(), eq("STREAM"), any(), any(), any());
-        verify(creationTaskService).completeTask(any(), eq(true), anyInt(), anyLong());
+        verify(creationTaskService).completeTask(any(), eq(true), anyInt(), anyLong(), any());
     }
 
     // ------------------------------------------------------------------
@@ -1103,7 +1141,7 @@ class CreationPipelineServiceTest {
         // TC-30：开关全开也关不掉"Planner 失败 -> 直接续写"，且照旧标记降级
         verify(contextAssemblyService).assembleWriterContext(any(), isNull());
         verify(outlineStoreService, never()).saveOutline(any(), any(), any());
-        verify(creationTaskService).completeTask(eq(51L), eq(true), anyInt(), anyLong());
+        verify(creationTaskService).completeTask(eq(51L), eq(true), anyInt(), anyLong(), any());
     }
 
     @Test
@@ -1117,7 +1155,7 @@ class CreationPipelineServiceTest {
 
         // TC-30：开关全开也关不掉"Critic 失败 -> 视为通过"（宁可放过不可改错）
         verify(writerAgent, never()).rewrite(any(), anyString(), any(), anyInt(), any());
-        verify(creationTaskService).completeTask(eq(52L), eq(false), anyInt(), anyLong());
+        verify(creationTaskService).completeTask(eq(52L), eq(false), anyInt(), anyLong(), any());
     }
 
     @Test
@@ -1134,7 +1172,7 @@ class CreationPipelineServiceTest {
 
         // TC-30：开关全开也关不掉"Polisher 失败 -> 采用润色前原稿"，且不因降级失败
         verify(criticAgent, never()).verifyPolish(any(), any());
-        verify(creationTaskService).completeTask(eq(53L), eq(true), anyInt(), anyLong());
+        verify(creationTaskService).completeTask(eq(53L), eq(true), anyInt(), anyLong(), any());
         verify(creationTaskService, never()).failTask(any(), any());
     }
 
@@ -1165,7 +1203,7 @@ class CreationPipelineServiceTest {
         // 书级=跨任务持久预算：超限拒绝启动（烧穿预算前停笔），已完成章节/任务不受影响
         verify(writerAgent, never()).write(any(), any());
         verify(creationTaskService).failTask(eq(61L), contains("书级预算"));
-        verify(creationTaskService, never()).completeTask(any(), anyBoolean(), anyInt(), anyLong());
+        verify(creationTaskService, never()).completeTask(any(), anyBoolean(), anyInt(), anyLong(), any());
     }
 
     @Test
@@ -1179,7 +1217,7 @@ class CreationPipelineServiceTest {
 
         // 告警留痕（日志）但不拦：FAST 照常出章
         verify(writerAgent).write(any(), any());
-        verify(creationTaskService).completeTask(eq(62L), eq(false), anyInt(), anyLong());
+        verify(creationTaskService).completeTask(eq(62L), eq(false), anyInt(), anyLong(), any());
     }
 
     @Test
@@ -1193,7 +1231,7 @@ class CreationPipelineServiceTest {
 
         verify(criticAgent, never()).review(any());
         verify(creationTaskService).failTask(eq(63L), contains("L4"));
-        verify(creationTaskService, never()).completeTask(any(), anyBoolean(), anyInt(), anyLong());
+        verify(creationTaskService, never()).completeTask(any(), anyBoolean(), anyInt(), anyLong(), any());
     }
 
     @Test
@@ -1224,7 +1262,7 @@ class CreationPipelineServiceTest {
         verify(criticAgent, never()).review(any()); // Critic 让路
         verify(ruleChecker).check(any()); // 硬校验保留
         // 降级标记冒泡：任务完成但 degraded=true
-        verify(creationTaskService).completeTask(eq(65L), eq(true), anyInt(), anyLong());
+        verify(creationTaskService).completeTask(eq(65L), eq(true), anyInt(), anyLong(), any());
         verify(creationTaskService, never()).failTask(any(), any());
     }
 
@@ -1241,7 +1279,7 @@ class CreationPipelineServiceTest {
         svc.runAsync(66L, request(CreationMode.STANDARD));
 
         verify(writerAgent, never()).rewrite(any(), anyString(), any(), anyInt(), any());
-        verify(creationTaskService).completeTask(eq(66L), eq(true), anyInt(), anyLong());
+        verify(creationTaskService).completeTask(eq(66L), eq(true), anyInt(), anyLong(), any());
     }
 
     @Test
@@ -1260,7 +1298,7 @@ class CreationPipelineServiceTest {
 
         verify(writerAgent, times(1)).rewrite(any(), eq("d1"), any(), eq(1), any());
         // K=1：第二轮不再重写（round=2 > roundsLimit=1）
-        verify(creationTaskService).completeTask(eq(67L), eq(true), anyInt(), anyLong());
+        verify(creationTaskService).completeTask(eq(67L), eq(true), anyInt(), anyLong(), any());
     }
 
     @Test
@@ -1284,7 +1322,7 @@ class CreationPipelineServiceTest {
         verify(writerAgent, never()).writeVariant(any(), anyInt(), any());
         verify(writerAgent, times(1)).write(any(), any());
         verify(plannerAgent, times(1)).plan(any());
-        verify(creationTaskService).completeTask(eq(68L), eq(true), anyInt(), anyLong());
+        verify(creationTaskService).completeTask(eq(68L), eq(true), anyInt(), anyLong(), any());
     }
 
     // ------------------------------------------------------------------
@@ -1322,7 +1360,7 @@ class CreationPipelineServiceTest {
 
         verify(checkpointService, org.mockito.Mockito.atLeastOnce())
                 .markSucceeded(eq(71L), any(), any(), any(), any());
-        verify(creationTaskService).completeTask(eq(71L), eq(false), anyInt(), anyLong());
+        verify(creationTaskService).completeTask(eq(71L), eq(false), anyInt(), anyLong(), any());
         verify(creationTaskService, never()).failTask(any(), any());
     }
 
@@ -1346,7 +1384,7 @@ class CreationPipelineServiceTest {
         verify(plannerAgent, never()).plan(any());
         verify(contextAssemblyService, never()).assemblePlannerContext(any());
         verify(writerAgent, times(1)).write(any(), any());
-        verify(creationTaskService).completeTask(eq(72L), eq(false), anyInt(), anyLong());
+        verify(creationTaskService).completeTask(eq(72L), eq(false), anyInt(), anyLong(), any());
     }
 
     @Test
@@ -1369,7 +1407,7 @@ class CreationPipelineServiceTest {
         svc.runAsync(73L, request(CreationMode.REFINED));
 
         verify(plannerAgent, times(1)).plan(any());
-        verify(creationTaskService).completeTask(eq(73L), eq(false), anyInt(), anyLong());
+        verify(creationTaskService).completeTask(eq(73L), eq(false), anyInt(), anyLong(), any());
     }
 
     @Test
@@ -1392,7 +1430,7 @@ class CreationPipelineServiceTest {
         verify(plannerAgent, never()).plan(any());
         verify(writerAgent, never()).write(any(), any());
         verify(criticAgent, times(1)).review(any());
-        verify(creationTaskService).completeTask(eq(74L), eq(false), anyInt(), anyLong());
+        verify(creationTaskService).completeTask(eq(74L), eq(false), anyInt(), anyLong(), any());
     }
 
     /** 构造 {"text":"..."} 形态的 artifact 行（Writer 成稿恢复的数据源） */
@@ -1436,7 +1474,7 @@ class CreationPipelineServiceTest {
 
         svc.runAsync(81L, request(CreationMode.STANDARD));
 
-        verify(creationTaskService).completeTask(eq(81L), eq(false), anyInt(), anyLong());
+        verify(creationTaskService).completeTask(eq(81L), eq(false), anyInt(), anyLong(), any());
         verify(costLedgerService).ledgerRun(eq(81L), eq("STANDARD"), eq(1L), eq(10L));
     }
 
@@ -1467,7 +1505,7 @@ class CreationPipelineServiceTest {
 
         org.junit.jupiter.api.Assertions.assertDoesNotThrow(
                 () -> svc.runAsync(83L, request(CreationMode.FAST)));
-        verify(creationTaskService).completeTask(eq(83L), eq(false), anyInt(), anyLong());
+        verify(creationTaskService).completeTask(eq(83L), eq(false), anyInt(), anyLong(), any());
     }
 
     // ------------------------------------------------------------------
@@ -1503,7 +1541,7 @@ class CreationPipelineServiceTest {
         List<String> contents = contentTexts(events);
         assertTrue(contents.contains("润色草稿片段"), "草稿实时下发（作者可见润色进展）");
         assertTrue(contents.contains("润色终稿"), "终稿替换后下发");
-        verify(creationTaskService).completeTask(any(), eq(false), anyInt(), anyLong());
+        verify(creationTaskService).completeTask(any(), eq(false), anyInt(), anyLong(), any());
     }
 
     @Test
@@ -1529,7 +1567,7 @@ class CreationPipelineServiceTest {
                 "失败路径同样发送 POLISHING REVISION 重置信号");
         List<String> contents = contentTexts(events);
         assertTrue(contents.contains("原稿"), "失败后补发原稿");
-        verify(creationTaskService).completeTask(any(), eq(true), anyInt(), anyLong());
+        verify(creationTaskService).completeTask(any(), eq(true), anyInt(), anyLong(), any());
     }
 
     @Test
@@ -1569,7 +1607,7 @@ class CreationPipelineServiceTest {
         assertTrue(contents.contains("原稿"), "命中后回退润色前原稿");
         verify(safetyAudit).record(eq(1L), eq("STREAM"), eq("WORDLIST_TEST"),
                 eq("REWRITE"), anyString());
-        verify(creationTaskService).completeTask(any(), eq(true), anyInt(), anyLong());
+        verify(creationTaskService).completeTask(any(), eq(true), anyInt(), anyLong(), any());
         verify(criticAgent, never()).verifyPolish(any(), anyString());
     }
 
@@ -1597,7 +1635,7 @@ class CreationPipelineServiceTest {
         verify(writerAgent).rewrite(any(), contains("肢解"), any(), eq(1), any());
         verify(safetyAudit, never()).record(any(), any(), any(), any(), any());
         verify(plotThreadService, never()).extractInlinePlotMarks(anyString());
-        verify(creationTaskService).completeTask(eq(1L), eq(false), anyInt(), anyLong());
+        verify(creationTaskService).completeTask(eq(1L), eq(false), anyInt(), anyLong(), any());
     }
 
     @Test
@@ -1635,7 +1673,7 @@ class CreationPipelineServiceTest {
         verify(artifactMapper).insert(argThat((CreationStageArtifact a) ->
                 "PLANNING".equals(a.getStage()) && a.getRound() == 1));
         verify(plotThreadService, never()).applyPlotOperations(any(), any(), any());
-        verify(creationTaskService).completeTask(eq(1L), eq(false), anyInt(), anyLong());
+        verify(creationTaskService).completeTask(eq(1L), eq(false), anyInt(), anyLong(), any());
     }
 
     @Test
@@ -1648,7 +1686,7 @@ class CreationPipelineServiceTest {
 
         assertTrue(req.getUserInput() != null && !req.getUserInput().isBlank(),
                 "预览空想法须由服务端补默认意图");
-        verify(creationTaskService).completeTask(eq(1L), eq(false), anyInt(), anyLong());
+        verify(creationTaskService).completeTask(eq(1L), eq(false), anyInt(), anyLong(), any());
     }
 
     @Test

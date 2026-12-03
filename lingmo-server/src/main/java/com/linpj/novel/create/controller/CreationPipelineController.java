@@ -138,7 +138,7 @@ public class CreationPipelineController {
 
     /**
      * 异步整章任务的终稿正文：供前端生成可采纳的朱批（此前产物只在 artifact 表，前端拿不到）。
-     * 优先 POLISHING，回退 WRITING；出口统一剥离内部标记。
+     * 新任务读取已提交选稿；历史完成任务兼容阶段产物。
      */
     @GetMapping("/pipeline/task/{id}/draft")
     public BaseResponse<java.util.Map<String, Object>> queryTaskDraft(@PathVariable("id") Long id) {
@@ -146,6 +146,13 @@ public class CreationPipelineController {
         CreationTask task = creationTaskService.getById(id);
         ThrowsUtils.throwIf(task == null, ErrorCode.NOT_FOUND_ERROR, "任务不存在");
         ownership.requireOwnedBook(task.getBookId());
+
+        ThrowsUtils.throwIf(!"COMPLETED".equals(task.getStatus()), ErrorCode.NOT_FOUND_ERROR, "终稿尚未提交");
+        var result = creationTaskService.findChapterResult(id);
+        if (result != null) {
+            return ResultUtils.success(Map.of("text", result.text(), "stage", result.stage(), "round", result.round(),
+                    "safetyDisposition", result.safetyDisposition().name()));
+        }
 
         java.util.List<CreationStageArtifact> records = artifactMapper.selectList(
                 new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<CreationStageArtifact>()
