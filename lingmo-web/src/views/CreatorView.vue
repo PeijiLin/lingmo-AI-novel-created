@@ -166,6 +166,33 @@ async function handleSave() {
   await saveDraft()
 }
 
+/** 采纳操作连续触发时串行落库，避免内容版本号冲突 */
+let adoptSaveChain: Promise<void> = Promise.resolve()
+
+/**
+ * 采纳 AI 结果后自动落库：续写/润色/审校/整稿均复用。
+ * 失败只在提示层告知，稿纸内容保留，可 Ctrl+S 重试。
+ */
+async function persistAdopted(label: string): Promise<void> {
+  const chapter = currentChapter.value
+  const chapterId = chapter?.id
+  if (!chapterId || !paperRef.value) return
+  // 在入队前抓取快照：若保存排队期间用户切章，也不会把新章正文写到旧章
+  const doc = paperRef.value.getDoc() ?? { type: 'doc', content: [] }
+  const title = chapterTitle.value.trim() || `第${chapter?.number ?? '?'}章`
+  const wordCount = countWords(tiptapDocToPlainText(doc))
+  const task = async () => {
+    try {
+      await chapters.save({ id: chapterId, title, wordCount, content: doc })
+      toast.success(`${label}已写入并自动保存`)
+    } catch {
+      toast.error(`${label}自动保存失败`, '内容仍在稿纸，请按 Ctrl+S 重试')
+    }
+  }
+  adoptSaveChain = adoptSaveChain.then(task, task)
+  await adoptSaveChain
+}
+
 async function handlePublish() {
   const currentId = currentChapter.value?.id
   publishing.value = true
@@ -391,22 +418,23 @@ async function runWithNoteCapture(
         chapters.select(fresh)
         applyChapter(fresh)
       }
-      toast.success('整章任务完成', '终稿已生成，请在朱批中采纳；采纳并保存后才写入章节')
+      toast.success('整章任务完成', '终稿已生成，请在朱批中采纳；采纳后会自动保存')
     },
   })
   const created = ai.notes.find((n) => !before.has(n.id))
   return created?.id ?? -1
 }
 
-function adoptDraft(text: string) {
+async function adoptDraft(text: string) {
   if (!text || !paperRef.value) return
   unlockSound()
   paperRef.value.appendText(text)
   playSound('seal')
-  toast.success('已用此稿', '正文已落到章末')
+  // 应用即落库：不再要求用户额外点保存
+  await persistAdopted('AI 整稿')
 }
 
-function handleAdopt(noteId: number) {
+async function handleAdopt(noteId: number) {
   const note = ai.notes.find((n) => n.id === noteId)
   if (!note || note.status === 'adopted') return
   const paper = paperRef.value
@@ -417,7 +445,7 @@ function handleAdopt(noteId: number) {
     reviewConfirm.value = { open: true, noteId, length: note.text.length }
     return
   }
-  applyAdopt(note)
+  await applyAdopt(note)
 }
 
 const reviewConfirm = ref<{ open: boolean; noteId: number; length: number }>({
@@ -426,7 +454,7 @@ const reviewConfirm = ref<{ open: boolean; noteId: number; length: number }>({
   length: 0,
 })
 
-function confirmReviewAdopt() {
+async function confirmReviewAdopt() {
   const { noteId } = reviewConfirm.value
   const note = ai.notes.find((n) => n.id === noteId)
   reviewConfirm.value = { open: false, noteId: 0, length: 0 }
@@ -434,30 +462,32 @@ function confirmReviewAdopt() {
   const paper = paperRef.value
   if (!paper) return
   paper.setDoc(textToTiptapDoc(note.text))
-  toast.success('已采纳审校稿（全章替换，可 Ctrl+Z 撤销）')
   ai.adoptNote(noteId)
   ai.clearFinishedNotes()
+  await persistAdopted('审校稿')
 }
 
-function applyAdopt(note: VermilionNoteData) {
+async function applyAdopt(note: VermilionNoteData) {
   const paper = paperRef.value
   if (!paper) return
+  let label = '续写'
   if (note.kind === '续写') {
     paper.appendText(note.text)
-    toast.success('续写已落到章末')
   } else if (note.kind === '润色') {
     const range = polishRanges.get(note.id)
     if (range) {
       paper.replaceRange(range.from, range.to, note.text)
-      toast.success('选区已替换为润色稿')
     } else {
       paper.appendText(note.text)
       toast.warning('原选区已失效，润色稿已附于章末')
     }
     polishRanges.delete(note.id)
+    label = '润色稿'
   }
   ai.adoptNote(note.id)
   ai.clearFinishedNotes()
+  // 应用即落库：不再要求用户额外点保存
+  await persistAdopted(label)
 }
 
 function handleDismiss(noteId: number) {
@@ -763,7 +793,7 @@ const runInspectorOpen = ref(false)
   >
     <p class="text-sm leading-6 text-ink-secondary">
       将以审校稿<strong class="text-ink">全章替换</strong>当前正文（{{ reviewConfirm.length }} 字）。
-      建议先在朱批卡里「对照」确认差异；替换后稿纸 Ctrl+Z 可撤销。
+      建议先在朱批卡里「对照」确认差异；替换后会自动保存，如需回退可在稿纸撤销后再次保存。
     </p>
     <template #footer>
       <Button variant="ghost" @click="reviewConfirm.open = false">取消</Button>

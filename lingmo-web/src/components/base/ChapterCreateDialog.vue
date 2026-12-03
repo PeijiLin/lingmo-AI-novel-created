@@ -4,7 +4,11 @@
  * 状态机：idle → generating → review → creating/closed
  */
 import { computed, nextTick, reactive, ref, watch } from 'vue'
+import { Copy, Download } from 'lucide-vue-next'
 import { Button, Dialog, Input, Select, Textarea } from '@/components/ui'
+import { useToast } from '@/composables/useToast'
+import { copyPlainText } from '@/utils/clipboard'
+import { downloadTextFile } from '@/utils/download'
 import StreamingInkText from './StreamingInkText.vue'
 import PipelineScroll from './PipelineScroll.vue'
 import type { ChapterDraftInput } from '@/api/chapters'
@@ -43,6 +47,7 @@ const modeOptions = [
 ]
 
 const gen = useChapterGeneration()
+const toast = useToast()
 const bodyRef = ref<HTMLDivElement | null>(null)
 const stickToBottom = ref(true)
 const NEAR_BOTTOM_PX = 24
@@ -50,6 +55,34 @@ const NEAR_BOTTOM_PX = 24
 const titleLength = computed(() => form.title.trim().length)
 const synopsisLength = computed(() => form.synopsis.trim().length)
 const bodyWordCount = computed(() => countWords(form.body))
+
+/** 全文 = 章名 + 简介 + 正文，供复制/导出；空段自动省略 */
+const fullDraftText = computed(() =>
+  [form.title.trim(), form.synopsis.trim(), form.body.trim()].filter(Boolean).join('\n\n'),
+)
+
+async function copyWithFeedback(text: string, label: string) {
+  const ok = await copyPlainText(text.trim())
+  if (ok) toast.success(label)
+  else toast.warning('复制失败', '请手动选中文本复制')
+}
+
+function copyBody() {
+  void copyWithFeedback(form.body, '正文已复制')
+}
+
+function copyFullDraft() {
+  void copyWithFeedback(fullDraftText.value, '章名、简介与正文已复制')
+}
+
+function saveTxt() {
+  if (!fullDraftText.value) {
+    toast.warning('没有可保存的内容')
+    return
+  }
+  downloadTextFile(form.title.trim() || `第${props.nextNumber}章`, fullDraftText.value)
+  toast.success('草稿已导出', '文件保存在浏览器下载目录')
+}
 
 function resetForm() {
   form.title = `第${props.nextNumber}章`
@@ -92,7 +125,8 @@ function onBodyScroll() {
 }
 
 function onOpenChange(value: boolean) {
-  if (!value && phase.value === 'generating') {
+  // 生成中或已有 AI 结果未落库：关闭前二次确认，避免静默丢掉可复制的产物
+  if (!value && (phase.value === 'generating' || phase.value === 'review')) {
     confirmClose.value = true
     return
   }
@@ -158,13 +192,13 @@ function firstParagraph(text: string): string {
 
 function submit() {
   if (props.creating) return
+  // 不在提交时重置：创建失败（如网络/校验错误）时保留全部 AI 生成内容，便于重试或复制
   emit('create', {
     title: form.title.trim() || `第${props.nextNumber}章`,
     synopsis: form.synopsis.trim(),
     content: textToTiptapDoc(form.body),
     wordCount: bodyWordCount.value,
   })
-  resetForm()
 }
 </script>
 
@@ -252,23 +286,39 @@ function submit() {
         <Textarea v-model="form.synopsis" :rows="3" maxlength="200" placeholder="一句话说明本章要发生什么…" />
       </label>
 
-      <label class="block">
+      <div class="block">
         <span class="mb-1 flex items-center justify-between text-xs text-ink-secondary">
           <span>正文</span>
           <span class="text-mist">{{ bodyWordCount }} 字</span>
         </span>
         <Textarea v-model="form.body" :rows="8" placeholder="落笔即开篇；也可创建后在稿纸中继续写…" />
+        <div class="mt-2 flex flex-wrap items-center gap-3 text-xs">
+          <button type="button" class="flex items-center gap-1 text-ink-secondary hover:text-ink" @click="copyBody">
+            <Copy class="size-3" />复制正文
+          </button>
+          <button type="button" class="flex items-center gap-1 text-ink-secondary hover:text-ink" @click="copyFullDraft">
+            <Copy class="size-3" />复制全文
+          </button>
+          <button type="button" class="flex items-center gap-1 text-ink-secondary hover:text-ink" @click="saveTxt">
+            <Download class="size-3" />保存为 .txt
+          </button>
+        </div>
         <details
           v-if="phase === 'review' && aiSuggestion.body && aiSuggestion.body !== form.body"
           class="mt-2 rounded-md border border-dashed border-mist-line px-3 py-2 text-xs text-mist"
         >
           <summary class="cursor-pointer select-none text-ink-secondary">AI 建议正文（未替换你的正文）</summary>
           <p class="mt-2 line-clamp-4 whitespace-pre-wrap leading-5">{{ aiSuggestion.body }}</p>
-          <Button variant="outline" size="sm" class="mt-2" @click="form.body = aiSuggestion.body">
-            替换为 AI 正文
-          </Button>
+          <div class="mt-2 flex gap-2">
+            <Button variant="outline" size="sm" @click="form.body = aiSuggestion.body">
+              替换为 AI 正文
+            </Button>
+            <Button variant="ghost" size="sm" @click="copyWithFeedback(aiSuggestion.body, 'AI 建议正文已复制')">
+              复制 AI 正文
+            </Button>
+          </div>
         </details>
-      </label>
+      </div>
 
       <p v-if="gen.state.error && phase === 'idle'" class="rounded-md bg-cinnabar/8 px-3 py-2 text-xs text-cinnabar">
         {{ gen.state.error }}
@@ -296,9 +346,10 @@ function submit() {
     </div>
 
     <div v-if="confirmClose" class="mt-3 rounded-md border border-cinnabar/30 bg-cinnabar/8 px-3 py-2 text-xs text-ink">
-      <p>生成中，关闭将放弃本次结果（已消耗不可退）。</p>
+      <p v-if="phase === 'generating'">生成中，关闭将放弃本次结果（已消耗不可退）。</p>
+      <p v-else>本次 AI 结果尚未写入章节，关闭后需重新生成；建议先复制或保存为 .txt。</p>
       <div class="mt-2 flex justify-end gap-2">
-        <Button variant="ghost" size="sm" @click="confirmClose = false">继续生成</Button>
+        <Button variant="ghost" size="sm" @click="confirmClose = false">{{ phase === 'generating' ? '继续生成' : '继续编辑' }}</Button>
         <Button variant="cinnabar" size="sm" @click="forceClose">确认关闭</Button>
       </div>
     </div>

@@ -19,13 +19,31 @@ vi.mock('@/composables/useToast', () => ({ useToast: () => toast }))
 
 import CreatorView from '../CreatorView.vue'
 
+/** 显式 stub 流水线面板，方便在用例里模拟采纳事件 */
+const PipelinePanelStub = defineComponent({
+  name: 'PipelinePanel',
+  emits: ['run', 'abort', 'adopt-draft', 'adopt-note', 'dismiss-note', 'locate-note'],
+  template: '<div data-test="pipeline-panel" />',
+})
+
 const doc = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: '当前正文' }] }] }
 const chapter: ChapterDraft = {
   id: 11, bookId: 1, number: 1, title: '第一章', content: doc, wordCount: 4, contentRevision: 2,
 }
 const paper = defineComponent({
   setup(_, { expose }) {
-    expose({ getDoc: () => doc, setDoc: () => {} })
+    expose({
+      getDoc: () => doc,
+      setDoc: () => {},
+      appendText: () => {},
+      replaceRange: () => {},
+      getPlainText: () => '当前正文',
+      getEndPos: () => 0,
+      textBetween: () => '',
+      scrollToAnchor: () => {},
+      focus: () => {},
+      wordCount: 4,
+    })
     return () => h('div')
   },
 })
@@ -34,8 +52,9 @@ function mountCreator() {
   return shallowMount(CreatorView, {
     global: {
       stubs: {
-        CreationShell: { template: '<main><slot name="title" /><slot name="actions" /><slot /></main>' },
+        CreationShell: { template: '<main><slot name="title" /><slot name="actions" /><slot name="right" /><slot /></main>' },
         DraftPaper: paper,
+        PipelinePanel: PipelinePanelStub,
         Button: false,
         Dialog: {
           props: ['open'],
@@ -133,5 +152,27 @@ describe('CreatorView · 保存后发布的实际点击流程', () => {
     await wrapper.get('[aria-label="确认发布"]').trigger('click')
     await flushPromises()
     expect(api.publishBook).toHaveBeenCalledExactlyOnceWith(1, [{ chapterId: 11, contentRevision: 3 }])
+  })
+
+  it('采纳 AI 整稿后自动保存，无需再点保存草稿', async () => {
+    wrapper = mountCreator()
+    await flushPromises()
+    wrapper.findComponent(PipelinePanelStub).vm.$emit('adopt-draft', '续写正文')
+    await flushPromises()
+
+    expect(api.updateChapter).toHaveBeenCalledExactlyOnceWith({
+      id: 11, title: '第一章', content: doc, wordCount: 4, expectedContentRevision: 2,
+    })
+    expect(toast.success).toHaveBeenCalledWith('AI 整稿已写入并自动保存')
+  })
+
+  it('自动保存失败时提示 Ctrl+S 重试，不打断编辑', async () => {
+    api.updateChapter.mockRejectedValueOnce(new Error('网络断开'))
+    wrapper = mountCreator()
+    await flushPromises()
+    wrapper.findComponent(PipelinePanelStub).vm.$emit('adopt-draft', '续写正文')
+    await flushPromises()
+
+    expect(toast.error).toHaveBeenCalledWith('AI 整稿自动保存失败', '内容仍在稿纸，请按 Ctrl+S 重试')
   })
 })
