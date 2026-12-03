@@ -3,9 +3,9 @@ package com.linpj.novel.create.worldstate;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.linpj.novel.create.mapper.novel.NovelSummaryTreeMapper;
-import com.linpj.novel.create.pojo.entity.BookChapter;
+import com.linpj.novel.create.pojo.entity.CreateBook;
 import com.linpj.novel.create.pojo.entity.NovelSummaryTree;
-import com.linpj.novel.create.service.BookChapterService;
+import com.linpj.novel.create.service.CreateBookService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -46,21 +46,21 @@ public class SummaryTreeService extends ServiceImpl<NovelSummaryTreeMapper, Nove
     public static final int SEGMENT_MAX_CHARS = 600;
     public static final int BOOK_MAX_CHARS = 300;
 
-    private final BookChapterService bookChapterService;
+    private final CreateBookService createBookService;
 
     /** 兼容构造（无章号解析依赖：测试/离线装配用，chapterId 解析将降级） */
     public SummaryTreeService() {
-        this.bookChapterService = null;
+        this.createBookService = null;
     }
 
     /** 生产装配（Spring 唯一注入点） */
     @Autowired
-    public SummaryTreeService(BookChapterService bookChapterService) {
-        this.bookChapterService = bookChapterService;
+    public SummaryTreeService(CreateBookService createBookService) {
+        this.createBookService = createBookService;
     }
 
     // ------------------------------------------------------------------
-    // 写入（chapterId -> chapter_num 域解析；章号不可得返回 null 由调用方回退）
+    // 写入（create_book.id → create_book.number）
     // ------------------------------------------------------------------
 
     /**
@@ -72,7 +72,7 @@ public class SummaryTreeService extends ServiceImpl<NovelSummaryTreeMapper, Nove
         if (bookId == null || chapterId == null || digest == null || digest.isBlank()) {
             return null;
         }
-        Integer chapterNum = resolveChapterNum(chapterId);
+        Integer chapterNum = resolveChapterNum(bookId, chapterId);
         if (chapterNum == null) {
             log.warn("章节号解析失败，摘要树跳过该章: bookId={}, chapterId={}", bookId, chapterId);
             return null;
@@ -176,7 +176,7 @@ public class SummaryTreeService extends ServiceImpl<NovelSummaryTreeMapper, Nove
         if (bookId == null) {
             return null;
         }
-        Integer currentNum = currentChapterId == null ? null : resolveChapterNum(currentChapterId);
+        Integer currentNum = currentChapterId == null ? null : resolveChapterNum(bookId, currentChapterId);
         StringBuilder sb = new StringBuilder();
 
         String book = nodeContent(bookId, LEVEL_BOOK, 0);
@@ -241,14 +241,14 @@ public class SummaryTreeService extends ServiceImpl<NovelSummaryTreeMapper, Nove
         return texts;
     }
 
-    /** 章号解析（BookChapter 缺位/故障返回 null——账本定位失败宁可跳过也不猜） */
-    private Integer resolveChapterNum(Long chapterId) {
-        if (bookChapterService == null || chapterId == null) {
+    /** 定稿事件与创作请求使用草稿 ID；按同书草稿记录获取阅读章序。 */
+    private Integer resolveChapterNum(Long bookId, Long chapterId) {
+        if (createBookService == null || chapterId == null) {
             return null;
         }
         try {
-            BookChapter chapter = bookChapterService.getById(chapterId);
-            return chapter == null ? null : chapter.getChapterNum();
+            CreateBook chapter = createBookService.getById(chapterId);
+            return chapter != null && bookId.equals(chapter.getBookId()) ? chapter.getNumber() : null;
         } catch (Exception e) {
             log.warn("章号解析失败（摘要树跳过）: chapterId={}, error={}", chapterId, e.getMessage());
             return null;

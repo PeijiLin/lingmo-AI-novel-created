@@ -5,6 +5,7 @@ import com.linpj.novel.create.constant.ResultUtils;
 import com.linpj.novel.create.exception.ErrorCode;
 import com.linpj.novel.create.exception.ThrowsUtils;
 import com.linpj.novel.create.pojo.dto.AiChatRequest;
+import com.linpj.novel.create.service.BookOwnershipService;
 import com.linpj.novel.create.service.impl.NovelAICreationService;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.http.MediaType;
@@ -21,9 +22,11 @@ import java.util.Map;
 public class NovelAICreationController {
 
     private final NovelAICreationService aiCreationService;
+    private final BookOwnershipService ownership;
 
-    public NovelAICreationController(NovelAICreationService aiCreationService) {
+    public NovelAICreationController(NovelAICreationService aiCreationService, BookOwnershipService ownership) {
         this.aiCreationService = aiCreationService;
+        this.ownership = ownership;
     }
 
 
@@ -33,7 +36,7 @@ public class NovelAICreationController {
         if (StringUtils.isBlank(aiChatRequest.getCreationType())) {
             aiChatRequest.setCreationType("润色");
         }
-        return aiCreationService.createContent(aiChatRequest);
+        return createForOwnedBook(aiChatRequest);
     }
 
     @PostMapping(value = "/activate", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
@@ -42,7 +45,7 @@ public class NovelAICreationController {
         if (StringUtils.isBlank(aiChatRequest.getCreationType())) {
             aiChatRequest.setCreationType("灵感");
         }
-        return aiCreationService.createContent(aiChatRequest);
+        return createForOwnedBook(aiChatRequest);
     }
 
     /**
@@ -53,7 +56,7 @@ public class NovelAICreationController {
         // 调用服务层
         ThrowsUtils.throwIf(aiChatRequest == null, ErrorCode.PARAMS_ERROR);
         aiChatRequest.setCreationType("续写");
-        return aiCreationService.createContent(aiChatRequest);
+        return createForOwnedBook(aiChatRequest);
     }
 
     /**
@@ -63,7 +66,7 @@ public class NovelAICreationController {
     public Flux<String> continueWriting(@RequestBody AiChatRequest aiChatRequest) {
         ThrowsUtils.throwIf(aiChatRequest == null, ErrorCode.PARAMS_ERROR);
         aiChatRequest.setCreationType("续写");
-        return aiCreationService.createContent(aiChatRequest);
+        return createForOwnedBook(aiChatRequest);
     }
 
     /**
@@ -73,6 +76,15 @@ public class NovelAICreationController {
     public Flux<String> generateDialogue(@RequestBody AiChatRequest aiChatRequest) {
         ThrowsUtils.throwIf(aiChatRequest == null, ErrorCode.PARAMS_ERROR);
         aiChatRequest.setCreationType("对话");
-        return aiCreationService.createContent(aiChatRequest);
+        return createForOwnedBook(aiChatRequest);
+    }
+
+    private Flux<String> createForOwnedBook(AiChatRequest request) {
+        if (request.getChapterId() == null) {
+            ownership.requireOwnedBook(request.getBookId());
+        } else {
+            ownership.requireChapterInBook(request.getBookId(), request.getChapterId());
+        }
+        return aiCreationService.createContent(request);
     }
 }

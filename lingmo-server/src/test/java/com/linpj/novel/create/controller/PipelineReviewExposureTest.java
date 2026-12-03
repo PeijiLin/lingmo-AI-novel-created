@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.linpj.novel.create.constant.BaseResponse;
 import com.linpj.novel.create.mapper.novel.CreationStageArtifactMapper;
 import com.linpj.novel.create.pojo.entity.CreationStageArtifact;
+import com.linpj.novel.create.pojo.entity.BookInfo;
 import com.linpj.novel.create.pojo.entity.CreationTask;
 import com.linpj.novel.create.pojo.pipeline.ReviewDigest;
 import com.linpj.novel.create.pojo.pipeline.ReviewReport;
@@ -12,6 +13,7 @@ import com.linpj.novel.create.pojo.pipeline.StageEvent;
 import com.linpj.novel.create.pipeline.CreationPipelineService;
 import com.linpj.novel.create.security.InputGuard;
 import com.linpj.novel.create.security.SafetyAuditService;
+import com.linpj.novel.create.service.BookOwnershipService;
 import com.linpj.novel.create.service.CreationTaskService;
 import com.linpj.novel.create.worldstate.NodeCheckpointService;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
@@ -46,6 +48,7 @@ class PipelineReviewExposureTest {
     @Mock private SafetyAuditService safetyAuditService;
     @Mock private NodeCheckpointService checkpointService;
     @Mock private CreationStageArtifactMapper artifactMapper;
+    @Mock private BookOwnershipService ownership;
 
     private CreationPipelineController controller;
 
@@ -58,7 +61,8 @@ class PipelineReviewExposureTest {
     @BeforeEach
     void setUp() {
         controller = new CreationPipelineController(pipelineService, creationTaskService,
-                inputGuard, safetyAuditService, checkpointService, artifactMapper);
+                inputGuard, safetyAuditService, checkpointService, artifactMapper, ownership);
+        when(ownership.requireOwnedBook(any())).thenReturn(new BookInfo());
         CreationTask task = new CreationTask();
         task.setId(9L);
         task.setBookId(1L);

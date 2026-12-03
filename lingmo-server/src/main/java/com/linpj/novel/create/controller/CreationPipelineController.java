@@ -18,6 +18,7 @@ import com.linpj.novel.create.pipeline.CreationPipelineService;
 import com.linpj.novel.create.security.InputGuard;
 import com.linpj.novel.create.security.PrecheckVerdict;
 import com.linpj.novel.create.security.SafetyAuditService;
+import com.linpj.novel.create.service.BookOwnershipService;
 import com.linpj.novel.create.service.CreationTaskService;
 import com.linpj.novel.create.worldstate.NodeCheckpointService;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
@@ -56,19 +57,22 @@ public class CreationPipelineController {
     private final SafetyAuditService safetyAuditService;
     private final NodeCheckpointService checkpointService;
     private final CreationStageArtifactMapper artifactMapper;
+    private final BookOwnershipService ownership;
 
     public CreationPipelineController(CreationPipelineService creationPipelineService,
                                         CreationTaskService creationTaskService,
                                         InputGuard inputGuard,
                                         SafetyAuditService safetyAuditService,
                                         NodeCheckpointService checkpointService,
-                                        CreationStageArtifactMapper artifactMapper) {
+                                        CreationStageArtifactMapper artifactMapper,
+                                        BookOwnershipService ownership) {
         this.creationPipelineService = creationPipelineService;
         this.creationTaskService = creationTaskService;
         this.inputGuard = inputGuard;
         this.safetyAuditService = safetyAuditService;
         this.checkpointService = checkpointService;
         this.artifactMapper = artifactMapper;
+        this.ownership = ownership;
     }
 
     /**
@@ -102,6 +106,7 @@ public class CreationPipelineController {
         ThrowsUtils.throwIf(id == null || id <= 0, ErrorCode.PARAMS_ERROR);
         CreationTask task = creationTaskService.getById(id);
         ThrowsUtils.throwIf(task == null, ErrorCode.NOT_FOUND_ERROR, "任务不存在");
+        ownership.requireOwnedBook(task.getBookId());
         return ResultUtils.success(task);
     }
 
@@ -114,6 +119,7 @@ public class CreationPipelineController {
         ThrowsUtils.throwIf(id == null || id <= 0, ErrorCode.PARAMS_ERROR);
         CreationTask task = creationTaskService.getById(id);
         ThrowsUtils.throwIf(task == null, ErrorCode.NOT_FOUND_ERROR, "任务不存在");
+        ownership.requireOwnedBook(task.getBookId());
         CreationStageArtifact record = artifactMapper.selectOne(
                 new LambdaQueryWrapper<CreationStageArtifact>()
                         .eq(CreationStageArtifact::getTaskId, id)
@@ -139,6 +145,7 @@ public class CreationPipelineController {
         ThrowsUtils.throwIf(id == null || id <= 0, ErrorCode.PARAMS_ERROR);
         CreationTask task = creationTaskService.getById(id);
         ThrowsUtils.throwIf(task == null, ErrorCode.NOT_FOUND_ERROR, "任务不存在");
+        ownership.requireOwnedBook(task.getBookId());
 
         java.util.List<CreationStageArtifact> records = artifactMapper.selectList(
                 new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<CreationStageArtifact>()
@@ -181,6 +188,7 @@ public class CreationPipelineController {
         ThrowsUtils.throwIf(runId == null || runId <= 0, ErrorCode.PARAMS_ERROR);
         CreationTask task = creationTaskService.getById(runId);
         ThrowsUtils.throwIf(task == null, ErrorCode.NOT_FOUND_ERROR, "任务不存在");
+        ownership.requireOwnedBook(task.getBookId());
 
         java.util.Map<String, Object> run = new java.util.LinkedHashMap<>();
         run.put("task", task);
@@ -243,6 +251,7 @@ public class CreationPipelineController {
         ThrowsUtils.throwIf(runId == null || runId <= 0, ErrorCode.PARAMS_ERROR);
         CreationTask task = creationTaskService.getById(runId);
         ThrowsUtils.throwIf(task == null, ErrorCode.NOT_FOUND_ERROR, "任务不存在");
+        ownership.requireOwnedBook(task.getBookId());
 
         java.util.List<CreationStageArtifact> records = artifactMapper.selectList(
                 new LambdaQueryWrapper<CreationStageArtifact>()
@@ -300,6 +309,12 @@ public class CreationPipelineController {
         ThrowsUtils.throwIf(request == null, ErrorCode.PARAMS_ERROR);
         ThrowsUtils.throwIf(request.getBookId() == null || request.getBookId() <= 0,
                 ErrorCode.PARAMS_ERROR, "bookId 不能为空");
+        // 归属校验必须在任何模型调用/审计写入之前：章节请求还要确认章节确实属于本书。
+        if (request.getChapterId() != null && request.getChapterId() > 0) {
+            ownership.requireChapterInBook(request.getBookId(), request.getChapterId());
+        } else {
+            ownership.requireOwnedBook(request.getBookId());
+        }
         if (Boolean.TRUE.equals(request.getPreview()) && StringUtils.isBlank(request.getUserInput())) {
             // 预览允许没写"创作想法"：服务端补默认意图，前端仍保留引导文案
             request.setUserInput("请基于本书世界观、人物与前情，生成新章节的章名、简介与正文草稿。");

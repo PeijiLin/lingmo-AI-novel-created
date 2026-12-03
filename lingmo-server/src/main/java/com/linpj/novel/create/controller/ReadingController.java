@@ -16,6 +16,7 @@ import com.linpj.novel.create.service.BookCategoryService;
 import com.linpj.novel.create.service.BookChapterService;
 import com.linpj.novel.create.service.BookContentService;
 import com.linpj.novel.create.service.BookInfoService;
+import com.linpj.novel.create.service.BookOwnershipService;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -31,12 +32,16 @@ public class ReadingController {
 
     private final BookContentService bookContentService;
     private final BookChapterService bookChapterService;
+    private final BookOwnershipService ownership;
 
-    public ReadingController(BookCategoryService bookCategoryService, BookInfoService bookInfoService, BookContentService bookContentService, BookChapterService bookChapterService) {
+    public ReadingController(BookCategoryService bookCategoryService, BookInfoService bookInfoService,
+                             BookContentService bookContentService, BookChapterService bookChapterService,
+                             BookOwnershipService ownership) {
         this.bookCategoryService = bookCategoryService;
         this.bookInfoService = bookInfoService;
         this.bookContentService = bookContentService;
         this.bookChapterService = bookChapterService;
+        this.ownership = ownership;
     }
 
     /**
@@ -92,7 +97,9 @@ public class ReadingController {
      */
     @PutMapping("/publish")
     public BaseResponse<Void> publishBook(@RequestBody Map<String, Object> payload) {
-        bookInfoService.publishBook(toLong(payload == null ? null : payload.get("bookId")));
+        Long bookId = toLong(payload == null ? null : payload.get("bookId"));
+        ownership.requireOwnedBook(bookId);
+        bookInfoService.publishBook(bookId);
         return ResultUtils.success(null, "发布成功");
     }
 

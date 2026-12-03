@@ -133,28 +133,26 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo>
         if (request == null || StringUtils.isBlank(request.getBookName())) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "书名不能为空");
         }
-        // 确定作者：优先用请求显式 authorId，否则从当前登录用户解析/创建
+        Long currentUserId = UserStatusContext.getCurrentUserId();
+        ThrowsUtils.throwIf(currentUserId == null, ErrorCode.NOT_LOGIN_ERROR, "请先登录再创建作品");
+        // 显式作者 ID 仅在它属于当前账号时使用。
         Long authorId = request.getAuthorId();
-        String authorName = null;
+        AuthorInfo authorInfo;
         if (authorId == null || authorId <= 0) {
-            Long currentUserId = UserStatusContext.getCurrentUserId();
-            ThrowsUtils.throwIf(currentUserId == null, ErrorCode.NOT_LOGIN_ERROR, "请先登录再创建作品");
-            AuthorInfo authorInfo = resolveAuthorInfo(currentUserId, true);
-            authorId = authorInfo.getId();
-            authorName = authorInfo.getPenName();
+            authorInfo = resolveAuthorInfo(currentUserId, true);
         } else {
-            AuthorInfo authorInfo = authorInfoService.getById(authorId);
-            if (authorInfo != null) {
-                authorName = authorInfo.getPenName();
-            }
+            authorInfo = authorInfoService.getById(authorId);
+            ThrowsUtils.throwIf(authorInfo == null || !currentUserId.equals(authorInfo.getUserId()),
+                    ErrorCode.FORBIDDEN_ERROR, "作者档案不属于当前账号");
         }
+        String authorName = authorInfo.getPenName();
 
         BookInfo bookInfo = new BookInfo();
         bookInfo.setBookName(request.getBookName().trim());
         bookInfo.setBookDesc(request.getBookDesc());
         bookInfo.setWorkDirection(StringUtils.isNotBlank(request.getWorkDirection())
                 ? request.getWorkDirection().trim() : "男频");
-        bookInfo.setAuthorId(authorId);
+        bookInfo.setAuthorId(authorInfo.getId());
         bookInfo.setAuthorName(StringUtils.isNotBlank(authorName) ? authorName : request.getBookName().trim());
         bookInfo.setBookStatus(0); // 连载中
         bookInfo.setVisitCount(0L);

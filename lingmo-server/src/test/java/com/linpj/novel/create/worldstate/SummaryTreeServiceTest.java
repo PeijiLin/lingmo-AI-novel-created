@@ -2,9 +2,9 @@ package com.linpj.novel.create.worldstate;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
-import com.linpj.novel.create.pojo.entity.BookChapter;
+import com.linpj.novel.create.pojo.entity.CreateBook;
 import com.linpj.novel.create.pojo.entity.NovelSummaryTree;
-import com.linpj.novel.create.service.BookChapterService;
+import com.linpj.novel.create.service.CreateBookService;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -40,7 +40,7 @@ import static org.mockito.Mockito.when;
  */
 class SummaryTreeServiceTest {
 
-    private BookChapterService bookChapterService;
+    private CreateBookService createBookService;
     private SummaryTreeService service;
 
     /** 内存节点仓（key: level|seq） */
@@ -51,13 +51,13 @@ class SummaryTreeServiceTest {
         TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""),
                 NovelSummaryTree.class);
         TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""),
-                BookChapter.class);
+                CreateBook.class);
     }
 
     @BeforeEach
     void setUp() {
-        bookChapterService = mock(BookChapterService.class);
-        service = spy(new SummaryTreeService(bookChapterService));
+        createBookService = mock(CreateBookService.class);
+        service = spy(new SummaryTreeService(createBookService));
         store.clear();
         // findNode：内存仓精确命中（写路径 upsert 与 nodeContent 的接缝）
         doAnswer(invocation -> {
@@ -79,11 +79,11 @@ class SummaryTreeServiceTest {
     }
 
     private void chapter(Long id, int num) {
-        BookChapter chapter = new BookChapter();
+        CreateBook chapter = new CreateBook();
         chapter.setId(id);
         chapter.setBookId(1L);
-        chapter.setChapterNum(num);
-        when(bookChapterService.getById(id)).thenReturn(chapter);
+        chapter.setNumber(num);
+        when(createBookService.getById(id)).thenReturn(chapter);
     }
 
     private void node(String level, int seq, String content) {
@@ -135,6 +135,13 @@ class SummaryTreeServiceTest {
     }
 
     @Test
+    void rejectsAChapterBelongingToAnotherBook() {
+        chapter(10L, 14);
+        assertNull(service.recordChapterDigest(2L, 10L, "其他作品的章节"));
+        assertNull(store.get("CHAPTER|14"));
+    }
+
+    @Test
     void 章详摘超限截断() {
         chapter(10L, 14);
 
@@ -146,7 +153,7 @@ class SummaryTreeServiceTest {
 
     @Test
     void 章号解析失败返回null不入账() {
-        when(bookChapterService.getById(99L)).thenReturn(null);
+        when(createBookService.getById(99L)).thenReturn(null);
 
         assertNull(service.recordChapterDigest(1L, 99L, "详摘"));
         assertNull(service.recordChapterDigest(1L, null, "详摘"));

@@ -3,6 +3,7 @@ package com.linpj.novel.create.pojo.pipeline;
 import lombok.Data;
 
 import java.io.Serializable;
+import java.util.Map;
 
 /**
  * 异步创作任务消息（novel.creation.task topic 载荷）
@@ -35,6 +36,15 @@ public class AsyncCreationTaskMessage implements Serializable {
 
     private Integer maxRewriteRounds;
 
+    /** 机制开关/自主性覆盖与字数、视角约束：崩溃恢复时必须原样带走，否则重启后行为漂移。 */
+    private Map<String, Boolean> features;
+
+    private Map<String, String> autonomyOverrides;
+
+    private Integer targetWordCount;
+
+    private String pov;
+
     public static AsyncCreationTaskMessage of(Long taskId, PipelineRequest request) {
         AsyncCreationTaskMessage message = new AsyncCreationTaskMessage();
         message.setTaskId(taskId);
@@ -47,6 +57,11 @@ public class AsyncCreationTaskMessage implements Serializable {
         message.setStyle(request.getStyle());
         message.setMode(request.getMode().name());
         message.setMaxRewriteRounds(request.getMaxRewriteRounds());
+        message.setFeatures(request.getFeatures());
+        message.setAutonomyOverrides(request.getAutonomyOverrides());
+        message.setTargetWordCount(request.getTargetWordCount());
+        message.setPov(request.getPov());
+        // preview 是同步预览语义，异步消息刻意不携带；恢复时始终为 false。
         return message;
     }
 
@@ -60,7 +75,13 @@ public class AsyncCreationTaskMessage implements Serializable {
         request.setWorldSetting(worldSetting);
         request.setStyle(style);
         request.setMode(CreationMode.valueOf(mode == null ? CreationMode.FAST.name() : mode));
-        request.setMaxRewriteRounds(maxRewriteRounds == null ? 2 : maxRewriteRounds);
+        // 与 PipelineRequest.from 同一止损线：恢复的消息也受 1~3 硬边界约束。
+        int rounds = maxRewriteRounds == null ? 2 : maxRewriteRounds;
+        request.setMaxRewriteRounds(Math.min(3, Math.max(1, rounds)));
+        request.setFeatures(features);
+        request.setAutonomyOverrides(autonomyOverrides);
+        request.setTargetWordCount(targetWordCount);
+        request.setPov(pov);
         return request;
     }
 }

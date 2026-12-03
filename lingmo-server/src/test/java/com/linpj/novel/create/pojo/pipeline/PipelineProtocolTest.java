@@ -4,9 +4,15 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.linpj.novel.create.pojo.dto.AiChatRequest;
 import com.linpj.novel.create.utils.JsonUtil;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.List;
+import java.util.Map;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -21,6 +27,105 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class PipelineProtocolTest {
 
     private final ObjectMapper objectMapper = new ObjectMapper();
+
+    // ------------------------------------------------------------------
+    // 异步任务消息：完整参数往返、旧消息兼容与恢复边界
+    // ------------------------------------------------------------------
+
+    @ParameterizedTest
+    @EnumSource(CreationMode.class)
+    void asyncTaskPreservesRequestFieldsThroughJsonButDisablesPreview(CreationMode mode) {
+        PipelineRequest original = new PipelineRequest();
+        original.setBookId(11L);
+        original.setChapterId(22L);
+        original.setUserInput("继续雪夜追踪");
+        original.setCreationType("续写");
+        original.setTitle("雪夜");
+        original.setWorldSetting("灵气复苏");
+        original.setStyle("简洁");
+        original.setMode(mode);
+        original.setMaxRewriteRounds(3);
+        original.setFeatures(Map.of("contextSelector", true, "unknownFeature", false));
+        original.setAutonomyOverrides(Map.of("WRITER", "L1", "CRITIC", "L2"));
+        original.setTargetWordCount(2400);
+        original.setPov("第三人称限知");
+        original.setPreview(true);
+
+        AsyncCreationTaskMessage parsed = JsonUtil.fromJson(
+                JsonUtil.toJson(AsyncCreationTaskMessage.of(33L, original)),
+                AsyncCreationTaskMessage.class);
+        PipelineRequest restored = parsed.toRequest();
+
+        assertAll(
+                () -> assertEquals(33L, parsed.getTaskId()),
+                () -> assertEquals(11L, restored.getBookId()),
+                () -> assertEquals(22L, restored.getChapterId()),
+                () -> assertEquals("继续雪夜追踪", restored.getUserInput()),
+                () -> assertEquals("续写", restored.getCreationType()),
+                () -> assertEquals("雪夜", restored.getTitle()),
+                () -> assertEquals("灵气复苏", restored.getWorldSetting()),
+                () -> assertEquals("简洁", restored.getStyle()),
+                () -> assertEquals(mode, restored.getMode()),
+                () -> assertEquals(3, restored.getMaxRewriteRounds()),
+                () -> assertEquals(Map.of("contextSelector", true, "unknownFeature", false),
+                        restored.getFeatures()),
+                () -> assertEquals(Map.of("WRITER", "L1", "CRITIC", "L2"),
+                        restored.getAutonomyOverrides()),
+                () -> assertEquals(2400, restored.getTargetWordCount()),
+                () -> assertEquals("第三人称限知", restored.getPov()),
+                () -> assertFalse(restored.isPreview(), "异步执行始终关闭预览"),
+                () -> assertTrue(original.isPreview(), "构建消息不得修改原请求"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "{\"taskId\":33,\"bookId\":11,\"userInput\":\"旧任务\"}",
+            "{\"taskId\":33,\"bookId\":11,\"userInput\":\"旧任务\",\"mode\":null,\"maxRewriteRounds\":null}"
+    })
+    void asyncTaskRestoresLegacyMessageDefaults(String json) {
+        AsyncCreationTaskMessage message = JsonUtil.fromJson(json, AsyncCreationTaskMessage.class);
+        PipelineRequest restored = message.toRequest();
+
+        assertAll(
+                () -> assertEquals(33L, message.getTaskId()),
+                () -> assertEquals(11L, restored.getBookId()),
+                () -> assertEquals("旧任务", restored.getUserInput()),
+                () -> assertEquals(CreationMode.FAST, restored.getMode()),
+                () -> assertEquals(2, restored.getMaxRewriteRounds()),
+                () -> assertNull(restored.getFeatures()),
+                () -> assertNull(restored.getAutonomyOverrides()),
+                () -> assertNull(restored.getTargetWordCount()),
+                () -> assertNull(restored.getPov()),
+                () -> assertFalse(restored.isPreview()));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"-2147483648, 1", "-1, 1", "0, 1", "1, 1", "2, 2", "3, 3",
+            "4, 3", "99, 3", "2147483647, 3"})
+    void asyncTaskClampsRewriteRoundsWhenRestoring(int supplied, int expected) {
+        AsyncCreationTaskMessage message = JsonUtil.fromJson(
+                "{\"maxRewriteRounds\":" + supplied + "}", AsyncCreationTaskMessage.class);
+
+        assertEquals(expected, message.toRequest().getMaxRewriteRounds());
+    }
+
+    @Test
+    void asyncTaskPreservesEmptyOverridesThroughJson() {
+        PipelineRequest original = new PipelineRequest();
+        original.setFeatures(Map.of());
+        original.setAutonomyOverrides(Map.of());
+
+        PipelineRequest restored = JsonUtil.fromJson(
+                JsonUtil.toJson(AsyncCreationTaskMessage.of(33L, original)),
+                AsyncCreationTaskMessage.class).toRequest();
+
+        assertAll(
+                () -> assertEquals(Map.of(), restored.getFeatures()),
+                () -> assertEquals(Map.of(), restored.getAutonomyOverrides()),
+                () -> assertNull(restored.getTargetWordCount()),
+                () -> assertNull(restored.getPov()),
+                () -> assertFalse(restored.isPreview()));
+    }
 
     // ------------------------------------------------------------------
     // ReviewReport 通过规则（设计 3.3）
