@@ -14,6 +14,7 @@ import type { WikiAnchor, WikiGraphData, WikiPage, WikiPageDetail } from '@/api/
 import { useToast } from '@/composables/useToast'
 import { loadChapterIndex } from '@/utils/wikiGraphV2'
 import { describeBootstrapResult } from '@/utils/wikiBootstrap'
+import { wikiBootstrapErrorMessage } from '@/utils/wikiError'
 
 const route = useRoute()
 const router = useRouter()
@@ -319,7 +320,7 @@ async function bootstrap() {
     else toast.success('初始化完成', hint.detail)
     await Promise.all([loadPages(), loadGraph()])
   } catch (err) {
-    toast.error('初始化失败', err instanceof Error ? err.message : undefined)
+    toast.error('初始化失败', wikiBootstrapErrorMessage(err))
   }
 }
 

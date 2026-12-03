@@ -285,7 +285,7 @@ function recomputeNoteLayouts() {
     editorRect
   const layouts: NoteLayout[] = []
   for (const note of props.notes) {
-    if (note.status === 'dismissed') continue
+    if (note.status !== 'streaming' && note.status !== 'ready') continue
     const pos = Math.min(Math.max(note.anchorPos, 0), view.state.doc.content.size)
     try {
       const coords = view.coordsAtPos(pos)
@@ -336,7 +336,8 @@ onBeforeUnmount(() => {
   editor.value?.destroy()
 })
 
-const visibleNotes = computed(() => props.notes.filter((n) => n.status !== 'dismissed'))
+// 已采纳/已放弃的朱批不该继续挂在稿纸边际：否则切章后会看到上一章的旧批注。
+const visibleNotes = computed(() => props.notes.filter((n) => n.status === 'streaming' || n.status === 'ready'))
 const hasMarginNotes = computed(() => props.marginNotes && visibleNotes.value.length > 0)
 
 function layoutOf(id: number): NoteLayout | undefined {

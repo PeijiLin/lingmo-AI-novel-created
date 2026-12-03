@@ -25,19 +25,32 @@ import java.util.Map;
 @ConfigurationProperties(prefix = "novel.pipeline.pricing")
 public class PipelinePricingProperties {
 
-    /** 模型名 → 每千 token 单价（元） */
-    private Map<String, BigDecimal> perThousand = new LinkedHashMap<>();
+    /**
+     * 模型名 → 每千 token 单价（元）。
+     * 字段名必须是 per1k：Spring 松散绑定把配置键 per-1k 映射到这里，
+     * 原 perThousand 只接受 per-thousand，导致文档示例价目永远不生效。
+     */
+    private Map<String, BigDecimal> per1k = new LinkedHashMap<>();
 
+    public Map<String, BigDecimal> getPer1k() {
+        return per1k;
+    }
+
+    public void setPer1k(Map<String, BigDecimal> per1k) {
+        this.per1k = per1k == null ? new LinkedHashMap<>() : per1k;
+    }
+
+    /** 兼容旧调用方（测试与既有代码）：价目表本体不变。 */
     public Map<String, BigDecimal> getPerThousand() {
-        return perThousand;
+        return per1k;
     }
 
     public void setPerThousand(Map<String, BigDecimal> perThousand) {
-        this.perThousand = perThousand;
+        setPer1k(perThousand);
     }
 
     /** 查单价（未配置返回 null——调用方按 0 计并标注未计价） */
     public BigDecimal priceOf(String model) {
-        return model == null ? null : perThousand.get(model);
+        return model == null ? null : per1k.get(model);
     }
 }

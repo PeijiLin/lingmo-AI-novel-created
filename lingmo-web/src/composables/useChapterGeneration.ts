@@ -8,6 +8,7 @@ import type { AiChatRequest, ChapterOutline } from '@/api/types'
 import type { ChapterDraftInput } from '@/api/chapters'
 import { countWords, textToTiptapDoc } from '@/utils/tiptap'
 import { reduceSseEvent, type StreamRunState } from './sseReducer'
+import { ENCODING_ERROR_MESSAGE, isMojibakeText } from '@/utils/textEncoding'
 
 export interface ChapterGenerationState extends StreamRunState {
   outline: ChapterOutline | null
@@ -78,6 +79,11 @@ export function useChapterGeneration() {
         { signal: abortController.signal },
       )
       if (state.running) state.running = false
+      // 乱码正文不能进入草稿，否则「采用并创建」会把损坏内容写进章节。
+      if (isMojibakeText(state.streamText)) {
+        state.error = ENCODING_ERROR_MESSAGE
+        throw new Error(ENCODING_ERROR_MESSAGE)
+      }
 
       let outline: ChapterOutline | null = null
       if (state.taskId != null) {

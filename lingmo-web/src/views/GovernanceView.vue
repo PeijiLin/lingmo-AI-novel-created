@@ -21,6 +21,7 @@ import { useRuleExemption } from '@/composables/useRuleExemption'
 import { getBookInfo } from '@/api/books'
 import type { BookInfoVo, NovelRuleExemption } from '@/api/types'
 import { isValidDate, parsePositiveInt } from '@/utils/validation'
+import { formatCostCell } from '@/utils/cost'
 
 const props = defineProps<{ id: string | number }>()
 const router = useRouter()
@@ -202,13 +203,16 @@ async function handleRevoke(row: NovelRuleExemption) {
                   <td class="px-3 py-2 text-ink-secondary">{{ row.model }}</td>
                   <td class="px-3 py-2 text-ink-secondary">{{ row.runs }}</td>
                   <td class="px-3 py-2 text-ink-secondary">{{ row.totalTokens.toLocaleString() }}</td>
-                  <td class="px-3 py-2 text-ink">{{ row.cost }}</td>
+                  <td class="px-3 py-2 text-ink">{{ formatCostCell(row.cost, row.priced) }}</td>
                   <td class="px-3 py-2">
                     <Badge :variant="row.priced ? 'cinnabar' : 'outline'">{{ row.priced ? '已计价' : '未计价' }}</Badge>
                   </td>
                 </tr>
               </tbody>
             </table>
+            <p v-if="cost.rows.value.some((row) => !row.priced)" class="mt-2 text-[11px] text-mist">
+              「—」表示模型尚未配置价目：token 已如实记账，成本待价目配置后才会显示。
+            </p>
           </div>
           <p v-else-if="!cost.loading.value" class="py-10 text-center text-xs text-mist">本书暂无成本记录。</p>
         </Card>

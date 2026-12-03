@@ -80,7 +80,14 @@ function applyChapter(chapter: ChapterDraft | null) {
 
 watch(
   () => chapters.currentChapter.value,
-  (chapter) => applyChapter(chapter),
+  (chapter, previous) => {
+    applyChapter(chapter)
+    // 切章时清掉上一章的朱批状态：批注锚点是 ProseMirror 位置，跨章节没有意义。
+    if (chapter?.id !== previous?.id && !ai.state.running) {
+      ai.clearFinishedNotes()
+      polishRanges.clear()
+    }
+  },
 )
 
 /* ---------------- 人审待办（延迟拉取，不阻塞创作台首屏） ---------------- */
@@ -429,6 +436,7 @@ function confirmReviewAdopt() {
   paper.setDoc(textToTiptapDoc(note.text))
   toast.success('已采纳审校稿（全章替换，可 Ctrl+Z 撤销）')
   ai.adoptNote(noteId)
+  ai.clearFinishedNotes()
 }
 
 function applyAdopt(note: VermilionNoteData) {
@@ -449,11 +457,13 @@ function applyAdopt(note: VermilionNoteData) {
     polishRanges.delete(note.id)
   }
   ai.adoptNote(note.id)
+  ai.clearFinishedNotes()
 }
 
 function handleDismiss(noteId: number) {
   polishRanges.delete(noteId)
   ai.dismissNote(noteId)
+  ai.clearFinishedNotes()
 }
 
 /* ---------------- QA #02：对照信息与锚点定位 ---------------- */

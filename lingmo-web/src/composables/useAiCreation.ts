@@ -9,6 +9,7 @@ import { runPipeline, submitAsyncPipeline, queryCreationTask, queryFinalDraft } 
 import type { AiChatRequest, CreationMode } from '@/api/types'
 import type { StageUsage } from '@/utils/sse'
 import { reduceSseEvent, type StreamStage } from './sseReducer'
+import { ENCODING_ERROR_MESSAGE, isMojibakeText } from '@/utils/textEncoding'
 
 export type AiAction = '续写' | '润色' | '审校'
 export type RunChannel = 'sync' | 'async'
@@ -165,6 +166,14 @@ export function useAiCreation() {
         (event) => handleSseEvent(event, noteId),
         { signal: abortController.signal },
       )
+      // 上游偶发以错误字符集返回正文：宁可报错也不让作者采纳一串替换符
+      const finalText = notes.find((n) => n.id === noteId)?.text ?? state.streamText
+      if (state.running && isMojibakeText(finalText)) {
+        state.running = false
+        state.error = ENCODING_ERROR_MESSAGE
+        patchNote(noteId, { status: 'dismissed' })
+        throw new Error(ENCODING_ERROR_MESSAGE)
+      }
       // 流正常收尾但未见 COMPLETED（后端以流关闭代替事件）：置就绪
       if (state.running) {
         state.running = false
@@ -247,7 +256,9 @@ export function useAiCreation() {
         try {
           const draft = await queryFinalDraft(taskId)
           if (generation !== runGeneration) return
-          if (draft?.text) {
+          if (isMojibakeText(draft?.text)) {
+            state.error = ENCODING_ERROR_MESSAGE
+          } else if (draft?.text) {
             notes.unshift({
               id: ++noteSeq,
               kind: action,

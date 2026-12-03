@@ -2,6 +2,7 @@ import { nextTick } from 'vue'
 import { mount } from '@vue/test-utils'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import DraftPaper from '../DraftPaper.vue'
+import type { VermilionNote } from '@/composables/useAiCreation'
 
 beforeAll(() => {
   // jsdom 没有 ResizeObserver；DraftPaper 仅用它做朱批重定位
@@ -63,6 +64,21 @@ describe('DraftPaper 稿纸挂载', () => {
 
     expect((wrapper.vm as unknown as { wordCount: number }).wordCount).toBe(6)
     expect(wrapper.emitted('word-count-change')?.at(-1)).toEqual([6])
+    wrapper.unmount()
+  })
+
+  it('已采纳朱批不再留在稿纸旁注里（避免跨章节复发）', async () => {
+    const notes = [
+      { id: 1, kind: '续写', label: '本章末尾', text: '待采纳的新稿', anchorPos: 0, status: 'ready' },
+      { id: 2, kind: '续写', label: '本章末尾', text: '上一章已采纳的旧稿', anchorPos: 0, status: 'adopted' },
+    ] as VermilionNote[]
+    const wrapper = mount(DraftPaper, { props: { notes, marginNotes: true }, attachTo: document.body })
+    await nextTick()
+
+    const layer = wrapper.find('[aria-label="朱批旁注"]')
+    expect(layer.exists()).toBe(true)
+    expect(layer.text()).toContain('待采纳的新稿')
+    expect(layer.text()).not.toContain('上一章已采纳的旧稿')
     wrapper.unmount()
   })
 
