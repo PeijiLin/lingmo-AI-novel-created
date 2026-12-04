@@ -48,4 +48,7 @@ public class WriterContext implements Serializable {
      * 由编排器在预算预警时注入，装配器不感知预算。
      */
     private Integer ragTopLimit;
+
+    /** A non-null value selects the candidate path, even when frozen retrieval found no evidence. */
+    private String frozenEvidence;
 }

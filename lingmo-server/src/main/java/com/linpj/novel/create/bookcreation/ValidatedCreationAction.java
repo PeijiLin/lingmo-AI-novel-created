@@ -1,0 +1,17 @@
+package com.linpj.novel.create.bookcreation;
+
+import com.linpj.novel.create.pojo.pipeline.BookCreationAction;
+import com.linpj.novel.create.pojo.pipeline.BookCreationDecisionContext.ChapterSlot;
+
+import java.util.UUID;
+
+/** 持有服务端校验后的动作参数。协调器在同一事务内完成校验和执行。 */
+public sealed interface ValidatedCreationAction permits BookCreationActionValidator.ApprovedAction {
+    UUID actionId();
+
+    long bookRunId();
+
+    BookCreationAction action();
+
+    ChapterSlot chapter();
+}

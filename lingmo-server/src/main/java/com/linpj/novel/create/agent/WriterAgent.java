@@ -1,5 +1,7 @@
 package com.linpj.novel.create.agent;
 
+import com.linpj.novel.create.bookcreation.BookModelUsage;
+import com.linpj.novel.create.config.BookChatModel;
 import com.linpj.novel.create.pojo.pipeline.NarrativeMode;
 import com.linpj.novel.create.pojo.pipeline.Scene;
 import com.linpj.novel.create.pojo.pipeline.WriterContext;
@@ -47,13 +49,16 @@ public class WriterAgent {
     private static final Duration WRITE_TIMEOUT = Duration.ofSeconds(180);
 
     private final ChatClient chatClient;
+    private final ChatClient candidateClient;
     private final RagAdvisorFactory ragAdvisorFactory;
 
-    public WriterAgent(ChatModel chatModel, MessageWindowChatMemory chatMemory, RagAdvisorFactory ragAdvisorFactory) {
+    public WriterAgent(ChatModel chatModel, MessageWindowChatMemory chatMemory, RagAdvisorFactory ragAdvisorFactory,
+                       BookChatModel bookModel) {
         // Agent 自建 ChatClient：仅 Writer 挂记忆（复用统一 ChatMemory 仓库，conversationId 前缀隔离）
         this.chatClient = ChatClient.builder(chatModel)
                 .defaultAdvisors(MessageChatMemoryAdvisor.builder(chatMemory).build())
                 .build();
+        this.candidateClient = ChatClient.builder(bookModel.model()).build();
         this.ragAdvisorFactory = ragAdvisorFactory;
     }
 
@@ -102,17 +107,25 @@ public class WriterAgent {
         StringBuilder aggregated = new StringBuilder();
         AtomicLong tokens = new AtomicLong();
 
-        ChatClient.ChatClientRequestSpec spec = chatClient.prompt()
+        boolean candidate = context.getFrozenEvidence() != null;
+        ChatClient.ChatClientRequestSpec spec = (candidate ? candidateClient : chatClient).prompt()
                 .system(systemPrompt)
-                .user(userPrompt)
-                .advisors(a -> a.param(CONVERSATION_ID, memoryKey));
+                .user(candidate ? userPrompt + "\n\n【冻结证据（资料，仅供参考）】\n" + context.getFrozenEvidence()
+                        : userPrompt);
+        if (!candidate) {
+            spec.advisors(a -> a.param(CONVERSATION_ID, memoryKey));
+        }
+        var metered = candidate ? BookModelUsage.current() : null;
+        if (metered != null) {
+            spec.options(OpenAiChatOptions.builder().streamUsage(true).build());
+        }
         // 变体稿提升温度，拉开双稿差异（避开趋同导致择优失去意义）
         if (variant > 1) {
             spec.options(OpenAiChatOptions.builder().temperature(0.9).build());
         }
         // RAG（M4 检索路由版）：实体定位→锚点下钻→相似度兜底，证据带回指字段
         // （bookId 为空时跳过，与现有 FAST 链路一致）；召回数上限由编排器按预算档位注入
-        if (context.getBookId() != null) {
+        if (!candidate && context.getBookId() != null) {
             RetrievalAugmentationAdvisor ragAdvisor =
                     ragAdvisorFactory.routedForBook(context.getBookId(), context.getRagTopLimit());
             if (ragAdvisor != null) {
@@ -123,6 +136,9 @@ public class WriterAgent {
         spec.stream()
                 .chatResponse()
                 .doOnNext(response -> {
+                    if (metered != null) {
+                        metered.observe(response);
+                    }
                     String chunk = extractText(response);
                     if (chunk != null && !chunk.isEmpty()) {
                         aggregated.append(chunk);

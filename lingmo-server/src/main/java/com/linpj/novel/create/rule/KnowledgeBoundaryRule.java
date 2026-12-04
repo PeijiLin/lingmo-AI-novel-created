@@ -80,14 +80,15 @@ public class KnowledgeBoundaryRule implements ConsistencyRule {
         }
         List<NovelPlotThread> secrets;
         try {
-            secrets = plotThreadService.listSecretThreads(context.getBookId());
+            secrets = context.getFrozenFacts() == null ? plotThreadService.listSecretThreads(context.getBookId())
+                    : context.getFrozenFacts().secretThreads();
         } catch (Exception e) {
             return List.of(); // 数据通道故障：规则静默（宁可漏检不可炸管道）
         }
         if (secrets == null || secrets.isEmpty()) {
             return List.of();
         }
-        Map<String, Long> idByName = characterNames(context.getBookId());
+        Map<String, Long> idByName = characterNames(context);
         if (idByName.isEmpty()) {
             return List.of();
         }
@@ -131,10 +132,12 @@ public class KnowledgeBoundaryRule implements ConsistencyRule {
         return violations;
     }
 
-    private Map<String, Long> characterNames(Long bookId) {
+    private Map<String, Long> characterNames(RuleCheckContext context) {
         Map<String, Long> idByName = new LinkedHashMap<>();
         try {
-            List<CharacterCardsVo> cards = characterCardsService.getCharacterCardsByProjectId(bookId);
+            List<CharacterCardsVo> cards = context.getFrozenFacts() == null
+                    ? characterCardsService.getCharacterCardsByProjectId(context.getBookId())
+                    : context.getFrozenFacts().characters();
             if (cards != null) {
                 cards.stream()
                         .filter(Objects::nonNull)

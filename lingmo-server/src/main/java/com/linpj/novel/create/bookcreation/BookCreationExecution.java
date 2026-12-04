@@ -7,7 +7,9 @@ import com.linpj.novel.create.pojo.pipeline.BookExecutionClaim;
 import com.linpj.novel.create.pojo.pipeline.CreationMode;
 import com.linpj.novel.create.pojo.pipeline.CreationTaskKind;
 import com.linpj.novel.create.utils.JsonUtil;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -18,10 +20,16 @@ import java.util.Objects;
 public class BookCreationExecution {
     private final CreationTaskMapper tasks;
     private final CreationOutbox outbox;
+    private final int maxChapters;
 
-    public BookCreationExecution(CreationTaskMapper tasks, CreationOutbox outbox) {
+    public BookCreationExecution(CreationTaskMapper tasks, CreationOutbox outbox,
+                                 @Value("${novel.book-creation.max-parallel-chapters:2}") int maxChapters) {
         this.tasks = tasks;
         this.outbox = outbox;
+        if (maxChapters < 1) {
+            throw new IllegalArgumentException("整书全局章节并发必须大于零");
+        }
+        this.maxChapters = maxChapters;
     }
 
     /** 在创建规划或改变父任务状态的同一事务内分配执行 ID 并登记消息。 */
@@ -35,13 +43,48 @@ public class BookCreationExecution {
         Long taskId = tasks.allocateBookExecution(planId, runId, kind.name(), quality.name(), executionKey,
                 JsonUtil.toJson(params == null ? Map.of() : params));
         ThrowsUtils.throwIf(taskId == null, ErrorCode.CONFLICT_ERROR, "整书执行请求与现有任务或规划不匹配");
-        outbox.enqueue("book-execution:" + taskId, kind.name(), String.valueOf(taskId), new Event(taskId));
+        publish(taskId, kind);
         return taskId;
     }
 
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public BookExecutionClaim claim(long taskId, CreationTaskKind kind) {
         requireBookTask(kind);
-        return tasks.claimBookExecution(taskId, kind.name());
+        if (kind == CreationTaskKind.BOOK_CHAPTER) {
+            if (tasks.lockBookChapterRun(taskId) == null) {
+                return null;
+            }
+            lockChapterAdmission();
+        }
+        if (kind == CreationTaskKind.BOOK_EXTRACTION && tasks.lockBookExtractionRun(taskId) == null) {
+            return null;
+        }
+        return tasks.claimBookExecution(taskId, kind.name(), maxChapters);
+    }
+
+    void lockChapterAdmission() {
+        tasks.lockBookChapterAdmission();
+    }
+
+    public void renew(BookExecutionClaim claim, CreationTaskKind kind) {
+        requireBookTask(kind);
+        if (tasks.renewBookExecution(claim.taskId(), kind.name(), claim.generation()) != 1) {
+            throw new BookLeaseLost();
+        }
+    }
+
+    void requeue(long taskId, CreationTaskKind kind) {
+        publish(taskId, kind);
+        outbox.reopen("book-execution:" + taskId);
+    }
+
+    void requeueManualChapter(long taskId, long runVersion) {
+        outbox.enqueue("book-step:" + taskId + ":" + runVersion, CreationTaskKind.BOOK_CHAPTER.name(),
+                String.valueOf(taskId), new Event(taskId));
+    }
+
+    private void publish(long taskId, CreationTaskKind kind) {
+        outbox.enqueue("book-execution:" + taskId, kind.name(), String.valueOf(taskId), new Event(taskId));
     }
 
     public void complete(long taskId, CreationTaskKind kind, long generation, Object result) {
@@ -53,8 +96,23 @@ public class BookCreationExecution {
     }
 
     public boolean fail(long taskId, CreationTaskKind kind, long generation, String reason) {
+        return fail(taskId, kind, generation, reason, null);
+    }
+
+    public boolean fail(long taskId, CreationTaskKind kind, long generation, String reason, String failureCode) {
         requireBookTask(kind);
-        return tasks.failBookExecution(taskId, kind.name(), generation, reason) == 1;
+        return tasks.failBookExecution(taskId, kind.name(), generation, reason, failureCode) == 1;
+    }
+
+    @Transactional
+    public void defer(BookExecutionClaim claim, CreationTaskKind kind, BookModelFailure failure) {
+        requireBookTask(kind);
+        if (tasks.deferBookExecution(claim.taskId(), kind.name(), claim.generation(), failure.getMessage(),
+                failure.kind().name(), Objects.requireNonNull(failure.scheduledAt())) != 1) {
+            throw new BookLeaseLost();
+        }
+        outbox.schedule("book-retry:" + claim.taskId() + ":" + claim.generation(), kind.name(),
+                Long.toString(claim.taskId()), new Event(claim.taskId()), failure.scheduledAt());
     }
 
     private static void requireBookTask(CreationTaskKind kind) {

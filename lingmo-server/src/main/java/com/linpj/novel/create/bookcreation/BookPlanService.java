@@ -6,6 +6,7 @@ import com.linpj.novel.create.exception.BusinessException;
 import com.linpj.novel.create.exception.ErrorCode;
 import com.linpj.novel.create.exception.ThrowsUtils;
 import com.linpj.novel.create.mapper.novel.BookPlanMapper;
+import com.linpj.novel.create.mapper.novel.BookModelCallMapper;
 import com.linpj.novel.create.mapper.novel.CreateBookMapper;
 import com.linpj.novel.create.pojo.dto.AiChatRequest;
 import com.linpj.novel.create.pojo.dto.BookPlanRequest.Intent;
@@ -48,15 +49,18 @@ public class BookPlanService {
     private final BookCreationExecution executions;
     private final InputGuard inputGuard;
     private final SafetyAuditService audit;
+    private final BookModelCallMapper usage;
 
     public BookPlanService(BookPlanMapper plans, CreateBookMapper drafts, WikiPageService wiki,
-                           BookCreationExecution executions, InputGuard inputGuard, SafetyAuditService audit) {
+                           BookCreationExecution executions, InputGuard inputGuard, SafetyAuditService audit,
+                           BookModelCallMapper usage) {
         this.plans = plans;
         this.drafts = drafts;
         this.wiki = wiki;
         this.executions = executions;
         this.inputGuard = inputGuard;
         this.audit = audit;
+        this.usage = usage;
     }
 
     public Intent validateIntent(long bookId, Intent input) {
@@ -93,7 +97,10 @@ public class BookPlanService {
     }
 
     public BookPlanVo get(long bookId, long planId) {
-        return toView(requirePlan(plans.find(bookId, planId)));
+        var plan = requirePlan(plans.find(bookId, planId));
+        var wait = "GENERATING".equals(plan.status()) || "FAILED".equals(plan.status())
+                ? usage.planningWait(bookId, planId) : null;
+        return toView(plan, wait);
     }
 
     @Transactional
@@ -142,10 +149,16 @@ public class BookPlanService {
 
     @Transactional
     public void failGeneration(BookExecutionClaim task, String reason) {
+        failGeneration(task, reason, null);
+    }
+
+    @Transactional
+    public void failGeneration(BookExecutionClaim task, String reason, BookModelFailure.Kind failure) {
         // 与成功回写路径按相同顺序加锁。
         var plan = plans.lock(task.bookId(), task.planId());
-        if (plan != null && "GENERATING".equals(plan.status())
-                && executions.fail(task.taskId(), KIND, task.generation(), reason)) {
+        if (plan != null && "GENERATING".equals(plan.status()) && (failure == null
+                ? executions.fail(task.taskId(), KIND, task.generation(), reason)
+                : executions.fail(task.taskId(), KIND, task.generation(), reason, failure.name()))) {
             if (plans.fail(plan.id(), reason) != 1) {
                 throw new BusinessException(ErrorCode.CONFLICT_ERROR, "规划状态已变更");
             }
@@ -218,12 +231,18 @@ public class BookPlanService {
     }
 
     private static BookPlanVo toView(BookPlanRow row) {
+        return toView(row, null);
+    }
+
+    private static BookPlanVo toView(BookPlanRow row, BookModelCallMapper.TaskWait wait) {
         Intent intent = JsonUtil.fromJson(row.intent(), Intent.class);
         BookPlanContent outline = JsonUtil.fromJson(row.outline(), BookPlanContent.class);
         BookPlanContent content = outline == null ? null : outline.withChapters(JsonUtil.fromJson(row.cards(), CARD_LIST));
         BookContinuationBaseline continuation = row.continuation() == null ? BookContinuationBaseline.empty()
                 : JsonUtil.fromJson(row.continuation(), BookContinuationBaseline.class);
         return new BookPlanVo(row.id(), row.bookId(), row.revision(), row.version(), row.sourcePlanId(), row.status(),
-                intent, content, BookPlanValidator.issues(intent, content), row.failure(), continuation);
+                intent, content, BookPlanValidator.issues(intent, content), row.failure(), continuation,
+                wait == null ? null : wait.failureCode(), wait == null ? null : wait.reason(),
+                wait == null ? null : wait.retryAt());
     }
 }

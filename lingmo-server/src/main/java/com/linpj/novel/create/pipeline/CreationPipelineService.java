@@ -1,10 +1,14 @@
 package com.linpj.novel.create.pipeline;
 
+import com.linpj.novel.create.bookcreation.BookLeaseLost;
+import com.linpj.novel.create.bookcreation.BookModelFailure;
+import java.util.function.Supplier;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.linpj.novel.create.agent.CriticAgent;
 import com.linpj.novel.create.agent.PlannerAgent;
 import com.linpj.novel.create.agent.PolisherAgent;
 import com.linpj.novel.create.agent.WriterAgent;
+import com.linpj.novel.create.bookcreation.BookCreationSnapshot;
 import com.linpj.novel.create.config.AutonomyProperties;
 import com.linpj.novel.create.config.PipelineBudgetProperties;
 import com.linpj.novel.create.config.PipelineFeatures;
@@ -41,6 +45,9 @@ import com.linpj.novel.create.security.StreamSensitiveHitException;
 import com.linpj.novel.create.service.ChapterOutlineStoreService;
 import com.linpj.novel.create.service.CreationTaskService;
 import com.linpj.novel.create.service.PlotThreadService;
+import com.linpj.novel.create.utils.ChapterText;
+import com.linpj.novel.create.utils.DraftTextSanitizer;
+import com.linpj.novel.create.utils.JsonUtil;
 import com.linpj.novel.create.worldstate.ContextAssemblyService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -557,6 +564,284 @@ public class CreationPipelineService {
         settleProposals(request, taskId);
         return gated.selected(StageCode.WRITING, outcome.adoptedRound(), outcome.review(),
                 outcome.degraded() || (budget != null && budget.degraded()));
+    }
+
+    /** Internal entry point. The worker loads and verifies the persisted snapshot before invoking it. */
+    public CandidateOutcome runCandidate(long taskId, BookCreationSnapshot snapshot, CandidateJournal journal) {
+        var request = snapshot.request();
+        var outline = snapshot.outline();
+        var usage = new StageUsage();
+        usage.addTokens(journal.recordedTokens());
+        var emitter = ProgressEmitter.discarding();
+        var candidate = new CandidateSession(snapshot, journal);
+        long started = System.currentTimeMillis();
+        try {
+            if (streamSafetyGate == null || finalDraftGate == null || ruleChecker == null) {
+                throw new CandidateRejected("候选安全门或规则校验未配置");
+            }
+            var budget = new ChapterBudget(budgetProperties.getChapter(), usage, started);
+            var draft = runCandidateRounds(request, taskId, emitter, usage, outline, budget, candidate);
+            var gated = gateCandidate(draft.draft(), outline, candidate, emitter, usage, budget, taskId);
+            var review = draft.review();
+            if (gated.repaired()) {
+                review = reviewCandidate(gated.text(), outline, POST_GATE_ROUND, candidate, usage, budget).report();
+            }
+            if (candidate.blocked) {
+                throw new CandidateRejected("候选终稿仍有阻断规则命中");
+            }
+            usage.setElapsedMs(System.currentTimeMillis() - started);
+            int round = gated.repaired() ? POST_GATE_ROUND : draft.adoptedRound();
+            var result = new PipelineFinalResult(gated.text(), StageCode.WRITING.name(), round, review,
+                    gated.safetyDisposition());
+            boolean degraded = snapshot.similarityDegraded() || !review.isApproved() || (budget != null && budget.degraded());
+            return new CandidateOutcome(result, usage, degraded);
+        } finally {
+            emitter.complete();
+        }
+    }
+
+    public record CandidateOutcome(PipelineFinalResult result, StageUsage usage, boolean degraded) {}
+
+    public record CandidateCheckpoint(String artifact, String checkedHash) {}
+
+    public interface CandidateJournal {
+        void renew();
+        void write(StageCode stage, int round, Object artifact, long tokens, String checkedText, String resumeInputHash);
+        CandidateCheckpoint recover(StageCode stage, int round, String inputHash);
+        long recordedTokens();
+
+        default <T> T model(String node, Supplier<T> call) {
+            return call.get();
+        }
+    }
+
+    public static class CandidateRejected extends RuntimeException {
+        public CandidateRejected(String message) {
+            super(message);
+        }
+
+        CandidateRejected(String message, RuntimeException cause) {
+            super(message, cause);
+        }
+    }
+
+    private static final class CandidateSession {
+        final BookCreationSnapshot snapshot;
+        final CandidateJournal journal;
+        boolean blocked;
+
+        CandidateSession(BookCreationSnapshot snapshot, CandidateJournal journal) {
+            this.snapshot = snapshot;
+            this.journal = journal;
+        }
+    }
+
+    private static void requireCandidateReviewBudget(ChapterBudget budget) {
+        if (budget != null && budget.level().atLeast(BudgetLevel.L3)) {
+            throw new CandidateRejected("预算不足，无法完成候选审查");
+        }
+    }
+
+    private WriterAgent.WriteResult writeCandidate(WriterContext context, ProgressEmitter emitter,
+                                                   ReviewReport review, String draft, CandidateSession candidate,
+                                                   int round, String inputHash) {
+        var written = writeWithRetry(context, emitter, review, draft, candidate.journal, "WRITING:" + round + ":" + inputHash);
+        String text = DraftTextSanitizer.clean(written.text());
+        if (ChapterText.isEmpty(text)) {
+            candidate.journal.write(StageCode.WRITING, EMPTY_CANDIDATE_ROUND, Map.of("reason", "EMPTY_DRAFT"),
+                    written.tokens(), null, null);
+            throw new CandidateRejected("未生成有效候选正文");
+        }
+        return new WriterAgent.WriteResult(text, written.tokens());
+    }
+
+    private static final int EMPTY_CANDIDATE_ROUND = 94;
+
+    private record WritingInput(String draft, ReviewReport review) {}
+    private record SavedWriting(String text) {}
+
+    private static String textHash(String draft) {
+        return BookCreationSnapshot.fingerprint(JsonUtil.toJson(draft));
+    }
+
+    private static String writingInputHash(String draft, ReviewReport review) {
+        return BookCreationSnapshot.fingerprint(JsonUtil.toJson(new WritingInput(draft, review)));
+    }
+
+    private String recoverWriting(CandidateSession candidate, int round, String inputHash) {
+        var saved = candidate.journal.recover(StageCode.WRITING, round, inputHash);
+        if (saved == null) {
+            return null;
+        }
+        try {
+            SavedWriting writing = JsonUtil.fromJson(saved.artifact(), SavedWriting.class);
+            return writing != null && !ChapterText.isEmpty(writing.text()) && textHash(writing.text()).equals(saved.checkedHash())
+                    ? writing.text() : null;
+        } catch (RuntimeException e) {
+            log.warn("候选写作检查点不可读取 round={}", round);
+            return null;
+        }
+    }
+
+    private void saveCandidateWriting(CandidateSession candidate, int round, WriterAgent.WriteResult result, String inputHash) {
+        candidate.journal.write(StageCode.WRITING, round, Map.of("text", result.text()), result.tokens(),
+                result.text(), inputHash);
+    }
+
+    private DraftOutcome runCandidateRounds(PipelineRequest request, long taskId, ProgressEmitter emitter,
+                                             StageUsage usage, ChapterOutline outline, ChapterBudget budget,
+                                             CandidateSession candidate) {
+        var writerContext = candidate.snapshot.writer(outline);
+        var rewrite = candidate.snapshot.rewriteSource();
+        ReviewReport authorFeedback = rewrite == null ? null : authorFeedback(rewrite.feedback());
+        String draft = null;
+        ReviewReport review = null;
+        int adoptedRound = 0;
+        for (int round = 1; round <= request.getMaxRewriteRounds() + 1; round++) {
+            int revision = round - 1;
+            if (review != null && (review.isApproved() || !shouldRewrite(review, revision, false))) {
+                break;
+            }
+            String inputDraft = round == 1 && rewrite != null ? rewrite.text() : draft;
+            ReviewReport inputReview = round == 1 && rewrite != null ? authorFeedback : review;
+            String inputHash = writingInputHash(inputDraft, inputReview);
+            String restored = recoverWriting(candidate, round, inputHash);
+            if (restored == null) {
+                guardForGeneration(budget, taskId, "候选写作");
+                if (revision > 0 && budget.level().atLeast(BudgetLevel.L2)
+                        && (revision > 1 || !shouldRewrite(review, revision, true) || budget.level().atLeast(BudgetLevel.L3))) {
+                    if (budget.level().atLeast(BudgetLevel.L3)) {
+                        budget.markDegraded();
+                    }
+                    break;
+                }
+                var written = writeCandidate(writerContext, emitter, inputReview, inputDraft, candidate, round, inputHash);
+                saveCandidateWriting(candidate, round, written, inputHash);
+                usage.addTokens(written.tokens());
+                draft = written.text();
+            } else {
+                draft = restored;
+            }
+            usage.setStages(usage.getStages() + 1);
+            review = reviewCandidate(draft, outline, round, candidate, usage, budget).report();
+            adoptedRound = round;
+        }
+        return new DraftOutcome(draft, !review.isApproved(), adoptedRound, false, review);
+    }
+
+    private static ReviewReport authorFeedback(String text) {
+        var issue = new Issue();
+        issue.setSeverity("HIGH");
+        issue.setType("AUTHOR_FEEDBACK");
+        issue.setProblem("作者要求修订原稿");
+        issue.setSuggestion(text);
+        var report = new ReviewReport();
+        report.setIssues(List.of(issue));
+        return report;
+    }
+
+    private CriticAgent.ReviewResult reviewCandidate(String draft, ChapterOutline outline, int round,
+                                                     CandidateSession candidate, StageUsage usage, ChapterBudget budget) {
+        candidate.journal.renew();
+        String inputHash = textHash(draft);
+        var saved = candidate.journal.recover(StageCode.CRITIC, round, inputHash);
+        ReviewReport restored = restoreReview(saved, inputHash);
+        CriticAgent.ReviewResult review;
+        if (restored != null) {
+            review = new CriticAgent.ReviewResult(restored, 0);
+        } else {
+            requireCandidateReviewBudget(budget);
+            try {
+                review = candidate.journal.model("CRITIC:" + round + ":" + inputHash,
+                        () -> criticAgent.review(candidate.snapshot.critic(draft, outline)));
+            } catch (BookModelFailure | BookLeaseLost | org.springframework.dao.DataAccessException e) {
+                throw e;
+            } catch (RuntimeException e) {
+                throw new CandidateRejected("候选审查无法完成", e);
+            }
+            if (review == null || review.report() == null) {
+                throw new CandidateRejected("候选审查结果为空");
+            }
+            candidate.journal.write(StageCode.CRITIC, round, review.report(), review.tokens(), draft, inputHash);
+        }
+        RuleCheckResult rules;
+        try {
+            rules = ruleChecker.check(candidate.snapshot.rules(draft, outline));
+        } catch (RuntimeException e) {
+            throw new CandidateRejected("候选规则校验无法完成", e);
+        }
+        candidate.journal.write(StageCode.CRITIC, RULE_CHECK_ROUND,
+                Map.of("reviewRound", round, "blocking", rules.getBlocking(), "shadow", rules.getShadow(),
+                        "executed", rules.getExecutedRules(), "failed", rules.getFailedRules()), 0, null, null);
+        if (!rules.getFailedRules().isEmpty()) {
+            throw new CandidateRejected("候选规则校验无法完成");
+        }
+        candidate.blocked = rules.hasBlocking();
+        ReviewReport report = mergeRulesIntoReport(review.report(), rules.getBlocking());
+        if (candidate.blocked) {
+            report.setApproved(false);
+        }
+        usage.addTokens(review.tokens());
+        usage.setStages(usage.getStages() + 1);
+        return new CriticAgent.ReviewResult(report, review.tokens());
+    }
+
+    private ReviewReport restoreReview(CandidateCheckpoint saved, String inputHash) {
+        if (saved == null || !inputHash.equals(saved.checkedHash())) {
+            return null;
+        }
+        try {
+            ReviewReport report = JsonUtil.fromJson(saved.artifact(), ReviewReport.class);
+            return report != null && report.getOverallScore() != null ? report : null;
+        } catch (RuntimeException e) {
+            log.warn("候选审查检查点不可读取");
+            return null;
+        }
+    }
+
+    private GatedDraft gateCandidate(String draft, ChapterOutline outline, CandidateSession candidate,
+                                     ProgressEmitter emitter, StageUsage usage, ChapterBudget budget, long taskId) {
+        candidate.journal.renew();
+        var hits = scanCandidate(draft);
+        long bookId = candidate.snapshot.bookId();
+        if (hits.isEmpty()) {
+            finalDraftGate.recordPass(bookId, null, draft.length());
+            return new GatedDraft(draft, false, SafetyDisposition.PASSED);
+        }
+        ReviewReport repair = FinalDraftGate.repairReport(hits);
+        String inputHash = writingInputHash(draft, repair);
+        String restored = recoverWriting(candidate, POST_GATE_ROUND, inputHash);
+        WriterAgent.WriteResult repaired;
+        if (restored == null) {
+            guardForGeneration(budget, taskId, "候选安全修复");
+            finalDraftGate.recordRewrite(bookId, null, hits, draft.length());
+            repaired = writeCandidate(candidate.snapshot.writer(outline), emitter, repair, draft, candidate,
+                    POST_GATE_ROUND, inputHash);
+        } else {
+            repaired = new WriterAgent.WriteResult(restored, 0);
+        }
+        usage.addTokens(repaired.tokens());
+        usage.setStages(usage.getStages() + 1);
+        var remaining = scanCandidate(repaired.text());
+        boolean passed = remaining.isEmpty();
+        if (restored == null) {
+            candidate.journal.write(StageCode.WRITING, POST_GATE_ROUND, Map.of("text", repaired.text(),
+                    "action", passed ? FinalDraftGate.ACTION_REWRITE : FinalDraftGate.ACTION_MANUAL_REVIEW,
+                    "hits", FinalDraftGate.describe(passed ? hits : remaining)), repaired.tokens(), repaired.text(), inputHash);
+        }
+        if (!passed) {
+            finalDraftGate.recordManualReview(bookId, null, remaining, repaired.text().length());
+            throw new CandidateRejected("候选终稿需要安全人审");
+        }
+        return new GatedDraft(repaired.text(), true, SafetyDisposition.REPAIRED);
+    }
+
+    private List<SensitiveTerms.Hit> scanCandidate(String text) {
+        try {
+            return finalDraftGate.scan(text);
+        } catch (RuntimeException e) {
+            throw new CandidateRejected("候选安全校验无法完成", e);
+        }
     }
 
     // ------------------------------------------------------------------
@@ -1431,6 +1716,12 @@ public class CreationPipelineService {
      */
     private WriterAgent.WriteResult writeWithRetry(WriterContext context, ProgressEmitter emitter,
                                                     ReviewReport review, String draft) {
+        return writeWithRetry(context, emitter, review, draft, null, null);
+    }
+
+    private WriterAgent.WriteResult writeWithRetry(WriterContext context, ProgressEmitter emitter,
+                                                    ReviewReport review, String draft, CandidateJournal candidate,
+                                                    String node) {
         int attempt = 0;
         int regenerations = 0;
         while (true) {
@@ -1440,13 +1731,17 @@ public class CreationPipelineService {
             StreamGuard guard = streamSafetyGate == null ? null : streamSafetyGate.newGuard();
             Consumer<String> sink = guard == null ? downstream : guard.guarded(downstream);
             int round = Math.max(1, attempt + 1);
+            if (candidate != null) {
+                candidate.renew();
+            }
             try {
-                WriterAgent.WriteResult result;
-                if (review == null) {
-                    result = writerAgent.write(context, sink);
-                } else {
-                    result = writerAgent.rewrite(context, draft, review, round, sink);
-                }
+                var currentReview = review;
+                var currentDraft = draft;
+                Supplier<WriterAgent.WriteResult> call = currentReview == null
+                        ? () -> writerAgent.write(context, sink)
+                        : () -> writerAgent.rewrite(context, currentDraft, currentReview, round, sink);
+                var result = candidate == null ? call.get()
+                        : candidate.model(regenerations == 0 ? node : node + ":STREAM_REPAIR", call);
                 if (guard != null) {
                     guard.flush(downstream); // 尾巴补齐（跨包窗口留下的未下发字符）
                 }
@@ -1464,6 +1759,9 @@ public class CreationPipelineService {
                     }
                     log.warn("流式中置拦截无法恢复（已重生成 {} 次），任务失败: hits={}",
                             regenerations, FinalDraftGate.describe(hit.hits()));
+                    if (candidate != null) {
+                        throw new CandidateRejected("候选正文触发流式安全拦截", hit);
+                    }
                     throw hit;
                 }
                 regenerations++;
@@ -1478,6 +1776,9 @@ public class CreationPipelineService {
                 review = FinalDraftGate.repairReport(hit.hits());
                 attempt = 0; // 本次不计入普通失败重试次数
             } catch (Exception e) {
+                if (candidate != null) {
+                    throw e;
+                }
                 attempt++;
                 if (attempt > 1) {
                     throw e; // 重试 1 次仍失败：管道失败

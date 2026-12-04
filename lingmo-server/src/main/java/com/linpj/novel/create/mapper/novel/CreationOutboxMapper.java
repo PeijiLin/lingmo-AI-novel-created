@@ -6,15 +6,18 @@ import org.apache.ibatis.annotations.Options;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
+import java.time.Instant;
 
 public interface CreationOutboxMapper {
     @Insert("""
-            INSERT INTO creation_outbox (business_key, event_type, partition_key, payload)
-            VALUES (#{businessKey}, #{eventType}, #{partitionKey}, CAST(#{payload} AS jsonb))
+            INSERT INTO creation_outbox (business_key, event_type, partition_key, payload, available_at)
+            VALUES (#{businessKey}, #{eventType}, #{partitionKey}, CAST(#{payload} AS jsonb),
+                    COALESCE(#{availableAt,jdbcType=TIMESTAMP}, CURRENT_TIMESTAMP))
             ON CONFLICT (business_key) DO NOTHING
             """)
     int enqueue(@Param("businessKey") String businessKey, @Param("eventType") String eventType,
-                @Param("partitionKey") String partitionKey, @Param("payload") String payload);
+                @Param("partitionKey") String partitionKey, @Param("payload") String payload,
+                @Param("availableAt") Instant availableAt);
 
     @Select("""
             SELECT EXISTS (
@@ -25,6 +28,12 @@ public interface CreationOutboxMapper {
             """)
     boolean matches(@Param("businessKey") String businessKey, @Param("eventType") String eventType,
                     @Param("partitionKey") String partitionKey, @Param("payload") String payload);
+
+    @Update("""
+            UPDATE creation_outbox SET delivered_at=NULL, available_at=clock_timestamp()
+            WHERE business_key=#{key} AND delivered_at <= clock_timestamp() - INTERVAL '10 seconds'
+            """)
+    int reopen(@Param("key") String key);
 
     // 缩短数据库事务：只租用消息，提交后由 relay 等待 broker 确认。
     @Select(value = """

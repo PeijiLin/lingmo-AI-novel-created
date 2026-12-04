@@ -41,6 +41,11 @@ public class VectorStoreConfig {
                 .defaultOptions(openAiChatOptions).build();
     }
 
+    @Bean
+    public BookChatModel bookChatModel() {
+        return new BookChatModel(BookChatModel.create(baseUrl, apikey, model));
+    }
+
 
     @Bean
     public PgVectorStore pgVectorStore(@Qualifier("novelDataSource") DataSource dataSource,

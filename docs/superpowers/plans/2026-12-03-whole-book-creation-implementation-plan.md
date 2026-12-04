@@ -234,18 +234,20 @@
 | M13 前端进度与审阅 | M5、M8、M10 | 进度恢复、暂停/继续/取消、候选列表、差异和证据、重试/误报裁定、连续采用及选章发布预览 |
 | M14 联调与一期验收 | 全部一期任务 | 完成正常流程、故障注入、双账号回归及真实模型样本，形成可复现验收记录 |
 
-进度：
+#### 一期实施清单
+
+已完成 M1–M10 和 A1。M10 后端全量验证覆盖 756 项测试，753 项通过、3 项跳过。隔离 PostgreSQL 已验证批量采用回滚、占位章版本以及重复请求回执。M11 接手已入库的待结算记录，随后进入前端接入和整书联调。
 
 - [x] M1 数据与可靠消息
 - [x] M2 规划与确认
 - [x] M3 已有作品续写
-- [ ] M4 候选执行与快照
-- [ ] M5 父任务与试写
-- [ ] M6 租约与恢复
-- [ ] M7 用量、预算与重试
-- [ ] M8 连续性与约束检查
-- [ ] M9 重写与版本切换
-- [ ] M10 批量采用
+- [x] M4 候选执行与快照
+- [x] M5 父任务与试写
+- [x] M6 租约与恢复
+- [x] M7 用量、预算与重试
+- [x] M8 连续性与约束检查
+- [x] M9 重写与版本切换
+- [x] M10 批量采用
 - [ ] M11 正式结算
 - [ ] M12 前端规划
 - [ ] M13 前端进度与审阅
@@ -275,7 +277,9 @@
 | A6 前端双模式与接管 | M12、M13、A4、A5 | 创建时选择模式与独立质量档；进度展示动作、简短理由及额外用量；作者处理提案、补充反馈，并在章末切换模式接续 |
 | A7 双模式验收 | A1—A6、M11 | WORKFLOW/AUTONOMOUS 分别完成中篇；验证恢复、越权、提案、拒绝、模式切换、无进展及对照评审；纳入 M14 上线门禁 |
 
-- [ ] A1 模式与策略契约
+- [x] A1 模式与策略契约
+
+A1 的代码边界、接入契约与验收步骤见本文末尾的 [A1 模式与策略契约实施细案](#a1-模式与策略契约实施细案)。
 - [ ] A2 导演决策与调度
 - [ ] A3 复用工具与任务黑板适配
 - [ ] A4 自适应章卡与作者处理
@@ -449,5 +453,156 @@ A3 的实施与独立验证分解：
 - 单章权限与最终选稿已提交。章节版本、同书章号唯一约束、来源版本、选章发布和服务端可读目录过滤已实现，迁移顺序见仓库 AGENTS.md。
 - M1 新增整书数据表、独立执行类型、事务 outbox 和带执行代次的结果提交。旧单章消费者与查询只处理旧类型任务。
 - M2 规划接口支持后台生成、查询、章卡编辑与排序、期望版本确认，以及从已确认规划派生。规划接口和工作线程由 `novel.book-creation.enabled` 控制，默认关闭。
-- M3 按正文前缀计算续写起点。续写表单的章数和总字数对应待写章节。规划任务冻结近期前文片段与 Wiki 正典文本。确认时重检前文版本，按章号绑定本次规划范围内的空占位章，正式章节仍由采用流程创建。
-- 下一项为 M4 的候选执行入口与输入快照。A1 的双模式策略契约需在 M5 父任务调度前完成。
+- M3 按正文前缀计算续写起点。续写表单的章数和总字数对应待写章节。规划任务冻结近期前文片段与 Wiki 正典文本。确认时重检前文版本，并按章号绑定规划范围内的空占位章。M10 采用时写入正文，空占位章保留原草稿 ID。
+- M4 增加内部 `BookChapterExecutionService.dispatch(runId, chapterKey, attempt)`。父任务在 `baseline` 中保存 `BookContinuationBaseline`，按同一章键和尝试序号复用快照与执行任务。派发在可重复读事务中校验确认章卡、续写基线与检索来源，并经 outbox 交给 `BOOK_CHAPTER` 消费者。
+- 候选首写、限次重写、规则和审查共享冻结输入。安全修复后重新审查实际正文。终稿、候选记录和子任务完成状态同事务落库。M5 接收子任务结果并选择当前候选，M8 完成连续性与约束检查后，候选才可供后章引用。
+- A1 已实现整书模式、角色执行策略和统一动作校验。默认 `WORKFLOW`，自主入口由 `novel.book-creation.autonomous-enabled` 控制。M4 的候选派发支持 `STANDARD` 的 L1 路径，`FINISH` 返回完成校验回执。
+- M5 已接入作者专用的整书任务接口及同任务试写。创建时保存 `permissions.executionPolicy`，调度时在同一个可重复读事务内锁定父任务、读取当前状态、校验并执行动作。每书活跃任务由数据库唯一索引约束。
+- M6 已接入规划与章节心跳、过期回收、候选检查点恢复和父任务补发。升级前重新执行 `lingmo-server/sql/whole_book_creation.sql`，为已有数据库添加恢复索引和检查点依赖指纹。
+- M6 已部署到本机 QA。部署前备份 `novel_system`，在同一事务内补齐版本化发布、最终候选结果和整书迁移。后端启动验证发现两个 `ChatModel` Bean 的注入歧义，修正后启动成功。OpenAPI 返回 HTTP 200，整书消费者取得 Kafka 分区，事务 outbox 探针获 broker 确认。Embedding 密钥仍返回 401。
+- M7 实现按调用记录真实用量、按书原子预留预算和持久化退避，已通过后端及隔离数据库验证。本机 QA 当前运行 M6。
+- M8 已实现候选连续性抽取、硬约束证据报告和独立重试。完成验证前，父任务在 `CONTINUITY` 等待或进入待处理；通过后可确认试写、派发后章或结束任务。
+- M9 已支持定向重写、失败步骤恢复和版本切换。重写启动前失效受影响的未采用候选并保留历史稿，换版在同一事务封存来源和创建后继，仅复用通过输入比对的连续前缀。
+- M10 已接通从首个未采用章节开始的连续批量采用。草稿、采用版本、操作者、待结算记录、outbox 和重放回执在同一事务保存。
+- 接下来实施 M11 正式结算。M10 生成的 `BOOK_CHAPTER_SETTLEMENT` 消息与待结算记录由 M11 消费和补偿。
+
+## A1 模式与策略契约实施细案
+
+**交付目标**　提供可独立测试的整书模式、角色执行策略和动作协议。M5 通过统一动作执行器派发 M4 的单章候选任务，A2 通过统一决策策略接口接入导演。
+
+**依据**　[整书创作设计](../specs/2026-12-02-whole-book-creation-design.md) §2.2、§2.3、§2.5、§5.5、§9，以及本计划 §2.4 和 §3 的 A1 任务。
+
+**仓库约束**　Java 17、Spring Boot、MyBatis、PostgreSQL、JUnit 5 和 Mockito。复用 M1 现有表和 outbox。A1 验收通过后勾选 A1，接续点移至 M5。Git 提交遵循 `AGENTS.md`，仅在用户明确要求时执行。
+
+**验收记录**　定向回归 119 项通过。全量后端测试 699 项中 696 项通过、3 项跳过、零失败。隔离 PostgreSQL 16 验证了新建 schema、历史表缺列、空值回填、保留既有 `AUTONOMOUS`、重复迁移，以及遇到非法值时事务回滚。
+
+### 实现边界与接口
+
+以 M1 的 `book_creation_run.execution_mode`、`quality_mode` 和 `permissions` 保存任务策略。三个可独立读取的值依次是整书决策模式、请求的单章质量档、各参与角色的实际执行等级。M4 现有派发能力是 `STANDARD`；A1 能为四档生成策略描述，派发器只受理当前已接入候选执行的档位。新增档位时同时接入其实际候选流水线。
+
+M5 负责创建父任务与章任务、试写确认、锁定父任务并装配当前业务状态。A2 负责模型与动作记录持久化，A3 负责章内 L2 网关适配，M7 负责运行中预算预留，M8 提供候选连续性状态。A1 的合同覆盖这些模块要传入的状态和拒绝条件，并提供已可调用的工作流候选派发。
+
+下文 Java 路径相对 `lingmo-server/src/main/java/com/linpj/novel/create/`，测试路径相对 `lingmo-server/src/test/java/com/linpj/novel/create/`。Maven 命令在 `lingmo-server/` 运行；Windows 可调用 IDE Maven 的 `mvn.cmd`。
+
+### 任务 1 — 模式解析和历史数据兼容
+
+**文件**　新增 `pojo/pipeline/BookExecutionMode.java` 和 `pojo/pipeline/BookExecutionModeTest.java`。修改 `lingmo-server/sql/whole_book_creation.sql` 的父任务建表段。
+
+**产出**　`BookExecutionMode.fromRequest(String)` 供 M5 的请求边界调用，返回 `WORKFLOW` 或 `AUTONOMOUS`。持久值使用枚举名。质量档继续使用 `CreationMode`。
+
+- [x] 在 `BookExecutionModeTest` 覆盖缺省值 `null → WORKFLOW`，`" autonomous " → AUTONOMOUS`，显式 `WORKFLOW` 成功，空串、纯空白、`"AUTO"`、`"REFINED"` 均抛项目的参数错误。先运行 `mvn -Dtest=BookExecutionModeTest test`，预期新用例因契约尚未建立而失败。
+- [x] 实现 `fromRequest(String)`，用 `Locale.ROOT` 归一化有效输入。M5 读取创建命令时先解析模式，再对规范化命令计算幂等指纹，同一幂等键下显式与缺省 `WORKFLOW` 等价。模式只随创建命令或后继任务传入。
+- [x] 在既有 SQL 事务内补齐缺列和空值升级。先 `ADD COLUMN IF NOT EXISTS execution_mode TEXT`，仅把 `NULL` 行补为 `WORKFLOW`，再设置 `DEFAULT 'WORKFLOW'` 和 `NOT NULL`。保留两值约束，历史表缺该约束时补建并验证。已有非空 `AUTONOMOUS` 保持原值。存量非法非空值导致迁移事务失败，由操作者核对。
+- [x] 重跑模式测试，预期通过。可用的隔离 PostgreSQL 中覆盖缺列旧表、可空旧表、已有自主运行和重复应用四种情况，确认默认值、非空与合法值约束；手工造的非法非空值应使迁移回滚。
+
+### 任务 2 — 解析并保存实际执行策略
+
+**文件**　新增 `pojo/pipeline/BookRunPolicy.java`、`bookcreation/BookCreationPolicyResolver.java`、`bookcreation/BookCreationPolicyResolverTest.java`。在 `lingmo-server/src/main/resources/application.yml` 的 `novel` 下声明独立开关。
+
+**接口**　`BookRunPolicy resolveForNewRun(BookExecutionMode executionMode, CreationMode mode)` 供 M5 创建任务。`withExecutionPolicy(JsonObject permissions, BookRunPolicy policy)` 将冻结策略写入权限 JSON 的 `executionPolicy` 键并保留其他权限。`readStored(BookExecutionMode executionMode, CreationMode mode, JsonObject permissions)` 校验并返回已存策略。旧运行缺该键时，根据已存模式和质量档构造保守 L1 描述。
+
+| 质量档 | 参与角色 | AUTONOMOUS 可请求 L2 的角色 |
+| --- | --- | --- |
+| FAST | Writer | Writer |
+| STANDARD | Writer、Critic | Writer、Critic |
+| REFINED | Planner、Writer、Critic、Polisher | Planner、Writer、Critic |
+| PRECISE | Planner、Writer、Critic、Polisher | Planner、Writer、Critic |
+
+- [x] 在 `BookCreationPolicyResolverTest` 写参数化用例，覆盖工作流四档参与角色均为实际 L1。覆盖自主开关关闭时拒绝显式自主请求，开启时保留 `AUTONOMOUS` 且未适配角色标记为实际 L1。模拟只有 Writer 适配时，FAST 与 STANDARD 均使用 Writer 的完整 L2 围栏，STANDARD 的 Critic 仍为 L1。另验策略序列化后再读取的值稳定，以及旧 `AutonomyProperties.enabled` 开关对解析结果没有影响。运行 `mvn -Dtest=BookCreationPolicyResolverTest,AutonomyPropertiesTest test`，预期新契约未实现。
+- [x] 实现不可变 `BookRunPolicy(BookExecutionMode executionMode, CreationMode mode, Map<ChapterRole, RolePolicy> roles)`。参与角色的 `RolePolicy` 记录期望等级、实际等级、降为 L1 的原因、步数、token 上限。默认质量档推荐在 M5 创建时解析为 `STANDARD`。Polisher 始终 L1，PRECISE 保持现有两支稿拓扑，后续适配按变体分别记录。导演的 `REFINE_CHAPTER` 独立于 STANDARD 正文拓扑。
+- [x] 使用 `novel.book-creation.autonomous-enabled=false` 独立控制整书自主能力入口，继续受 `novel.book-creation.enabled` 总开关约束。显式自主请求被拒绝时返回可区分的业务错误。M5 在恢复或继续调度前重新检查入口开关，自主入口关闭时发出待处理结果并保留原模式。原有旧单章开关只约束旧单章。实际 L2 仅由服务端接入能力决定，A1 生产能力为空集，纯解析逻辑接受内部能力集合供测试和 A3 接入。已适配角色的围栏固定以 Planner 4 步/30,000、Writer 5 步/60,000、Critic 8 步/60,000 tokens 为默认上限，运行时再受剩余预算约束。L1 的 Agent 循环围栏为 0。
+- [x] 重跑策略和旧单章自主配置测试，预期均通过。
+
+### 任务 3 — 定义统一决策协议和工作流策略
+
+**文件**　新增 `pojo/pipeline/BookCreationAction.java`、`BookCreationDecisionContext.java`、`BookDirectorDecision.java`，以及 `bookcreation/BookCreationStrategy.java`、`WorkflowStrategy.java` 和 `WorkflowStrategyTest.java`。
+
+**接口**　`BookCreationStrategy.next(BookCreationDecisionContext context)` 返回 `BookDirectorDecision`。M5 调用工作流实现，A2 接入 `BookDirectorStrategy`。工作流由代码产生决策，无需为一次纯代码判断分配 Agent 执行 ID。
+
+- [x] 写工作流用例，覆盖首试写对范围起始章产生 `GENERATE_NEXT`，续写时拒绝把范围内后章用作首试写，试写稿已就绪但未确认时拒绝生成下一章，前章连续性未齐时拒绝调度，全部完成时产生 `FINISH`，未决硬问题不能产生 `FINISH`。用例断言决策带回当前黑板版本和输入指纹。运行 `mvn -Dtest=WorkflowStrategyTest test`，预期策略尚未实现。
+- [x] 定义七个动作枚举值 `REFINE_CHAPTER`、`GENERATE_NEXT`、`REWRITE_CHAPTER`、`REVIEW_RANGE`、`PROPOSE_PLAN_CHANGE`、`ASK_AUTHOR`、`FINISH`。决策字段为动作、`targetChapterKey`、可选目标范围、可选 `candidateRevision`、`expectedBlackboardRevision`、`inputFingerprint`、动作载荷、简短理由和 `evidenceIds`。身份、租约、权限和动作 ID 由服务器持有。
+- [x] 定义服务端装配的 `BookCreationDecisionContext`，包含 `bookId`、`bookRunId`、可选 `executionTaskId` 及执行代次、决策角色、`BookRunPolicy`、规划修订、可选已存在的 `snapshotId`、`blackboardRevision`、`inputFingerprint`、目标范围、当前最早待写章和其尝试序号、剩余预算、上次动作回执和已验证作者答复。状态投影明确区分可以首试写、等待试写确认、前序连续性未齐、可向后调度，以及范围内有效候选和硬问题。M5 负责从持久化状态构造该投影，A2 的导演执行使用自己的 `BOOK_DIRECTOR` 任务 ID。
+- [x] 实现 `WorkflowStrategy.next`。校验上下文模式为 `WORKFLOW`；满足全部终态条件时返回 `FINISH`，可调度时返回该章的 `GENERATE_NEXT`，其余输入显式返回业务冲突，由 M5 继续等待实际状态变化。首派发时的输入指纹绑定决策所见版本，M4 派发后再冻结并绑定自己的章内快照指纹。
+- [x] 重跑 `WorkflowStrategyTest`，预期通过。
+
+### 任务 4 — 动作校验器与 M4 派发适配
+
+**文件**　新增 `bookcreation/BookCreationActionValidator.java`、`ValidatedCreationAction.java`、`BookCreationActionExecutor.java`、`pojo/pipeline/ActionReceipt.java` 和 `bookcreation/BookCreationActionExecutorTest.java`。复用 `bookcreation/BookChapterExecutionService.java` 的 `dispatch(long, UUID, int)`。
+
+**契约**　`ValidatedCreationAction validate(BookCreationDecisionContext current, BookDirectorDecision proposal, UUID serverActionId)` 只接收服务端装配的当前状态，返回仅校验层创建的内部类型。`ActionReceipt execute(ValidatedCreationAction action)` 供 M5 使用。M5 在一个可重复读事务内锁父任务、读取当前状态、校验并执行，执行成功后持久化父任务状态。M4 继续负责快照、尝试去重和事务 outbox。
+
+- [x] 写动作测试，覆盖旧黑板版本或输入指纹、错误目标章、越界、等待试写确认、未完成前序、预算耗尽、动作额外载荷与不支持的动作均不会调用派发。覆盖请求质量档为 `FAST`、`REFINED` 或 `PRECISE` 时拒绝执行当前仅提供的 `STANDARD` 候选路径。覆盖同一服务端派发参数重放得到同一 M4 子任务 ID，以及 `FINISH` 在存在空稿、缺连续性或未决硬问题时被拒绝。另用数值相同的父任务 ID 和 M4 子任务 ID 验证回执按字段保留两种身份。运行 `mvn -Dtest=BookCreationActionExecutorTest,BookChapterExecutionServiceTest test`，预期新动作测试尚未通过。
+- [x] 实现 `validate`，显式比对 `expectedBlackboardRevision`、`inputFingerprint` 和当前目标。`GENERATE_NEXT` 与 `FINISH` 的载荷为空，可信尝试号来自当前章任务状态。仅验证通过的 `GENERATE_NEXT` 可创建下一尝试，且要求预算允许。`FINISH` 要求范围内全量有效且无阻断。另外五种动作已列入协议，当前按能力不可用处理。各自的执行前置条件沿用设计 §5.5，随对应处理器接入。
+- [x] 实现 `execute`，事务传播使用 `MANDATORY`。生成动作返回含服务端动作 ID、父任务 ID 及 M4 子任务 ID 的 `DISPATCHED` 回执。结束动作返回 `FINISH_VERIFIED`，供 M5 设置 `READY`。执行器依赖已启用的 M4 派发服务，沿用整书模块开关。入队失败向上抛出，让调用方事务回滚。
+- [x] 重跑动作和 M4 派发测试。运行 `mvn test`，预期零新增失败，覆盖旧单章 SSE、异步、preview、自主配置，以及 M4 快照、候选执行和重复投递。将隔离 PostgreSQL 冒烟结果另记入接续点。
+
+### 审查重点
+
+- 用刻意相同的父任务与子任务数字 ID 验证两种身份按来源字段区分，校验层只把服务端执行任务身份传给后续 Agent，纳入任务 4。
+- 自主入口关闭后显式 `AUTONOMOUS` 拒绝，旧单章全局 L2 开关仍照常，纳入任务 2。
+- FAST/STANDARD 的 Writer 获得适配后，实际 L2 的围栏不是旧低档的 0 步和 0 token，纳入任务 2。
+- 首章候选已存在但试写确认尚未完成时，工作流策略和公共校验器都拒绝派发下一章，纳入任务 3 和任务 4。
+- 同一逻辑尝试重放沿用原子任务，黑板版本或输入指纹变化后旧决策不能产生新尝试，纳入任务 4。
+
+## M5 父任务与试写实施细案
+
+1. 在 `whole_book_creation.sql` 补齐试写字段、每书活跃任务唯一索引和版本化命令回执。新增 `BookCreationRunMapper`、`BookCreationRunService` 和作品归属受控的 `BookCreationRunController`。创建时校验确认版、正文前缀和最多 12 章的连续范围。规范化模式与幂等键绑定，保存 A1 策略，事务内初始化章任务及 outbox 消息。
+2. 通过现有整书 topic 投递 `BOOK_RUN_ADVANCE`。推进事务锁住父任务，每次处理一个已落库的子任务结果或派发一章，派发和结束使用 A1 统一执行器。M4 在子任务成功或失败的同一事务登记唤醒。仅接受当前尝试的非空候选。候选连续性由 M8 填充，缺失期间停在等待连续性，留出显式唤醒接入点。
+3. 试写使用同一父任务的范围起始章。作者继续时重新核验快照指纹，输入一致时保留原候选，输入变化时重新试写并再次等待确认。确认可调整结束章，受确认规划与 12 章限制。暂停等当前章收尾，取消终止后续派发并保留已完成稿。版本化命令回执使重放保持幂等。
+4. 针对创建幂等和范围、候选绑定、首章试写、确认前禁派、范围调整、续写前置、暂停和取消、重复投递与事务失败写回归测试。运行定向测试、`mvn test` 和隔离 PostgreSQL 冒烟。M6 承接恢复扫描，M8 承接连续性提取，A2/A3 接入自主导演及 L2。
+
+**后续接入**　M8 仅将成功提取并校验的连续性结果写入当前选中的候选。写入后在同一事务登记 `BOOK_RUN_ADVANCE`，带父任务 ID，并使用候选及连续性版本作为幂等键。只有当前有效候选的连续性齐备才可派发后续章节。父任务结束前重新核验各候选的输入快照。取消时保留已启动子任务收尾产生的候选，父任务保持 `CANCELLED`。
+
+**部署与验收**　已有环境部署前重新执行 `lingmo-server/sql/whole_book_creation.sql`。隔离 PostgreSQL 16 验证了迁移重跑、每书活跃任务唯一约束、命令幂等约束、候选指纹绑定、过期章卡过滤、连续性判断与取消时的运行中子任务保留。定向测试 40 项通过。全量后端测试 717 项中 714 项通过、3 项跳过、零失败。
+
+## M6 租约与恢复实施细案
+
+1. 复用 `BookCreationExecution` 和现有任务租约字段。独立执行线程每 15 秒刷新 120 秒租约，只有有效执行代次可以续租和终结。章节领取先锁定父任务，和取消请求按数据库事务顺序处理，再使用事务级锁核算全局和每书剩余名额。默认全局 2 章、同书 1 章，通过 `novel.book-creation.max-parallel-chapters` 配置全局上限。
+2. 在整书开关下每 10 秒协调一次。重投遗留未领取或过期子任务，补发已完成但父任务尚未推进的唤醒。复用 outbox 业务键并限制重复投递频率。取消后仅允许未过期的原执行收尾，回收过期执行并关闭对应章状态。旧单章启动扫描继续按任务类型过滤。
+3. 候选恢复优先采用数据库已保存的终稿。未提交终稿时，复用同一执行 ID、同一快照指纹、同一阶段依赖的检查点与产物，恢复已有用量并保留安全扫描和规则核验。恢复连续失败的用量预留、错误分级和自动退避由 M7 接入。
+4. 用模型替身及 mapper 回归覆盖断点、旧执行晚写、重复投递和取消。运行定向测试、全量后端测试和隔离 PostgreSQL 的租约围栏、并发名额及补发冒烟。
+
+验证记录。后端全量测试共 722 项，719 项通过，3 项跳过。隔离 PostgreSQL 16 验证同书和全局并发上限、旧代次失效、检查点匹配、outbox 补发及冷却、取消与领取的双连接竞态，以及迁移可重复执行。Kafka 端到端投递与重启恢复仍需联调。
+
+## M7 用量、预算与重试实施细案
+
+1. 在规划、候选写作、重写、流式及定稿安全修复和审查发起前锁定作品行，检查历史用量、已用、预留和费用不确定的用量。按调用 ID 预留并幂等结算真实用量，允许旧执行的晚到用量入账。抽取 Agent 可在同一记录入口运行，候选连续性抽取由 M8 调度。
+2. 每个调用默认预留 32,000 tokens，由 `novel.book-creation.reserve-tokens-per-call` 配置。书级上限沿用 `novel.pipeline.budget.book.max-tokens`。章级执行仍使用原限制，恢复已有阶段时不消费新预留。
+3. 临时限流、超时和服务端错误优先按 `Retry-After` 重试，否则使用 5/15/45 秒退避及抖动。每个恢复阶段最多追加三次，进程丢失的未结算调用也消耗重试次数。延期和 outbox 定时投递同事务保存。额度、鉴权、预算不足和次数用完进入待处理。
+4. 整书详情报告真实用量、预留和费用不确定的数量。规划和章节均显示错误类型与重试时间。调用发送后响应丢失时保留占用，恢复只重新调用缺少匹配结果的阶段。
+5. 部署 M7 前重新执行 `lingmo-server/sql/whole_book_creation.sql`。该迁移增加任务延期和调用明细字段，并保留早期章节已记的用量。
+
+验证记录。后端全量测试共 731 项，728 项通过，3 项跳过。隔离 PostgreSQL 16 验证两连接竞争预算、历史用量、未结算调用占用、晚到用量幂等入账和延期消息。模拟 HTTP 服务验证阻塞及流式调用保留限流头、单次发送和阻塞超时。
+
+## M8 连续性与约束检查实施细案
+
+1. 当前候选正文选定后独立派发 `BOOK_EXTRACTION`，复用已有执行代次、用量预留、心跳、退避和 outbox。抽取任务绑定候选 ID、章卡和冻结快照。成功回写和唤醒父任务在同一事务提交。
+2. 从最终正文提取摘要、人物位置与知情变化、事件和伏笔状态。校验证据原文及段落位置，按冻结的作者约束和章卡转折生成稳定问题 ID。可辨识的明确揭示章点由服务端按正文观察结果和章序判定。冲突或关键约束无法判定时保留候选与报告，等待作者处理。
+3. 前序连续性齐备才允许试写确认、写后章或完成任务。冻结后章输入时按故事时间筛选前序正文及任务内状态。提取失败通过携带期望版本和候选 ID 的重试接口另建提取任务，直接复用原稿。
+4. 验证提取失败和重投、过期执行写回、提前揭示、必写转折缺失、倒叙、候选版本绑定及恢复后的后章派发。使用模型替身和隔离 PostgreSQL 运行回归。
+
+部署 M8 前重新执行 `lingmo-server/sql/whole_book_creation.sql`。迁移会把尚无有效连续性的历史试写从待确认转回连续性检查，并递增任务版本。失败的抽取可在章节 `retry` 接口携带 `expectedVersion` 和 `candidateId` 重试。
+
+验证记录。后端全量测试共 742 项，739 项通过，3 项跳过。隔离 PostgreSQL 16 验证了旧试写迁移、抽取任务归属、执行代次围栏、阻断报告隔离，以及通过检查的候选可供后章读取。
+
+## M9 重写与版本切换实施细案
+
+1. 重试入口区分失败步骤恢复、连续性提取与定向重写。作者提交期望任务版本和候选版本，按章序预览受影响范围。重写在锁定作品和父任务后失效未采用后缀，冻结原稿与作者反馈并新建尝试，保留历史稿件。
+2. 已暂停且收尾完毕的任务或已完成任务可切换到新的确认版。创建后继请求携带来源任务和期望版本，在同一事务关闭来源、记录后继、重建候选范围并发送推进消息。来源稿件继续可查。
+3. 对比后继任务重新冻结的实际输入，按章序只复用连续匹配前缀。复用稿关联原候选和新快照，复制已验证的连续性结果，无需调用模型。遇到章卡、已采用稿件、约束、证据或前序候选变化即停止复用。
+4. 测试作者授权、陈旧候选、同书活跃名额、重写后缀失效、切版事务、指纹变化和幂等重投。复用路径和新尝试均保留事实与历史用量。
+
+接口约定。重写先查询章节的 `rewrite-impact`，再向现有 `retry` 接口提交 `REWRITE`、`expectedVersion`、`candidateId`、`reason` 和必要的 `confirmImpact`。失败步骤为 `STEP`，连续性抽取为 `EXTRACTION`。版本切换沿用创建任务接口，携带 `sourceRunId`、`expectedSourceVersion` 和目标确认版，来源记录返回 `successorRunId`。历史稿件通过章节的 `candidates` 读取。
+
+部署 M9 前重新执行 `lingmo-server/sql/whole_book_creation.sql`。后端全量测试 750 项，747 项通过、3 项跳过。隔离 PostgreSQL 16 验证了旧稿失效、切版回滚、后继关联、复用用量和同一任务的失败步骤恢复。
+
+## M10 批量采用实施细案
+
+1. 作者通过 `POST /runs/{runId}/adopt` 提交期望任务版本与按章序排列的候选和目标版本。锁定作品、任务和正式草稿，核验从当前未采用章起连续、候选通过连续性检查、输入快照仍有效，目标是新章或冻结的空占位章。
+2. 在同一事务写入编辑器正文、采用后的版本和操作者、`ADOPTED` 状态、待结算记录及版本化 outbox。整批失败返回定位到章节或任务的冲突。复用版本化命令表持久化采用回执，原样重投获取原结果。
+3. 保留空占位章的草稿 ID 和作者元数据；新的正文从版本 1 开始。后续采用和同任务继续生成核验已采用正文仍与采用版本一致。正式结算事件由 M11 消费。
+4. 以应用回归和隔离 PostgreSQL 验证同书锁序、连续前缀、占位章 CAS、整批回滚、采用后接续及幂等重放。
+
+采用请求的各项包括 `chapterKey`、`candidateId`、`candidateRevision`。占位章另传 `draftId` 和 `expectedContentRevision`，新章允许两者缺省。整批使用可重复读验证快照，在并发冲突后重试一次。富文本占位须为空白内容，分隔线等作者内容会触发目标版本冲突。
+
+部署 M10 前重新执行 `lingmo-server/sql/whole_book_creation.sql`。后端全量测试 756 项，753 项通过、3 项跳过。隔离 PostgreSQL 16 验证占位章 ID 和标题保留、章号冲突、整批回滚、采用后前序候选读取和回执持久化。正式结算尚待 M11 接入。

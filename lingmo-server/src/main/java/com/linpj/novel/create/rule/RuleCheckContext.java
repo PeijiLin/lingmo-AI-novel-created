@@ -42,6 +42,10 @@ public class RuleCheckContext implements Serializable {
     /** 当前章节（v2.0 M4-E5：区间保护/叙诡保护区按章判定；N3 可空 = 未知章节不做区间保护） */
     private Long chapterId;
 
+    private Integer chapterOrdinal;
+
+    private FrozenRuleFacts frozenFacts;
+
     /** 区间内受保护的规则 ID（E5：命中只落 shadow 不阻塞，区间外照常拦截） */
     private Set<String> protectedRules = new LinkedHashSet<>();
 

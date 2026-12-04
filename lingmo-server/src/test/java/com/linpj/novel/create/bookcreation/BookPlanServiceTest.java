@@ -45,7 +45,8 @@ class BookPlanServiceTest {
     private final WikiPageService wiki = mock(WikiPageService.class);
     private final BookCreationExecution execution = mock(BookCreationExecution.class);
     private final SafetyAuditService audit = mock(SafetyAuditService.class);
-    private final BookPlanService service = new BookPlanService(mapper, drafts, wiki, execution, new InputGuard(), audit);
+    private final BookPlanService service = new BookPlanService(mapper, drafts, wiki, execution, new InputGuard(), audit,
+            mock(com.linpj.novel.create.mapper.novel.BookModelCallMapper.class));
 
     @BeforeEach
     void bookExists() {

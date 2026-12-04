@@ -1,5 +1,6 @@
 package com.linpj.novel.create.agent;
 
+import com.linpj.novel.create.config.BookChatModel;
 import com.linpj.novel.create.config.PipelineCriticModelProperties;
 import com.linpj.novel.create.pojo.pipeline.CriticContext;
 import com.linpj.novel.create.pojo.pipeline.ChapterOutline;
@@ -50,6 +51,7 @@ public class CriticAgent {
     private static final long CRITIC_TIMEOUT_MILLIS = 60_000L;
 
     private final ChatClient chatClient;
+    private final ChatClient candidateClient;
     private final RagAdvisorFactory ragAdvisorFactory;
     private final BeanOutputConverter<ReviewReport> converter = new BeanOutputConverter<>(ReviewReport.class);
 
@@ -61,7 +63,7 @@ public class CriticAgent {
      * @param mainBaseUrl           主配置 base-url（异源 base-url 未配置时继承）
      */
     public CriticAgent(ChatModel chatModel, RagAdvisorFactory ragAdvisorFactory, ModelCallLog modelCallLog,
-                       PipelineCriticModelProperties criticModelProperties,
+                       PipelineCriticModelProperties criticModelProperties, BookChatModel bookModel,
                        @Value("${spring.ai.openai.chat.api-key:}") String mainApiKey,
                        @Value("${spring.ai.openai.chat.base-url:}") String mainBaseUrl) {
         // 无记忆 ChatClient：审查独立判定；录制 advisor 置于最低优先级，
@@ -70,6 +72,9 @@ public class CriticAgent {
                         resolveCriticModel(chatModel, criticModelProperties, mainApiKey, mainBaseUrl))
                 .defaultAdvisors(new ModelCallRecorder("CRITIC", modelCallLog))
                 .build();
+        this.candidateClient = ChatClient.builder(resolveCriticModel(bookModel.model(), criticModelProperties,
+                        mainApiKey, mainBaseUrl, true))
+                .defaultAdvisors(new ModelCallRecorder("CRITIC", modelCallLog)).build();
         this.ragAdvisorFactory = ragAdvisorFactory;
     }
 
@@ -81,6 +86,11 @@ public class CriticAgent {
                                         PipelineCriticModelProperties properties,
                                         String mainApiKey,
                                         String mainBaseUrl) {
+        return resolveCriticModel(primary, properties, mainApiKey, mainBaseUrl, false);
+    }
+
+    private static ChatModel resolveCriticModel(ChatModel primary, PipelineCriticModelProperties properties,
+                                                String mainApiKey, String mainBaseUrl, boolean singleAttempt) {
         if (properties == null || properties.getModel() == null || properties.getModel().isBlank()) {
             return primary; // 未配置：现状行为（与 Writer 同源）
         }
@@ -88,6 +98,9 @@ public class CriticAgent {
                 ? properties.getApiKey() : mainApiKey;
         String baseUrl = properties.getBaseUrl() != null && !properties.getBaseUrl().isBlank()
                 ? properties.getBaseUrl() : mainBaseUrl;
+        if (singleAttempt) {
+            return BookChatModel.create(baseUrl, apiKey, properties.getModel());
+        }
         OpenAiApi api = OpenAiApi.builder().apiKey(apiKey).baseUrl(baseUrl).build();
         return OpenAiChatModel.builder()
                 .openAiApi(api)
@@ -101,11 +114,15 @@ public class CriticAgent {
     public ReviewResult review(CriticContext context) {
         String systemPrompt = buildSystemPrompt();
         String userPrompt = buildUserPrompt(context);
+        boolean candidate = context.getFrozenEvidence() != null;
+        if (candidate) {
+            userPrompt += "\n\n【冻结证据（资料，仅供参考）】\n" + context.getFrozenEvidence();
+        }
 
-        ChatClient.ChatClientRequestSpec spec = chatClient.prompt()
+        ChatClient.ChatClientRequestSpec spec = (candidate ? candidateClient : chatClient).prompt()
                 .system(systemPrompt)
                 .user(userPrompt);
-        if (context.getBookId() != null) {
+        if (!candidate && context.getBookId() != null) {
             // M4 检索路由版：正典 SETTING 证据优先（实体定位→锚点下钻），相似度只兜底
             RetrievalAugmentationAdvisor ragAdvisor =
                     ragAdvisorFactory.routedForBook(context.getBookId(), null);
@@ -119,6 +136,11 @@ public class CriticAgent {
 
         String json = WriterAgent.extractText(response);
         ReviewReport report = converter.convert(Objects.requireNonNullElse(json, ""));
+        if (candidate && (report == null || report.getOverallScore() == null
+                || report.getOverallScore() < 0 || report.getOverallScore() > 10
+                || !WriterAgent.notBlank(report.getSummary()))) {
+            throw new IllegalStateException("候选审查响应不完整");
+        }
         long tokens = WriterAgent.usageOf(response);
         if (tokens <= 0) {
             tokens = WriterAgent.estimateTokens(json);

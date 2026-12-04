@@ -67,7 +67,7 @@ final class BookContinuation {
         return new DraftRef(draft.getId(), draft.getNumber(), draft.getContentRevision());
     }
 
-    private static String endOf(String text) {
+    static String endOf(String text) {
         int start = Math.max(0, text.length() - SummaryTreeService.CHAPTER_MAX_CHARS);
         if (start > 0 && Character.isLowSurrogate(text.charAt(start))) {
             start++;

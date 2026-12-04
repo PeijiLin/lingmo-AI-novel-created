@@ -58,6 +58,44 @@ CREATE TABLE IF NOT EXISTS book_creation_run (
     UNIQUE (id, plan_id)
 );
 
+ALTER TABLE book_creation_run ADD COLUMN IF NOT EXISTS execution_mode TEXT;
+
+UPDATE book_creation_run SET execution_mode = 'WORKFLOW' WHERE execution_mode IS NULL;
+
+ALTER TABLE book_creation_run
+    ALTER COLUMN execution_mode SET DEFAULT 'WORKFLOW',
+    ALTER COLUMN execution_mode SET NOT NULL;
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'book_creation_run'::regclass AND conname = 'book_creation_run_execution_mode_check'
+    ) THEN
+        ALTER TABLE book_creation_run ADD CONSTRAINT book_creation_run_execution_mode_check
+            CHECK (execution_mode IN ('WORKFLOW', 'AUTONOMOUS'));
+    END IF;
+END $$;
+
+ALTER TABLE book_creation_run VALIDATE CONSTRAINT book_creation_run_execution_mode_check;
+
+ALTER TABLE book_creation_run
+    ADD COLUMN IF NOT EXISTS trial_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    ADD COLUMN IF NOT EXISTS trial_confirmed BOOLEAN NOT NULL DEFAULT FALSE,
+    ADD COLUMN IF NOT EXISTS waiting_reason TEXT;
+
+CREATE UNIQUE INDEX IF NOT EXISTS ux_book_creation_one_active_run ON book_creation_run(book_id)
+    WHERE status IN ('QUEUED', 'RUNNING', 'WAITING_CONFIRMATION', 'PAUSING', 'PAUSED', 'NEEDS_ATTENTION');
+
+CREATE TABLE IF NOT EXISTS book_creation_run_command (
+    run_id BIGINT NOT NULL REFERENCES book_creation_run(id),
+    expected_version BIGINT NOT NULL CHECK (expected_version > 0),
+    command_fingerprint TEXT NOT NULL,
+    PRIMARY KEY (run_id, expected_version)
+);
+
+ALTER TABLE book_creation_run_command ADD COLUMN IF NOT EXISTS adoption_result JSONB;
+
 ALTER TABLE creation_task
     ADD COLUMN IF NOT EXISTS book_run_id BIGINT REFERENCES book_creation_run(id),
     ADD COLUMN IF NOT EXISTS book_plan_id BIGINT REFERENCES book_creation_plan(id),
@@ -72,6 +110,8 @@ ALTER TABLE creation_task
 CREATE INDEX IF NOT EXISTS ix_creation_task_book_run ON creation_task (book_run_id)
     WHERE book_run_id IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS ux_creation_task_book_execution_key ON creation_task (book_execution_key);
+CREATE INDEX IF NOT EXISTS ix_creation_task_book_recovery ON creation_task (task_kind, status, lease_until, id)
+    WHERE task_kind IN ('BOOK_PLANNING', 'BOOK_CHAPTER') AND status IN ('PENDING', 'RUNNING');
 
 DO $$
 BEGIN
@@ -99,7 +139,8 @@ ALTER TABLE creation_stage_artifact
 
 ALTER TABLE novel_node_checkpoint
     ADD COLUMN IF NOT EXISTS input_fingerprint TEXT,
-    ADD COLUMN IF NOT EXISTS execution_generation BIGINT CHECK (execution_generation > 0);
+    ADD COLUMN IF NOT EXISTS execution_generation BIGINT CHECK (execution_generation > 0),
+    ADD COLUMN IF NOT EXISTS resume_input_hash TEXT;
 
 CREATE TABLE IF NOT EXISTS book_creation_run_item (
     run_id BIGINT NOT NULL,
@@ -157,6 +198,31 @@ CREATE TABLE IF NOT EXISTS book_creation_candidate (
     UNIQUE (id, run_id, chapter_key)
 );
 
+ALTER TABLE book_creation_candidate
+    ADD COLUMN IF NOT EXISTS continuity_task_id BIGINT REFERENCES creation_task(id),
+    ADD COLUMN IF NOT EXISTS continuity_report JSONB;
+CREATE UNIQUE INDEX IF NOT EXISTS ux_book_creation_candidate_continuity_task
+    ON book_creation_candidate(continuity_task_id) WHERE continuity_task_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS ix_creation_task_book_extraction_recovery ON creation_task(status, lease_until, id)
+    WHERE task_kind='BOOK_EXTRACTION' AND status IN ('PENDING', 'RUNNING');
+
+ALTER TABLE book_creation_run
+    ADD COLUMN IF NOT EXISTS superseded_by_run_id BIGINT REFERENCES book_creation_run(id);
+ALTER TABLE book_creation_run_item
+    ADD COLUMN IF NOT EXISTS rewrite_source_candidate_id BIGINT REFERENCES book_creation_candidate(id),
+    ADD COLUMN IF NOT EXISTS rewrite_feedback TEXT;
+ALTER TABLE creation_task ADD COLUMN IF NOT EXISTS book_manual_generation BIGINT;
+
+-- Trials selected before continuity extraction was introduced must be checked before confirmation.
+UPDATE book_creation_run r SET status='QUEUED', waiting_reason='CONTINUITY', version=version+1,
+    updated_at=clock_timestamp()
+WHERE r.status='WAITING_CONFIRMATION' AND r.waiting_reason='TRIAL'
+  AND EXISTS (
+      SELECT 1 FROM book_creation_run_item i
+      JOIN book_creation_candidate ca ON ca.id=i.current_candidate_id AND ca.run_id=i.run_id
+      WHERE i.run_id=r.id AND i.status='READY' AND ca.continuity->>'schemaVersion' IS DISTINCT FROM '1'
+  );
+
 DO $$
 BEGIN
     IF NOT EXISTS (
@@ -192,6 +258,8 @@ CREATE TABLE IF NOT EXISTS chapter_settlement (
     UNIQUE (chapter_id, content_revision)
 );
 
+ALTER TABLE chapter_settlement ADD COLUMN IF NOT EXISTS adopted_by_user_id BIGINT;
+
 CREATE TABLE IF NOT EXISTS book_creation_model_call (
     call_id UUID PRIMARY KEY,
     book_id BIGINT NOT NULL REFERENCES book_info(id),
@@ -204,6 +272,24 @@ CREATE TABLE IF NOT EXISTS book_creation_model_call (
 );
 
 CREATE INDEX IF NOT EXISTS ix_book_creation_model_call_book ON book_creation_model_call (book_id, status);
+
+ALTER TABLE creation_task
+    ADD COLUMN IF NOT EXISTS book_retry_at TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS book_failure_code TEXT,
+    ADD COLUMN IF NOT EXISTS book_pre_metering_tokens BIGINT;
+UPDATE creation_task t SET book_pre_metering_tokens=t.total_tokens
+WHERE t.task_kind='BOOK_CHAPTER' AND t.total_tokens > 0 AND t.book_pre_metering_tokens IS NULL
+  AND NOT EXISTS (SELECT 1 FROM book_creation_model_call m WHERE m.task_id=t.id);
+
+ALTER TABLE book_creation_model_call
+    ADD COLUMN IF NOT EXISTS node_key TEXT,
+    ADD COLUMN IF NOT EXISTS execution_generation BIGINT,
+    ADD COLUMN IF NOT EXISTS total_tokens BIGINT CHECK (total_tokens >= 0),
+    ADD COLUMN IF NOT EXISTS failure_code TEXT,
+    ADD COLUMN IF NOT EXISTS retry_at TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS settled_at TIMESTAMPTZ;
+CREATE INDEX IF NOT EXISTS ix_book_creation_model_call_node
+    ON book_creation_model_call (task_id, node_key, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS creation_outbox (
     id BIGSERIAL PRIMARY KEY,

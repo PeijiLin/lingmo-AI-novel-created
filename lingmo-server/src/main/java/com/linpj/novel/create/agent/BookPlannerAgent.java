@@ -1,12 +1,12 @@
 package com.linpj.novel.create.agent;
 
 import com.linpj.novel.create.pojo.dto.BookPlanRequest.Intent;
+import com.linpj.novel.create.config.BookChatModel;
 import com.linpj.novel.create.pojo.entity.BookInfo;
 import com.linpj.novel.create.pojo.pipeline.BookPlanContent;
 import com.linpj.novel.create.pojo.pipeline.BookPlanningContext;
 import com.linpj.novel.create.utils.JsonUtil;
 import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.converter.BeanOutputConverter;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
@@ -17,8 +17,8 @@ public class BookPlannerAgent {
     private final ChatClient chat;
     private final BeanOutputConverter<BookPlanContent> converter = new BeanOutputConverter<>(BookPlanContent.class);
 
-    public BookPlannerAgent(ChatModel model, ModelCallLog log) {
-        this.chat = ChatClient.builder(model).defaultAdvisors(new ModelCallRecorder("BOOK_PLANNING", log)).build();
+    public BookPlannerAgent(BookChatModel model, ModelCallLog log) {
+        this.chat = ChatClient.builder(model.model()).defaultAdvisors(new ModelCallRecorder("BOOK_PLANNING", log)).build();
     }
 
     public BookPlanContent generate(BookInfo book, Intent intent, BookPlanContent source, BookPlanningContext context) {

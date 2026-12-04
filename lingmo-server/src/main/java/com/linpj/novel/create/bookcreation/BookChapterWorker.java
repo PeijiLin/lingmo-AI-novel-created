@@ -1,0 +1,125 @@
+package com.linpj.novel.create.bookcreation;
+
+import com.linpj.novel.create.exception.BusinessException;
+import com.linpj.novel.create.pipeline.BudgetExhaustedException;
+import com.linpj.novel.create.pipeline.CreationPipelineService;
+import com.linpj.novel.create.pipeline.CreationPipelineService.CandidateJournal;
+import com.linpj.novel.create.pipeline.CreationPipelineService.CandidateCheckpoint;
+import com.linpj.novel.create.pipeline.CreationPipelineService.CandidateOutcome;
+import com.linpj.novel.create.pipeline.CreationPipelineService.CandidateRejected;
+import com.linpj.novel.create.pojo.dto.AiChatRequest;
+import com.linpj.novel.create.pojo.pipeline.StageCode;
+import com.linpj.novel.create.security.InputGuard;
+import com.linpj.novel.create.security.SafetyAuditService;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.stereotype.Component;
+import java.util.function.Supplier;
+
+@Component
+@ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
+public class BookChapterWorker {
+    private final BookChapterExecutionService execution;
+    private final CreationPipelineService pipeline;
+    private final InputGuard guard;
+    private final SafetyAuditService audit;
+    private final BookLeaseHeartbeat heartbeats;
+    private final BookModelCalls modelCalls;
+
+    public BookChapterWorker(BookChapterExecutionService execution, CreationPipelineService pipeline,
+                             InputGuard guard, SafetyAuditService audit, BookLeaseHeartbeat heartbeats,
+                             BookModelCalls modelCalls) {
+        this.execution = execution;
+        this.pipeline = pipeline;
+        this.guard = guard;
+        this.audit = audit;
+        this.heartbeats = heartbeats;
+        this.modelCalls = modelCalls;
+    }
+
+    public void process(long taskId) {
+        if (taskId <= 0) {
+            return;
+        }
+        var claim = execution.claim(taskId);
+        if (claim == null) {
+            return;
+        }
+        BookChapterExecutionService.Work work;
+        try {
+            work = execution.load(claim);
+        } catch (BusinessException e) {
+            execution.rejectInvalid(claim, e.getMessage());
+            return;
+        }
+        try (var watch = heartbeats.start(() -> execution.renew(work))) {
+            CandidateOutcome outcome;
+            try {
+                precheck(work.snapshot());
+                outcome = pipeline.runCandidate(taskId, work.snapshot(), journal(work, watch));
+            } catch (BookModelFailure failure) {
+                watch.check();
+                execution.modelFailed(work, failure);
+                return;
+            } catch (CandidateRejected | BudgetExhaustedException e) {
+                watch.check();
+                execution.reject(work, e.getMessage());
+                return;
+            }
+            // Persistence failures propagate to the consumer for re-delivery; finish is one transaction.
+            watch.check();
+            execution.finish(work, outcome);
+        } catch (BookLeaseLost ignored) {
+            // The coordinator reissues work after the previous lease actually expires.
+        }
+    }
+
+    private void precheck(BookCreationSnapshot snapshot) {
+        var input = new AiChatRequest();
+        input.setBookId(snapshot.bookId());
+        input.setTitle(snapshot.card().title());
+        input.setUserInput(snapshot.instruction());
+        input.setTargetWordCount(snapshot.card().targetWords());
+        var verdict = guard.precheck(input);
+        if (verdict.blocked() || verdict.flagged()) {
+            audit.record(snapshot.bookId(), "PRE", verdict.category(),
+                    verdict.blocked() ? "REJECT" : "FLAG", verdict.reason());
+        }
+        if (verdict.blocked()) {
+            throw new CandidateRejected(verdict.reason());
+        }
+    }
+
+    private CandidateJournal journal(BookChapterExecutionService.Work work, BookLeaseHeartbeat.Watch watch) {
+        return new CandidateJournal() {
+            @Override
+            public void renew() {
+                watch.check();
+                execution.renew(work);
+            }
+
+            @Override
+            public void write(StageCode stage, int round, Object artifact, long tokens, String checkedText,
+                              String resumeInputHash) {
+                watch.check();
+                execution.record(work, stage, round, artifact, tokens, checkedText, resumeInputHash);
+            }
+
+            @Override
+            public CandidateCheckpoint recover(StageCode stage, int round, String inputHash) {
+                watch.check();
+                return execution.checkpoint(work, stage, round, inputHash);
+            }
+
+            @Override
+            public long recordedTokens() {
+                return execution.recordedTokens(work);
+            }
+
+            @Override
+            public <T> T model(String node, Supplier<T> call) {
+                watch.check();
+                return modelCalls.execute(work.claim(), node, call);
+            }
+        };
+    }
+}

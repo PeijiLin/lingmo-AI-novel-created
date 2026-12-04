@@ -1,0 +1,300 @@
+package com.linpj.novel.create.bookcreation;
+
+import com.linpj.novel.create.exception.BusinessException;
+import com.linpj.novel.create.mapper.novel.BookChapterExecutionMapper;
+import com.linpj.novel.create.mapper.novel.BookInfoMapper;
+import com.linpj.novel.create.mapper.novel.CreateBookMapper;
+import com.linpj.novel.create.mapper.novel.NovelKbSourceMapper;
+import com.linpj.novel.create.mapper.novel.NovelRagChunkMapper;
+import com.linpj.novel.create.pojo.dto.BookPlanRequest.Intent;
+import com.linpj.novel.create.pojo.entity.BookInfo;
+import com.linpj.novel.create.pojo.entity.CreateBook;
+import com.linpj.novel.create.pojo.entity.NovelKbSource;
+import com.linpj.novel.create.pojo.entity.NovelRagChunk;
+import com.linpj.novel.create.pojo.entity.NovelWikiPage;
+import com.linpj.novel.create.pojo.pipeline.BookContinuationBaseline;
+import com.linpj.novel.create.pojo.pipeline.BookContinuationBaseline.DraftRef;
+import com.linpj.novel.create.pojo.pipeline.BookPlanContent.ChapterCard;
+import com.linpj.novel.create.rule.BookRuleFactsReader;
+import com.linpj.novel.create.rule.FrozenRuleFacts;
+import com.linpj.novel.create.service.ingest.ChunkingService;
+import com.linpj.novel.create.service.retrieval.RetrievalRouter;
+import com.linpj.novel.create.service.wiki.WikiPageService;
+import com.linpj.novel.create.utils.JsonUtil;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+class BookCreationSnapshotTest {
+    private final UUID key = UUID.fromString("980f61b9-9578-43b8-811f-84390ea3fb42");
+    private final BookChapterExecutionMapper storage = mock(BookChapterExecutionMapper.class);
+    private final BookInfoMapper books = mock(BookInfoMapper.class);
+    private final CreateBookMapper drafts = mock(CreateBookMapper.class);
+    private final WikiPageService wiki = mock(WikiPageService.class);
+    private final RetrievalRouter retrieval = mock(RetrievalRouter.class);
+    private final NovelRagChunkMapper chunks = mock(NovelRagChunkMapper.class);
+    private final NovelKbSourceMapper sources = mock(NovelKbSourceMapper.class);
+    private final BookRuleFactsReader rules = mock(BookRuleFactsReader.class);
+    private final BookCreationContextService context = new BookCreationContextService(storage, books, drafts, wiki,
+            retrieval, chunks, sources, rules, new ChunkingService(),
+            mock(com.linpj.novel.create.mapper.novel.BookRunRevisionMapper.class));
+
+    @BeforeEach
+    void bookExists() {
+        var book = new BookInfo();
+        book.setWorldSetting("小镇");
+        when(books.selectById(8L)).thenReturn(book);
+    }
+
+    @Test
+    void fingerprintSurvivesJsonbReorderingAndNumberNormalization() {
+        String first = BookCreationSnapshot.fingerprint("{\"version\":1,\"source\":{\"id\":2,\"text\":\"draft\"}}");
+        assertEquals(first, BookCreationSnapshot.fingerprint(
+                "{\"source\":{\"text\":\"draft\",\"id\":2.00},\"version\":1e0}"));
+        assertNotEquals(first, BookCreationSnapshot.fingerprint(
+                "{\"version\":2,\"source\":{\"id\":2,\"text\":\"draft\"}}"));
+    }
+
+    @Test
+    void newBookFreezesConfirmedCardAndPreservesTheEmptyPlaceholder() {
+        var baseline = new BookContinuationBaseline(1, List.of(), List.of(new DraftRef(101, 1, 3)));
+        var item = item(1, baseline, 101L, 3L);
+        when(drafts.selectList(any())).thenReturn(List.of(draft(101, 1, 3, "")));
+        when(wiki.listCanonPages(8L)).thenReturn(List.of());
+        when(rules.read(8L, 1, List.of(), List.of())).thenReturn(facts(List.of()));
+        when(retrieval.retrieveWithStatus(eq(8L), anyString(), anyInt()))
+                .thenReturn(new RetrievalRouter.Retrieval(List.of(), List.of(), true));
+        var snapshot = freezeAndReload(item);
+
+        assertEquals("找到渡船", snapshot.outline().getSynopsis());
+        assertTrue(!snapshot.instruction().contains("全书故事与结局"));
+        assertEquals(1, snapshot.cardRevision());
+        assertEquals(101L, snapshot.placeholderId());
+        assertEquals(3L, snapshot.placeholderRevision());
+        assertTrue(snapshot.priorDrafts().isEmpty());
+        assertTrue(snapshot.similarityDegraded());
+        verify(storage).insertInitialCard(10L, key.toString(), item.card());
+        verify(drafts, never()).updateById(any(CreateBook.class));
+    }
+
+    @Test
+    void firstAttemptCannotSubstituteAnExecutionCardForTheConfirmedCard() {
+        var item = item(1, BookContinuationBaseline.empty(), null, null);
+        var changed = new ChapterCard(key, "渡口", "未获确认的目标", "遇到旧友", 1800, "第三日");
+        when(storage.latestCard(10L, key.toString())).thenReturn(
+                new BookChapterExecutionMapper.Card(1, JsonUtil.toJson(changed)),
+                new BookChapterExecutionMapper.Card(2, item.card()));
+
+        assertThrows(BusinessException.class, () -> context.freeze(item));
+        assertThrows(BusinessException.class, () -> context.freeze(item));
+
+        verifyNoInteractions(drafts, retrieval);
+    }
+
+    @Test
+    void aPlaceholderCreatedAfterConfirmationConflictsWithTheFrozenTargetIdentity() {
+        when(drafts.selectList(any())).thenReturn(List.of(draft(101, 1, 3, "")));
+
+        assertThrows(BusinessException.class,
+                () -> context.freeze(item(1, BookContinuationBaseline.empty(), null, null)));
+
+        verifyNoInteractions(retrieval);
+    }
+
+    @Test
+    void fallsBackToLocatedCanonicalTextWhenItsIndexIsMissingOrStale() {
+        var canon = new NovelWikiPage();
+        canon.setId(30L);
+        canon.setBookId(8L);
+        canon.setVersion(4);
+        canon.setStatus("CANON");
+        canon.setTitle("渡船");
+        canon.setCanonical("冻结的现行正典");
+        when(drafts.selectList(any())).thenReturn(List.of());
+        when(wiki.listCanonPages(8L)).thenReturn(List.of(canon));
+        when(rules.read(8L, 1, List.of(), List.of(canon))).thenReturn(facts(List.of()));
+        stubChunk(6L, 8L, "SETTING", "索引中的旧正典", 30L, null, null);
+        when(retrieval.retrieveWithStatus(eq(8L), anyString(), anyInt())).thenReturn(new RetrievalRouter.Retrieval(
+                List.of(recall(6, "SETTING", "索引中的旧正典")), List.of(30L), true));
+
+        var snapshot = freezeAndReload(item(1, BookContinuationBaseline.empty(), null, null));
+
+        assertEquals(List.of(new BookCreationSnapshot.Evidence("WIKI", 30L, 0, 30L, null, null, "4", "冻结的现行正典")),
+                snapshot.evidence());
+        assertTrue(snapshot.writer(snapshot.outline()).getFrozenEvidence().contains("冻结的现行正典"));
+        assertTrue(snapshot.critic("候选正文", snapshot.outline()).getFrozenEvidence().contains("冻结的现行正典"));
+    }
+
+    @Test
+    void freezesTheSelectedPredecessorAndItsContinuity() {
+        var earlierKey = UUID.fromString("2ef6052e-a330-47bd-9df0-23eb510e4f07");
+        var earlierCard = new ChapterCard(earlierKey, "前章", "赶路", "抵达小镇", 1600, "第二日");
+        var earlier = new BookCreationSnapshot(1, 10L, 8L, 13L, 3L, earlierKey, 1, 1, earlierCard,
+                null, null, "第三人称", "简洁", List.of(), "小镇", List.of(), List.of(), List.of(),
+                facts(List.of()), List.of(), false);
+        String earlierJson = JsonUtil.toJson(earlier);
+        when(storage.findSnapshot(18L)).thenReturn(new BookChapterExecutionMapper.Snapshot(18L, 10L,
+                earlierKey.toString(), 1, BookCreationSnapshot.fingerprint(earlierJson), earlierJson));
+        when(storage.priorCandidates(10L, 1, 1)).thenReturn(List.of(new BookChapterExecutionMapper.Prior(
+                15L, earlierKey.toString(), 1, 1, 18L, "抵达小镇",
+                "{\"schemaVersion\":1,\"storyTime\":\"第二日\",\"summary\":\"抵达小镇\",\"facts\":[]}")));
+        when(drafts.selectList(any())).thenReturn(List.of());
+        when(wiki.listCanonPages(8L)).thenReturn(List.of());
+        when(rules.read(8L, 2, List.of(), List.of())).thenReturn(facts(List.of()));
+        when(retrieval.retrieveWithStatus(eq(8L), anyString(), anyInt())).thenReturn(
+                new RetrievalRouter.Retrieval(List.of(), List.of(), false));
+
+        var snapshot = freezeAndReload(item(2, BookContinuationBaseline.empty(), null, null));
+
+        assertEquals(List.of(15L), snapshot.priorCandidates().stream().map(BookCreationSnapshot.PriorCandidate::id).toList());
+        assertEquals("抵达小镇", snapshot.priorCandidates().get(0).continuity().getAsJsonObject().get("summary").getAsString());
+        assertTrue(snapshot.writer(snapshot.outline()).getStoryDigest().contains("抵达小镇"));
+        verify(storage).priorCandidates(10L, 1, 1);
+
+        var originalRow = storedRow;
+        when(drafts.selectList(any())).thenReturn(List.of(draft(41, 1, 3, "抵达小镇")));
+        when(storage.adoptedDrafts(10L, 2)).thenReturn(List.of(new DraftRef(41, 1, 3)));
+        when(storage.findSnapshotId(10L, key.toString(), originalRow.fingerprint())).thenReturn(originalRow.id());
+        var existing = context.freeze(item(2, BookContinuationBaseline.empty(), null, null));
+        assertEquals(originalRow.fingerprint(), existing.fingerprint());
+        assertEquals(originalRow.id(), existing.id());
+    }
+
+    @Test
+    void continuationKeepsVerifiedEvidenceAndItsVersionsAcrossSourceChanges() {
+        var baseline = new BookContinuationBaseline(2, List.of(new DraftRef(100, 1, 7)), List.of());
+        var opening = draft(100, 1, 7, "核实版本的前文");
+        var canon = new NovelWikiPage();
+        canon.setId(30L);
+        canon.setBookId(8L);
+        canon.setVersion(3);
+        canon.setStatus("CANON");
+        canon.setEntityType("CHARACTER");
+        canon.setTitle("角色");
+        canon.setCanonical("冻结Wiki原文");
+        when(drafts.selectList(any())).thenReturn(List.of(opening));
+        when(wiki.listCanonPages(8L)).thenReturn(List.of(canon));
+        when(rules.read(eq(8L), eq(2), any(), eq(List.of(canon)))).thenReturn(facts(List.of(canon)));
+        var source = new NovelKbSource();
+        source.setId(15L);
+        source.setBookId(8L);
+        source.setChecksum("source-v1");
+        source.setStatus("READY");
+        when(sources.selectById(15L)).thenReturn(source);
+        stubChunk(1, 8, "CHAPTER", "旧向量前文", null, null, 1);
+        stubChunk(2, 8, "CHAPTER", "本章正文", null, null, 2);
+        stubChunk(3, 8, "CHAPTER", "未来章正文", null, null, 3);
+        stubChunk(4, 99, "REFERENCE", "外书证据", null, 15L, null);
+        stubChunk(5, 8, "REFERENCE", "不同的新正文", null, 15L, null);
+        stubChunk(6, 8, "SETTING", "冻结Wiki原文", 30L, null, null);
+        stubChunk(7, 8, "REFERENCE", "冻结素材", null, 15L, null);
+        when(retrieval.retrieveWithStatus(eq(8L), anyString(), anyInt())).thenReturn(new RetrievalRouter.Retrieval(List.of(
+                recall(1, "CHAPTER", "旧向量前文"), recall(2, "CHAPTER", "本章正文"), recall(3, "CHAPTER", "未来章正文"),
+                recall(4, "REFERENCE", "外书证据"), recall(5, "REFERENCE", "旧素材向量"),
+                recall(6, "SETTING", "冻结Wiki原文"), recall(7, "REFERENCE", "冻结素材"),
+                recall(8, "REFERENCE", "删除的证据")), List.of(30L), false));
+
+        var snapshot = freezeAndReload(item(2, baseline, null, null));
+        var row = storedRow;
+        opening.setContent("更新后的前文");
+        canon.setCanonical("更新后的Wiki");
+        canon.setVersion(4);
+        source.setChecksum("source-v2");
+        var reloaded = context.load(row.id(), row.fingerprint(), 10L, key, 8L, 13L);
+        assertEquals(List.of("核实版本的前文", "冻结Wiki原文", "冻结素材"),
+                reloaded.evidence().stream().map(BookCreationSnapshot.Evidence::text).toList());
+        assertEquals(snapshot.writer(snapshot.outline()).getFrozenEvidence(),
+                reloaded.critic("候选正文", reloaded.outline()).getFrozenEvidence());
+        assertEquals("冻结Wiki原文", reloaded.rules("候选正文", reloaded.outline())
+                .getFrozenFacts().characterPages().get(0).getCanonical());
+        assertEquals(7L, reloaded.priorDrafts().get(0).revision());
+        assertEquals(3, reloaded.wiki().get(0).version());
+        assertThrows(BusinessException.class, () -> context.load(999L, row.fingerprint(), 10L, key, 8L, 13L));
+        assertThrows(BusinessException.class, () -> context.load(row.id(), "1".repeat(64), 10L, key, 8L, 13L));
+    }
+
+    @Test
+    void versionConflictStopsBeforeRetrievalAndSnapshotWrite() {
+        var baseline = new BookContinuationBaseline(2, List.of(new DraftRef(100, 1, 7)), List.of());
+        when(drafts.selectList(any())).thenReturn(List.of(draft(100, 1, 8, "新版本")));
+
+        assertThrows(BusinessException.class, () -> context.freeze(item(2, baseline, null, null)));
+
+        verifyNoInteractions(retrieval);
+        verify(storage, never()).insertSnapshot(eq(10L), anyString(), anyInt(), anyString(), anyString());
+    }
+
+    private BookChapterExecutionMapper.Snapshot storedRow;
+
+    private BookCreationSnapshot freezeAndReload(BookChapterExecutionMapper.Item item) {
+        when(storage.findSnapshotId(eq(10L), eq(key.toString()), anyString())).thenReturn(null);
+        when(storage.insertSnapshot(eq(10L), eq(key.toString()), eq(1), anyString(), anyString())).thenReturn(19L);
+        var frozen = context.freeze(item);
+        var json = ArgumentCaptor.forClass(String.class);
+        verify(storage).insertSnapshot(eq(10L), eq(key.toString()), eq(1), eq(frozen.fingerprint()), json.capture());
+        storedRow = new BookChapterExecutionMapper.Snapshot(19L, 10L, key.toString(), 1, frozen.fingerprint(), json.getValue());
+        when(storage.findSnapshot(19L)).thenReturn(storedRow);
+        return context.load(19L, frozen.fingerprint(), 10L, key, 8L, 13L);
+    }
+
+    private BookChapterExecutionMapper.Item item(int ordinal, BookContinuationBaseline baseline, Long placeholder,
+                                                  Long placeholderRevision) {
+        var intent = new Intent("全书故事与结局", 1800, 1, 1800, "第三人称", "简洁", List.of(), List.of("禁止改名"));
+        var card = new ChapterCard(key, "渡口", "找到渡船", "遇到旧友", 1800, "第三日");
+        String json = JsonUtil.toJson(baseline);
+        return new BookChapterExecutionMapper.Item(10L, 8L, 13L, 3L, key.toString(), ordinal, 1800, 0, null,
+                placeholder, placeholderRevision, json, json, JsonUtil.toJson(intent), JsonUtil.toJson(card));
+    }
+
+    private static CreateBook draft(long id, int number, long revision, String text) {
+        var row = new CreateBook();
+        row.setBookId(8L);
+        row.setId(id);
+        row.setNumber(number);
+        row.setContentRevision(revision);
+        row.setContent(text);
+        return row;
+    }
+
+    private void stubChunk(long id, long bookId, String type, String text, Long page, Long source, Integer chapter) {
+        var row = new NovelRagChunk();
+        row.setId(id);
+        row.setBookId(bookId);
+        row.setStatus("READY");
+        row.setChunkType(type);
+        row.setContent(text);
+        row.setPageId(page);
+        row.setSourceId(source);
+        row.setChapterNum(chapter);
+        row.setSeq(0);
+        when(chunks.selectById(id)).thenReturn(row);
+    }
+
+    private static RetrievalRouter.Evidence recall(long id, String kind, String text) {
+        return new RetrievalRouter.Evidence(id, null, null, null, kind, text, null);
+    }
+
+    private static FrozenRuleFacts facts(List<NovelWikiPage> pages) {
+        return new FrozenRuleFacts(pages, List.of(), Map.of(), Map.of(), Map.of(), List.of(), List.of(), List.of(),
+                List.of(), Map.of(), Set.of(), Set.of(), Map.of());
+    }
+}

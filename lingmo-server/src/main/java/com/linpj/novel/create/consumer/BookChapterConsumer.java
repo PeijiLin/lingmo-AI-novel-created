@@ -1,0 +1,54 @@
+package com.linpj.novel.create.consumer;
+
+import com.linpj.novel.create.bookcreation.BookChapterWorker;
+import com.linpj.novel.create.constant.CreationTopics;
+import com.linpj.novel.create.pojo.pipeline.CreationTaskKind;
+import com.linpj.novel.create.utils.JsonUtil;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.kafka.annotation.KafkaListener;
+import org.springframework.kafka.support.Acknowledgment;
+import org.springframework.stereotype.Component;
+
+import java.time.Duration;
+
+@Component
+@ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
+public class BookChapterConsumer {
+    private static final Logger LOG = LoggerFactory.getLogger(BookChapterConsumer.class);
+    private static final Duration RETRY_DELAY = Duration.ofSeconds(15);
+    private final BookChapterWorker worker;
+
+    public BookChapterConsumer(BookChapterWorker worker) {
+        this.worker = worker;
+    }
+
+    @KafkaListener(topics = CreationTopics.BOOK_CREATION, groupId = "novel-book-chapter", batch = "false",
+            properties = {"max.poll.records=1", "max.poll.interval.ms=3600000"})
+    public void onMessage(String json, Acknowledgment acknowledgment) {
+        Envelope message;
+        try {
+            message = JsonUtil.fromJson(json, Envelope.class);
+        } catch (RuntimeException e) {
+            LOG.warn("忽略无法解析的整书候选消息");
+            acknowledgment.acknowledge();
+            return;
+        }
+        if (message != null && CreationTaskKind.BOOK_CHAPTER.name().equals(message.eventType())
+                && message.payload() != null) {
+            try {
+                worker.process(message.payload().taskId());
+            } catch (RuntimeException e) {
+                LOG.warn("整书候选消息待重投 taskId={}, cause={}", message.payload().taskId(),
+                        e.getClass().getSimpleName());
+                acknowledgment.nack(RETRY_DELAY);
+                return;
+            }
+        }
+        acknowledgment.acknowledge();
+    }
+
+    private record Envelope(String eventType, Payload payload) {}
+    private record Payload(long taskId) {}
+}

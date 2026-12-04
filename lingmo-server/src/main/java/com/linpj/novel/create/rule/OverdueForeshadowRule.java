@@ -69,12 +69,13 @@ public class OverdueForeshadowRule implements ConsistencyRule {
 
     @Override
     public List<RuleViolation> check(RuleCheckContext context) {
-        if (context.getBookId() == null || context.getChapterId() == null) {
+        if (context.getBookId() == null || (context.getChapterId() == null && context.getChapterOrdinal() == null)) {
             return List.of();
         }
         List<NovelPlotThread> threads;
         try {
-            threads = plotThreadService.listActiveThreads(context.getBookId());
+            threads = context.getFrozenFacts() == null ? plotThreadService.listActiveThreads(context.getBookId())
+                    : context.getFrozenFacts().activeThreads();
         } catch (Exception e) {
             return List.of(); // 数据通道故障：规则静默
         }
@@ -89,11 +90,13 @@ public class OverdueForeshadowRule implements ConsistencyRule {
         if (scheduled.isEmpty()) {
             return List.of();
         }
-        Integer currentNum = resolveChapterNum(context.getChapterId());
+        Integer currentNum = context.getChapterOrdinal() == null ? resolveChapterNum(context.getChapterId())
+                : context.getChapterOrdinal();
         if (currentNum == null) {
             return List.of();
         }
-        Map<Long, Integer> plantedNums = scheduled.stream()
+        Map<Long, Integer> plantedNums = context.getFrozenFacts() != null ? context.getFrozenFacts().chapterNumbers()
+                : scheduled.stream()
                 .map(NovelPlotThread::getPlantedChapterId)
                 .distinct()
                 .collect(Collectors.toMap(Function.identity(), this::resolveChapterNum));

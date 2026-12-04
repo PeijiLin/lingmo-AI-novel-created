@@ -72,7 +72,8 @@ public class WikiAgeRule implements ConsistencyRule {
         }
         List<NovelWikiPage> pages;
         try {
-            pages = wikiPageService.listCanonPages(context.getBookId(), "CHARACTER");
+            pages = context.getFrozenFacts() == null ? wikiPageService.listCanonPages(context.getBookId(), "CHARACTER")
+                    : context.getFrozenFacts().characterPages();
         } catch (Exception e) {
             return List.of(); // Wiki 通道故障：规则静默
         }

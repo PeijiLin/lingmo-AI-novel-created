@@ -1,0 +1,171 @@
+package com.linpj.novel.create.bookcreation;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.linpj.novel.create.mapper.novel.BookCreationRunMapper;
+import com.linpj.novel.create.mapper.novel.BookCreationRunMapper.Run;
+import com.linpj.novel.create.mapper.novel.BookRunRevisionMapper;
+import com.linpj.novel.create.mapper.novel.CreateBookMapper;
+import com.linpj.novel.create.pojo.entity.CreateBook;
+import com.linpj.novel.create.pojo.dto.AiChatRequest;
+import com.linpj.novel.create.pojo.vo.BookCreationRunVo;
+import com.linpj.novel.create.security.InputGuard;
+import com.linpj.novel.create.utils.ChapterText;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+import java.util.UUID;
+
+import static com.linpj.novel.create.bookcreation.BookCreationContextService.conflict;
+import static com.linpj.novel.create.bookcreation.BookRunAdvancer.requireWrite;
+
+@Service
+@ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
+public class BookRunRevisionService {
+    private final BookCreationRunMapper runs;
+    private final BookRunRevisionMapper revisions;
+    private final CreateBookMapper drafts;
+    private final BookCreationExecution executions;
+    private final BookRunWakeup wakeup;
+    private final BookCandidateReuse reuse;
+    private final BookCreationContextService inputs;
+    private final InputGuard inputGuard;
+
+    public BookRunRevisionService(BookCreationRunMapper runs, BookRunRevisionMapper revisions, CreateBookMapper drafts,
+                                  BookCreationExecution executions, BookRunWakeup wakeup, BookCandidateReuse reuse,
+                                  BookCreationContextService inputs, InputGuard inputGuard) {
+        this.runs = runs;
+        this.revisions = revisions;
+        this.drafts = drafts;
+        this.executions = executions;
+        this.wakeup = wakeup;
+        this.reuse = reuse;
+        this.inputs = inputs;
+        this.inputGuard = inputGuard;
+    }
+
+    BookCreationRunVo.RewriteImpact impact(Run run, String chapterKey) {
+        return impact(run, chapterKey, runs.chapters(run.id()));
+    }
+
+    private BookCreationRunVo.RewriteImpact impact(Run run, String chapterKey, List<BookCreationRunMapper.Chapter> chapters) {
+        var target = chapters.stream().filter(ch -> chapterKey.equals(ch.chapterKey())).findFirst()
+                .orElseThrow(() -> conflict("章节不在整书任务范围内"));
+        if (!"READY".equals(target.status()) || target.candidateId() == null) {
+            throw conflict("重写仅适用于当前未采用的候选稿");
+        }
+        var previous = chapters.stream().filter(ch -> ch.ordinal() < target.ordinal()).toList();
+        if (previous.stream().anyMatch(ch -> !"ADOPTED".equals(ch.status()) && !ch.continuityReady())) {
+            throw conflict("请先处理具有未决问题的前序章节");
+        }
+        var suffix = chapters.stream().filter(ch -> ch.ordinal() >= target.ordinal()).toList();
+        if (suffix.stream().anyMatch(ch -> "ADOPTED".equals(ch.status())) || drafts.selectList(
+                new LambdaQueryWrapper<CreateBook>().eq(CreateBook::getBookId, run.bookId())
+                        .between(CreateBook::getNumber, target.ordinal(), run.endOrdinal()))
+                .stream().anyMatch(row -> !ChapterText.isEmpty(ChapterText.plainText(row.getContent())))) {
+            throw conflict("重写范围内已有正式正文，请通过章节编辑器修改");
+        }
+        var affected = suffix.stream().filter(ch -> ch.ordinal() > target.ordinal() && ch.candidateId() != null)
+                .map(BookCreationRunMapper.Chapter::ordinal).toList();
+        return new BookCreationRunVo.RewriteImpact(run.version(), target.candidateId(), target.ordinal(), run.endOrdinal(), affected);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    void rewrite(Run run, String chapterKey, long candidateId, String feedback, boolean confirmImpact) {
+        if (!List.of("READY", "PAUSED", "NEEDS_ATTENTION", "WAITING_CONFIRMATION").contains(run.status())
+                || revisions.hasLiveWork(run.id())) {
+            throw conflict("请先暂停整书任务并等待当前工作收尾");
+        }
+        if (revisions.hasOtherActiveRun(run.bookId(), run.id())) {
+            throw conflict("该作品已有其他活跃的整书任务");
+        }
+        var chapters = runs.chapters(run.id());
+        var impact = impact(run, chapterKey, chapters);
+        if (impact.candidateId() != candidateId) {
+            throw conflict("当前候选已变化，请重新预览重写影响");
+        }
+        if (!impact.laterCandidates().isEmpty() && !confirmImpact) {
+            throw conflict("重写将使后续候选失效，请先确认影响范围");
+        }
+        var input = new AiChatRequest();
+        input.setBookId(run.bookId());
+        input.setUserInput(feedback);
+        var verdict = inputGuard.precheck(input);
+        if (verdict.blocked()) {
+            throw conflict(verdict.reason());
+        }
+        verifyPrefix(run, chapters, impact.fromOrdinal());
+        revisions.cancelSuffix(run.id(), impact.fromOrdinal());
+        if (revisions.invalidateRewrite(run.id(), impact.fromOrdinal(), candidateId, feedback)
+                != impact.endOrdinal() - impact.fromOrdinal() + 1) {
+            throw conflict("重写范围已变化，请刷新后重试");
+        }
+        requireWrite(runs.transition(run.id(), run.version(), "QUEUED", null, null));
+        wakeup.afterTransition(run.id(), run.version() + 1);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    void retryStep(Run run, String chapterKey) {
+        if (!"NEEDS_ATTENTION".equals(run.status()) || BookContinuityService.WAITING.equals(run.waitingReason())
+                || revisions.hasOtherActiveRun(run.bookId(), run.id()) || revisions.hasLiveWork(run.id())) {
+            throw conflict("当前整书任务不能恢复章节步骤");
+        }
+        var chapters = runs.chapters(run.id());
+        var target = chapters.stream().filter(ch -> "NEEDS_ATTENTION".equals(ch.status()))
+                .findFirst().orElseThrow(() -> conflict("没有可恢复的章节执行步骤"));
+        if (!chapterKey.equals(target.chapterKey()) || target.taskId() == null || !"FAILED".equals(target.taskStatus())) {
+            throw conflict("仅能恢复首个失败章节的已有步骤");
+        }
+        if (!inputs.matchesExecution(run.id(), UUID.fromString(chapterKey), target.taskId())) {
+            throw conflict("失败步骤的输入已变化，请重新规划或创建后继任务");
+        }
+        verifyPrefix(run, chapters, target.ordinal());
+        requireWrite(revisions.reopenFailed(run.id(), target.taskId()));
+        requireWrite(revisions.resumeFailed(run.id(), chapterKey, target.taskId()));
+        requireWrite(runs.transition(run.id(), run.version(), "RUNNING", "WAITING_CHILD", null));
+        executions.requeueManualChapter(target.taskId(), run.version());
+    }
+
+    private void verifyPrefix(Run run, List<BookCreationRunMapper.Chapter> chapters, int from) {
+        for (var chapter : chapters) {
+            if (chapter.ordinal() >= from) {
+                return;
+            }
+            if (!"ADOPTED".equals(chapter.status())) {
+                var item = inputs.lockConfirmedItem(run.id(), UUID.fromString(chapter.chapterKey()));
+                if (item == null || !chapter.continuityReady() || chapter.snapshotId() == null
+                        || inputs.freeze(item).id() != chapter.snapshotId()) {
+                    throw conflict("第 " + chapter.ordinal() + " 章的候选输入已变化，请从该章开始重写或建立后继任务");
+                }
+            }
+        }
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    void seal(Run run) {
+        if (!List.of("PAUSED", "READY").contains(run.status()) || revisions.hasLiveWork(run.id())
+                || revisions.hasOtherActiveRun(run.bookId(), run.id())) {
+            throw conflict("请先暂停来源任务并等待收尾，且确保该作品没有其他活跃任务");
+        }
+        requireWrite(runs.transition(run.id(), run.version(), "CANCELLED", null, "SUPERSEDED"));
+        revisions.cancelSuffix(run.id(), run.startOrdinal());
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    void completeSwitch(Run source, long successor, long targetPlanId, int start, int end, boolean trial) {
+        reuse.copyPrefix(source, successor, targetPlanId, start, end, trial);
+        revisions.invalidateSealed(source.id());
+        requireWrite(revisions.linkSuccessor(source.id(), successor));
+    }
+
+    BookRunRevisionMapper.Historical historical(long runId, String chapterKey, long id) {
+        return revisions.historical(runId, chapterKey, id);
+    }
+
+    List<BookCreationRunVo.CandidateVersion> history(long runId, String chapterKey) {
+        return revisions.history(runId, chapterKey).stream().map(row -> new BookCreationRunVo.CandidateVersion(
+                row.id(), row.revision(), row.sourceCandidateId())).toList();
+    }
+}

@@ -1,0 +1,217 @@
+package com.linpj.novel.create.bookcreation;
+
+import com.linpj.novel.create.mapper.novel.BookCreationRunMapper;
+import com.linpj.novel.create.mapper.novel.BookChapterExecutionMapper;
+import com.linpj.novel.create.mapper.novel.BookCreationRunMapper.Chapter;
+import com.linpj.novel.create.mapper.novel.BookCreationRunMapper.Run;
+import com.linpj.novel.create.pojo.pipeline.ActionReceipt;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.UUID;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+class BookRunAdvancerTest {
+    private static final UUID FIRST = UUID.fromString("22dbbe64-7b97-40eb-8488-9e4db9ee451e");
+    private static final UUID SECOND = UUID.fromString("9017eb32-dfd4-45c3-943e-7340afe46839");
+    private final BookCreationRunMapper runs = mock(BookCreationRunMapper.class);
+    private final BookRunWakeup wakeup = mock(BookRunWakeup.class);
+    private final BookCreationActionExecutor executor = mock(BookCreationActionExecutor.class);
+    private final BookCreationPolicyResolver policies = new BookCreationPolicyResolver(false);
+    private final BookCreationContextService inputs = mock(BookCreationContextService.class);
+    private final BookContinuityService continuity = mock(BookContinuityService.class);
+    private final BookRunAdvancer advancer = new BookRunAdvancer(runs, new WorkflowStrategy(),
+            new BookCreationActionValidator(policies), executor, policies, wakeup, inputs, continuity);
+
+    @Test
+    void dispatchesOnlyTheRangeStartAsTrialThroughTheSharedExecutor() {
+        when(runs.lock(31L)).thenReturn(run("QUEUED", false, null));
+        when(runs.chapters(31L)).thenReturn(List.of(pending(FIRST, 5), pending(SECOND, 6)));
+        when(executor.execute(any())).thenAnswer(call -> {
+            ValidatedCreationAction action = call.getArgument(0);
+            org.junit.jupiter.api.Assertions.assertEquals(FIRST, action.chapter().chapterKey());
+            org.junit.jupiter.api.Assertions.assertEquals(31L, action.bookRunId());
+            return new ActionReceipt(action.actionId(), 31L, 71L, ActionReceipt.Status.DISPATCHED);
+        });
+        when(runs.markRunning(31L, FIRST.toString(), 71L)).thenReturn(1);
+        when(runs.transition(31L, 4L, "RUNNING", "WAITING_CHILD", null)).thenReturn(1);
+
+        advancer.advance(new BookRunWakeup.Event(31L, 4L));
+
+        verify(executor).execute(any());
+        verify(runs).markRunning(31L, FIRST.toString(), 71L);
+        verifyNoInteractions(wakeup);
+    }
+
+    @Test
+    void selectedTrialRequiresContinuityBeforeConfirmationAndNeverDispatchesSecondChapter() {
+        var checking = run("QUEUED", false, "CONTINUITY");
+        when(runs.lock(31L)).thenReturn(run("RUNNING", false, "WAITING_CHILD"), checking, checking);
+        var completed = new Chapter(FIRST.toString(), 5, "RUNNING", 1, 71L, "COMPLETED", null, 19L, 17L,
+                "试写正文", false, 1600);
+        var pendingExtraction = new Chapter(FIRST.toString(), 5, "READY", 1, 71L, "COMPLETED", null, 19L, 17L,
+                "试写正文", false, 1600);
+        var checked = new Chapter(FIRST.toString(), 5, "READY", 1, 71L, "COMPLETED", null, 19L, 17L,
+                "试写正文", true, 1600);
+        when(runs.chapters(31L)).thenReturn(List.of(completed, pending(SECOND, 6)),
+                List.of(pendingExtraction, pending(SECOND, 6)), List.of(checked, pending(SECOND, 6)));
+        when(runs.selectCandidate(31L, FIRST.toString(), 71L, 19L)).thenReturn(1);
+        when(runs.transition(31L, 4L, "QUEUED", null, null)).thenReturn(1);
+        when(runs.transition(31L, 4L, "WAITING_CONFIRMATION", "TRIAL", null)).thenReturn(1);
+
+        advancer.advance(new BookRunWakeup.Event(31L, null));
+        advancer.advance(new BookRunWakeup.Event(31L, null));
+        advancer.advance(new BookRunWakeup.Event(31L, null));
+
+        verify(runs).selectCandidate(31L, FIRST.toString(), 71L, 19L);
+        verify(continuity).ensure(checking, FIRST.toString(), 19L);
+        verify(runs).transition(31L, 4L, "WAITING_CONFIRMATION", "TRIAL", null);
+        verify(wakeup).afterTransition(31L, 5L);
+        verifyNoInteractions(executor);
+    }
+
+    @Test
+    void blockedContinuityPreservesSelectedCandidateAndPreventsFollowingChapter() {
+        var run = run("QUEUED", true, "CONTINUITY");
+        when(runs.lock(31L)).thenReturn(run);
+        var first = new Chapter(FIRST.toString(), 5, "READY", 1, 71L, "COMPLETED", null, 19L, 17L,
+                "正文", false, 1600);
+        when(runs.chapters(31L)).thenReturn(List.of(first, pending(SECOND, 6)));
+        when(continuity.ensure(run, FIRST.toString(), 19L)).thenReturn("存在待处理的约束");
+        when(runs.transition(31L, 4L, "NEEDS_ATTENTION", "CONTINUITY", "存在待处理的约束")).thenReturn(1);
+
+        advancer.advance(new BookRunWakeup.Event(31L, null));
+
+        verify(runs).transition(31L, 4L, "NEEDS_ATTENTION", "CONTINUITY", "存在待处理的约束");
+        verifyNoInteractions(executor, wakeup);
+    }
+
+    @Test
+    void confirmedTrialStillWaitsForItsContinuity() {
+        when(runs.lock(31L)).thenReturn(run("QUEUED", true, null));
+        var first = new Chapter(FIRST.toString(), 5, "READY", 1, 71L, "COMPLETED", null, 19L, 17L, "试写正文", false, 1600);
+        when(runs.chapters(31L)).thenReturn(List.of(first, pending(SECOND, 6)));
+        when(runs.transition(31L, 4L, "QUEUED", "CONTINUITY", null)).thenReturn(1);
+
+        advancer.advance(new BookRunWakeup.Event(31L, 4L));
+
+        verify(runs).transition(31L, 4L, "QUEUED", "CONTINUITY", null);
+        verifyNoInteractions(executor, wakeup);
+    }
+
+    @Test
+    void advancesConfirmedContinuationInOrderAndVerifiesFinish() {
+        when(runs.lock(31L)).thenReturn(run("QUEUED", true, "CONTINUITY"), run("QUEUED", true, null));
+        var first = new Chapter(FIRST.toString(), 5, "READY", 1, 71L, "COMPLETED", null, 19L, 17L, "试写正文", true, 1600);
+        var second = new Chapter(SECOND.toString(), 6, "READY", 1, 72L, "COMPLETED", null, 20L, 18L, "后续正文", true, 1600);
+        when(runs.chapters(31L)).thenReturn(List.of(first, pending(SECOND, 6)), List.of(first, second));
+        when(executor.execute(any())).thenAnswer(call -> {
+            ValidatedCreationAction action = call.getArgument(0);
+            if (action.chapter() != null) {
+                org.junit.jupiter.api.Assertions.assertEquals(SECOND, action.chapter().chapterKey());
+                return new ActionReceipt(action.actionId(), 31L, 72L, ActionReceipt.Status.DISPATCHED);
+            }
+            return new ActionReceipt(action.actionId(), 31L, null, ActionReceipt.Status.FINISH_VERIFIED);
+        });
+        when(runs.markRunning(31L, SECOND.toString(), 72L)).thenReturn(1);
+        freeze(FIRST, 17L);
+        freeze(SECOND, 18L);
+        when(runs.transition(31L, 4L, "RUNNING", "WAITING_CHILD", null)).thenReturn(1);
+        when(runs.transition(31L, 4L, "READY", null, null)).thenReturn(1);
+
+        advancer.advance(new BookRunWakeup.Event(31L, null));
+        advancer.advance(new BookRunWakeup.Event(31L, null));
+
+        verify(runs).markRunning(31L, SECOND.toString(), 72L);
+        verify(runs).transition(31L, 4L, "READY", null, null);
+    }
+
+    @Test
+    void pausingRunRetainsItsChildAndDoesNotQueueMoreWork() {
+        when(runs.lock(31L)).thenReturn(run("PAUSING", false, "WAITING_CHILD"));
+        var first = new Chapter(FIRST.toString(), 5, "RUNNING", 1, 71L, "COMPLETED", null, 19L, 17L, "完成稿", false, 1600);
+        when(runs.chapters(31L)).thenReturn(List.of(first, pending(SECOND, 6)));
+        when(runs.selectCandidate(31L, FIRST.toString(), 71L, 19L)).thenReturn(1);
+        when(runs.transition(31L, 4L, "PAUSED", null, null)).thenReturn(1);
+
+        advancer.advance(new BookRunWakeup.Event(31L, null));
+
+        verify(runs).selectCandidate(31L, FIRST.toString(), 71L, 19L);
+        verify(runs).transition(31L, 4L, "PAUSED", null, null);
+        verifyNoInteractions(executor, wakeup);
+    }
+
+    @Test
+    void invalidChildResultBlocksTheRunWithoutSelectingACandidate() {
+        when(runs.lock(31L)).thenReturn(run("RUNNING", true, "WAITING_CHILD"));
+        var first = new Chapter(FIRST.toString(), 5, "RUNNING", 1, 71L, "COMPLETED", null, 19L, 17L, " ", false, 1600);
+        when(runs.chapters(31L)).thenReturn(List.of(first, pending(SECOND, 6)));
+        when(runs.markChapterBlocked(31L, FIRST.toString(), 71L)).thenReturn(1);
+        when(runs.transition(31L, 4L, "NEEDS_ATTENTION", null, "当前章节没有有效候选稿")).thenReturn(1);
+
+        advancer.advance(new BookRunWakeup.Event(31L, null));
+
+        verify(runs, never()).selectCandidate(31L, FIRST.toString(), 71L, 19L);
+        verify(runs).markChapterBlocked(31L, FIRST.toString(), 71L);
+        verifyNoInteractions(executor, wakeup);
+    }
+
+    @Test
+    void staleQueueEventAndCancelledRunDoNotDispatch() {
+        when(runs.lock(31L)).thenReturn(run("QUEUED", true, null), run("CANCELLED", true, null));
+
+        advancer.advance(new BookRunWakeup.Event(31L, 3L));
+        advancer.advance(new BookRunWakeup.Event(31L, null));
+
+        verify(runs).chapters(31L);
+        verifyNoInteractions(executor, wakeup);
+    }
+
+    @Test
+    void completionRacingCancellationRetainsTheCandidateWithoutReopeningRun() {
+        when(runs.lock(31L)).thenReturn(run("CANCELLED", true, null));
+        var first = new Chapter(FIRST.toString(), 5, "RUNNING", 1, 71L, "COMPLETED", null, 19L, 17L, "完成稿", false, 1600);
+        when(runs.chapters(31L)).thenReturn(List.of(first));
+        when(runs.selectCandidate(31L, FIRST.toString(), 71L, 19L)).thenReturn(1);
+        when(runs.transition(31L, 4L, "CANCELLED", null, null)).thenReturn(1);
+
+        advancer.advance(new BookRunWakeup.Event(31L, null));
+
+        verify(runs).selectCandidate(31L, FIRST.toString(), 71L, 19L);
+        verify(runs).transition(31L, 4L, "CANCELLED", null, null);
+        verifyNoInteractions(executor, wakeup);
+    }
+
+    @Test
+    void staleDependenciesCannotFinishAnEntireSavedRange() {
+        when(runs.lock(31L)).thenReturn(run("QUEUED", true, null));
+        var first = new Chapter(FIRST.toString(), 5, "READY", 1, 71L, "COMPLETED", null, 19L, 17L, "首章", true, 1600);
+        var second = new Chapter(SECOND.toString(), 6, "READY", 1, 72L, "COMPLETED", null, 20L, 18L, "次章", true, 1600);
+        when(runs.chapters(31L)).thenReturn(List.of(first, second));
+        freeze(FIRST, 23L);
+        org.junit.jupiter.api.Assertions.assertThrows(BookRunAdvancer.Blocked.class,
+                () -> advancer.advance(new BookRunWakeup.Event(31L, null)));
+        verifyNoInteractions(executor, wakeup);
+    }
+
+    private void freeze(UUID key, long snapshotId) {
+        var item = mock(BookChapterExecutionMapper.Item.class);
+        when(inputs.lockConfirmedItem(31L, key)).thenReturn(item);
+        when(inputs.freeze(item)).thenReturn(new BookCreationContextService.Frozen(snapshotId, "fingerprint"));
+    }
+
+    static Run run(String status, boolean trialConfirmed, String wait) {
+        return new Run(31L, 8L, 12L, 3L, null, "WORKFLOW", "STANDARD", 5, 6, "{}", "{}", status,
+                4L, true, trialConfirmed, wait, null, "create-fingerprint");
+    }
+
+    private static Chapter pending(UUID key, int ordinal) {
+        return new Chapter(key.toString(), ordinal, "PENDING", 0, null, null, null, null, null, null, false, 1600);
+    }
+}

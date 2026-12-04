@@ -4,23 +4,28 @@ import com.linpj.novel.create.agent.CriticAgent;
 import com.linpj.novel.create.agent.PlannerAgent;
 import com.linpj.novel.create.agent.PolisherAgent;
 import com.linpj.novel.create.agent.WriterAgent;
+import com.linpj.novel.create.bookcreation.BookCreationSnapshot;
 import com.linpj.novel.create.mapper.novel.CreationStageArtifactMapper;
 import com.linpj.novel.create.pojo.entity.CreationStageArtifact;
 import com.linpj.novel.create.pojo.pipeline.ChapterOutline;
+import com.linpj.novel.create.pojo.pipeline.BookPlanContent.ChapterCard;
 import com.linpj.novel.create.pojo.pipeline.CreationMode;
 import com.linpj.novel.create.pojo.pipeline.CriticContext;
 import com.linpj.novel.create.pojo.pipeline.Issue;
 import com.linpj.novel.create.pojo.pipeline.NarrativeMode;
 import com.linpj.novel.create.pojo.pipeline.PipelineRequest;
+import com.linpj.novel.create.pojo.pipeline.PipelineFinalResult.SafetyDisposition;
 import com.linpj.novel.create.pojo.pipeline.PlannerContext;
 import com.linpj.novel.create.pojo.pipeline.ReviewReport;
 import com.linpj.novel.create.pojo.pipeline.Scene;
 import com.linpj.novel.create.pojo.pipeline.StageEvent;
+import com.linpj.novel.create.pojo.pipeline.StageCode;
 import com.linpj.novel.create.pojo.pipeline.WriterContext;
 import com.linpj.novel.create.producer.CreationEventProducer;
 import com.linpj.novel.create.rule.RuleCheckContext;
 import com.linpj.novel.create.rule.RuleCheckResult;
 import com.linpj.novel.create.rule.RuleChecker;
+import com.linpj.novel.create.rule.FrozenRuleFacts;
 import com.linpj.novel.create.rule.RuleSeverity;
 import com.linpj.novel.create.rule.RuleStage;
 import com.linpj.novel.create.rule.RuleViolation;
@@ -41,6 +46,8 @@ import java.lang.reflect.Type;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -48,6 +55,7 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
@@ -60,6 +68,8 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -1078,13 +1088,17 @@ class CreationPipelineServiceTest {
         stubCriticContext();
         stubPlannerContext();
         when(plannerAgent.plan(any())).thenReturn(new PlannerAgent.PlanResult(outline(), 80L));
+        var peerStarted = new CountDownLatch(1);
         when(writerAgent.writeVariant(any(), eq(1), any())).thenAnswer(invocation -> {
+            assertTrue(peerStarted.await(2, TimeUnit.SECONDS), "应启动两个并行变体");
             java.util.function.Consumer<String> onChunk = invocation.getArgument(2);
             onChunk.accept("变体A制毒工艺");
             return new WriterAgent.WriteResult("不应走到这里", 1L);
         });
-        when(writerAgent.writeVariant(any(), eq(2), any()))
-                .thenReturn(new WriterAgent.WriteResult("变体B干净稿", 110L));
+        when(writerAgent.writeVariant(any(), eq(2), any())).thenAnswer(invocation -> {
+            peerStarted.countDown();
+            return new WriterAgent.WriteResult("变体B干净稿", 110L);
+        });
         when(writerAgent.write(any(), any())).thenAnswer(invocation -> {
             java.util.function.Consumer<String> onChunk = invocation.getArgument(1);
             onChunk.accept("单稿降级干净稿");
@@ -1620,6 +1634,188 @@ class CreationPipelineServiceTest {
         r.setPreview(true);
         r.setUserInput("");
         return r;
+    }
+
+    private BookCreationSnapshot candidateSnapshot() {
+        return candidateSnapshot(null);
+    }
+
+    private BookCreationSnapshot candidateSnapshot(BookCreationSnapshot.RewriteSource source) {
+        UUID key = UUID.randomUUID();
+        var card = new ChapterCard(key, "渡口", "找到渡船", "旧友现身", 1600, "次日");
+        var facts = new FrozenRuleFacts(List.of(), List.of(), Map.of(), Map.of(), Map.of(), List.of(),
+                List.of(), List.of(), List.of(), Map.of(), Set.of(), Set.of(), Map.of());
+        return new BookCreationSnapshot(1, 2, 1, 3, 4, key, 2, 1, card, 9L, 1L, "第三人称",
+                "简洁", List.of("不可离开小镇"), "渡口封闭",
+                List.of(new BookCreationSnapshot.PriorDraft(8, 1, 4, "上章", "他走到渡口")),
+                List.of(), List.of(), facts,
+                List.of(new BookCreationSnapshot.Evidence("SETTING", 15, 0, 7L, null, null, "2", "夜间封渡")),
+                false, source);
+    }
+
+    @Test
+    void authorDirectedRewriteStartsFromItsFrozenDraftAndStillReviewsTheResult() {
+        var snapshot = candidateSnapshot(new BookCreationSnapshot.RewriteSource(30, "旧稿正文", "从船夫的视角呈现"));
+        var journal = mock(CreationPipelineService.CandidateJournal.class, org.mockito.Mockito.CALLS_REAL_METHODS);
+        when(writerAgent.rewrite(any(), eq("旧稿正文"), any(), eq(1), any()))
+                .thenReturn(new WriterAgent.WriteResult("船夫听见敲门声。", 100L));
+        when(criticAgent.review(any())).thenReturn(new CriticAgent.ReviewResult(report(true, 8), 20L));
+        when(ruleChecker.check(any())).thenReturn(new RuleCheckResult());
+
+        var result = serviceWithSafetyLayers().runCandidate(31L, snapshot, journal);
+
+        assertEquals("船夫听见敲门声。", result.result().text());
+        verify(writerAgent).rewrite(any(), eq("旧稿正文"), argThat(review ->
+                review.getIssues().get(0).getSuggestion().equals("从船夫的视角呈现")), eq(1), any());
+        verify(writerAgent, never()).write(any(), any());
+        verify(criticAgent).review(argThat(context -> context.getDraft().equals("船夫听见敲门声。")));
+    }
+
+    @Test
+    void candidateWritesReviewsAndRepairsUsingOnlyFrozenInputs() {
+        var snapshot = candidateSnapshot();
+        var journal = mock(CreationPipelineService.CandidateJournal.class, org.mockito.Mockito.CALLS_REAL_METHODS);
+        when(writerAgent.write(any(), any())).thenReturn(new WriterAgent.WriteResult("他来到了渡口", 90L));
+        when(writerAgent.rewrite(any(), eq("他来到了渡口"), any(), eq(1), any()))
+                .thenReturn(new WriterAgent.WriteResult("他被肢解了", 45L));
+        when(writerAgent.rewrite(any(), eq("他被肢解了"), any(), eq(1), any()))
+                .thenReturn(new WriterAgent.WriteResult("他在渡口战死", 50L));
+        var finalReview = report(true, 9);
+        when(criticAgent.review(any())).thenReturn(
+                new CriticAgent.ReviewResult(report(false, 4, issue("HIGH", "场景转折不足")), 20L),
+                new CriticAgent.ReviewResult(report(true, 8), 15L),
+                new CriticAgent.ReviewResult(finalReview, 10L));
+        when(ruleChecker.check(any())).thenReturn(new RuleCheckResult());
+
+        var candidate = serviceWithSafetyLayers().runCandidate(42L, snapshot, journal);
+
+        assertEquals("他在渡口战死", candidate.result().text());
+        assertEquals(finalReview, candidate.result().reviewReport());
+        assertEquals(SafetyDisposition.REPAIRED, candidate.result().safetyDisposition());
+        verify(journal).write(eq(StageCode.WRITING), eq(candidate.result().round()), any(), eq(50L),
+                eq(candidate.result().text()), anyString());
+        var writer = org.mockito.ArgumentCaptor.forClass(WriterContext.class);
+        verify(writerAgent).write(writer.capture(), any());
+        verify(writerAgent, times(2)).rewrite(writer.capture(), anyString(), any(), eq(1), any());
+        assertTrue(writer.getAllValues().stream().allMatch(c -> c.getFrozenEvidence().contains("夜间封渡")
+                && c.getStoryDigest().contains("他走到渡口") && c.getUserInput().contains("不可离开小镇")
+                && c.getOutline().getSynopsis().equals("找到渡船")));
+        var critic = org.mockito.ArgumentCaptor.forClass(CriticContext.class);
+        verify(criticAgent, times(3)).review(critic.capture());
+        assertEquals(List.of("他来到了渡口", "他被肢解了", "他在渡口战死"),
+                critic.getAllValues().stream().map(CriticContext::getDraft).toList());
+        assertTrue(critic.getAllValues().stream().allMatch(c -> c.getFrozenEvidence().equals(writer.getValue().getFrozenEvidence())));
+        verify(ruleChecker).check(argThat(c -> c.getChapterOrdinal() == 2 && c.getDraft().equals(candidate.result().text())
+                && c.getFrozenFacts() == snapshot.ruleFacts()));
+        verifyNoInteractions(creationTaskService);
+        verifyNoInteractions(contextAssemblyService, plannerAgent, polisherAgent, plotThreadService, outlineStoreService,
+                artifactMapper);
+    }
+
+    @Test
+    void candidateRetainsWritingWhenReviewFails() {
+        var journal = mock(CreationPipelineService.CandidateJournal.class, org.mockito.Mockito.CALLS_REAL_METHODS);
+        when(writerAgent.write(any(), any())).thenReturn(new WriterAgent.WriteResult("到达渡口", 90L));
+        when(criticAgent.review(any())).thenThrow(new IllegalStateException("critic unavailable"));
+
+        assertThrows(CreationPipelineService.CandidateRejected.class,
+                () -> serviceWithSafetyLayers().runCandidate(42L, candidateSnapshot(), journal));
+
+        verify(journal).write(eq(StageCode.WRITING), eq(1), any(), eq(90L), eq("到达渡口"), anyString());
+        verifyNoInteractions(plotThreadService, outlineStoreService, ruleChecker);
+    }
+
+    @Test
+    void candidateRecoveryReusesCompletedModelStagesButRechecksRulesAndSafety() {
+        var journal = mock(CreationPipelineService.CandidateJournal.class, org.mockito.Mockito.CALLS_REAL_METHODS);
+        String text = "已落库的渡口正文";
+        String checkedHash = BookCreationSnapshot.fingerprint(JsonUtil.toJson(text));
+        when(journal.recordedTokens()).thenReturn(110L);
+        when(journal.recover(eq(StageCode.WRITING), eq(1), anyString()))
+                .thenReturn(new CreationPipelineService.CandidateCheckpoint(JsonUtil.toJson(Map.of("text", text)), checkedHash));
+        when(journal.recover(StageCode.CRITIC, 1, checkedHash))
+                .thenReturn(new CreationPipelineService.CandidateCheckpoint(JsonUtil.toJson(report(true, 8)), checkedHash));
+        when(ruleChecker.check(any())).thenReturn(new RuleCheckResult());
+
+        var result = serviceWithSafetyLayers().runCandidate(42L, candidateSnapshot(), journal);
+
+        assertEquals(text, result.result().text());
+        assertEquals(SafetyDisposition.PASSED, result.result().safetyDisposition());
+        assertEquals(110, result.usage().getTotalTokens());
+        verify(ruleChecker).check(argThat(context -> text.equals(context.getDraft())));
+        verify(safetyAudit).record(eq(1L), eq("POST"), anyString(), eq("PASS"), anyString());
+        verifyNoInteractions(writerAgent, criticAgent);
+        verify(creationTaskService, never()).sumBookTokens(anyLong());
+        verify(journal, never()).write(eq(StageCode.WRITING), anyInt(), any(), anyLong(), any(), any());
+    }
+
+    @Test
+    void candidateRecoveryIgnoresMismatchedArtifactAndReviewHashes() {
+        var journal = mock(CreationPipelineService.CandidateJournal.class, org.mockito.Mockito.CALLS_REAL_METHODS);
+        when(journal.recover(eq(StageCode.WRITING), eq(1), anyString())).thenReturn(
+                new CreationPipelineService.CandidateCheckpoint("{\"text\":\"旧稿\"}", "wrong"));
+        when(journal.recover(eq(StageCode.CRITIC), eq(1), anyString())).thenReturn(
+                new CreationPipelineService.CandidateCheckpoint(JsonUtil.toJson(report(true, 9)), "different draft"));
+        when(writerAgent.write(any(), any())).thenReturn(new WriterAgent.WriteResult("重新写成的稿件", 60L));
+        when(criticAgent.review(any())).thenReturn(new CriticAgent.ReviewResult(report(true, 8), 20L));
+        when(ruleChecker.check(any())).thenReturn(new RuleCheckResult());
+
+        var result = serviceWithSafetyLayers().runCandidate(42L, candidateSnapshot(), journal);
+
+        assertEquals("重新写成的稿件", result.result().text());
+        assertEquals(80, result.usage().getTotalTokens());
+        verify(criticAgent).review(argThat(context -> "重新写成的稿件".equals(context.getDraft())));
+    }
+
+    @Test
+    void candidateRetainsSafetyDispositionWhenRepairStillRequiresManualReview() {
+        var journal = mock(CreationPipelineService.CandidateJournal.class, org.mockito.Mockito.CALLS_REAL_METHODS);
+        when(writerAgent.write(any(), any())).thenReturn(new WriterAgent.WriteResult("他被肢解了", 90L));
+        when(writerAgent.rewrite(any(), anyString(), any(), eq(1), any()))
+                .thenReturn(new WriterAgent.WriteResult("他还是被肢解了", 45L));
+        when(criticAgent.review(any())).thenReturn(new CriticAgent.ReviewResult(report(true, 8), 10L));
+        when(ruleChecker.check(any())).thenReturn(new RuleCheckResult());
+
+        assertThrows(CreationPipelineService.CandidateRejected.class,
+                () -> serviceWithSafetyLayers().runCandidate(42L, candidateSnapshot(), journal));
+
+        verify(criticAgent).review(any());
+        verify(journal).write(eq(StageCode.WRITING), anyInt(),
+                argThat(artifact -> "MANUAL_REVIEW".equals(((Map<?, ?>) artifact).get("action"))),
+                eq(45L), eq("他还是被肢解了"), anyString());
+        verifyNoInteractions(plotThreadService, outlineStoreService);
+    }
+
+    @Test
+    void candidateRejectsEmptyWriterOutputBeforeReview() {
+        var journal = mock(CreationPipelineService.CandidateJournal.class, org.mockito.Mockito.CALLS_REAL_METHODS);
+        when(writerAgent.write(any(), any())).thenReturn(new WriterAgent.WriteResult("   ", 7L));
+
+        assertThrows(CreationPipelineService.CandidateRejected.class,
+                () -> serviceWithSafetyLayers().runCandidate(42L, candidateSnapshot(), journal));
+
+        verify(journal).write(eq(StageCode.WRITING), anyInt(), eq(Map.of("reason", "EMPTY_DRAFT")), eq(7L), isNull(), isNull());
+        verifyNoInteractions(criticAgent, ruleChecker, plotThreadService);
+    }
+
+    @Test
+    void candidateRejectsAnUnresolvedBlockingRuleAfterBoundedRewrites() {
+        var journal = mock(CreationPipelineService.CandidateJournal.class, org.mockito.Mockito.CALLS_REAL_METHODS);
+        when(writerAgent.write(any(), any())).thenReturn(new WriterAgent.WriteResult("来到渡口", 20L));
+        when(writerAgent.rewrite(any(), anyString(), any(), eq(1), any()))
+                .thenReturn(new WriterAgent.WriteResult("仍在渡口", 20L));
+        when(criticAgent.review(any())).thenReturn(new CriticAgent.ReviewResult(report(true, 8), 10L));
+        var blocking = new RuleCheckResult();
+        blocking.addBlocking(RuleViolation.of("RC-01", RuleSeverity.HIGH, RuleStage.DRAFT,
+                "事实冲突", "保持事实", false));
+        when(ruleChecker.check(any())).thenReturn(blocking);
+
+        assertThrows(CreationPipelineService.CandidateRejected.class,
+                () -> serviceWithSafetyLayers().runCandidate(42L, candidateSnapshot(), journal));
+
+        verify(writerAgent, times(2)).rewrite(any(), anyString(), any(), eq(1), any());
+        verify(ruleChecker, times(3)).check(any());
+        verifyNoInteractions(plotThreadService, outlineStoreService);
     }
 
     @Test

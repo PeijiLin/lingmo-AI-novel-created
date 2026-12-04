@@ -41,4 +41,6 @@ public class CriticContext implements Serializable {
 
     /** 风格要求（审查 STYLE_DRIFT 的基准） */
     private String style;
+
+    private String frozenEvidence;
 }

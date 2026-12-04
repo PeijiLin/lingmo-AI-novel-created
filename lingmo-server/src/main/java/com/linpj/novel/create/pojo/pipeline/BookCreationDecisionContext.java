@@ -1,0 +1,109 @@
+package com.linpj.novel.create.pojo.pipeline;
+
+import java.util.Objects;
+import java.util.UUID;
+
+/** 当前动作和权限的事实由服务端装配。 */
+public record BookCreationDecisionContext(long bookId, long bookRunId, ExecutionIdentity executionIdentity,
+                                          DecisionRole role, BookRunPolicy policy, long planRevision, Long snapshotId,
+                                          long blackboardRevision, String inputFingerprint, OrdinalRange targetRange,
+                                          ChapterSlot nextChapter, Progress progress, Long remainingTokens,
+                                          ActionReceipt lastAction, AuthorReply authorReply) {
+    public BookCreationDecisionContext {
+        Objects.requireNonNull(policy, "policy");
+        Objects.requireNonNull(role, "role");
+        Objects.requireNonNull(targetRange, "targetRange");
+        Objects.requireNonNull(progress, "progress");
+        if (bookId <= 0 || bookRunId <= 0 || planRevision <= 0 || blackboardRevision < 0
+                || inputFingerprint == null || !inputFingerprint.matches("[a-f0-9]{64}")
+                || (snapshotId != null && snapshotId <= 0) || (remainingTokens != null && remainingTokens < 0)) {
+            throw new IllegalArgumentException("整书决策上下文无效");
+        }
+        switch (role) {
+            case WORKFLOW -> {
+                if (policy.executionMode() != BookExecutionMode.WORKFLOW || executionIdentity != null) {
+                    throw new IllegalArgumentException("工作流决策身份与策略不匹配");
+                }
+            }
+            case DIRECTOR -> {
+                if (policy.executionMode() != BookExecutionMode.AUTONOMOUS || executionIdentity == null
+                        || executionIdentity.kind() != CreationTaskKind.BOOK_DIRECTOR
+                        || executionIdentity.bookRunId() != bookRunId) {
+                    throw new IllegalArgumentException("导演执行身份与父任务不匹配");
+                }
+            }
+        }
+        if (lastAction != null && lastAction.bookRunId() != bookRunId) {
+            throw new IllegalArgumentException("上次动作回执属于其他父任务");
+        }
+    }
+
+    public boolean canGenerateNext() {
+        if (progress.unresolvedHardProblems() || nextChapter == null || !targetRange.contains(nextChapter.ordinal())
+                || (remainingTokens != null && remainingTokens == 0)) {
+            return false;
+        }
+        return switch (progress.phase()) {
+            case FIRST_TRIAL -> nextChapter.ordinal() == targetRange.start();
+            case NEXT_CHAPTER -> true;
+            default -> false;
+        };
+    }
+
+    public boolean canFinish() {
+        return progress.phase() == Phase.RANGE_COMPLETE && progress.allCandidatesValid()
+                && progress.allContinuityReady() && !progress.unresolvedHardProblems();
+    }
+
+    public enum DecisionRole { WORKFLOW, DIRECTOR }
+
+    /** NEXT_CHAPTER 由协调器在前序连续性和试写确认均符合要求时装配。 */
+    public enum Phase {
+        FIRST_TRIAL, NEXT_CHAPTER, WAITING_TRIAL_CONFIRMATION, WAITING_PREDECESSOR, WAITING_CHILD, RANGE_COMPLETE, BLOCKED
+    }
+
+    public record Progress(Phase phase, boolean allCandidatesValid, boolean allContinuityReady, boolean unresolvedHardProblems) {
+        public Progress {
+            Objects.requireNonNull(phase, "phase");
+        }
+    }
+
+    public record OrdinalRange(int start, int end) {
+        public OrdinalRange {
+            if (start <= 0 || end < start) {
+                throw new IllegalArgumentException("整书任务目标章序无效");
+            }
+        }
+
+        public boolean contains(int ordinal) {
+            return ordinal >= start && ordinal <= end;
+        }
+    }
+
+    public record ChapterSlot(UUID chapterKey, int ordinal, int nextAttempt) {
+        public ChapterSlot {
+            Objects.requireNonNull(chapterKey, "chapterKey");
+            if (ordinal <= 0 || nextAttempt <= 0) {
+                throw new IllegalArgumentException("待写章节或尝试序号无效");
+            }
+        }
+    }
+
+    public record ExecutionIdentity(long taskId, long bookRunId, CreationTaskKind kind, long generation) {
+        public ExecutionIdentity {
+            Objects.requireNonNull(kind, "kind");
+            if (taskId <= 0 || bookRunId <= 0 || generation <= 0) {
+                throw new IllegalArgumentException("整书执行身份无效");
+            }
+        }
+    }
+
+    public record AuthorReply(UUID requestId, ReplyType type, String text) {
+        public AuthorReply {
+            Objects.requireNonNull(requestId, "requestId");
+            Objects.requireNonNull(type, "type");
+        }
+    }
+
+    public enum ReplyType { ANSWER, APPROVE, REJECT }
+}

@@ -1,5 +1,6 @@
 package com.linpj.novel.create.agent;
 
+import com.linpj.novel.create.bookcreation.BookModelUsage;
 import org.springframework.ai.chat.client.ChatClientRequest;
 import org.springframework.ai.chat.client.ChatClientResponse;
 import org.springframework.ai.chat.client.advisor.api.CallAdvisor;
@@ -32,6 +33,10 @@ public class ModelCallRecorder implements CallAdvisor {
         long start = System.currentTimeMillis();
         try {
             ChatClientResponse response = chain.nextCall(request);
+            var usage = BookModelUsage.current();
+            if (usage != null && response != null) {
+                usage.observe(response.chatResponse());
+            }
             callLog.record(agentName, request, response,
                     System.currentTimeMillis() - start, null);
             return response;

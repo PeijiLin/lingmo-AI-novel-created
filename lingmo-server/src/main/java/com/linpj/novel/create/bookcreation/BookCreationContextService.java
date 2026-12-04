@@ -1,0 +1,344 @@
+package com.linpj.novel.create.bookcreation;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.google.gson.JsonParser;
+import com.linpj.novel.create.exception.BusinessException;
+import com.linpj.novel.create.exception.ErrorCode;
+import com.linpj.novel.create.mapper.novel.BookChapterExecutionMapper;
+import com.linpj.novel.create.mapper.novel.BookRunRevisionMapper;
+import com.linpj.novel.create.mapper.novel.BookInfoMapper;
+import com.linpj.novel.create.mapper.novel.CreateBookMapper;
+import com.linpj.novel.create.mapper.novel.NovelKbSourceMapper;
+import com.linpj.novel.create.mapper.novel.NovelRagChunkMapper;
+import com.linpj.novel.create.pojo.dto.BookPlanRequest.Intent;
+import com.linpj.novel.create.pojo.entity.CreateBook;
+import com.linpj.novel.create.pojo.entity.NovelWikiPage;
+import com.linpj.novel.create.pojo.pipeline.BookContinuationBaseline;
+import com.linpj.novel.create.pojo.pipeline.BookPlanContent.ChapterCard;
+import com.linpj.novel.create.rule.BookRuleFactsReader;
+import com.linpj.novel.create.service.ingest.ChunkingService;
+import com.linpj.novel.create.service.retrieval.RetrievalRouter;
+import com.linpj.novel.create.service.wiki.WikiPageService;
+import com.linpj.novel.create.utils.ChapterText;
+import com.linpj.novel.create.utils.JsonUtil;
+import com.linpj.novel.create.worldstate.SummaryTreeService;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+import static com.linpj.novel.create.bookcreation.BookCreationSnapshot.*;
+
+@Service
+@ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
+public class BookCreationContextService {
+    private static final int EVIDENCE_LIMIT = 4;
+
+    private final BookChapterExecutionMapper storage;
+    private final BookInfoMapper books;
+    private final CreateBookMapper drafts;
+    private final WikiPageService wiki;
+    private final RetrievalRouter retrieval;
+    private final NovelRagChunkMapper chunks;
+    private final NovelKbSourceMapper sources;
+    private final BookRuleFactsReader rules;
+    private final ChunkingService chunking;
+    private final BookRunRevisionMapper revisions;
+
+    public BookCreationContextService(BookChapterExecutionMapper storage, BookInfoMapper books, CreateBookMapper drafts,
+                                      WikiPageService wiki, RetrievalRouter retrieval, NovelRagChunkMapper chunks,
+                                      NovelKbSourceMapper sources, BookRuleFactsReader rules, ChunkingService chunking,
+                                      BookRunRevisionMapper revisions) {
+        this.storage = storage;
+        this.books = books;
+        this.drafts = drafts;
+        this.wiki = wiki;
+        this.retrieval = retrieval;
+        this.chunks = chunks;
+        this.sources = sources;
+        this.rules = rules;
+        this.chunking = chunking;
+        this.revisions = revisions;
+    }
+
+    record Frozen(long id, String fingerprint) {}
+
+    BookChapterExecutionMapper.Item lockConfirmedItem(long runId, UUID chapterKey) {
+        return storage.lockItem(runId, chapterKey.toString());
+    }
+
+    List<BookContinuationBaseline.DraftRef> adoptedDrafts(long runId, int through) {
+        return storage.adoptedDrafts(runId, through);
+    }
+
+    boolean matchesExecution(long runId, UUID chapterKey, long taskId) {
+        var item = lockConfirmedItem(runId, chapterKey);
+        if (item == null || !Objects.equals(item.executionTaskId(), taskId)) {
+            return false;
+        }
+        var bound = BookChapterExecutionService.parse(storage.chapterParams(taskId));
+        if (bound.runId() != runId || !chapterKey.equals(bound.chapterKey()) || bound.attempt() != item.attempt()) {
+            return false;
+        }
+        var current = freeze(item);
+        return current.id() == bound.snapshotId() && current.fingerprint().equals(bound.fingerprint());
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    Frozen freeze(BookChapterExecutionMapper.Item item) {
+        var executionCard = storage.latestCard(item.runId(), item.chapterKey());
+        if (executionCard == null) {
+            storage.insertInitialCard(item.runId(), item.chapterKey(), item.card());
+            executionCard = new BookChapterExecutionMapper.Card(1, item.card());
+        }
+        var key = UUID.fromString(item.chapterKey());
+        ChapterCard card = JsonUtil.fromJson(executionCard.card(), ChapterCard.class);
+        boolean initialCard = executionCard.revision() == 1;
+        if (card == null || !key.equals(card.chapterKey()) || card.targetWords() == null || card.targetWords() <= 0
+                || (item.attempt() == 0 && !initialCard)
+                || (initialCard && (!Objects.equals(card.targetWords(), item.targetWords())
+                        || !card.equals(JsonUtil.fromJson(item.card(), ChapterCard.class))))) {
+            throw conflict("执行章卡与确认规划不匹配");
+        }
+        Intent intent = JsonUtil.fromJson(item.intent(), Intent.class);
+        var book = books.selectById(item.bookId());
+        if (book == null || intent == null) {
+            throw conflict("缺少作品或确认规划");
+        }
+        var previous = verifyDrafts(item);
+        var predecessors = readCandidates(item, previous);
+        var pages = wiki.listCanonPages(item.bookId()).stream()
+                .filter(page -> Objects.equals(page.getBookId(), item.bookId()) && "CANON".equals(page.getStatus()))
+                .sorted(Comparator.comparing(NovelWikiPage::getId)).toList();
+        var canon = pages.stream().map(p -> new Wiki(p.getId(), p.getVersion(), p.getTitle(), p.getCanonical())).toList();
+        var recall = retrieval.retrieveWithStatus(item.bookId(),
+                card.title() + "\n" + card.objective() + "\n" + card.plotTurn(), EVIDENCE_LIMIT * 3);
+        var evidence = verifyEvidence(item.bookId(), recall, pages, previous);
+        boolean adoptedChronology = previous.isEmpty() || BookContinuity.adoptedCanAnchor(card.storyTime(), predecessors);
+        var facts = rules.read(item.bookId(), item.ordinal(), adoptedChronology ? previous : List.of(), pages);
+        if (!adoptedChronology) {
+            facts = facts.withoutUnverifiedChronology();
+        }
+        var source = revisions.rewrite(item.runId(), item.chapterKey());
+        var rewrite = source == null ? null : new RewriteSource(source.candidateId(), source.text(), source.feedback());
+        var snapshot = new BookCreationSnapshot(1, item.runId(), item.bookId(), item.planId(), item.planVersion(),
+                key, item.ordinal(), executionCard.revision(), card, item.placeholderId(), item.placeholderRevision(),
+                intent.pov(), intent.style(), intent.lockedConstraints() == null ? List.of() : intent.lockedConstraints(),
+                book.getWorldSetting(), previous, canon, predecessors, facts, evidence, recall.similarityDegraded(), rewrite);
+        String json = JsonUtil.toJson(snapshot);
+        String fingerprint = fingerprint(json);
+        Long id = storage.findSnapshotId(item.runId(), item.chapterKey(), fingerprint);
+        if (id == null) {
+            id = storage.insertSnapshot(item.runId(), item.chapterKey(), executionCard.revision(), fingerprint, json);
+        }
+        return new Frozen(id, fingerprint);
+    }
+
+    BookCreationSnapshot load(long id, String fingerprint, long runId, UUID chapterKey, long bookId, long planId) {
+        return decode(storage.findSnapshot(id), fingerprint, runId, chapterKey, bookId, planId);
+    }
+
+    private static BookCreationSnapshot decode(BookChapterExecutionMapper.Snapshot row, String fingerprint, long runId,
+                                               UUID chapterKey, long bookId, long planId) {
+        if (row == null || row.runId() != runId || !chapterKey.toString().equals(row.chapterKey())
+                || !fingerprint.equals(row.fingerprint()) || !fingerprint.equals(fingerprint(row.snapshot()))) {
+            throw conflict("候选输入快照缺失或指纹不匹配");
+        }
+        BookCreationSnapshot snapshot;
+        try {
+            snapshot = JsonUtil.fromJson(row.snapshot(), BookCreationSnapshot.class);
+        } catch (RuntimeException e) {
+            throw conflict("候选输入快照格式无效");
+        }
+        if (snapshot == null || snapshot.schemaVersion() != 1 || snapshot.runId() != runId
+                || snapshot.bookId() != bookId || snapshot.planId() != planId || !chapterKey.equals(snapshot.chapterKey())
+                || snapshot.cardRevision() != row.cardRevision() || snapshot.card() == null
+                || !chapterKey.equals(snapshot.card().chapterKey()) || snapshot.ruleFacts() == null
+                || snapshot.evidence() == null || snapshot.priorDrafts() == null || snapshot.priorCandidates() == null
+                || snapshot.wiki() == null || snapshot.lockedConstraints() == null) {
+            throw conflict("候选输入快照不完整");
+        }
+        return snapshot;
+    }
+
+    private List<PriorDraft> verifyDrafts(BookChapterExecutionMapper.Item item) {
+        var baseline = JsonUtil.fromJson(item.baseline(), BookContinuationBaseline.class);
+        var confirmed = JsonUtil.fromJson(item.continuation(), BookContinuationBaseline.class);
+        if (baseline == null || baseline.prefix() == null || confirmed == null || confirmed.prefix() == null
+                || baseline.startOrdinal() != baseline.prefix().size() + 1 || baseline.startOrdinal() > item.ordinal()
+                || baseline.prefix().size() < confirmed.prefix().size()
+                || !baseline.prefix().subList(0, confirmed.prefix().size()).equals(confirmed.prefix())) {
+            throw conflict("续写正文基线缺失或与确认规划冲突");
+        }
+        var rows = drafts.selectList(new LambdaQueryWrapper<CreateBook>().eq(CreateBook::getBookId, item.bookId())
+                .between(CreateBook::getNumber, 1, item.ordinal()).orderByAsc(CreateBook::getNumber));
+        var byOrdinal = rows.stream().collect(Collectors.groupingBy(CreateBook::getNumber));
+        List<PriorDraft> verified = new ArrayList<>();
+        int prefixSize = baseline.prefix().size();
+        for (int i = 0; i < prefixSize; i++) {
+            var ref = baseline.prefix().get(i);
+            var found = byOrdinal.getOrDefault(i + 1, List.of());
+            if (ref.ordinal() != i + 1 || found.size() != 1) {
+                throw conflict("缺少已绑定的前文正文，第 " + (i + 1) + " 章");
+            }
+            CreateBook row = found.get(0);
+            String plain = ChapterText.plainText(row.getContent());
+            if (!Objects.equals(row.getId(), ref.draftId()) || !Objects.equals(row.getBookId(), item.bookId())
+                    || !Objects.equals(row.getContentRevision(), ref.contentRevision()) || ChapterText.isEmpty(plain)) {
+                throw conflict("已绑定的前文正文版本冲突，第 " + ref.ordinal() + " 章");
+            }
+            String excerpt = i >= prefixSize - SummaryTreeService.RECENT_CHAPTERS ? BookContinuation.endOf(plain) : null;
+            verified.add(new PriorDraft(ref.draftId(), ref.ordinal(), ref.contentRevision(), row.getTitle(), excerpt));
+        }
+        var adopted = adoptedDrafts(item.runId(), item.ordinal());
+        int adoptedThrough = prefixSize;
+        for (var ref : adopted) {
+            if (adoptedThrough == Integer.MAX_VALUE) {
+                throw conflict("已采用的前文章序无效");
+            }
+            int next = adoptedThrough + 1;
+            var actual = byOrdinal.getOrDefault(next, List.of());
+            if (ref == null || ref.ordinal() != next || actual.size() != 1
+                    || !Objects.equals(actual.get(0).getId(), ref.draftId())
+                    || !Objects.equals(actual.get(0).getContentRevision(), ref.contentRevision())
+                    || ChapterText.isEmpty(ChapterText.plainText(actual.get(0).getContent()))) {
+                throw conflict("已采用的前文正文版本冲突，第 " + next + " 章");
+            }
+            adoptedThrough = next;
+        }
+        final int officialThrough = adoptedThrough;
+        if (rows.stream().anyMatch(row -> row.getNumber() > officialThrough
+                && !ChapterText.isEmpty(ChapterText.plainText(row.getContent())))) {
+            throw conflict("候选范围内已有正文，请更新任务基线");
+        }
+        var current = byOrdinal.getOrDefault(item.ordinal(), List.of());
+        if (item.ordinal() > officialThrough && (item.placeholderId() == null ? !current.isEmpty()
+                : current.size() != 1 || !item.placeholderId().equals(current.get(0).getId())
+                || !Objects.equals(item.placeholderRevision(), current.get(0).getContentRevision()))) {
+            throw conflict("确认版空占位章已变化");
+        }
+        return List.copyOf(verified);
+    }
+
+    private List<PriorCandidate> readCandidates(BookChapterExecutionMapper.Item item, List<PriorDraft> previous) {
+        int from = previous.size() + 1;
+        if (from == item.ordinal()) {
+            return List.of();
+        }
+        var candidates = storage.priorCandidates(item.runId(), from, item.ordinal() - 1);
+        if (candidates.size() != item.ordinal() - from) {
+            throw conflict("缺少有效的前序候选");
+        }
+        List<PriorCandidate> result = new ArrayList<>();
+        for (var candidate : candidates) {
+            if (candidate.ordinal() != from + result.size() || candidate.content().isBlank()) {
+                throw conflict("前序候选内容或章序无效");
+            }
+            var row = storage.findSnapshot(candidate.snapshotId());
+            if (row == null) {
+                throw conflict("缺少前序候选输入快照");
+            }
+            var prior = decode(row, row.fingerprint(), item.runId(), UUID.fromString(candidate.chapterKey()),
+                    item.bookId(), item.planId());
+            if (prior.ordinal() != candidate.ordinal() || prior.planVersion() != item.planVersion()
+                    || prior.priorDrafts().size() != previous.size()
+                    || !prior.priorDrafts().stream().map(BookCreationContextService::draftVersion).toList()
+                    .equals(previous.stream().map(BookCreationContextService::draftVersion).toList())
+                    || !prior.priorCandidates().stream().map(PriorCandidate::id).toList()
+                    .equals(result.stream().map(PriorCandidate::id).toList())) {
+                throw conflict("前序候选依赖的已采用正文或候选已变化");
+            }
+            String excerpt = candidate.ordinal() >= item.ordinal() - SummaryTreeService.RECENT_CHAPTERS
+                    ? BookContinuation.endOf(candidate.content()) : null;
+            result.add(new PriorCandidate(candidate.id(), UUID.fromString(candidate.chapterKey()), candidate.ordinal(),
+                    candidate.revision(), candidate.snapshotId(), excerpt,
+                    candidate.continuity() == null ? null : JsonParser.parseString(candidate.continuity()),
+                    prior.card().storyTime()));
+        }
+        return List.copyOf(result);
+    }
+
+    private static BookContinuationBaseline.DraftRef draftVersion(PriorDraft draft) {
+        return new BookContinuationBaseline.DraftRef(draft.id(), draft.ordinal(), draft.revision());
+    }
+
+    private List<Evidence> verifyEvidence(long bookId, RetrievalRouter.Retrieval recall,
+                                          List<NovelWikiPage> pages, List<PriorDraft> previous) {
+        var pagesById = pages.stream().collect(Collectors.toMap(NovelWikiPage::getId, Function.identity()));
+        var verified = verifyChunks(bookId, recall.evidence(), pagesById);
+        List<Evidence> selected = new ArrayList<>();
+        // CHAPTER chunks cannot prove a content revision. Use the verified draft copy.
+        if (!previous.isEmpty()) {
+            var prior = previous.get(previous.size() - 1);
+            selected.add(new Evidence("DRAFT", prior.id(), null, null, null, prior.ordinal(),
+                    Long.toString(prior.revision()), prior.excerpt()));
+        }
+        var located = recall.locatedPageIds().stream().distinct().filter(pagesById::containsKey).toList();
+        for (long id : located) {
+            if (selected.size() >= EVIDENCE_LIMIT) {
+                break;
+            }
+            var matching = verified.stream().filter(e -> Objects.equals(e.pageId(), id)).toList();
+            if (!matching.isEmpty()) {
+                selected.addAll(matching.stream().limit(EVIDENCE_LIMIT - selected.size()).toList());
+            } else {
+                var page = pagesById.get(id);
+                chunking.chunk(page.getCanonical()).stream().findFirst().ifPresent(chunk ->
+                        selected.add(new Evidence("WIKI", id, chunk.seq(), id, null, null,
+                                Integer.toString(page.getVersion()), chunk.content())));
+            }
+        }
+        selected.addAll(verified.stream().filter(e -> e.pageId() == null || !located.contains(e.pageId()))
+                .limit(EVIDENCE_LIMIT - selected.size()).toList());
+        return List.copyOf(selected);
+    }
+
+    private List<Evidence> verifyChunks(long bookId, List<RetrievalRouter.Evidence> recalled,
+                                       Map<Long, NovelWikiPage> pagesById) {
+        List<Evidence> verified = new ArrayList<>();
+        var seen = new HashSet<Long>();
+        for (var hit : recalled) {
+            if (hit.chunkId() == null || !seen.add(hit.chunkId())) {
+                continue;
+            }
+            var row = chunks.selectById(hit.chunkId());
+            if (row == null || !Objects.equals(row.getBookId(), bookId) || !"READY".equals(row.getStatus())
+                    || !Objects.equals(row.getContent(), hit.content()) || row.getContent() == null
+                    || row.getContent().isBlank() || !Objects.equals(row.getChunkType(), hit.kind())
+                    || row.getChapterNum() != null) {
+                continue;
+            }
+            if ("SETTING".equals(row.getChunkType())) {
+                var page = pagesById.get(row.getPageId());
+                if (page != null && chunking.chunk(page.getCanonical()).stream().anyMatch(chunk ->
+                        Objects.equals(row.getSeq(), chunk.seq()) && row.getContent().equals(chunk.content()))) {
+                    verified.add(new Evidence("SETTING", row.getId(), row.getSeq(), page.getId(), row.getAnchorId(),
+                            null, Integer.toString(page.getVersion()), row.getContent()));
+                }
+            } else if ("REFERENCE".equals(row.getChunkType()) && row.getSourceId() != null) {
+                var source = sources.selectById(row.getSourceId());
+                if (source != null && Objects.equals(source.getBookId(), bookId) && "READY".equals(source.getStatus())) {
+                    String version = source.getId() + "/" + (source.getUpdatedAt() == null ? ""
+                            : source.getUpdatedAt().getTime()) + "/" + Objects.toString(source.getChecksum(), "");
+                    verified.add(new Evidence("REFERENCE", row.getId(), row.getSeq(), null, null, null,
+                            version, row.getContent()));
+                }
+            }
+        }
+        return List.copyOf(verified);
+    }
+
+    static BusinessException conflict(String message) {
+        return new BusinessException(ErrorCode.CONFLICT_ERROR, message);
+    }
+}

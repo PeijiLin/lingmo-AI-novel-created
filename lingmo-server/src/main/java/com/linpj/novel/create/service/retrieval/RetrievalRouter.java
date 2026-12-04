@@ -13,6 +13,8 @@ import org.springframework.ai.vectorstore.filter.Filter;
 import org.springframework.ai.vectorstore.pgvector.PgVectorStore;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -90,15 +92,24 @@ public class RetrievalRouter {
      * @param topK  召回上限（含①②结果计入总额；null=默认 4）
      */
     public List<Evidence> retrieve(Long bookId, String query, Integer topK) {
+        return retrieveWithStatus(bookId, query, topK).evidence();
+    }
+
+    public record Retrieval(List<Evidence> evidence, List<Long> locatedPageIds, boolean similarityDegraded) {}
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW, readOnly = true)
+    public Retrieval retrieveWithStatus(Long bookId, String query, Integer topK) {
         if (bookId == null || query == null || query.isBlank()) {
-            return List.of();
+            return new Retrieval(List.of(), List.of(), false);
         }
         int limit = topK == null || topK <= 0 ? 4 : topK;
         List<Evidence> result = new ArrayList<>();
         Set<Long> seenChunkIds = new LinkedHashSet<>();
 
         // ① 实体定位 + ② 锚点下钻（确定性：别名命中页 → 该页 SETTING 块全取）
-        for (NovelWikiPage page : locatePages(bookId, query)) {
+        var located = locatePages(bookId, query);
+        var pageIds = located.stream().map(NovelWikiPage::getId).toList();
+        for (NovelWikiPage page : located) {
             chunkMapper.selectList(new LambdaQueryWrapper<NovelRagChunk>()
                             .eq(NovelRagChunk::getPageId, page.getId())
                             .eq(NovelRagChunk::getChunkType, "SETTING")
@@ -111,7 +122,7 @@ public class RetrievalRouter {
                     });
         }
         if (result.size() >= limit) {
-            return result;
+            return new Retrieval(result, pageIds, false);
         }
 
         // ③ 相似度兜底（bookId 过滤；同书 SETTING 块与①②同权重自然召回）
@@ -140,9 +151,10 @@ public class RetrievalRouter {
             } catch (Exception e) {
                 // 兜底通道故障：①②的确定性结果照常返回（正典证据不受影响）
                 log.warn("相似度兜底检索失败（保留①②正典证据）: bookId={}, error={}", bookId, e.getMessage());
+                return new Retrieval(result, pageIds, true);
             }
         }
-        return result;
+        return new Retrieval(result, pageIds, false);
     }
 
     /** ① 实体定位：书内别名在查询文本中的精确出现（子串匹配） */

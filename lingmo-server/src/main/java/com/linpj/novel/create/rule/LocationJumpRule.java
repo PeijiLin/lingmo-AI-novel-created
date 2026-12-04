@@ -81,7 +81,8 @@ public class LocationJumpRule implements ConsistencyRule {
         }
         List<CharacterCardsVo> cards;
         try {
-            cards = characterCardsService.getCharacterCardsByProjectId(context.getBookId());
+            cards = context.getFrozenFacts() == null ? characterCardsService.getCharacterCardsByProjectId(context.getBookId())
+                    : context.getFrozenFacts().characters();
         } catch (Exception e) {
             return List.of(); // 数据通道故障：规则静默
         }
@@ -122,8 +123,9 @@ public class LocationJumpRule implements ConsistencyRule {
         boolean declaredTravel = sceneDeclaresTravel(first);
         Map<Long, CharacterStateService.LocationFact> locations;
         try {
-            locations = characterStateService.findLocations(context.getBookId(),
-                    first.getParticipantIds());
+            locations = context.getFrozenFacts() == null
+                    ? characterStateService.findLocations(context.getBookId(), first.getParticipantIds())
+                    : context.getFrozenFacts().locations();
         } catch (Exception e) {
             return; // 数据通道故障：规则静默
         }

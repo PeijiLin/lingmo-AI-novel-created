@@ -1,4 +1,12 @@
 package com.linpj.novel.create.pojo.pipeline;
 
-public record BookExecutionClaim(long taskId, long bookId, long planId, long generation, String params) {
+import org.apache.ibatis.annotations.AutomapConstructor;
+
+public record BookExecutionClaim(long taskId, long bookId, long planId, long generation, String params, Long runId) {
+    @AutomapConstructor
+    public BookExecutionClaim {}
+
+    public BookExecutionClaim(long taskId, long bookId, long planId, long generation, String params) {
+        this(taskId, bookId, planId, generation, params, null);
+    }
 }

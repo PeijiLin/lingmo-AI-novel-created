@@ -87,7 +87,8 @@ public class DeadCharacterRule implements ConsistencyRule {
         // 读取规则数据：角色卡（ID->名称）+ 生死状态（只读查询；数据缺失时规则静默）
         List<CharacterCardsVo> cards;
         try {
-            cards = characterCardsService.getCharacterCardsByProjectId(context.getBookId());
+            cards = context.getFrozenFacts() == null ? characterCardsService.getCharacterCardsByProjectId(context.getBookId())
+                    : context.getFrozenFacts().characters();
         } catch (Exception e) {
             return List.of(); // 数据通道故障：规则静默（RuleChecker 有整体兜底，这里防止单规则数据故障炸管道）
         }
@@ -101,7 +102,9 @@ public class DeadCharacterRule implements ConsistencyRule {
                 .forEach(card -> namesById.put(card.getId(), card.getName()));
 
         Map<Long, AliveStatus> statuses =
-                characterStateService.findAliveStatuses(context.getBookId(), List.copyOf(namesById.keySet()));
+                context.getFrozenFacts() == null
+                        ? characterStateService.findAliveStatuses(context.getBookId(), List.copyOf(namesById.keySet()))
+                        : context.getFrozenFacts().alive();
         Map<Long, String> deadCharacters = new LinkedHashMap<>();
         namesById.forEach((id, name) -> {
             if (statuses.get(id) == AliveStatus.DEAD) {

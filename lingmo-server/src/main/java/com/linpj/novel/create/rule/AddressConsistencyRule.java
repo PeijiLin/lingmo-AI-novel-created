@@ -98,8 +98,8 @@ public class AddressConsistencyRule implements ConsistencyRule {
         }
         List<CharacterRelationships> edges;
         try {
-            edges = relationshipsService.list(new LambdaQueryWrapper<CharacterRelationships>()
-                    .eq(CharacterRelationships::getBookId, context.getBookId()));
+            edges = context.getFrozenFacts() == null ? relationshipsService.list(new LambdaQueryWrapper<CharacterRelationships>()
+                    .eq(CharacterRelationships::getBookId, context.getBookId())) : context.getFrozenFacts().relationships();
         } catch (Exception e) {
             return List.of(); // 数据通道故障：规则静默
         }
@@ -108,7 +108,8 @@ public class AddressConsistencyRule implements ConsistencyRule {
         }
         List<CharacterCardsVo> cards;
         try {
-            cards = characterCardsService.getCharacterCardsByProjectId(context.getBookId());
+            cards = context.getFrozenFacts() == null ? characterCardsService.getCharacterCardsByProjectId(context.getBookId())
+                    : context.getFrozenFacts().characters();
         } catch (Exception e) {
             return List.of();
         }
@@ -122,7 +123,8 @@ public class AddressConsistencyRule implements ConsistencyRule {
                         && card.getName() != null && card.getName().length() >= MIN_NAME_LENGTH)
                 .forEach(card -> namesById.put(card.getId(), card.getName()));
 
-        Integer currentNum = resolveChapterNum(context.getChapterId());
+        Integer currentNum = context.getChapterOrdinal() == null ? resolveChapterNum(context.getChapterId())
+                : context.getChapterOrdinal();
 
         // 生效边解析：无区间 = 长期有效；有区间但章号不可得 → 区间语义不可判，该规则整体静默
         boolean hasIntervalEdge = edges.stream().anyMatch(AddressConsistencyRule::hasInterval);

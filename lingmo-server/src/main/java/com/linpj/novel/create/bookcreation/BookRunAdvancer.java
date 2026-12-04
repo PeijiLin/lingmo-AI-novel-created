@@ -1,0 +1,248 @@
+package com.linpj.novel.create.bookcreation;
+
+import com.linpj.novel.create.exception.BusinessException;
+import com.linpj.novel.create.mapper.novel.BookCreationRunMapper;
+import com.linpj.novel.create.mapper.novel.BookCreationRunMapper.Chapter;
+import com.linpj.novel.create.mapper.novel.BookCreationRunMapper.Run;
+import com.linpj.novel.create.pojo.pipeline.ActionReceipt;
+import com.linpj.novel.create.pojo.pipeline.BookCreationDecisionContext;
+import com.linpj.novel.create.pojo.pipeline.BookCreationDecisionContext.ChapterSlot;
+import com.linpj.novel.create.pojo.pipeline.BookCreationDecisionContext.DecisionRole;
+import com.linpj.novel.create.pojo.pipeline.BookCreationDecisionContext.OrdinalRange;
+import com.linpj.novel.create.pojo.pipeline.BookCreationDecisionContext.Phase;
+import com.linpj.novel.create.pojo.pipeline.BookCreationDecisionContext.Progress;
+import com.linpj.novel.create.pojo.pipeline.BookExecutionMode;
+import com.linpj.novel.create.pojo.pipeline.CreationMode;
+import com.linpj.novel.create.utils.ChapterText;
+import com.linpj.novel.create.utils.JsonUtil;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Objects;
+import java.util.UUID;
+
+import static com.linpj.novel.create.bookcreation.BookCreationContextService.conflict;
+
+@Service
+@ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
+public class BookRunAdvancer {
+    private final BookCreationRunMapper runs;
+    private final WorkflowStrategy workflow;
+    private final BookCreationActionValidator validator;
+    private final BookCreationActionExecutor executor;
+    private final BookCreationPolicyResolver policies;
+    private final BookRunWakeup wakeup;
+    private final BookCreationContextService inputs;
+    private final BookContinuityService continuity;
+
+    public BookRunAdvancer(BookCreationRunMapper runs, WorkflowStrategy workflow, BookCreationActionValidator validator,
+                           BookCreationActionExecutor executor, BookCreationPolicyResolver policies, BookRunWakeup wakeup,
+                           BookCreationContextService inputs, BookContinuityService continuity) {
+        this.runs = runs;
+        this.workflow = workflow;
+        this.validator = validator;
+        this.executor = executor;
+        this.policies = policies;
+        this.wakeup = wakeup;
+        this.inputs = inputs;
+        this.continuity = continuity;
+    }
+
+    /** One transition per delivery. New work is published only after the dispatch transaction commits. */
+    @Transactional(isolation = Isolation.REPEATABLE_READ)
+    public void advance(BookRunWakeup.Event event) {
+        Run run = runs.lock(event.runId());
+        if (run == null || (event.version() != null && run.version() != event.version())) {
+            return;
+        }
+        switch (run.status()) {
+            case "QUEUED" -> advanceQueued(run);
+            case "RUNNING", "PAUSING" -> settleChild(run);
+            case "CANCELLED" -> settleCancelledChild(run);
+            default -> { }
+        }
+    }
+
+    private void advanceQueued(Run run) {
+        List<Chapter> chapters = runs.chapters(run.id());
+        if (!matchesRange(run, chapters)) {
+            transition(run, "NEEDS_ATTENTION", null, "任务章序与确认范围不一致");
+            return;
+        }
+        int nextIndex = 0;
+        while (nextIndex < chapters.size() && ready(chapters.get(nextIndex))) {
+            var candidate = chapters.get(nextIndex);
+            if (!candidate.continuityReady()) {
+                awaitContinuity(run, candidate);
+                return;
+            }
+            if (nextIndex == 0 && run.trialEnabled() && !run.trialConfirmed()) {
+                transition(run, "WAITING_CONFIRMATION", "TRIAL", null);
+                return;
+            }
+            nextIndex++;
+        }
+        Chapter next = nextIndex < chapters.size() ? chapters.get(nextIndex) : null;
+        if (next != null && (!List.of("PENDING", "STALE").contains(next.status())
+                || (run.trialEnabled() && !run.trialConfirmed() && nextIndex != 0))) {
+            transition(run, "NEEDS_ATTENTION", null, "待写章节的当前状态无法继续派发");
+            return;
+        }
+        try {
+            if (next == null) {
+                verifyCompletedRange(run, chapters);
+            }
+            execute(run, next);
+        } catch (BusinessException e) {
+            // M4 may already have written to this transaction. Roll it back before recording the block.
+            throw new Blocked(run.id(), run.version(), e.getMessage());
+        }
+    }
+
+    private void awaitContinuity(Run run, Chapter candidate) {
+        String failure;
+        try {
+            failure = continuity.ensure(run, candidate.chapterKey(), candidate.candidateId());
+        } catch (BusinessException e) {
+            throw new Blocked(run.id(), run.version(), e.getMessage());
+        }
+        if (failure != null) {
+            transition(run, "NEEDS_ATTENTION", BookContinuityService.WAITING, failure);
+        } else if (!BookContinuityService.WAITING.equals(run.waitingReason())) {
+            transition(run, "QUEUED", BookContinuityService.WAITING, null);
+        }
+    }
+
+    private void verifyCompletedRange(Run run, List<Chapter> chapters) {
+        for (var chapter : chapters) {
+            var item = inputs.lockConfirmedItem(run.id(), UUID.fromString(chapter.chapterKey()));
+            if (item == null || chapter.snapshotId() == null || inputs.freeze(item).id() != chapter.snapshotId()) {
+                throw conflict("第 " + chapter.ordinal() + " 章的候选输入已变化，请复核后继续");
+            }
+        }
+    }
+
+    private void execute(Run run, Chapter chapter) {
+        var policy = policies.readStored(BookExecutionMode.valueOf(run.executionMode()),
+                CreationMode.valueOf(run.qualityMode()), BookCreationRunService.permissions(run.permissions()));
+        policies.requireModeAvailable(policy.executionMode());
+        if (policy.executionMode() != BookExecutionMode.WORKFLOW) {
+            throw conflict("自主导演尚未接入整书调度");
+        }
+        var slot = chapter == null ? null : new ChapterSlot(UUID.fromString(chapter.chapterKey()), chapter.ordinal(),
+                Math.incrementExact(chapter.attempt()));
+        Phase phase = chapter == null ? Phase.RANGE_COMPLETE
+                : run.trialEnabled() && !run.trialConfirmed() ? Phase.FIRST_TRIAL : Phase.NEXT_CHAPTER;
+        String identity = "book-run:" + run.id() + ":" + run.version();
+        var context = new BookCreationDecisionContext(run.bookId(), run.id(), null, DecisionRole.WORKFLOW, policy,
+                run.planVersion(), null, run.version(), BookCreationSnapshot.fingerprint(JsonUtil.toJson(identity)),
+                new OrdinalRange(run.startOrdinal(), run.endOrdinal()), slot,
+                new Progress(phase, slot == null, slot == null, false), null, null, null);
+        var action = validator.validate(context, workflow.next(context),
+                UUID.nameUUIDFromBytes(identity.getBytes(StandardCharsets.UTF_8)));
+        var receipt = executor.execute(action);
+        if (receipt.status() == ActionReceipt.Status.DISPATCHED) {
+            requireWrite(runs.markRunning(run.id(), chapter.chapterKey(), receipt.executionTaskId()));
+            transition(run, "RUNNING", "WAITING_CHILD", null);
+        } else {
+            transition(run, "READY", null, null);
+        }
+    }
+
+    private void settleChild(Run run) {
+        var active = runs.chapters(run.id()).stream().filter(chapter -> "RUNNING".equals(chapter.status())).toList();
+        if (active.size() != 1 || active.get(0).taskId() == null || active.get(0).taskStatus() == null) {
+            transition(run, "NEEDS_ATTENTION", null, "缺少当前章节执行记录");
+            return;
+        }
+        Chapter chapter = active.get(0);
+        if (List.of("PENDING", "RUNNING").contains(chapter.taskStatus())) {
+            return;
+        }
+        if (!retainCandidate(run, chapter)) {
+            requireWrite(runs.markChapterBlocked(run.id(), chapter.chapterKey(), chapter.taskId()));
+            transition(run, "NEEDS_ATTENTION", null, Objects.requireNonNullElse(chapter.taskError(), "当前章节没有有效候选稿"));
+        } else if ("PAUSING".equals(run.status())) {
+            transition(run, "PAUSED", null, null);
+        } else {
+            transition(run, "QUEUED", null, null);
+            wakeup.afterTransition(run.id(), run.version() + 1);
+        }
+    }
+
+    boolean retainCandidate(Run run, Chapter chapter) {
+        if (!"COMPLETED".equals(chapter.taskStatus()) || chapter.taskId() == null || chapter.candidateId() == null
+                || ChapterText.isEmpty(chapter.content())) {
+            return false;
+        }
+        requireWrite(runs.selectCandidate(run.id(), chapter.chapterKey(), chapter.taskId(), chapter.candidateId()));
+        return true;
+    }
+
+    private void settleCancelledChild(Run run) {
+        boolean changed = false;
+        for (var chapter : runs.chapters(run.id())) {
+            if (!"RUNNING".equals(chapter.status()) || "RUNNING".equals(chapter.taskStatus())
+                    || "PENDING".equals(chapter.taskStatus())) {
+                continue;
+            }
+            if (!retainCandidate(run, chapter)) {
+                requireWrite(runs.cancelSettledChapter(run.id(), chapter.chapterKey()));
+            }
+            changed = true;
+        }
+        if (changed) {
+            transition(run, "CANCELLED", null, run.closeReason());
+        }
+    }
+
+    @Transactional
+    public void recordBlock(Blocked blocked) {
+        Run run = runs.lock(blocked.runId);
+        if (run != null && "QUEUED".equals(run.status()) && run.version() == blocked.version) {
+            transition(run, "NEEDS_ATTENTION", null, blocked.getMessage());
+        }
+    }
+
+    private static boolean ready(Chapter chapter) {
+        return List.of("READY", "ADOPTED").contains(chapter.status()) && chapter.candidateId() != null
+                && !ChapterText.isEmpty(chapter.content());
+    }
+
+    private static boolean matchesRange(Run run, List<Chapter> chapters) {
+        if (chapters.size() != (long) run.endOrdinal() - run.startOrdinal() + 1) {
+            return false;
+        }
+        for (int index = 0; index < chapters.size(); index++) {
+            if (chapters.get(index).ordinal() != run.startOrdinal() + index) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private void transition(Run run, String status, String reason, String detail) {
+        requireWrite(runs.transition(run.id(), run.version(), status, reason, detail));
+    }
+
+    static void requireWrite(int count) {
+        if (count != 1) {
+            throw conflict("整书任务状态已变化");
+        }
+    }
+
+    public static final class Blocked extends RuntimeException {
+        private final long runId;
+        private final long version;
+
+        Blocked(long runId, long version, String reason) {
+            super(reason);
+            this.runId = runId;
+            this.version = version;
+        }
+    }
+}

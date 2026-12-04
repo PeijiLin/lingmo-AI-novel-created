@@ -91,7 +91,8 @@ public class ItemContinuityRule implements ConsistencyRule {
         }
         List<CharacterCardsVo> cards;
         try {
-            cards = characterCardsService.getCharacterCardsByProjectId(context.getBookId());
+            cards = context.getFrozenFacts() == null ? characterCardsService.getCharacterCardsByProjectId(context.getBookId())
+                    : context.getFrozenFacts().characters();
         } catch (Exception e) {
             return List.of(); // 数据通道故障：规则静默
         }
@@ -105,7 +106,9 @@ public class ItemContinuityRule implements ConsistencyRule {
                 .forEach(card -> namesById.put(card.getId(), card.getName()));
 
         Map<Long, Set<String>> heldItems =
-                characterStateService.findHeldItemNames(context.getBookId(), List.copyOf(namesById.keySet()));
+                context.getFrozenFacts() == null
+                        ? characterStateService.findHeldItemNames(context.getBookId(), List.copyOf(namesById.keySet()))
+                        : context.getFrozenFacts().heldItems();
 
         // 独占持有道具 -> 持有人（多持有人跳过）
         Map<String, Long> exclusiveItems = new LinkedHashMap<>();

@@ -56,7 +56,8 @@ public class RuleChecker {
                 log.debug("规则豁免（作者误报标记）: ruleId={}", ruleId);
                 continue;
             }
-            RuleStatus status = properties.resolve(ruleId);
+            RuleStatus status = context.getFrozenFacts() == null ? properties.resolve(ruleId)
+                    : context.getFrozenFacts().statuses().getOrDefault(ruleId, RuleStatus.OFF);
             if (status == RuleStatus.OFF) {
                 continue;
             }

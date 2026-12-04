@@ -68,7 +68,8 @@ public class CausalOrderRule implements ConsistencyRule {
         }
         List<NovelEventTimeline> timeline;
         try {
-            timeline = eventTimelineService.timelineOf(context.getBookId());
+            timeline = context.getFrozenFacts() == null ? eventTimelineService.timelineOf(context.getBookId())
+                    : context.getFrozenFacts().timeline();
         } catch (Exception e) {
             return List.of(); // 数据通道故障：规则静默
         }
