@@ -32,7 +32,7 @@ Frontend commands run from `lingmo-web/` (npm; on Windows PowerShell use `npm.cm
 - Apply `lingmo-server/sql/creation_task_result.sql` after `multi_agent.sql` and before deploying code that persists final chapter selections.
 - Apply `lingmo-server/sql/chapter_content_revision.sql` before deploying the version-aware chapter editor.
 - After that, apply `lingmo-server/sql/chapter_publication_identity.sql` with `psql -v ON_ERROR_STOP=1` before deploying versioned publishing. Resolve reported duplicate chapter identities before retrying. Existing publication rows have no known source revision until republished.
-- Apply `lingmo-server/sql/whole_book_creation.sql` after the chapter publication and final-result migrations. It adds the execution-kind column used by the existing chapter worker. The whole-book outbox relay and Kafka topic are off by default (`novel.book-creation.enabled`).
+- Apply `lingmo-server/sql/whole_book_creation.sql` after the chapter publication and final-result migrations. It adds the execution-kind column used by the existing chapter worker. The whole-book outbox relay and Kafka topic are off by default (`novel.book-creation.enabled`). M11 settlement (`ChapterSettlementConsumer`/`ChapterSettlementCore`/`ChapterSettlementRecovery`) consumes `BOOK_CHAPTER_SETTLEMENT` from `novel.book.creation` and reads retry columns (`core_failure`, `rag/wiki_attempts`, `rag/wiki_retry_at`) added by the same script — re-run it when upgrading past the M10 deployment.
 - Kafka topics (`novel.creation.task`, `novel.chapter.finalized`) are created by `KafkaConfig`; no manual topic setup.
 
 ## Knowledge base / RAG (v2, 2026-11)

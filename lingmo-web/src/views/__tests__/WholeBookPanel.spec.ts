@@ -1,0 +1,228 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ref } from 'vue'
+
+/** useBookPlan 由组件调用：此处以可控回放替换（状态由用例逐步切换） */
+const planState = vi.hoisted(() => ({
+  plan: null as Record<string, unknown> | null,
+  restore: vi.fn(),
+  generate: vi.fn(),
+  saveEdits: vi.fn(),
+  confirm: vi.fn(),
+}))
+
+vi.mock('@/composables/useBookPlan', () => ({
+  useBookPlan: () => ({
+    plan: ref(planState.plan),
+    loading: ref(false),
+    submitting: ref(false),
+    savingDraft: ref(false),
+    confirming: ref(false),
+    restore: planState.restore,
+    generate: planState.generate,
+    saveEdits: planState.saveEdits,
+    confirm: planState.confirm,
+  }),
+}))
+
+import WholeBookPanel from '../../components/base/WholeBookPanel.vue'
+
+function vo(status: string, overrides: Record<string, unknown> = {}) {
+  return {
+    id: 31,
+    bookId: 8,
+    revision: 1,
+    version: 2,
+    status,
+    intent: {
+      synopsis: '雨夜小城的旧邮差',
+      targetTotalWords: 30000,
+      chapterCount: 2,
+      targetChapterWords: 2500,
+      lockedConstraints: ['寄信人身份第 8 章方可揭晓'],
+    },
+    content: {
+      mainPlot: '一封迟到二十年的信',
+      characterArcs: ['邮差的愧疚与救赎'],
+      endingDirection: '信最终送达',
+      chapters: [
+        { chapterKey: 'k1', title: '雨夜', objective: '发现旧信', plotTurn: '决定送信', targetWords: 2500, storyTime: '第一夜' },
+        { chapterKey: 'k2', title: '启程', objective: '离开小城', plotTurn: '收到警告', targetWords: 2500, storyTime: null },
+      ],
+    },
+    validationIssues: [],
+    continuation: { startOrdinal: 1, prefix: [], placeholders: [] },
+    ...overrides,
+  }
+}
+
+async function mountPanel() {
+  const wrapper = mount(WholeBookPanel, {
+    props: { bookId: 8, bookName: '雾港来信', bookDesc: '旧邮差的最后一封信' },
+  })
+  await flushPromises()
+  return wrapper
+}
+
+describe('WholeBookPanel 整书规划面板 · M12', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    planState.plan = null
+    planState.restore.mockResolvedValue(false)
+    planState.generate.mockImplementation(async () => {})
+    planState.saveEdits.mockImplementation(async () => {})
+    planState.confirm.mockImplementation(async () => {})
+  })
+
+  it('空态渲染意图表单，简介预填并校验必填后才可生成', async () => {
+    const wrapper = await mountPanel()
+
+    expect(wrapper.find('[data-intent-synopsis]').exists()).toBe(true)
+    expect(wrapper.find('[data-intent-chapter-count]').exists()).toBe(true)
+
+    const generate = wrapper.find('[data-generate-plan]')
+    expect(generate.attributes('disabled')).toBeUndefined()
+
+    // 清空简介 → 按钮禁用
+    await wrapper.find('[data-intent-synopsis]').setValue('')
+    expect(generate.attributes('disabled')).toBeDefined()
+    wrapper.unmount()
+  })
+
+  it('点击生成把意图透传给 composable', async () => {
+    const wrapper = await mountPanel()
+    await wrapper.find('[data-intent-synopsis]').setValue('雨夜小城的旧邮差')
+    await wrapper.find('[data-generate-plan]').trigger('click')
+
+    await flushPromises()
+    expect(planState.generate).toHaveBeenCalledWith(
+      expect.objectContaining({ synopsis: '雨夜小城的旧邮差', chapterCount: 12, targetTotalWords: 30000 }),
+    )
+    wrapper.unmount()
+  })
+
+  it('GENERATING 展示生成中提示与上次失败原因', async () => {
+    planState.plan = { ...vo('GENERATING', { status: 'GENERATING' }), failureReason: '限流，服务端退避中' }
+    const wrapper = await mountPanel()
+
+    const section = wrapper.find('[data-plan-generating]')
+    expect(section.exists()).toBe(true)
+    expect(section.text()).toContain('正在依据意图生成章节卡')
+    expect(wrapper.text()).toContain('限流，服务端退避中')
+    wrapper.unmount()
+  })
+
+  it('DRAFT 状态渲染章卡编辑与锁定约束，校验未过时禁用确认', async () => {
+    planState.plan = { ...vo('DRAFT', { validationIssues: ['规划章数应为 2 章'] }) }
+    const wrapper = await mountPanel()
+
+    expect(wrapper.find('[data-plan-draft]').exists()).toBe(true)
+    expect(wrapper.findAll('[data-chapter-card]')).toHaveLength(2)
+    expect(wrapper.find('[data-locked-constraint="0"]').text()).toContain('寄信人身份第 8 章方可揭晓')
+
+    const issues = wrapper.find('[data-plan-issues]')
+    expect(issues.exists()).toBe(true)
+    expect(issues.text()).toContain('规划章数应为 2 章')
+    expect(wrapper.find('[data-confirm-plan]').attributes('disabled')).toBeDefined()
+    wrapper.unmount()
+  })
+
+  it('DRAFT 章卡支持追加、删除与上下移', async () => {
+    planState.plan = { ...vo('DRAFT', { validationIssues: [] }) }
+    const wrapper = await mountPanel()
+
+    expect(wrapper.find('[data-confirm-plan]').attributes('disabled')).toBeUndefined()
+
+    await wrapper.find('[data-append-card]').trigger('click')
+    expect(wrapper.findAll('[data-chapter-card]')).toHaveLength(3)
+
+    await wrapper.find('[data-chapter-card="1"]').find('button[aria-label="上移第 2 章"]').trigger('click')
+    const titles = wrapper.findAll('[data-chapter-card]').map((card) => card.find('input').element.value)
+    expect(titles[0]).toBe('启程')
+
+    await wrapper.find('[data-chapter-card="2"]').find('button[aria-label="删除第 3 章"]').trigger('click')
+    expect(wrapper.findAll('[data-chapter-card]')).toHaveLength(2)
+    wrapper.unmount()
+  })
+
+  it('确认前先保存草稿编辑再确认，并广播 confirmed', async () => {
+    planState.plan = { ...vo('DRAFT', { validationIssues: [] }) }
+    const wrapper = await mountPanel()
+
+    await wrapper.find('[data-save-draft]').trigger('click')
+    await flushPromises()
+    expect(planState.saveEdits).toHaveBeenCalledTimes(1)
+    expect(planState.saveEdits).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mainPlot: '一封迟到二十年的信',
+        chapters: [expect.objectContaining({ chapterKey: 'k1' }), expect.objectContaining({ chapterKey: 'k2' })],
+      }),
+    )
+
+    await wrapper.find('[data-confirm-plan]').trigger('click')
+    await flushPromises()
+    expect(planState.saveEdits).toHaveBeenCalledTimes(2)
+    expect(planState.confirm).toHaveBeenCalledTimes(1)
+    expect(wrapper.emitted('confirmed')).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  it('保存冲突时向上广播 error，不触发确认', async () => {
+    planState.plan = { ...vo('DRAFT', { validationIssues: [] }) }
+    planState.saveEdits.mockRejectedValue(Object.assign(new Error('规划版本已变更'), { code: 40900 }))
+    const wrapper = await mountPanel()
+
+    await wrapper.find('[data-confirm-plan]').trigger('click')
+    await flushPromises()
+    expect(wrapper.emitted('error')).toHaveLength(1)
+    expect(planState.confirm).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('CONFIRMED 展示只读章卡与续写提示，可从本版派生', async () => {
+    planState.plan = {
+      ...vo('CONFIRMED', {
+        continuation: {
+          startOrdinal: 3,
+          prefix: [
+            { draftId: 1, ordinal: 1, contentRevision: 1 },
+            { draftId: 2, ordinal: 2, contentRevision: 1 },
+          ],
+          placeholders: [{ draftId: 9, ordinal: 3, contentRevision: 1 }],
+        },
+      }),
+    }
+    const wrapper = await mountPanel()
+
+    const section = wrapper.find('[data-plan-confirmed]')
+    expect(section.exists()).toBe(true)
+    expect(section.text()).toContain('第 3 章开始续写')
+    expect(section.text()).toContain('空占位章 1 个')
+    expect(wrapper.find('[data-chapter-card]').exists()).toBe(false)
+
+    await wrapper.find('[data-derive-plan]').trigger('click')
+    await flushPromises()
+    expect(planState.generate).toHaveBeenCalledWith(
+      expect.objectContaining({ synopsis: '雨夜小城的旧邮差' }),
+      31,
+    )
+    wrapper.unmount()
+  })
+
+  it('FAILED 展示失败原因并允许重新生成', async () => {
+    planState.plan = { ...vo('FAILED', { status: 'FAILED', failure: '模型返回结构无效' }) }
+    const wrapper = await mountPanel()
+
+    const section = wrapper.find('[data-plan-failed]')
+    expect(section.exists()).toBe(true)
+    expect(section.text()).toContain('模型返回结构无效')
+
+    await wrapper.find('[data-regenerate-plan]').trigger('click')
+    await flushPromises()
+    expect(planState.generate).toHaveBeenCalledWith(
+      expect.objectContaining({ synopsis: '雨夜小城的旧邮差' }),
+      null,
+    )
+    wrapper.unmount()
+  })
+})

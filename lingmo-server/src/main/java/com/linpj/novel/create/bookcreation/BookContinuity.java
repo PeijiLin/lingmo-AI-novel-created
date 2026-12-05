@@ -154,18 +154,34 @@ public final class BookContinuity {
             return null;
         }
         String exact = quote.strip();
-        int start = body.indexOf(exact);
-        if (start < 0 || body.indexOf(exact, start + 1) >= 0 || exact.contains("\n")) {
+        if (exact.isBlank()) {
             return null;
         }
-        int paragraph = 1;
-        var lines = Pattern.compile("\\R+\\s*").matcher(body.substring(0, start));
-        while (lines.find()) {
-            if (lines.start() != 0) {
-                paragraph++;
+        if (!exact.contains("\n")) {
+            int start = body.indexOf(exact);
+            if (start < 0 || body.indexOf(exact, start + 1) >= 0) {
+                return null;
             }
+            int paragraph = 1;
+            var lines = Pattern.compile("\\R+\\s*").matcher(body.substring(0, start));
+            while (lines.find()) {
+                if (lines.start() != 0) {
+                    paragraph++;
+                }
+            }
+            return new Evidence(paragraph, start, start + exact.length(), exact);
         }
-        return new Evidence(paragraph, start, start + exact.length(), exact);
+        // 多行引文（M14 联调发现：模型对终端指令、公文等分段文本自然整块引用）：
+        // 分段空白归一化（\R+\s* → 单个换行）后仍须逐字且唯一匹配；start/end 采用归一化文本坐标，
+        // 段落号按归一化位置换算，与单行口径一致。归一化后失配或重复出现仍判无证据。
+        String normalizedBody = Pattern.compile("\\R+\\s*").matcher(body).replaceAll("\n");
+        String normalizedQuote = Pattern.compile("\\R+\\s*").matcher(exact).replaceAll("\n");
+        int start = normalizedBody.indexOf(normalizedQuote);
+        if (start < 0 || normalizedBody.indexOf(normalizedQuote, start + 1) >= 0 || normalizedQuote.isBlank()) {
+            return null;
+        }
+        int paragraph = 1 + (int) normalizedBody.substring(0, start).chars().filter(c -> c == '\n').count();
+        return new Evidence(paragraph, start, start + normalizedQuote.length(), exact);
     }
 
     static boolean reaches(String current, String earlier) {

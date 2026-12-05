@@ -1,0 +1,281 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ref } from 'vue'
+
+/** useBookRun 由组件调用：以可控状态回放替换 */
+const runState = vi.hoisted(() => ({
+  run: null as Record<string, unknown> | null,
+  restore: vi.fn(),
+  create: vi.fn(),
+  pause: vi.fn(),
+  resume: vi.fn(),
+  cancel: vi.fn(),
+  adopt: vi.fn(),
+  retry: vi.fn(),
+}))
+
+vi.mock('@/composables/useBookRun', () => ({
+  useBookRun: () => ({
+    run: ref(runState.run),
+    loading: ref(false),
+    creating: ref(false),
+    busy: ref(false),
+    adopting: ref(false),
+    retrying: ref(false),
+    restore: runState.restore,
+    create: runState.create,
+    pause: runState.pause,
+    resume: runState.resume,
+    cancel: runState.cancel,
+    adopt: runState.adopt,
+    retry: runState.retry,
+  }),
+}))
+
+import WholeBookRunPanel from '../WholeBookRunPanel.vue'
+import type { BookRunStatus } from '@/api/wholeBook'
+
+function chapter(ordinal: number, status: string, overrides: Record<string, unknown> = {}) {
+  return {
+    chapterKey: `k${ordinal}`,
+    ordinal,
+    status,
+    attempt: 1,
+    candidateId: status === 'PENDING' ? null : 800 + ordinal,
+    continuityReady: status === 'READY',
+    targetWords: 2500,
+    actualWords: status === 'READY' || status === 'ADOPTED' ? 2400 : 0,
+    executionTaskId: ordinal + 100,
+    failureCode: null,
+    failureReason: null,
+    retryAt: null,
+    adoptedDraftId: null,
+    adoptedContentRevision: null,
+    ...overrides,
+  }
+}
+
+function runDetail(status: BookRunStatus, actions: string[], chapters: unknown[], overrides: Record<string, unknown> = {}) {
+  return {
+    run: {
+      id: 31,
+      bookId: 8,
+      planId: 21,
+      planVersion: 2,
+      version: 5,
+      startOrdinal: 1,
+      endOrdinal: 12,
+      status,
+      trialEnabled: true,
+      trialConfirmed: false,
+      waitingReason: status === 'WAITING_CONFIRMATION' ? 'TRIAL' : null,
+      detail: null,
+      actions,
+      successorRunId: null,
+    },
+    chapters,
+    totalTokens: 5000,
+    usage: { usedTokens: 5000, reservedTokens: 0, uncertainTokens: 0 },
+    ...overrides,
+  }
+}
+
+async function mountPanel(planId = 21) {
+  const wrapper = mount(WholeBookRunPanel, {
+    props: { bookId: 8, confirmedPlanId: planId, confirmedPlanVersion: 2 },
+  })
+  await flushPromises()
+  return wrapper
+}
+
+/** api/wholeBook 的按需 mock：getRunChapterCandidate / getRewriteImpact 与冲突解包 */
+const wb = vi.hoisted(() => ({
+  getRunChapterCandidate: vi.fn(),
+  getRewriteImpact: vi.fn(),
+}))
+vi.mock('@/api/wholeBook', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/api/wholeBook')>()
+  return {
+    ...original,
+    getRunChapterCandidate: wb.getRunChapterCandidate,
+    getRewriteImpact: wb.getRewriteImpact,
+    // 面板接收 http 层抛出的 ApiClientError（code/data）；这里按同构契约 stub
+    adoptionConflicts: (err: { code?: number; data?: { conflicts?: unknown[] } }) =>
+      err?.code === 40900 ? ((err.data?.conflicts as never[]) ?? null) : null,
+  }
+})
+
+describe('WholeBookRunPanel 整书任务面板 · M13', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    runState.run = null
+    runState.restore.mockResolvedValue(false)
+    runState.create.mockImplementation(async () => {})
+    runState.pause.mockImplementation(async () => {})
+    runState.resume.mockImplementation(async () => {})
+    runState.cancel.mockImplementation(async () => {})
+    runState.adopt.mockImplementation(async () => ({ runVersion: 6, chapters: [
+      { chapterKey: 'k1', ordinal: 1, candidateId: 801, candidateRevision: 1, draftId: 51, contentRevision: 2 },
+    ], conflicts: [] }))
+    runState.retry.mockImplementation(async () => {})
+    wb.getRunChapterCandidate.mockResolvedValue(null)
+    wb.getRewriteImpact.mockResolvedValue({ expectedVersion: 5, candidateId: 801, fromOrdinal: 1, endOrdinal: 12, laterCandidates: [2, 3] })
+  })
+
+  it('无任务且规划已确认时展示创建表单，试写开关透传创建请求', async () => {
+    const wrapper = await mountPanel()
+
+    expect(wrapper.find('[data-create-run]').exists()).toBe(true)
+    await wrapper.find('[data-trial-enabled]').setValue(false)
+    await wrapper.find('[data-create-run]').trigger('click')
+    await flushPromises()
+
+    expect(runState.create).toHaveBeenCalledWith(21, { planVersion: 2, trialEnabled: false })
+    wrapper.unmount()
+  })
+
+  it('任务指向旧规划时展示派生提示', async () => {
+    runState.run = runDetail('PAUSED', ['resume', 'cancel', 'rewrite'], [])
+    const wrapper = await mountPanel(999)
+
+    expect(wrapper.find('[data-run-header]').text()).toContain('规划已派生新版本')
+    wrapper.unmount()
+  })
+
+  it('试写确认：续到指定末章/全范围/暂停均透传', async () => {
+    runState.run = runDetail('WAITING_CONFIRMATION', ['pause', 'resume', 'cancel', 'rewrite'], [chapter(1, 'READY')])
+    const wrapper = await mountPanel()
+
+    const section = wrapper.find('[data-trial-confirm]')
+    expect(section.exists()).toBe(true)
+
+    await wrapper.find('[data-trial-end]').setValue('6')
+    await wrapper.find('[data-trial-confirm-scope]').trigger('click')
+    expect(runState.resume).toHaveBeenCalledWith(6)
+
+    await wrapper.find('[data-trial-confirm-all]').trigger('click')
+    expect(runState.resume).toHaveBeenCalledWith(undefined)
+
+    await wrapper.find('[data-trial-pause]').trigger('click')
+    expect(runState.pause).toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('READY 章节仅允许从首个可采用章开始连续勾选', async () => {
+    // 第 1 章 ADOPTED 前缀已有：采用须从第 2 章开始
+    runState.run = runDetail('NEEDS_ATTENTION', ['pause', 'cancel', 'rewrite', 'retry-step'], [
+      chapter(1, 'ADOPTED', { adoptedDraftId: 50, adoptedContentRevision: 2 }),
+      chapter(2, 'READY'),
+      chapter(3, 'READY'),
+      chapter(4, 'PENDING'),
+    ])
+    const wrapper = await mountPanel()
+
+    // 勾选第 3 章 → 自动带上第 2 章保持连续
+    await wrapper.find('[data-adopt-check="3"]').setValue(true)
+    expect((wrapper.find('[data-adopt-check="3"]').element as HTMLInputElement).checked).toBe(true)
+    expect((wrapper.find('[data-adopt-check="2"]').element as HTMLInputElement).checked).toBe(true)
+
+    // 采用按钮显示连续范围提示
+    expect(wrapper.find('[data-selection-hint]').text()).toContain('已选 2 章')
+
+    // 取消第 2 章 → 与其后连续选择一并清掉
+    await wrapper.find('[data-adopt-check="2"]').setValue(false)
+    expect((wrapper.find('[data-adopt-check="3"]').element as HTMLInputElement).checked).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('勾选连续范围后采用：逐章拉候选取占位章绑定并广播 adopted', async () => {
+    runState.run = runDetail('NEEDS_ATTENTION', ['pause', 'cancel'], [chapter(1, 'READY'), chapter(2, 'READY')])
+    wb.getRunChapterCandidate
+      .mockResolvedValueOnce({ id: 801, revision: 1, text: ' 第一章正文 ', draftId: 51, expectedContentRevision: 1 })
+      .mockResolvedValueOnce({ id: 802, revision: 1, text: ' 第二章正文 ', draftId: null, expectedContentRevision: null })
+    const wrapper = await mountPanel()
+
+    await wrapper.find('[data-adopt-check="2"]').setValue(true)
+    await wrapper.find('[data-adopt-run]').trigger('click')
+    await flushPromises()
+
+    expect(runState.adopt).toHaveBeenCalledWith([
+      expect.objectContaining({ chapterKey: 'k1', candidateId: 801, candidateRevision: 1, draftId: 51, expectedContentRevision: 1 }),
+      expect.objectContaining({ chapterKey: 'k2', candidateId: 802, candidateRevision: 1, draftId: null, expectedContentRevision: null }),
+    ])
+    expect(wrapper.emitted('adopted')).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  it('采用冲突（40900）渲染后端 conflicts 而非泛化报错', async () => {
+    runState.run = runDetail('NEEDS_ATTENTION', ['pause', 'cancel'], [chapter(1, 'READY')])
+    const conflictError = Object.assign(new Error('草稿版本已变化'), {
+      code: 40900,
+      data: { runVersion: 6, chapters: [], conflicts: [{ type: 'DRAFT_VERSION', ordinal: 1, message: '草稿版本已变化' }] },
+    })
+    runState.adopt.mockRejectedValue(conflictError)
+    const wrapper = await mountPanel()
+
+    await wrapper.find('[data-adopt-check="1"]').setValue(true)
+    await wrapper.find('[data-adopt-run]').trigger('click')
+    await flushPromises()
+
+    const conflicts = wrapper.find('[data-adopt-conflicts]')
+    expect(conflicts.exists()).toBe(true)
+    expect(conflicts.text()).toContain('草稿版本已变化')
+    expect(wrapper.emitted('error')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('展开章节显示候选正文与连续性摘要', async () => {
+    runState.run = runDetail('NEEDS_ATTENTION', ['pause', 'cancel'], [chapter(1, 'READY'), chapter(2, 'READY')])
+    wb.getRunChapterCandidate.mockResolvedValue({
+      id: 801,
+      revision: 1,
+      text: '雨夜，他推开了旧宅的门。',
+      continuity: { report: { summary: '温言抵达雾港，得知封港隐情。', warnings: [] } },
+    })
+    const wrapper = await mountPanel()
+
+    await wrapper.find('button[aria-label="查看第 1 章候选"]').trigger('click')
+    await flushPromises()
+
+    const view = wrapper.find('[data-candidate-view="1"]')
+    expect(view.text()).toContain('雨夜，他推开了旧宅的门。')
+    expect(view.find('[data-candidate-summary]').text()).toContain('温言抵达雾港')
+    wrapper.unmount()
+  })
+
+  it('换版重写：先展示影响范围，反馈必填后确认调用 REWRITE', async () => {
+    runState.run = runDetail('NEEDS_ATTENTION', ['pause', 'cancel', 'rewrite'], [chapter(1, 'READY')])
+    const wrapper = await mountPanel()
+
+    await wrapper.find('[data-rewrite-open]').trigger('click')
+    await flushPromises()
+
+    const dialog = wrapper.find('[data-rewrite-dialog]')
+    expect(dialog.exists()).toBe(true)
+    expect(dialog.text()).toContain('将作废之后的 2 个候选章节卡')
+
+    const confirm = wrapper.find('[data-rewrite-confirm]')
+    expect(confirm.attributes('disabled')).toBeDefined()
+
+    await wrapper.find('[data-rewrite-reason]').setValue('节奏太拖，从冲突爆发写起')
+    await confirm.trigger('click')
+    await flushPromises()
+
+    expect(runState.retry).toHaveBeenCalledWith('k1', { mode: 'REWRITE', reason: '节奏太拖，从冲突爆发写起', confirmImpact: true })
+    wrapper.unmount()
+  })
+
+  it('失败章提供重跑与提取重试入口', async () => {
+    runState.run = runDetail('NEEDS_ATTENTION', ['pause', 'cancel', 'retry-step'], [
+      chapter(2, 'NEEDS_ATTENTION', { failureReason: '连续性提取失败', candidateId: 800, continuityReady: false }),
+    ])
+    const wrapper = await mountPanel()
+
+    await wrapper.find('button[aria-label="重跑第 2 章"]').trigger('click')
+    expect(runState.retry).toHaveBeenCalledWith('k2', { mode: 'STEP' })
+
+    await wrapper.find('button[aria-label="重试提取第 2 章"]').trigger('click')
+    expect(runState.retry).toHaveBeenCalledWith('k2', { mode: 'EXTRACTION', candidateId: 800 })
+    wrapper.unmount()
+  })
+})

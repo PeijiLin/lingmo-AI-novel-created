@@ -70,6 +70,8 @@ const createForm = reactive({
   bookName: '',
   bookDesc: '',
   workDirection: '',
+  // M12：创建后直接进入整书规划（意图表单在创作台整书面板中填写）
+  planAfterCreate: false,
 })
 
 async function loadCategories() {
@@ -131,8 +133,14 @@ async function handleCreate() {
     createOpen.value = false
     createForm.bookName = ''
     createForm.bookDesc = ''
-    if (book?.id) router.push(`/creator/${book.id}`)
-    else await loadBooks()
+    const planAfterCreate = createForm.planAfterCreate
+    createForm.planAfterCreate = false
+    if (book?.id) {
+      // 勾选「一并规划整书」时通过 query 直达创作台整书面板
+      router.push(planAfterCreate ? `/creator/${book.id}?wholebook=1` : `/creator/${book.id}`)
+    } else {
+      await loadBooks()
+    }
   } catch (err) {
     toast.error('创建作品失败', err instanceof Error ? err.message : undefined)
   } finally {
@@ -238,6 +246,13 @@ function openCreator(book: BookInfoVo) {
         <label class="block">
           <span class="mb-1.5 block text-xs font-medium text-ink">一句话简介</span>
           <Textarea v-model="createForm.bookDesc" :rows="3" placeholder="这本书讲什么？（可留空，之后在知识库完善世界观）" maxlength="200" />
+        </label>
+        <label class="flex items-start gap-2 rounded border border-mist-line bg-paper-surface/60 px-3 py-2">
+          <input v-model="createForm.planAfterCreate" type="checkbox" class="mt-0.5" data-plan-after-create />
+          <span class="text-xs leading-5 text-ink-secondary">
+            一并规划整书
+            <span class="block text-[10px] text-mist">创建后直接打开「整书创作」面板，填写意图后 AI 生成章节卡规划（中篇默认 12 章）</span>
+          </span>
         </label>
         <p class="text-[11px] leading-4 text-mist">
           创建后进入创作台：左侧章节树、中央稿纸、右侧四档 AI 流水线（FAST / STANDARD / REFINED / PRECISE）。

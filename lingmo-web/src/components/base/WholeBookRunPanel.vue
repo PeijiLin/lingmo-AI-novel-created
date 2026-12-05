@@ -1,0 +1,475 @@
+<script setup lang="ts">
+/**
+ * 整书任务面板（M13 · runs 接口前端接入）
+ *
+ * 职责：从确认规划创建任务 → 试写确认/暂停/继续/取消 → 章节进度轮询 → 候选正文审阅
+ * → 连续范围批量采用 → 失败章重试（提取/重跑/带反馈换版重写 + 影响确认）。
+ * 与 WholeBookPanel（规划职责）分离：本组件挂在其 CONFIRMED 分支下方。
+ */
+import { computed, onMounted, reactive, ref } from 'vue'
+import { Ban, BookOpen, Check, ChevronDown, ChevronUp, Pause, Play, RefreshCw, RotateCcw } from 'lucide-vue-next'
+import { Badge, Button, Input, Textarea } from '@/components/ui'
+import { useBookRun } from '@/composables/useBookRun'
+import {
+  adoptionConflicts,
+  getRewriteImpact,
+  getRunChapterCandidate,
+  type AdoptionSelection,
+  type BookRunCandidate,
+  type BookRunChapter,
+} from '@/api/wholeBook'
+
+const props = defineProps<{
+  bookId: number
+  /** 确认版规划：任务创建的依据；planId 不一致说明规划已派生，任务仍可展示但不可创建 */
+  confirmedPlanId?: number | null
+  confirmedPlanVersion?: number | null
+}>()
+
+const emit = defineEmits<{
+  (e: 'adopted', ordinals: number[]): void
+  (e: 'error', err: unknown): void
+}>()
+
+const { run, loading, creating, busy, adopting, retrying, restore, create, pause, resume, cancel, adopt, retry } =
+  useBookRun(props.bookId)
+
+onMounted(async () => {
+  try {
+    await restore()
+  } catch (err) {
+    emit('error', err)
+  }
+})
+
+/* ---------------- 无任务：创建表单 ---------------- */
+
+const trialEnabled = ref(true)
+
+async function handleCreate() {
+  if (!props.confirmedPlanId) return
+  try {
+    await create(props.confirmedPlanId, {
+      planVersion: props.confirmedPlanVersion ?? undefined,
+      trialEnabled: trialEnabled.value,
+    })
+  } catch (err) {
+    emit('error', err)
+  }
+}
+
+const planMatches = computed(
+  () => !run.value || !props.confirmedPlanId || run.value.run.planId === props.confirmedPlanId,
+)
+
+/* ---------------- 任务视图 ---------------- */
+
+const detail = computed(() => run.value)
+
+const statusLabel: Record<string, string> = {
+  QUEUED: '排队中',
+  RUNNING: '生成中',
+  WAITING_CONFIRMATION: '待确认',
+  PAUSING: '暂停中',
+  PAUSED: '已暂停',
+  NEEDS_ATTENTION: '需处理',
+  READY: '已完成',
+  CANCELLED: '已取消',
+}
+
+/** 试写确认态：首章已出候选，等待作者放行范围 */
+const awaitingTrial = computed(
+  () => detail.value?.run.status === 'WAITING_CONFIRMATION' && detail.value.run.waitingReason === 'TRIAL',
+)
+
+const trialEnd = ref('')
+
+async function handleResume(endOrdinal?: number) {
+  try {
+    await resume(endOrdinal)
+  } catch (err) {
+    emit('error', err)
+  }
+}
+
+async function handlePause() {
+  try {
+    await pause()
+  } catch (err) {
+    emit('error', err)
+  }
+}
+
+async function handleCancel() {
+  try {
+    await cancel()
+  } catch (err) {
+    emit('error', err)
+  }
+}
+
+/* ---------------- 章节进度与采用选择 ---------------- */
+
+/** 可采用章：候选就绪且连续性通过；采用须从首个未采用章连续选择 */
+function adoptable(chapter: BookRunChapter): boolean {
+  return chapter.status === 'READY' && chapter.continuityReady && !!chapter.candidateId
+}
+
+const firstAdoptableOrdinal = computed(() => {
+  const chapters = detail.value?.chapters ?? []
+  for (const chapter of chapters) {
+    if (chapter.status === 'ADOPTED') continue
+    if (adoptable(chapter)) return chapter.ordinal
+    break
+  }
+  return null
+})
+
+const selectedOrdinals = ref<number[]>([])
+
+/** 勾选保持连续性：选中某章自动带上自首章起的全部可采用章；取消某章则截断其后 */
+function toggleSelect(ordinal: number) {
+  const first = firstAdoptableOrdinal.value
+  if (first == null || ordinal < first) return
+  const index = selectedOrdinals.value.indexOf(ordinal)
+  if (index >= 0) {
+    // 取消该章及其后所有已选（保持前缀连续）
+    selectedOrdinals.value = selectedOrdinals.value.filter((o) => o < ordinal)
+  } else {
+    const chapters = detail.value?.chapters ?? []
+    const additions: number[] = []
+    for (const chapter of chapters) {
+      if (adoptable(chapter) && chapter.ordinal >= first && chapter.ordinal <= ordinal) {
+        additions.push(chapter.ordinal)
+      }
+    }
+    const merged = [...new Set([...selectedOrdinals.value, ...additions])].sort((a, b) => a - b)
+    // 超过 12 章一次采用上限时截断提示
+    if (merged.length > 12) {
+      selectedOrdinals.value = merged.slice(0, 12)
+      emit('error', Object.assign(new RangeError('单次最多采用 12 章，已截断到前 12 章'), { recoverable: true }))
+      return
+    }
+    selectedOrdinals.value = merged
+  }
+}
+
+const selectionComplete = computed(
+  () => selectedOrdinals.value.length > 0
+    && selectedOrdinals.value.every((ordinal, index) => ordinal === selectedOrdinals.value[0] + index)
+    && selectedOrdinals.value[0] === firstAdoptableOrdinal.value,
+)
+
+const adoptionConflictsList = ref<BookAdoptionConflictItem[]>([])
+interface BookAdoptionConflictItem { type: string; ordinal?: number | null; message: string }
+
+/** 组装选择：逐章拉候选详情取得占位章绑定（draftId/expectedContentRevision 必须成对） */
+async function handleAdopt() {
+  if (!detail.value) return
+  adoptionConflictsList.value = []
+  const chapters = detail.value.chapters.filter((chapter) => selectedOrdinals.value.includes(chapter.ordinal))
+  try {
+    const selections: AdoptionSelection[] = []
+    for (const chapter of chapters) {
+      const candidate = await getRunChapterCandidate(props.bookId, detail.value.run.id, chapter.chapterKey)
+      selections.push({
+        chapterKey: chapter.chapterKey,
+        candidateId: chapter.candidateId!,
+        candidateRevision: chapter.attempt,
+        draftId: candidate?.draftId ?? null,
+        expectedContentRevision: candidate?.expectedContentRevision ?? null,
+      })
+    }
+    const result = await adopt(selections)
+    selectedOrdinals.value = []
+    emit('adopted', result.chapters.map((chapter) => chapter.ordinal))
+  } catch (err) {
+    const conflicts = adoptionConflicts(err)
+    if (conflicts?.length) {
+      adoptionConflictsList.value = conflicts
+    } else {
+      emit('error', err)
+    }
+  }
+}
+
+/* ---------------- 章节审阅（候选正文） ---------------- */
+
+const openOrdinal = ref<number | null>(null)
+const candidateText = ref<BookRunCandidate | null>(null)
+const candidateLoading = ref(false)
+
+async function openChapter(chapter: BookRunChapter) {
+  if (!detail.value) return
+  if (openOrdinal.value === chapter.ordinal) {
+    openOrdinal.value = null
+    candidateText.value = null
+    return
+  }
+  openOrdinal.value = chapter.ordinal
+  candidateText.value = null
+  if (chapter.candidateId == null) return
+  candidateLoading.value = true
+  try {
+    candidateText.value = await getRunChapterCandidate(props.bookId, detail.value.run.id, chapter.chapterKey)
+  } catch (err) {
+    emit('error', err)
+  } finally {
+    candidateLoading.value = false
+  }
+}
+
+/* ---------------- 失败章重试 / 换版重写 ---------------- */
+
+/** 重写对话框（简化为内联卡）：reason 必填，先查影响再确认 */
+const rewriteState = reactive({
+  chapterKey: '',
+  ordinal: 0,
+  reason: '',
+  laterCount: 0,
+  loaded: false,
+})
+
+async function openRewrite(chapter: BookRunChapter) {
+  if (!detail.value) return
+  rewriteState.chapterKey = chapter.chapterKey
+  rewriteState.ordinal = chapter.ordinal
+  rewriteState.reason = ''
+  rewriteState.laterCount = 0
+  rewriteState.loaded = false
+  try {
+    const impact = await getRewriteImpact(props.bookId, detail.value.run.id, chapter.chapterKey)
+    rewriteState.laterCount = impact.laterCandidates.length
+  } catch (err) {
+    emit('error', err)
+    return
+  }
+  rewriteState.loaded = true
+}
+
+async function confirmRewrite() {
+  const reason = rewriteState.reason.trim() || '作者不满意本稿，要求换版重写'
+  try {
+    await retry(rewriteState.chapterKey, { mode: 'REWRITE', reason, confirmImpact: true })
+    rewriteState.chapterKey = ''
+    selectedOrdinals.value = []
+  } catch (err) {
+    emit('error', err)
+  }
+}
+
+function cancelRewrite() {
+  rewriteState.chapterKey = ''
+}
+
+async function retryStep(chapter: BookRunChapter) {
+  try {
+    await retry(chapter.chapterKey, { mode: 'STEP' })
+  } catch (err) {
+    emit('error', err)
+  }
+}
+
+async function retryExtraction(chapter: BookRunChapter) {
+  try {
+    await retry(chapter.chapterKey, { mode: 'EXTRACTION', candidateId: chapter.candidateId ?? null })
+  } catch (err) {
+    emit('error', err)
+  }
+}
+
+/** 面板主操作（按钮显隐由后端 actions 驱动） */
+function can(action: string): boolean {
+  return detail.value?.run.actions.includes(action) ?? false
+}
+</script>
+
+<template>
+  <div class="space-y-4" data-run-panel>
+    <!-- 无任务：从确认规划创建 -->
+    <section v-if="!detail && !loading" aria-label="启动整书任务">
+      <p class="text-sm leading-6 text-ink-secondary">
+        规划已确认，可启动整书任务连续生成剩余章节。
+      </p>
+      <label class="mt-3 flex items-start gap-2 rounded border border-mist-line bg-paper-surface/60 px-3 py-2">
+        <input v-model="trialEnabled" type="checkbox" class="mt-0.5" data-trial-enabled />
+        <span class="text-xs leading-5 text-ink-secondary">
+          先试写第一章
+          <span class="block text-[10px] text-mist">任务先生成首章候选，你确认后继续剩余章节（推荐）</span>
+        </span>
+      </label>
+      <Button class="mt-4 w-full" variant="cinnabar" :loading="creating" data-create-run @click="handleCreate">
+        <BookOpen class="size-4" />
+        启动整书任务
+      </Button>
+    </section>
+
+    <div v-else-if="detail">
+      <!-- 任务状态头 -->
+      <header class="flex flex-wrap items-center gap-2" data-run-header>
+        <Badge>{{ statusLabel[detail.run.status] ?? detail.run.status }}</Badge>
+        <span class="text-xs text-ink-secondary">
+          第 {{ detail.run.startOrdinal }}–{{ detail.run.endOrdinal }} 章 · 已用 {{ detail.usage.usedTokens }} tokens
+        </span>
+        <span v-if="!planMatches" class="text-[10px] text-cinnabar">规划已派生新版本，本任务基于旧确认版</span>
+        <span v-if="detail.run.detail" class="w-full text-xs text-cinnabar">{{ detail.run.detail }}</span>
+      </header>
+
+      <!-- 试写确认 -->
+      <section
+        v-if="awaitingTrial"
+        class="rounded border border-cinnabar-line bg-cinnabar-wash/50 p-3"
+        aria-label="试写确认"
+        data-trial-confirm
+      >
+        <h4 class="text-xs font-semibold text-ink">首章试写已生成，请确认后继续</h4>
+        <p class="mt-1 text-xs leading-5 text-ink-secondary">
+          可先在下方章节列表审阅首章候选；确认后按规划范围继续，或指定末章缩减任务。
+        </p>
+        <div class="mt-3 flex flex-wrap items-center gap-2">
+          <div class="flex items-center gap-1">
+            <Input v-model="trialEnd" class="h-7 w-20" inputmode="numeric" placeholder="末章" data-trial-end />
+            <Button variant="outline" size="sm" :disabled="!trialEnd" :loading="busy" data-trial-confirm-scope @click="handleResume(Number(trialEnd) || undefined)">
+              缩减到该章
+            </Button>
+          </div>
+          <Button variant="cinnabar" size="sm" :loading="busy" data-trial-confirm-all @click="handleResume()">
+            <Play class="size-3.5" />
+            确认继续全范围
+          </Button>
+          <Button variant="ghost" size="sm" :loading="busy" data-trial-pause @click="handlePause()">
+            <Pause class="size-3.5" />
+            暂停
+          </Button>
+        </div>
+      </section>
+
+      <!-- 任务操作 -->
+      <div v-if="can('pause') || can('resume') || can('cancel') || can('retry-step')" class="flex flex-wrap gap-2" data-run-actions>
+        <Button v-if="can('pause')" variant="outline" size="sm" :loading="busy" data-run-pause @click="handlePause">
+          <Pause class="size-3.5" />
+          暂停任务
+        </Button>
+        <Button v-if="can('resume') && !awaitingTrial" variant="outline" size="sm" :loading="busy" data-run-resume @click="handleResume(undefined)">
+          <Play class="size-3.5" />
+          继续任务
+        </Button>
+        <Button
+          v-if="can('retry-step') && (detail.chapters.find((c) => c.status === 'NEEDS_ATTENTION')?.ordinal)"
+          variant="outline"
+          size="sm"
+          :loading="retrying"
+          data-run-retry-step
+          @click="retryStep(detail.chapters.find((c) => c.status === 'NEEDS_ATTENTION')!)"
+        >
+          <RotateCcw class="size-3.5" />
+          重试失败章
+        </Button>
+        <Button v-if="can('cancel')" variant="ghost" size="sm" :loading="busy" data-run-cancel @click="handleCancel">
+          <Ban class="size-3.5" />
+          取消任务
+        </Button>
+      </div>
+
+      <!-- 章节进度列表 -->
+      <section class="mt-2" aria-label="章节进度">
+        <div class="flex items-center gap-2">
+          <h4 class="text-xs font-semibold text-ink-secondary">章节（{{ detail.chapters.length }}）</h4>
+          <span v-if="selectionComplete" class="text-[10px] text-cinnabar" data-selection-hint>
+            已选 {{ selectedOrdinals.length }} 章（连续）
+          </span>
+        </div>
+        <div class="mt-2 space-y-1.5">
+          <div v-for="chapter in detail.chapters" :key="chapter.chapterKey" class="rounded border border-mist-line bg-paper/60 px-3 py-2">
+            <div class="flex flex-wrap items-center gap-2">
+              <label v-if="adoptable(chapter) && (!firstAdoptableOrdinal || chapter.ordinal >= firstAdoptableOrdinal)" class="flex items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  :checked="selectedOrdinals.includes(chapter.ordinal)"
+                  :data-adopt-check="chapter.ordinal"
+                  @change="toggleSelect(chapter.ordinal)"
+                />
+              </label>
+              <span class="font-book text-xs font-semibold text-cinnabar">第 {{ chapter.ordinal }} 章</span>
+              <Badge variant="outline">
+                {{ chapter.status === 'ADOPTED' ? `已采用·v${chapter.adoptedContentRevision}` : statusLabel[chapter.status] ?? chapter.status }}
+              </Badge>
+              <span class="text-[10px] text-ink-secondary">
+                {{ chapter.actualWords ? `${chapter.actualWords}/${chapter.targetWords} 字` : `目标 ${chapter.targetWords} 字` }}
+                <template v-if="chapter.candidateId"> · 候选 v{{ chapter.attempt }}</template>
+                <template v-if="chapter.continuityReady"> · 连续性通过</template>
+              </span>
+              <span v-if="chapter.failureReason" class="text-[10px] text-cinnabar">
+                {{ chapter.failureReason }}<template v-if="chapter.retryAt">（稍后可重试）</template>
+              </span>
+              <div class="ml-auto flex items-center gap-1">
+                <!-- 需处理章：重跑 / 提取重试 / 换版重写 -->
+                <Button v-if="chapter.status === 'NEEDS_ATTENTION'" variant="ghost" size="sm" :aria-label="`重跑第 ${chapter.ordinal} 章`" :loading="retrying" @click="retryStep(chapter)">
+                  <RotateCcw class="size-3.5" />
+                </Button>
+                <Button v-if="chapter.status === 'NEEDS_ATTENTION' && chapter.candidateId" variant="ghost" size="sm" :aria-label="`重试提取第 ${chapter.ordinal} 章`" :loading="retrying" @click="retryExtraction(chapter)">
+                  <RefreshCw class="size-3.5" />
+                </Button>
+                <Button v-if="adoptable(chapter)" variant="ghost" size="sm" :aria-label="`换版重写第 ${chapter.ordinal} 章`" data-rewrite-open @click="openRewrite(chapter)">
+                  重写
+                </Button>
+                <Button variant="ghost" size="sm" :aria-label="`查看第 ${chapter.ordinal} 章候选`" @click="openChapter(chapter)">
+                  <ChevronDown v-if="openOrdinal !== chapter.ordinal" class="size-3.5" />
+                  <ChevronUp v-else class="size-3.5" />
+                </Button>
+              </div>
+            </div>
+
+            <!-- 候选正文审阅 -->
+            <div v-if="openOrdinal === chapter.ordinal" class="mt-2 border-t border-mist-line pt-2" :data-candidate-view="chapter.ordinal">
+              <div v-if="candidateLoading" class="py-4 text-center text-xs text-ink-secondary">候选正文加载中…</div>
+              <template v-else-if="candidateText">
+                <p v-if="candidateText.continuity?.report?.summary" class="mb-2 rounded bg-cinnabar-wash/50 px-2 py-1 text-xs leading-5 text-ink-secondary" data-candidate-summary>
+                  连续性摘要：{{ candidateText.continuity.report.summary }}
+                </p>
+                <p v-for="warning in candidateText.continuity?.report?.warnings ?? []" :key="warning" class="mb-1 text-xs text-cinnabar">
+                  {{ warning }}
+                </p>
+                <pre class="max-h-80 overflow-y-auto whitespace-pre-wrap rounded bg-paper px-3 py-2 font-book text-sm leading-7 text-ink" data-candidate-text>{{ candidateText.text }}</pre>
+              </template>
+              <div v-else-if="chapter.candidateId == null" class="py-2 text-xs text-ink-secondary">本章尚未生成候选稿。</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 批量采用 -->
+        <Button
+          v-if="selectionComplete && selectedOrdinals.length > 0"
+          class="mt-3 w-full"
+          variant="cinnabar"
+          :loading="adopting"
+          data-adopt-run
+          @click="handleAdopt"
+        >
+          <Check class="size-4" />
+          采用 {{ selectedOrdinals.length }} 章（第 {{ selectedOrdinals[0] }}–{{ selectedOrdinals[selectedOrdinals.length - 1] }} 章）
+        </Button>
+        <ul v-if="adoptionConflictsList.length" class="mt-2 space-y-1" data-adopt-conflicts>
+          <li v-for="(conflict, index) in adoptionConflictsList" :key="index" class="text-xs text-cinnabar">
+            {{ conflict.ordinal ? `第 ${conflict.ordinal} 章：` : '' }}{{ conflict.message }}
+          </li>
+        </ul>
+      </section>
+
+      <!-- 换版重写确认 -->
+      <div v-if="rewriteState.chapterKey" class="rounded border border-cinnabar-line bg-cinnabar-wash/50 p-3" data-rewrite-dialog>
+        <h4 class="text-xs font-semibold text-ink">换版重写第 {{ rewriteState.ordinal }} 章</h4>
+        <p v-if="rewriteState.loaded" class="mt-1 text-xs leading-5 text-ink-secondary">
+          重写将作废之后的 {{ rewriteState.laterCount }} 个候选章节卡，后章基于新稿重新生成。
+        </p>
+        <Textarea v-model="rewriteState.reason" class="mt-2" :rows="2" placeholder="重写方向与反馈（如：节奏太拖，直接从冲突爆发写起）" data-rewrite-reason />
+        <div class="mt-2 flex justify-end gap-2">
+          <Button variant="ghost" size="sm" @click="cancelRewrite">取消</Button>
+          <Button variant="cinnabar" size="sm" :disabled="!rewriteState.reason.trim()" :loading="retrying" data-rewrite-confirm @click="confirmRewrite">
+            确认重写
+          </Button>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>

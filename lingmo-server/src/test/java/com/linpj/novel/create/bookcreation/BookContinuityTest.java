@@ -51,6 +51,45 @@ class BookContinuityTest {
     }
 
     @Test
+    void multiLineQuotesMatchAfterParagraphSeparatorNormalization() {
+        // M14 联调发现：终端指令/公文类正文自然被模型整块引用（含换行）——归一化后仍应算有效证据
+        String multiline = """
+                终端屏幕上挂着一行调档指令：
+
+                编号：M14
+                事由：内部核验
+                操作员：———
+
+                操作员后面是空的。他没遇到过。
+                """;
+        String body = "他凑近屏幕。\n\n" + multiline + "\n\n他把这当成时钟的一次停摆。";
+        var checks = checks(card, List.of());
+        var draft = new Draft("系统自动调档", List.of(new Fact("KNOWLEDGE", "林砚", "看到自动调档指令",
+                "终端屏幕上挂着一行调档指令：\n\n编号：M14\n事由：内部核验\n操作员：———")),
+                List.of(new Judgment(checks.get(0).id(), "PRESENT", "转折发生", "他把这当成时钟的一次停摆。")));
+        var report = validate(8, card, checks, body, draft);
+        assertTrue(report.passed());
+        var verified = report.facts().get(0);
+        assertEquals("KNOWLEDGE", verified.kind());
+        // 段落号按归一化位置定位：他凑近屏幕=1，指令块=2
+        assertEquals(2, verified.evidence().paragraph());
+        assertTrue(verified.evidence().quote().contains("\n"));
+    }
+
+    @Test
+    void multiLineQuotesStillRequireUniqueAndVerbatimMatch() {
+        String repeated = "编号：M14\n操作员：空";
+        String body = repeated + "\n\n中间一段。\n\n" + repeated;
+        var checks = checks(card, List.of());
+        // 重复出现 → 无证据（validate 拒绝）
+        assertThrows(IllegalArgumentException.class, () -> validate(8, card, checks, body, new Draft("摘要",
+                List.of(new Fact("KNOWLEDGE", "a", "b", repeated)), List.of())));
+        // 内容不符（编造跨行引文）→ 无证据
+        assertThrows(IllegalArgumentException.class, () -> validate(8, card, checks, body, new Draft("摘要",
+                List.of(new Fact("KNOWLEDGE", "a", "b", "完全不存在的引文\n另一行")), List.of())));
+    }
+
+    @Test
     void flashbackExcludesLaterStoryFactsEvenIfAlreadyRead() {
         assertFalse(reaches("第2天", "第5天"));
         assertTrue(reaches("第5天", "第2天"));

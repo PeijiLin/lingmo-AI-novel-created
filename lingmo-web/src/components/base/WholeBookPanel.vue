@@ -1,0 +1,466 @@
+﻿<script setup lang="ts">
+/**
+ * 整书创作面板（M12 规划 + M13 任务挂载点）
+ *
+ * 分支渲染：空态（意图表单）→ GENERATING（轮询）→ DRAFT（章卡编辑 + 锁定约束 + 版本确认）
+ * → CONFIRMED（只读确认版 + 续写提示 + 派生入口 + 整书任务面板）；FAILED 展示原因并允许重新生成。
+ * 后端整书开关未开启（40400）时整体收起为不可用提示。
+ */
+import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { ArrowDown, ArrowUp, BookOpen, Check, Lock, Plus, RefreshCw, Trash2 } from 'lucide-vue-next'
+import { Badge, Button, Input, Textarea } from '@/components/ui'
+import { useBookPlan } from '@/composables/useBookPlan'
+import WholeBookRunPanel from './WholeBookRunPanel.vue'
+import { isWholeBookUnavailable, type BookChapterCard, type BookPlanVo } from '@/api/wholeBook'
+
+const props = defineProps<{
+  bookId: number
+  bookName?: string
+  bookDesc?: string
+}>()
+
+const emit = defineEmits<{
+  (e: 'confirmed', plan: BookPlanVo): void
+  (e: 'error', err: unknown): void
+  /** 任务采用完成（冒泡给创作台刷新章节树） */
+  (e: 'adopted', ordinals: number[]): void
+}>()
+
+const { plan, loading, submitting, savingDraft, confirming, restore, generate, saveEdits, confirm } =
+  useBookPlan(props.bookId)
+
+const available = ref(true)
+
+onMounted(async () => {
+  // 意图默认值：作品简介预填（首次进入一次性初始化，不覆盖用户输入）
+  if (!intentForm.synopsis) {
+    intentForm.synopsis = (props.bookDesc ?? '').trim()
+  }
+  try {
+    await restore()
+  } catch (err) {
+    if (isWholeBookUnavailable(err)) available.value = false
+    else emit('error', err)
+  }
+})
+
+/* ---------------- 空态：意图表单 ---------------- */
+
+/** Input 仅支持文本：数字字段按字符串收集，校验与提交时转换 */
+const intentForm = reactive({
+  synopsis: '',
+  chapterCount: '12',
+  targetTotalWords: '30000',
+  targetChapterWords: '2500',
+  pov: '第三人称',
+  style: '',
+  mainCharacters: '',
+  lockedConstraints: '',
+})
+
+const isPositiveInt = (value: unknown) => Number.isInteger(Number(value)) && Number(value) > 0
+const intentValid = computed(
+  () => intentForm.synopsis.trim().length > 0 && isPositiveInt(intentForm.chapterCount) && isPositiveInt(intentForm.targetTotalWords),
+)
+
+function lines(text: string): string[] {
+  return text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+}
+
+async function handleGenerate() {
+  try {
+    await generate({
+      synopsis: intentForm.synopsis.trim(),
+      targetTotalWords: Number(intentForm.targetTotalWords),
+      chapterCount: Number(intentForm.chapterCount),
+      targetChapterWords: isPositiveInt(intentForm.targetChapterWords) ? Number(intentForm.targetChapterWords) : null,
+      pov: intentForm.pov.trim() || null,
+      style: intentForm.style.trim() || null,
+      mainCharacters: lines(intentForm.mainCharacters),
+      lockedConstraints: lines(intentForm.lockedConstraints),
+    })
+  } catch (err) {
+    emit('error', err)
+  }
+}
+
+/* ---------------- DRAFT：章节卡编辑 ---------------- */
+
+const draftForm = reactive({
+  mainPlot: '',
+  characterArcs: '',
+  endingDirection: '',
+  chapters: [] as Array<Omit<BookChapterCard, 'targetWords' | 'storyTime'> & { targetWords: string; storyTime: string }>,
+})
+
+function syncDraft(source: BookPlanVo) {
+  const content = source.content
+  draftForm.mainPlot = content?.mainPlot ?? ''
+  draftForm.characterArcs = (content?.characterArcs ?? []).join('\n')
+  draftForm.endingDirection = content?.endingDirection ?? ''
+  draftForm.chapters = (content?.chapters ?? []).map((card) => ({
+    ...card,
+    targetWords: String(card.targetWords ?? ''),
+    storyTime: card.storyTime ?? '',
+  }))
+}
+
+const draftPlan = computed(() => (plan.value?.status === 'DRAFT' ? plan.value : null))
+const confirmedPlan = computed(() => (plan.value?.status === 'CONFIRMED' ? plan.value : null))
+
+/** 规划进入 DRAFT 或版本变化时同步一次表单（保存返回的新版本直接呈现服务端结果） */
+watch(
+  draftPlan,
+  (source) => {
+    if (source) syncDraft(source)
+  },
+  { immediate: true },
+)
+
+const totalPlannedWords = computed(() =>
+  draftForm.chapters.reduce((sum, card) => sum + (Number(card.targetWords) || 0), 0),
+)
+
+function moveCard(index: number, delta: -1 | 1) {
+  const target = index + delta
+  if (target < 0 || target >= draftForm.chapters.length) return
+  const cards = draftForm.chapters
+  ;[cards[index], cards[target]] = [cards[target], cards[index]]
+}
+
+function removeCard(index: number) {
+  draftForm.chapters.splice(index, 1)
+}
+
+function appendCard() {
+  const previous = draftForm.chapters[draftForm.chapters.length - 1]
+  draftForm.chapters.push({
+    // 新卡不带服务端标识：后端在编辑路径为 chapterKey=null 的卡分配新键
+    chapterKey: null,
+    title: `第${draftForm.chapters.length + 1}章`,
+    objective: '',
+    plotTurn: '',
+    targetWords: previous?.targetWords ?? '2500',
+    storyTime: '',
+  })
+}
+
+const issues = computed(() => plan.value?.validationIssues ?? [])
+
+function buildContent() {
+  return {
+    mainPlot: draftForm.mainPlot.trim() || null,
+    characterArcs: lines(draftForm.characterArcs),
+    endingDirection: draftForm.endingDirection.trim() || null,
+    chapters: draftForm.chapters.map((card) => ({
+      chapterKey: card.chapterKey ?? null,
+      title: card.title.trim(),
+      objective: card.objective.trim(),
+      plotTurn: card.plotTurn.trim(),
+      targetWords: Number(card.targetWords) || 0,
+      storyTime: card.storyTime.trim() || null,
+    })),
+  }
+}
+
+async function handleSaveDraft() {
+  try {
+    await saveEdits(buildContent())
+  } catch (err) {
+    emit('error', err)
+  }
+}
+
+async function handleConfirm() {
+  try {
+    // 有未保存修改时先落库（服务端按最新草稿确认），保存失败则中断不确认
+    await saveEdits(buildContent())
+    const confirmed = await confirm()
+    emit('confirmed', confirmed)
+  } catch (err) {
+    emit('error', err)
+  }
+}
+
+/* ---------------- FAILED / CONFIRMED ---------------- */
+
+async function handleRegenerate(sourcePlanId?: number | null) {
+  try {
+    await generate(buildIntentFromForm(), sourcePlanId ?? null)
+  } catch (err) {
+    emit('error', err)
+  }
+}
+
+function buildIntentFromForm() {
+  // 已有规划时优先沿用本次规划的真实意图（恢复/刷新后表单未必可见），仅无规划时取表单值
+  return {
+    synopsis: plan.value?.intent.synopsis || intentForm.synopsis.trim() || '',
+    targetTotalWords: plan.value?.intent.targetTotalWords ?? (Number(intentForm.targetTotalWords) || 0),
+    chapterCount: plan.value?.intent.chapterCount ?? (Number(intentForm.chapterCount) || 0),
+    targetChapterWords: plan.value?.intent.targetChapterWords ?? (Number(intentForm.targetChapterWords) || null),
+    pov: plan.value?.intent.pov ?? (intentForm.pov.trim() || null),
+    style: plan.value?.intent.style ?? (intentForm.style.trim() || null),
+    mainCharacters: plan.value?.intent.mainCharacters || lines(intentForm.mainCharacters),
+    lockedConstraints: plan.value?.intent.lockedConstraints || lines(intentForm.lockedConstraints),
+  }
+}
+
+const continuationHint = computed(() => {
+  const baseline = confirmedPlan.value?.continuation
+  if (!baseline) return ''
+  const parts: string[] = []
+  parts.push(`将从第 ${baseline.startOrdinal} 章开始续写`)
+  if (baseline.prefix.length > 0) {
+    parts.push(`已采用正文前缀 ${baseline.prefix.length} 章`)
+  }
+  if (baseline.placeholders.length > 0) {
+    parts.push(`绑定空占位章 ${baseline.placeholders.length} 个（采用时保留原章）`)
+  }
+  return parts.join('；')
+})
+</script>
+
+<template>
+  <!-- 后端整书开关未开启：收起主体，只留说明 -->
+  <div v-if="!available" class="py-8 text-center text-sm text-ink-secondary" data-whole-book-unavailable>
+    整书创作能力未对本书开放，请联系管理员或切换部署配置后重试。
+  </div>
+
+  <div v-else class="space-y-4" data-whole-book-panel>
+    <!-- 空态：意图表单（一次输入，确认后锁定） -->
+    <section v-if="!plan && !loading" aria-label="整书意图">
+      <p class="text-sm leading-6 text-ink-secondary">
+        描述整书故事与目标，AI 将生成
+        <strong class="text-ink">{{ intentForm.chapterCount }}</strong> 章的章节卡规划；确认后即可按规划连续生成。
+      </p>
+      <div class="mt-3 space-y-3">
+        <label class="block">
+          <span class="mb-1 block text-xs font-medium text-ink-secondary">故事简介（必填）</span>
+          <Textarea
+            v-model="intentForm.synopsis"
+            :rows="3"
+            :placeholder="bookDesc ? '已带入作品简介，可按需改写' : '例：雨夜小城的旧邮差，替人保管了二十年前的最后一封信……'"
+            data-intent-synopsis
+          />
+        </label>
+        <div class="grid grid-cols-3 gap-2">
+          <label class="block">
+            <span class="mb-1 block text-xs font-medium text-ink-secondary">章数</span>
+            <Input v-model="intentForm.chapterCount" inputmode="numeric" placeholder="12" data-intent-chapter-count />
+          </label>
+          <label class="block">
+            <span class="mb-1 block text-xs font-medium text-ink-secondary">总字数</span>
+            <Input v-model="intentForm.targetTotalWords" inputmode="numeric" placeholder="30000" data-intent-total-words />
+          </label>
+          <label class="block">
+            <span class="mb-1 block text-xs font-medium text-ink-secondary">每章字数</span>
+            <Input v-model="intentForm.targetChapterWords" inputmode="numeric" placeholder="2500" data-intent-chapter-words />
+          </label>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <label class="block">
+            <span class="mb-1 block text-xs font-medium text-ink-secondary">叙事视角</span>
+            <Input v-model="intentForm.pov" placeholder="第三人称" data-intent-pov />
+          </label>
+          <label class="block">
+            <span class="mb-1 block text-xs font-medium text-ink-secondary">文风</span>
+            <Input v-model="intentForm.style" placeholder="简洁、克制" data-intent-style />
+          </label>
+        </div>
+        <label class="block">
+          <span class="mb-1 block text-xs font-medium text-ink-secondary">主要人物（每行一个）</span>
+          <Textarea v-model="intentForm.mainCharacters" :rows="2" data-intent-characters />
+        </label>
+        <label class="block">
+          <span class="mb-1 flex items-center gap-1 text-xs font-medium text-ink-secondary">
+            <Lock class="size-3" />锁定约束（每行一条，确认后不可修改）
+          </span>
+          <Textarea
+            v-model="intentForm.lockedConstraints"
+            :rows="2"
+            placeholder="例：寄信人身份第 8 章方可揭晓"
+            data-intent-constraints
+          />
+        </label>
+      </div>
+      <Button
+        class="mt-4 w-full"
+        variant="cinnabar"
+        :disabled="!intentValid"
+        :loading="submitting"
+        data-generate-plan
+        @click="handleGenerate"
+      >
+        <BookOpen class="size-4" />
+        生成整书规划
+      </Button>
+    </section>
+
+    <!-- 生成中：轮询自动推进 -->
+    <section v-else-if="plan?.status === 'GENERATING'" aria-label="规划生成中" class="py-6 text-center" data-plan-generating>
+      <RefreshCw class="mx-auto size-5 animate-spin text-cinnabar" />
+      <p class="mt-3 text-sm text-ink-secondary">AI 正在依据意图生成章节卡规划（约 1–3 分钟），完成后自动展示。</p>
+      <p v-if="plan.failureReason" class="mt-2 text-xs text-cinnabar">
+        上次尝试：{{ plan.failureReason }}{{ plan.retryAt ? '，服务端将自动重试' : '' }}
+      </p>
+    </section>
+
+    <!-- 生成失败：展示原因并允许重新生成 -->
+    <section v-else-if="plan?.status === 'FAILED'" aria-label="规划失败" data-plan-failed>
+      <p class="text-sm text-ink-secondary">规划生成未完成：</p>
+      <p class="mt-1 text-sm text-cinnabar">{{ plan.failure || plan.failureReason || '未知原因' }}</p>
+      <Button class="mt-4 w-full" variant="outline" :loading="submitting" data-regenerate-plan @click="handleRegenerate()">
+        <RefreshCw class="size-4" />
+        重新生成
+      </Button>
+    </section>
+
+    <!-- 草稿：章节卡编辑 + 锁定约束 + 确认 -->
+    <div v-else-if="draftPlan" data-plan-draft>
+      <header class="flex items-center gap-2">
+        <h3 class="font-book text-sm font-semibold text-ink">规划草稿（第 {{ draftPlan.revision }} 版）</h3>
+        <Badge variant="outline" class="ml-auto">{{ draftForm.chapters.length }} 章 / {{ totalPlannedWords }} 字</Badge>
+      </header>
+
+      <section class="mt-3 space-y-3">
+        <label class="block">
+          <span class="mb-1 block text-xs font-medium text-ink-secondary">故事主线</span>
+          <Textarea v-model="draftForm.mainPlot" :rows="2" data-draft-main-plot />
+        </label>
+        <label class="block">
+          <span class="mb-1 block text-xs font-medium text-ink-secondary">人物弧光（每行一条）</span>
+          <Textarea v-model="draftForm.characterArcs" :rows="2" data-draft-arcs />
+        </label>
+        <label class="block">
+          <span class="mb-1 block text-xs font-medium text-ink-secondary">结局方向</span>
+          <Textarea v-model="draftForm.endingDirection" :rows="2" data-draft-ending />
+        </label>
+      </section>
+
+      <!-- 锁定约束：意图的一部分，确认后不可修改（修改需要重新规划） -->
+      <section v-if="draftPlan.intent.lockedConstraints?.length" class="mt-4" aria-label="锁定约束">
+        <h4 class="flex items-center gap-1 text-xs font-semibold text-ink-secondary">
+          <Lock class="size-3" />锁定约束（确认后不可修改）
+        </h4>
+        <ul class="mt-2 space-y-1">
+          <li
+            v-for="(constraint, index) in draftPlan.intent.lockedConstraints"
+            :key="index"
+            class="rounded border border-mist-line bg-paper px-3 py-1.5 text-xs leading-5 text-ink"
+            :data-locked-constraint="index"
+          >
+            {{ constraint }}
+          </li>
+        </ul>
+      </section>
+
+      <!-- 章节卡：顺序即章序 -->
+      <section class="mt-4" aria-label="章节卡">
+        <div class="flex items-center gap-2">
+          <h4 class="text-xs font-semibold text-ink-secondary">章节卡（{{ draftForm.chapters.length }}）</h4>
+          <Button variant="ghost" size="sm" class="ml-auto" data-append-card @click="appendCard">
+            <Plus class="size-3.5" />
+            追加
+          </Button>
+        </div>
+        <div class="mt-2 space-y-3">
+          <article
+            v-for="(card, index) in draftForm.chapters"
+            :key="card.chapterKey ?? `new-${index}`"
+            class="rounded border border-mist-line bg-paper/60 p-3"
+            :data-chapter-card="index"
+          >
+            <div class="flex items-center gap-2">
+              <span class="font-book text-xs font-semibold text-cinnabar">第 {{ index + 1 }} 章</span>
+              <Input v-model="card.title" class="h-7 flex-1" placeholder="章名" />
+              <div class="flex items-center gap-0.5">
+                <Button variant="ghost" size="sm" :disabled="index === 0" :aria-label="`上移第 ${index + 1} 章`" @click="moveCard(index, -1)">
+                  <ArrowUp class="size-3.5" />
+                </Button>
+                <Button variant="ghost" size="sm" :disabled="index === draftForm.chapters.length - 1" :aria-label="`下移第 ${index + 1} 章`" @click="moveCard(index, 1)">
+                  <ArrowDown class="size-3.5" />
+                </Button>
+                <Button variant="ghost" size="sm" :aria-label="`删除第 ${index + 1} 章`" @click="removeCard(index)">
+                  <Trash2 class="size-3.5" />
+                </Button>
+              </div>
+            </div>
+            <Textarea v-model="card.objective" class="mt-2" :rows="2" placeholder="本章目标" />
+            <Textarea v-model="card.plotTurn" class="mt-2" :rows="2" placeholder="本章转折" />
+            <div class="mt-2 grid grid-cols-2 gap-2">
+              <label class="block">
+                <span class="mb-1 block text-[10px] text-ink-secondary">目标字数</span>
+                <Input v-model="card.targetWords" inputmode="numeric" class="h-7" placeholder="2500" />
+              </label>
+              <label class="block">
+                <span class="mb-1 block text-[10px] text-ink-secondary">故事时间</span>
+                <Input v-model="card.storyTime" class="h-7" placeholder="例：第三天夜里" />
+              </label>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- 校验提示：确认前必须清空 -->
+      <section v-if="issues.length" class="mt-4" aria-label="校验提示" data-plan-issues>
+        <h4 class="text-xs font-semibold text-cinnabar">以下问题需要解决后才能确认：</h4>
+        <ul class="mt-1 list-disc space-y-0.5 pl-4 text-xs leading-5 text-cinnabar">
+          <li v-for="(issue, index) in issues" :key="index">{{ issue }}</li>
+        </ul>
+      </section>
+
+      <div class="mt-4 flex gap-2">
+        <Button variant="outline" class="flex-1" :loading="savingDraft" data-save-draft @click="handleSaveDraft">
+          保存修改
+        </Button>
+        <Button variant="cinnabar" class="flex-1" :disabled="issues.length > 0" :loading="confirming" data-confirm-plan @click="handleConfirm">
+          <Check class="size-4" />
+          确认规划
+        </Button>
+      </div>
+    </div>
+
+    <!-- 确认版：只读 + 续写提示 + 派生入口 -->
+    <div v-else-if="confirmedPlan" data-plan-confirmed>
+      <header class="flex items-center gap-2">
+        <Badge>已确认 · 第 {{ confirmedPlan.revision }} 版</Badge>
+        <span v-if="continuationHint" class="text-xs text-ink-secondary">{{ continuationHint }}</span>
+      </header>
+      <p v-if="confirmedPlan.content?.mainPlot" class="mt-3 text-sm leading-6 text-ink">{{ confirmedPlan.content.mainPlot }}</p>
+      <ol class="mt-3 space-y-1.5" aria-label="确认章节卡">
+        <li
+          v-for="(card, index) in confirmedPlan.content?.chapters ?? []"
+          :key="card.chapterKey ?? `confirmed-${index}`"
+          class="rounded border border-mist-line bg-paper px-3 py-1.5 text-sm leading-6 text-ink"
+          :data-confirmed-card="index"
+        >
+          <span class="font-book font-semibold text-cinnabar">第 {{ index + 1 }} 章 · {{ card.title }}</span>
+          <span class="ml-2 text-xs text-ink-secondary">{{ card.objective }}（{{ card.targetWords }} 字）</span>
+        </li>
+      </ol>
+      <p class="mt-4 text-xs leading-5 text-ink-secondary">
+        规划确认版不可直接修改；如需调整剧情结构，可从本版派生新规划（原确认版保留）。
+        确认后即可在下方启动整书任务。
+      </p>
+      <Button class="mt-2 w-full" variant="outline" :loading="submitting" data-derive-plan @click="handleRegenerate(confirmedPlan.id)">
+        <Plus class="size-4" />
+        从本版派生新规划
+      </Button>
+
+      <!-- M13：整书任务（创建 / 进度 / 审阅 / 批量采用） -->
+      <div class="mt-6 border-t border-mist-line pt-4">
+        <WholeBookRunPanel
+          :book-id="bookId"
+          :confirmed-plan-id="confirmedPlan.id"
+          :confirmed-plan-version="confirmedPlan.version"
+          @adopted="(ordinals) => emit('adopted', ordinals)"
+          @error="(err) => emit('error', err)"
+        />
+      </div>
+    </div>
+  </div>
+</template>

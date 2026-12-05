@@ -1,0 +1,132 @@
+package com.linpj.novel.create.bookcreation;
+
+import com.linpj.novel.create.mapper.novel.BookSettlementMapper;
+import com.linpj.novel.create.service.ingest.EmbeddingIndexService;
+import com.linpj.novel.create.utils.ChapterText;
+import com.linpj.novel.create.worldstate.WikiCuratorService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.stereotype.Service;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * M11 正式结算编排：核心状态事务提交 + RAG / Wiki 投影分阶段补偿。
+ *
+ * 幂等：每个阶段以章节版本（chapter_settlement 行）为单位 CAS 推进，重复消息直接跳过；
+ * RAG/Wiki 各自独立成阶段——一方失败不拖累另一方，退避重试由补偿扫描驱动，
+ * 超过最大尝试次数后停止自动重试，保留记录等待换版采用或人工处理。
+ */
+@Service
+@ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
+public class ChapterSettlementService {
+    static final int MAX_PROJECTION_ATTEMPTS = 8;
+    private static final Logger LOG = LoggerFactory.getLogger(ChapterSettlementService.class);
+    /** 滚动前情摘要长度上限（超出按整行从最早章开始裁剪） */
+    private static final int DIGEST_LIMIT = 6000;
+
+    private final BookSettlementMapper storage;
+    private final ChapterSettlementCore core;
+    private final EmbeddingIndexService embeddings;
+    private final WikiCuratorService wiki;
+
+    public ChapterSettlementService(BookSettlementMapper storage, ChapterSettlementCore core,
+                                    EmbeddingIndexService embeddings, WikiCuratorService wiki) {
+        this.storage = storage;
+        this.core = core;
+        this.embeddings = embeddings;
+        this.wiki = wiki;
+    }
+
+    public void process(long settlementId) {
+        var row = storage.find(settlementId);
+        if (row == null) {
+            return;
+        }
+        if (storage.hasNewerRevision(row.chapterId(), row.contentRevision())) {
+            storage.supersedeStages(settlementId);
+            return;
+        }
+        switch (core.settle(settlementId)) {
+            case DONE, ALREADY_DONE -> project(settlementId);
+            case BLOCKED -> LOG.info("章节结算等待前序章完成: id={}, bookId={}, ordinal={}",
+                    settlementId, row.bookId(), row.ordinal());
+            case SUPERSEDED -> LOG.info("旧版结算作废: id={}, chapterId={}, revision={}",
+                    settlementId, row.chapterId(), row.contentRevision());
+            case FAILED -> LOG.warn("章节核心结算终态失败，等待换版采用或人工处理: id={}, ordinal={}",
+                    settlementId, row.ordinal());
+            case MISSING -> { }
+            default -> { }
+        }
+    }
+
+    /** RAG 回灌与 Wiki 策展（核心完成后，两阶段彼此独立） */
+    private void project(long settlementId) {
+        var row = storage.find(settlementId);
+        if (row == null) {
+            return;
+        }
+        if (storage.hasNewerRevision(row.chapterId(), row.contentRevision())) {
+            storage.supersedeStages(settlementId);
+            return;
+        }
+        String text = ChapterText.plainText(row.contentSnapshot());
+        if (due(row.ragStatus(), row.ragAttempts())) {
+            try {
+                embeddings.indexChapter(row.bookId(), row.ordinal(), text);
+                storage.markRagDone(settlementId);
+            } catch (RuntimeException e) {
+                failProjection(row.id(), row.ragAttempts(), "RAG", e);
+            }
+        }
+        if (due(row.wikiStatus(), row.wikiAttempts())) {
+            try {
+                wiki.curate(row.bookId(), row.chapterId(), row.ordinal(), row.title(), text);
+                storage.markWikiDone(settlementId);
+            } catch (RuntimeException e) {
+                failProjection(row.id(), row.wikiAttempts(), "Wiki", e);
+            }
+        }
+    }
+
+    private void failProjection(long id, int attempts, String phase, RuntimeException cause) {
+        Instant retryAt = backoff(attempts + 1);
+        if ("RAG".equals(phase)) {
+            storage.markRagFailed(id, retryAt);
+        } else {
+            storage.markWikiFailed(id, retryAt);
+        }
+        LOG.warn("章节{}投影失败（退避重试）: id={}, attempt={}, cause={}", phase, id, attempts + 1,
+                cause.getClass().getSimpleName());
+    }
+
+    static Instant backoff(int attempts) {
+        long minutes = Math.min(1L << Math.min(attempts - 1, 5), 30L);
+        return Instant.now().plusSeconds(minutes * 60);
+    }
+
+    private static boolean due(String status, int attempts) {
+        return "PENDING".equals(status) || ("FAILED".equals(status) && attempts < MAX_PROJECTION_ATTEMPTS);
+    }
+
+    /** 滚动摘要代码合并：新章摘要追加到尾部，超限时从最早章整行裁剪 */
+    static String mergeDigest(String existing, int ordinal, String title, String summary) {
+        String heading = title == null || title.isBlank() ? "" : " " + title.strip();
+        String entry = "第" + ordinal + "章" + heading + "：" + summary.strip();
+        if (existing == null || existing.isBlank()) {
+            return entry;
+        }
+        List<String> lines = new ArrayList<>(List.of(existing.split("\n", -1)));
+        lines.add(entry);
+        int total = lines.stream().mapToInt(String::length).sum() + lines.size() - 1;
+        int index = 0;
+        while (total > DIGEST_LIMIT && lines.size() - index > 1) {
+            total -= lines.get(index).length() + 1;
+            index++;
+        }
+        return String.join("\n", lines.subList(index, lines.size()));
+    }
+}

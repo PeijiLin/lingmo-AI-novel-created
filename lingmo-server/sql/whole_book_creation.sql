@@ -306,4 +306,12 @@ CREATE TABLE IF NOT EXISTS creation_outbox (
 CREATE INDEX IF NOT EXISTS ix_creation_outbox_due ON creation_outbox (available_at, id)
     WHERE delivered_at IS NULL;
 
+-- M11 正式结算：阶段失败原因与 RAG/Wiki 分阶段退避重试信息（每阶段以章节版本幂等）
+ALTER TABLE chapter_settlement
+    ADD COLUMN IF NOT EXISTS core_failure TEXT,
+    ADD COLUMN IF NOT EXISTS rag_attempts INTEGER NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS rag_retry_at TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS wiki_attempts INTEGER NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS wiki_retry_at TIMESTAMPTZ;
+
 COMMIT;

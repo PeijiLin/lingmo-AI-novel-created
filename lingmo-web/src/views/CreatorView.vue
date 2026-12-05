@@ -7,7 +7,7 @@
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Sparkles, Save, Send, History, ShieldCheck, ListTree, Maximize2, Minimize2 } from 'lucide-vue-next'
+import { Sparkles, Save, Send, History, ShieldCheck, ListTree, Maximize2, Minimize2, BookOpen } from 'lucide-vue-next'
 import CreationShell from '@/layouts/CreationShell.vue'
 import { Button, Dialog, Sheet } from '@/components/ui'
 import ChapterTree from '@/components/base/ChapterTree.vue'
@@ -18,6 +18,7 @@ import PipelinePanel from '@/components/base/PipelinePanel.vue'
 import PipelineRunInspector from '@/components/base/PipelineRunInspector.vue'
 import VermilionNote from '@/components/base/VermilionNote.vue'
 import ReviewSheet from '@/components/base/ReviewSheet.vue'
+import WholeBookPanel from '@/components/base/WholeBookPanel.vue'
 import { useToast } from '@/composables/useToast'
 import { useReviewQueue } from '@/composables/useReviewQueue'
 import { explainAiError } from '@/utils/aiError'
@@ -94,6 +95,34 @@ watch(
 
 const review = useReviewQueue(bookId)
 const reviewSheetOpen = ref(false)
+
+/* ---------------- 整书创作（M12：规划生成/章卡编辑/确认） ---------------- */
+
+const wholeBookOpen = ref(false)
+
+function onWholeBookConfirmed() {
+  toast.success('整书规划已确认', '可在整书面板下方启动任务连续生成')
+}
+
+function onWholeBookError(err: unknown) {
+  if (err instanceof Error && err.message.includes('已变化')) {
+    toast.warning('规划版本已变化', '服务器存在更新版本，请重新打开整书面板加载')
+    return
+  }
+  toast.error('整书操作失败', err instanceof Error ? err.message : undefined)
+}
+
+/** 整书采用完成：任务已把章节稿写入书稿，刷新章节树与当前章 */
+async function onWholeBookAdopted(ordinals: number[]) {
+  toast.success(`已采用 ${ordinals.length} 章`, '正式结算将在后台自动推进（摘要/状态/RAG/Wiki）')
+  await chapters.loadAll()
+  // 定位到本次采用的首章：让作者立刻能阅读新稿
+  const first = chapters.chapters.value.find((c) => c.number === ordinals[0])
+  if (first) {
+    chapters.select(first)
+    applyChapter(first)
+  }
+}
 const pendingReviewCount = computed(() => {
   const counts = review.overview.value?.counts
   if (!counts) return 0
@@ -110,6 +139,10 @@ onMounted(async () => {
     else toast.warning('未找到指定章节', '已停留在当前章节')
   }
   applyChapter(chapters.currentChapter.value)
+  // 整书入口：/creator/{bookId}?wholebook=1 直达整书面板（工作台「新建并规划」跳入）
+  if (route.query.wholebook === '1') {
+    wholeBookOpen.value = true
+  }
   // P2 联动写作：来自关系谱的「本章关系上下文」只插入一次
   await nextTick()
   const pending = consumePendingContext()
@@ -583,6 +616,11 @@ const runInspectorOpen = ref(false)
         <Button variant="ghost" size="sm" aria-label="正典设定" @click="router.push(`/wiki/${bookId}`)">
           <span class="hidden sm:inline">正典</span>
         </Button>
+        <!-- 整书创作：规划生成 / 章卡编辑 / 版本确认 -->
+        <Button variant="ghost" size="sm" aria-label="整书创作" @click="wholeBookOpen = true">
+          <BookOpen class="size-3.5 text-cinnabar" />
+          <span class="hidden sm:inline">整书</span>
+        </Button>
         <!-- 人审队列：Sheet 内处理，不卸载稿纸 -->
         <Button variant="outline" size="sm" aria-label="人审队列" @click="reviewSheetOpen = true">
           <ShieldCheck class="size-3.5 text-cinnabar" />
@@ -757,6 +795,18 @@ const runInspectorOpen = ref(false)
 
   <!-- 人审抽屉：保留稿纸编辑态 -->
   <ReviewSheet v-model:open="reviewSheetOpen" :book-id="bookId" />
+
+  <!-- 整书创作抽屉：意图表单 / 生成轮询 / 章卡编辑 / 版本确认 / 任务进度与批量采用 -->
+  <Sheet v-model:open="wholeBookOpen" title="整书创作" width-class="w-[min(94vw,34rem)]">
+    <WholeBookPanel
+      :book-id="bookId"
+      :book-name="book?.bookName"
+      :book-desc="book?.bookDesc"
+      @confirmed="onWholeBookConfirmed"
+      @error="onWholeBookError"
+      @adopted="onWholeBookAdopted"
+    />
+  </Sheet>
 
   <Dialog
     :open="publishDialogOpen"
