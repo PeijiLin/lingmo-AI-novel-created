@@ -12,16 +12,19 @@ import com.linpj.novel.create.pojo.entity.BookChapter;
 */
 public interface BookChapterMapper extends BaseMapper<BookChapter> {
 
+    String BLANK_CHARS = "chr(9)||chr(10)||chr(11)||chr(12)||chr(13)||chr(32)||chr(133)||chr(160)"
+            + "||chr(5760)||chr(8192)||chr(8193)||chr(8194)||chr(8195)||chr(8196)||chr(8197)||chr(8198)"
+            + "||chr(8199)||chr(8200)||chr(8201)||chr(8202)||chr(8232)||chr(8233)||chr(8239)||chr(8287)"
+            + "||chr(12288)||chr(8203)||chr(65279)";
+
     static LambdaQueryWrapper<BookChapter> readableChapters(Long bookId) {
         // Match ChapterText.isEmpty for stored plain text. Keep the count query filtered as well.
         return new LambdaQueryWrapper<BookChapter>()
                 .eq(BookChapter::getBookId, bookId)
                 .exists("""
                         SELECT 1 FROM book_content bc
-                        WHERE bc.chapter_id = book_chapter.id AND translate(bc.content,
-                        U&'\\0009\\000A\\000B\\000C\\000D\\0020\\0085\\00A0\\1680\\2000\\2001\\2002\\2003\\2004\\2005\\2006\\2007\\2008\\2009\\200A\\2028\\2029\\202F\\205F\\3000\\200B\\FEFF',
-                        '') <> ''
-                        """)
+                        WHERE bc.chapter_id = book_chapter.id AND translate(bc.content, %s, '') <> ''
+                        """.formatted(BLANK_CHARS))
                 .orderByAsc(BookChapter::getChapterNum);
     }
 }
