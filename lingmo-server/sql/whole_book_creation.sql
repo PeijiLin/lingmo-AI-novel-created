@@ -314,4 +314,7 @@ ALTER TABLE chapter_settlement
     ADD COLUMN IF NOT EXISTS wiki_attempts INTEGER NOT NULL DEFAULT 0,
     ADD COLUMN IF NOT EXISTS wiki_retry_at TIMESTAMPTZ;
 
+-- A3.2 任务黑板：黑板版本（候选替换、状态结算、章卡细化、作者裁定等有效变化递增；心跳/轮询不递增）
+ALTER TABLE book_creation_run ADD COLUMN IF NOT EXISTS blackboard_revision BIGINT NOT NULL DEFAULT 1;
+
 COMMIT;

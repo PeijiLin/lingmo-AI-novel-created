@@ -180,6 +180,8 @@ public class BookRunAdvancer {
             return false;
         }
         requireWrite(runs.selectCandidate(run.id(), chapter.chapterKey(), chapter.taskId(), chapter.candidateId()));
+        // A3.2：候选替换（RUNNING→READY 并选定候选）是黑板有效变化，同 Actor 内递增
+        runs.selectCandidateBump(run.id(), chapter.chapterKey(), chapter.taskId(), chapter.candidateId());
         return true;
     }
 

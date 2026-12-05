@@ -1,0 +1,112 @@
+package com.linpj.novel.create.bookcreation;
+
+import com.linpj.novel.create.exception.BusinessException;
+import com.linpj.novel.create.mapper.novel.BookCreationRunMapper;
+import com.linpj.novel.create.mapper.novel.BookCreationRunMapper.Chapter;
+import com.linpj.novel.create.mapper.novel.BookCreationRunMapper.Run;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+/**
+ * A3.2 任务黑板测试：聚合视图、角色可见裁剪、未采用候选不越层。
+ */
+class BookBlackboardServiceTest {
+
+    private final BookCreationRunMapper runs = mock(BookCreationRunMapper.class);
+    private final BookBlackboardService board = new BookBlackboardService(runs);
+
+    private Run run(long blackboardRevision) {
+        // 全参构造（含 successorRunId 与 blackboardRevision）
+        return new Run(31L, 8L, 21L, 2L, null, "WORKFLOW", "STANDARD", 1, 3,
+                "{}", "{}", "RUNNING", 5L, true, true, null, null, "fp", null, blackboardRevision);
+    }
+
+    private Chapter chapter(int ordinal, String status, Long candidateId, String content) {
+        return new Chapter("key-" + ordinal, ordinal, status, 1,
+                candidateId == null ? null : (long) (100 + ordinal),
+                "COMPLETED", null, candidateId, candidateId == null ? null : 900L, content, true, 1000);
+    }
+
+    @Test
+    void authorSeesFullBoardWithCandidateLayer() {
+        when(runs.find(8L, 31L)).thenReturn(run(7));
+        when(runs.chapters(31L)).thenReturn(List.of(
+                chapter(1, "ADOPTED", 11L, "第一章正文"),
+                chapter(2, "READY", 12L, "第二章候选正文"),
+                chapter(3, "PENDING", null, null)));
+
+        var board = this.board.read(8L, 31L, BookBlackboardService.ViewerRole.AUTHOR, null);
+
+        assertEquals(7, board.blackboardRevision());
+        assertEquals(3, board.chapters().size());
+        assertTrue(board.chapters().get(0).adopted());
+        assertTrue(board.chapters().get(1).summaryExcerpt().contains("第二章候选正文"));
+        assertEquals(null, board.chapters().get(2).summaryExcerpt(), "未生成候选的章节无摘要");
+    }
+
+    @Test
+    void writerCannotSeeFutureChapters() {
+        when(runs.find(8L, 31L)).thenReturn(run(3));
+        when(runs.chapters(31L)).thenReturn(List.of(
+                chapter(1, "READY", 11L, "第一章"),
+                chapter(2, "READY", 12L, "第二章当前章"),
+                chapter(3, "PENDING", null, null)));
+
+        var board = this.board.read(8L, 31L, BookBlackboardService.ViewerRole.WRITER, 2);
+
+        assertEquals(2, board.chapters().size(), "未来章（ordinal>当前章）对 Writer 不可见");
+        assertEquals(2, board.chapters().get(1).ordinal());
+    }
+
+    @Test
+    void criticCroppedToCurrentChapterWhileDirectorSeesAll() {
+        when(runs.find(8L, 31L)).thenReturn(run(3));
+        when(runs.chapters(31L)).thenReturn(List.of(
+                chapter(1, "READY", 11L, "第一章"),
+                chapter(2, "READY", 12L, "第二章"),
+                chapter(3, "READY", 13L, "第三章")));
+
+        assertEquals(2, this.board.read(8L, 31L, BookBlackboardService.ViewerRole.CRITIC, 2).chapters().size());
+        assertEquals(3, this.board.read(8L, 31L, BookBlackboardService.ViewerRole.DIRECTOR, 2).chapters().size());
+    }
+
+    @Test
+    void directorWithoutBoundarySeesEverything() {
+        when(runs.find(8L, 31L)).thenReturn(run(1));
+        when(runs.chapters(31L)).thenReturn(List.of(
+                chapter(1, "READY", 11L, "第一章"),
+                chapter(2, "PENDING", null, null)));
+
+        var board = this.board.read(8L, 31L, BookBlackboardService.ViewerRole.DIRECTOR, null);
+        assertEquals(2, board.chapters().size());
+        assertNotNull(board.chapters().get(0).summaryExcerpt());
+        // 候选字数按服务端口径计数
+        assertTrue(board.chapters().get(0).actualWords() > 0);
+    }
+
+    @Test
+    void missingRunRejected() {
+        when(runs.find(8L, 31L)).thenReturn(null);
+        assertThrows(BusinessException.class,
+                () -> board.read(8L, 31L, BookBlackboardService.ViewerRole.AUTHOR, null));
+    }
+
+    @Test
+    void candidateExcerptIsBounded() {
+        when(runs.find(8L, 31L)).thenReturn(run(2));
+        when(runs.chapters(31L)).thenReturn(List.of(chapter(1, "READY", 11L, "字".repeat(1200))));
+
+        var excerpt = board.read(8L, 31L, BookBlackboardService.ViewerRole.AUTHOR, null).chapters().get(0)
+                .summaryExcerpt();
+
+        assertEquals(400, excerpt.length(), "候选摘要截断到固定长度");
+    }
+}

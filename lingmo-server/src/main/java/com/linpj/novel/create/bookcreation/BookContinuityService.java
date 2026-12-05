@@ -117,6 +117,8 @@ public class BookContinuityService {
                 report.passed() ? JsonUtil.toJson(report.state()) : null, JsonUtil.toJson(report)) != 1) {
             throw new BookLeaseLost();
         }
+        // A3.2：连续性状态结算是黑板有效变化（含通过/阻断两种结果）
+        runs.bumpBlackboard(current.runId());
         executions.complete(claim.taskId(), KIND, claim.generation(), report);
         wakeup.afterContinuity(current.runId(), current.id(), claim.taskId());
     }
