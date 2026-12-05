@@ -51,9 +51,9 @@ public class BookChapterServiceImpl extends ServiceImpl<BookChapterMapper, BookC
         } catch (Exception e) {
             log.warn("从Redis获取章节列表缓存失败，将从数据库查询");
         }
-        Page<BookChapter> page = new Page<>(chapterPageRequest.getPageNum(), chapterPageRequest.getPageSize());
-        Page<BookChapter> chapterPage = this.page(page,
-                BookChapterMapper.readableChapters(chapterPageRequest.getBookInfoId()));
+        Page<BookChapter> chapterPage = new Page<>(chapterPageRequest.getPageNum(), chapterPageRequest.getPageSize());
+        List<BookChapter> readable = baseMapper.selectReadablePage(chapterPage, chapterPageRequest.getBookInfoId());
+        chapterPage.setRecords(readable);
         Page<BookChapterVo> chapterVoPage = new Page<>();
         chapterVoPage.setSize(chapterPage.getSize());
         chapterVoPage.setCurrent(chapterPage.getCurrent());
@@ -76,6 +76,11 @@ public class BookChapterServiceImpl extends ServiceImpl<BookChapterMapper, BookC
             log.warn("存储章节列表到Redis缓存失败");
         }
         return chapterVoPage;
+    }
+
+    @Override
+    public List<BookChapter> listReadable(Long bookId) {
+        return baseMapper.selectReadable(bookId);
     }
 
     /**

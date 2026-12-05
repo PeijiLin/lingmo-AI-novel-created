@@ -20,4 +20,37 @@
         chapter_name,word_count,is_vip,
         create_time,update_time
     </sql>
+
+    <sql id="Readable_Columns">
+        c.id,c.book_id,c.chapter_num,
+        c.chapter_name,c.word_count,c.is_vip,
+        c.create_time,c.update_time
+    </sql>
+
+    <sql id="Readable_Filter">
+        c.book_id = #{bookId}
+        AND EXISTS (
+            SELECT 1 FROM book_content bc
+            WHERE bc.chapter_id = c.id
+              AND translate(bc.content,
+                  chr(9)||chr(10)||chr(11)||chr(12)||chr(13)||chr(32)||chr(133)||chr(160)
+                  ||chr(5760)||chr(8192)||chr(8193)||chr(8194)||chr(8195)||chr(8196)||chr(8197)||chr(8198)
+                  ||chr(8199)||chr(8200)||chr(8201)||chr(8202)||chr(8232)||chr(8233)||chr(8239)||chr(8287)
+                  ||chr(12288)||chr(8203)||chr(65279), '') &lt;&gt; ''
+        )
+    </sql>
+
+    <select id="selectReadablePage" resultMap="BaseResultMap">
+        SELECT <include refid="Readable_Columns"/>
+        FROM book_chapter c
+        WHERE <include refid="Readable_Filter"/>
+        ORDER BY c.chapter_num
+    </select>
+
+    <select id="selectReadable" resultMap="BaseResultMap">
+        SELECT <include refid="Readable_Columns"/>
+        FROM book_chapter c
+        WHERE <include refid="Readable_Filter"/>
+        ORDER BY c.chapter_num
+    </select>
 </mapper>

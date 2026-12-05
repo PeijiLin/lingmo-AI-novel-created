@@ -32,6 +32,16 @@ public class CreationTask implements Serializable {
 
     private Long bookPlanId;
 
+    private String bookExecutionKey;
+
+    private Date bookRetryAt;
+
+    private String bookFailureCode;
+
+    private Long bookPreMeteringTokens;
+
+    private Long bookManualGeneration;
+
     private CreationTaskKind taskKind;
 
     private Long executionGeneration;

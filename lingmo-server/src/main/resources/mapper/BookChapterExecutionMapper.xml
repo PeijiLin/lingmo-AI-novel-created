@@ -1,0 +1,150 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.linpj.novel.create.mapper.novel.BookChapterExecutionMapper">
+
+    <select id="lockItem" resultType="com.linpj.novel.create.mapper.novel.BookChapterExecutionMapper$Item">
+        SELECT r.id AS run_id, r.book_id, p.id AS plan_id, p.version AS plan_version,
+               CAST(i.chapter_key AS text) AS chapter_key, c.ordinal, c.target_words, i.attempt,
+               i.execution_task_id, c.bound_draft_id AS placeholder_id,
+               c.bound_content_revision AS placeholder_revision, CAST(r.baseline AS text) AS baseline,
+               CAST(p.continuation AS text) AS continuation, CAST(p.intent AS text) AS intent,
+               CAST(c.card AS text) AS card
+        FROM book_creation_run r
+        JOIN book_creation_plan p ON p.id=r.plan_id AND p.book_id=r.book_id
+        JOIN book_creation_run_item i ON i.run_id=r.id AND i.plan_id=p.id
+        JOIN book_creation_plan_chapter c ON c.plan_id=p.id AND c.chapter_key=i.chapter_key
+        WHERE r.id=#{runId} AND i.chapter_key=CAST(#{chapterKey} AS uuid)
+          AND p.status='CONFIRMED' AND c.ordinal BETWEEN r.start_ordinal AND r.end_ordinal
+        FOR UPDATE OF i
+    </select>
+
+    <select id="latestCard" resultType="com.linpj.novel.create.mapper.novel.BookChapterExecutionMapper$Card">
+        SELECT revision, CAST(card AS text) AS card
+        FROM book_creation_execution_card
+        WHERE run_id=#{runId} AND chapter_key=CAST(#{chapterKey} AS uuid)
+        ORDER BY revision DESC LIMIT 1
+    </select>
+
+    <insert id="insertInitialCard">
+        INSERT INTO book_creation_execution_card(run_id, chapter_key, revision, card)
+        VALUES(#{runId}, CAST(#{chapterKey} AS uuid), 1, CAST(#{card} AS jsonb))
+    </insert>
+
+    <select id="findSnapshot" resultType="com.linpj.novel.create.mapper.novel.BookChapterExecutionMapper$Snapshot">
+        SELECT id, run_id, CAST(chapter_key AS text) AS chapter_key, card_revision, fingerprint,
+               CAST(snapshot AS text) AS snapshot
+        FROM book_creation_context_snapshot WHERE id=#{id}
+    </select>
+
+    <select id="insertSnapshot" resultType="long" flushCache="true" useCache="false">
+        INSERT INTO book_creation_context_snapshot(run_id, chapter_key, card_revision, fingerprint, snapshot)
+        VALUES(#{runId}, CAST(#{chapterKey} AS uuid), #{revision}, #{fingerprint}, CAST(#{snapshot} AS jsonb))
+        RETURNING id
+    </select>
+
+    <select id="priorCandidates" resultType="com.linpj.novel.create.mapper.novel.BookChapterExecutionMapper$Prior">
+        SELECT ca.id, CAST(c.chapter_key AS text) AS chapter_key, c.ordinal, ca.revision,
+               ca.snapshot_id, ca.content, CAST(ca.continuity AS text) AS continuity
+        FROM book_creation_run_item i
+        JOIN book_creation_plan_chapter c ON c.plan_id=i.plan_id AND c.chapter_key=i.chapter_key
+        JOIN book_creation_candidate ca ON ca.id=i.current_candidate_id
+            AND ca.run_id=i.run_id AND ca.chapter_key=i.chapter_key
+            AND ca.task_id=i.execution_task_id AND ca.revision=i.attempt
+        JOIN book_creation_context_snapshot s ON s.id=ca.snapshot_id AND s.run_id=ca.run_id
+            AND s.chapter_key=ca.chapter_key
+        JOIN creation_task t ON t.id=ca.task_id AND t.status='COMPLETED' AND t.task_kind='BOOK_CHAPTER'
+        WHERE i.run_id=#{runId} AND i.status IN ('READY','ADOPTED') AND ca.continuity->>'schemaVersion'='1'
+          AND c.ordinal BETWEEN #{from} AND #{through}
+          AND NOT EXISTS (SELECT 1 FROM book_creation_execution_card newer
+              WHERE newer.run_id=i.run_id AND newer.chapter_key=i.chapter_key AND newer.revision>s.card_revision)
+        ORDER BY c.ordinal
+    </select>
+
+    <select id="adoptedDrafts" resultType="com.linpj.novel.create.pojo.pipeline.BookContinuationBaseline$DraftRef">
+        <![CDATA[
+        SELECT COALESCE(settlement.chapter_id, -1) AS draft_id, c.ordinal,
+               COALESCE(settlement.content_revision, -1) AS content_revision
+        FROM book_creation_run_item i
+        JOIN book_creation_run r ON r.id=i.run_id AND r.plan_id=i.plan_id
+        JOIN book_creation_plan_chapter c ON c.plan_id=i.plan_id AND c.chapter_key=i.chapter_key
+        LEFT JOIN chapter_settlement settlement ON settlement.candidate_id=i.current_candidate_id
+            AND settlement.book_id=r.book_id AND settlement.ordinal=c.ordinal
+        WHERE i.run_id=#{runId} AND i.status='ADOPTED' AND c.ordinal<=#{through}
+        ORDER BY c.ordinal
+        ]]>
+    </select>
+
+    <select id="chapterParams" resultType="string">
+        SELECT CAST(params AS text) FROM creation_task
+        WHERE id=#{id} AND task_kind='BOOK_CHAPTER'
+    </select>
+
+    <select id="lockLease" resultType="long" flushCache="true" useCache="false">
+        SELECT t.id FROM creation_task t
+        JOIN book_creation_run_item i ON i.execution_task_id=t.id AND i.run_id=t.book_run_id
+          AND i.chapter_key=CAST(#{chapterKey} AS uuid) AND i.attempt=#{attempt}
+        WHERE t.id=#{taskId} AND t.book_run_id=#{runId} AND t.task_kind='BOOK_CHAPTER' AND t.status='RUNNING'
+          AND t.execution_generation=#{generation} AND t.lease_until > clock_timestamp()
+          AND t.params->>'snapshotId'=CAST(#{snapshotId} AS text) AND t.params->>'fingerprint'=#{fingerprint}
+        FOR UPDATE OF i, t
+    </select>
+
+    <update id="renew">
+        UPDATE creation_task SET heartbeat_at=clock_timestamp(), lease_until=clock_timestamp()+INTERVAL '120 seconds'
+        WHERE id=#{taskId} AND execution_generation=#{generation} AND lease_until > clock_timestamp()
+    </update>
+
+    <update id="recordStage">
+        UPDATE creation_task SET current_stage=#{stage}, updated_at=clock_timestamp(),
+            total_tokens=LEAST(2147483647, CAST(COALESCE(total_tokens, 0) AS bigint)+#{tokens})
+        WHERE id=#{taskId} AND lease_until > clock_timestamp()
+    </update>
+
+    <update id="recordUsage">
+        UPDATE creation_task SET degraded=#{degraded}, elapsed_ms=#{elapsed}
+        WHERE id=#{taskId} AND lease_until > clock_timestamp()
+    </update>
+
+    <insert id="insertArtifact">
+        INSERT INTO creation_stage_artifact(task_id, stage, round, artifact, tokens, elapsed_ms,
+                                            input_fingerprint, execution_generation)
+        VALUES(#{taskId}, #{stage}, #{round}, CAST(#{artifact} AS jsonb), #{tokens}, 0,
+               #{fingerprint}, #{generation})
+    </insert>
+
+    <insert id="upsertCheckpoint">
+        INSERT INTO novel_node_checkpoint(run_id, node_id, status, input_hash, tokens,
+                                          input_fingerprint, execution_generation, resume_input_hash)
+        VALUES(#{taskId}, #{node}, 'SUCCEEDED', #{inputHash}, #{tokens}, #{fingerprint}, #{generation},
+               #{resumeInputHash,jdbcType=VARCHAR})
+        ON CONFLICT (run_id, node_id) DO UPDATE SET status=EXCLUDED.status, input_hash=EXCLUDED.input_hash,
+            tokens=EXCLUDED.tokens, input_fingerprint=EXCLUDED.input_fingerprint,
+            execution_generation=EXCLUDED.execution_generation, resume_input_hash=EXCLUDED.resume_input_hash
+    </insert>
+
+    <select id="checkpoint" resultType="com.linpj.novel.create.mapper.novel.BookChapterExecutionMapper$Checkpoint">
+        <![CDATA[
+        SELECT a.artifact::text AS artifact, p.input_hash AS checked_hash
+        FROM novel_node_checkpoint p
+        JOIN creation_stage_artifact a ON a.task_id=p.run_id AND a.execution_generation=p.execution_generation
+            AND a.input_fingerprint=p.input_fingerprint AND a.stage=#{stage} AND a.round=#{round}
+        WHERE p.run_id=#{taskId} AND p.node_id=#{node} AND p.status='SUCCEEDED'
+          AND p.input_fingerprint=#{fingerprint} AND p.execution_generation < #{generation}
+          AND (p.resume_input_hash=#{inputHash} OR (p.resume_input_hash IS NULL AND
+              (p.node_id='WRITING:1' OR (a.stage='CRITIC' AND p.input_hash=#{inputHash}))))
+        ORDER BY a.id DESC LIMIT 1
+        ]]>
+    </select>
+
+    <insert id="insertCandidate">
+        INSERT INTO book_creation_candidate(run_id, chapter_key, revision, task_id, snapshot_id, content, review,
+                                            source_candidate_id)
+        SELECT i.run_id,i.chapter_key,#{revision},#{taskId},#{snapshotId},#{content},CAST(#{review} AS jsonb),
+               i.rewrite_source_candidate_id
+        FROM book_creation_run_item i WHERE i.run_id=#{runId} AND i.chapter_key=CAST(#{chapterKey} AS uuid)
+          AND i.attempt=#{revision} AND i.execution_task_id=#{taskId}
+    </insert>
+
+</mapper>

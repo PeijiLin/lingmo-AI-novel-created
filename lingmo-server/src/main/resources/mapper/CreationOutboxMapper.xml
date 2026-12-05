@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.linpj.novel.create.mapper.novel.CreationOutboxMapper">
+
+    <insert id="enqueue">INSERT INTO creation_outbox (business_key, event_type, partition_key, payload, available_at)
+VALUES (#{businessKey}, #{eventType}, #{partitionKey}, CAST(#{payload} AS jsonb),
+        COALESCE(#{availableAt,jdbcType=TIMESTAMP}, CURRENT_TIMESTAMP))
+ON CONFLICT (business_key) DO NOTHING
+</insert>
+
+    <select id="matches" resultType="boolean">SELECT EXISTS (
+    SELECT 1 FROM creation_outbox WHERE business_key = #{businessKey}
+    AND event_type = #{eventType} AND partition_key = #{partitionKey}
+    AND payload = CAST(#{payload} AS jsonb)
+)
+</select>
+
+    <update id="reopen">UPDATE creation_outbox SET delivered_at=NULL, available_at=clock_timestamp()
+WHERE business_key=#{key} AND delivered_at &lt;= clock_timestamp() - INTERVAL '10 seconds'
+</update>
+
+    <select id="claimNext" resultType="com.linpj.novel.create.bookcreation.CreationOutboxEntry" flushCache="true" useCache="false">WITH due AS (
+    SELECT id FROM creation_outbox
+    WHERE delivered_at IS NULL AND available_at &lt;= CURRENT_TIMESTAMP
+    ORDER BY available_at, id LIMIT 1 FOR UPDATE SKIP LOCKED
+)
+UPDATE creation_outbox o
+SET delivery_attempt = o.delivery_attempt + 1,
+    available_at = CURRENT_TIMESTAMP + INTERVAL '2 minutes'
+FROM due WHERE o.id = due.id
+RETURNING o.id, o.business_key, o.event_type, o.partition_key,
+          CAST(o.payload AS text) AS payload, o.delivery_attempt
+</select>
+
+    <update id="markDelivered">UPDATE creation_outbox SET delivered_at = CURRENT_TIMESTAMP
+WHERE id = #{id} AND delivery_attempt = #{attempt} AND delivered_at IS NULL
+</update>
+
+    <update id="reschedule">UPDATE creation_outbox
+SET available_at = CURRENT_TIMESTAMP + make_interval(secs => #{delaySeconds})
+WHERE id = #{id} AND delivery_attempt = #{attempt} AND delivered_at IS NULL
+</update>
+
+</mapper>

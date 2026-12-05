@@ -38,6 +38,12 @@ public class NovelNodeCheckpoint implements Serializable {
     /** 该节点 token 用量（重复计费审计：续跑跳过节点 = 0 计费的凭证） */
     private Integer tokens;
 
+    private String inputFingerprint;
+
+    private Long executionGeneration;
+
+    private String resumeInputHash;
+
     /** 备注（如 resumed-from / precise-A / budget-L1） */
     private String note;
 

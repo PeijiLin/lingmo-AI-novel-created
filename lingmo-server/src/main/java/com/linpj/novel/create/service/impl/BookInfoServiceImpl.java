@@ -16,7 +16,6 @@ import com.linpj.novel.create.context.UserStatusContext;
 import com.linpj.novel.create.exception.BusinessException;
 import com.linpj.novel.create.exception.ErrorCode;
 import com.linpj.novel.create.exception.ThrowsUtils;
-import com.linpj.novel.create.mapper.novel.BookChapterMapper;
 import com.linpj.novel.create.mapper.novel.BookInfoMapper;
 import com.linpj.novel.create.mapper.novel.CreateBookMapper;
 import com.linpj.novel.create.pojo.dto.BookCreateRequest;
@@ -232,7 +231,7 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo>
                     publication, existingByNum.get(publication.draft().getNumber()), now));
         }
 
-        List<BookChapter> readable = bookChapterService.list(BookChapterMapper.readableChapters(bookId));
+        List<BookChapter> readable = bookChapterService.listReadable(bookId);
         ThrowsUtils.throwIf(readable.isEmpty(), ErrorCode.SYSTEM_ERROR, "发布后未找到有效正文");
         BookChapter lastChapter = readable.get(readable.size() - 1);
         BookInfo update = new BookInfo();

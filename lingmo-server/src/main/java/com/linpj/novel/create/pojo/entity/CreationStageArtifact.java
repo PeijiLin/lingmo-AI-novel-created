@@ -41,5 +41,9 @@ public class CreationStageArtifact implements Serializable {
     /** 本阶段耗时（毫秒） */
     private Long elapsedMs;
 
+    private String inputFingerprint;
+
+    private Long executionGeneration;
+
     private Date createdAt;
 }

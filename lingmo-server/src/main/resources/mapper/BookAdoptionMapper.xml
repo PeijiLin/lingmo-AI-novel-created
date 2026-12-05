@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.linpj.novel.create.mapper.novel.BookAdoptionMapper">
+
+    <select id="receipt" resultType="com.linpj.novel.create.mapper.novel.BookAdoptionMapper$Receipt">
+        SELECT command_fingerprint AS fingerprint, adoption_result::text AS result
+        FROM book_creation_run_command WHERE run_id=#{runId} AND expected_version=#{version}
+    </select>
+
+    <insert id="record">
+        INSERT INTO book_creation_run_command(run_id,expected_version,command_fingerprint,adoption_result)
+        VALUES(#{runId},#{version},#{fingerprint},CAST(#{result} AS jsonb))
+    </insert>
+
+    <update id="fillPlaceholder">
+        UPDATE create_book SET content=CAST(#{document} AS jsonb),word_count=#{words},
+            content_revision=content_revision+1,updated_time=clock_timestamp()
+        WHERE id=#{draftId} AND book_id=#{bookId} AND number=#{ordinal} AND content_revision=#{expectedRevision}
+    </update>
+
+    <select id="insertDraft" resultType="java.lang.Long" flushCache="true" useCache="false">
+        INSERT INTO create_book(book_id,number,author_id,title,content,word_count,content_revision)
+        VALUES(#{bookId},#{ordinal},#{authorId},#{title},CAST(#{document} AS jsonb),#{words},1)
+        ON CONFLICT (book_id,number) DO NOTHING RETURNING id
+    </select>
+
+    <select id="insertSettlement" resultType="java.lang.Long" flushCache="true" useCache="false">
+        INSERT INTO chapter_settlement(chapter_id,content_revision,book_id,ordinal,candidate_id,content_snapshot,
+                                     extraction,adopted_by_user_id)
+        SELECT #{draftId},#{revision},#{bookId},#{ordinal},ca.id,CAST(#{document} AS jsonb),ca.continuity,#{operatorId}
+        FROM book_creation_candidate ca JOIN book_creation_run_item i ON i.run_id=ca.run_id
+            AND i.chapter_key=ca.chapter_key AND i.current_candidate_id=ca.id
+            AND i.execution_task_id=ca.task_id AND i.attempt=ca.revision
+        JOIN book_creation_run r ON r.id=i.run_id AND r.book_id=#{bookId}
+        WHERE r.id=#{runId} AND ca.id=#{candidateId} AND i.status='READY' AND ca.continuity->>'schemaVersion'='1'
+        RETURNING id
+    </select>
+</mapper>

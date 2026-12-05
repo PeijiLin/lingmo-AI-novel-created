@@ -81,8 +81,8 @@ class BookPublicationTest {
         BookChapter newlyPublished = new BookChapter();
         newlyPublished.setId(90L);
         newlyPublished.setWordCount(3);
-        when(chapters.list(any(LambdaQueryWrapper.class)))
-                .thenReturn(List.of(laterChapter), List.of(newlyPublished, laterChapter));
+        when(chapters.list(any(LambdaQueryWrapper.class))).thenReturn(List.of(laterChapter));
+        when(chapters.listReadable(5L)).thenReturn(List.of(newlyPublished, laterChapter));
         doAnswer(call -> {
             call.<BookChapter>getArgument(0).setId(90L);
             return true;

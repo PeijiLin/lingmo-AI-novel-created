@@ -1,0 +1,29 @@
+package com.linpj.novel.create.pojo.entity;
+
+import com.baomidou.mybatisplus.annotation.TableField;
+import com.baomidou.mybatisplus.annotation.TableName;
+import com.linpj.novel.create.utils.JsonbTypeHandler;
+import lombok.Data;
+
+import java.io.Serializable;
+import java.util.UUID;
+
+@TableName(value = "book_creation_plan_chapter", autoResultMap = true)
+@Data
+public class BookCreationPlanChapter implements Serializable {
+
+    private Long planId;
+
+    private UUID chapterKey;
+
+    private Integer ordinal;
+
+    private Integer targetWords;
+
+    private Long boundDraftId;
+
+    private Long boundContentRevision;
+
+    @TableField(typeHandler = JsonbTypeHandler.class)
+    private Object card;
+}

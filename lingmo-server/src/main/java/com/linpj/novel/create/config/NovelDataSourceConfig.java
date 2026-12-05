@@ -14,6 +14,7 @@ import org.springframework.boot.jdbc.DataSourceBuilder;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
+import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 
 import javax.sql.DataSource;
 
@@ -44,6 +45,12 @@ public class NovelDataSourceConfig {
         GlobalConfig globalConfig = new GlobalConfig();
         globalConfig.setDbConfig(new GlobalConfig.DbConfig().setIdType(IdType.AUTO));
         bean.setGlobalConfig(globalConfig);
+        try {
+            bean.setMapperLocations(new PathMatchingResourcePatternResolver()
+                    .getResources("classpath*:/mapper/**/*.xml"));
+        } catch (Exception e) {
+            throw new IllegalStateException("Failed to load MyBatis mapper XMLs", e);
+        }
         return bean.getObject();
     }
 

@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.linpj.novel.create.mapper.novel.BookPlanMapper">
+
+    <sql id="PLAN_QUERY">
+            SELECT p.id, p.book_id, p.revision, p.version, p.source_plan_id, p.status,
+                   CAST(p.intent AS text) AS intent, CAST(p.story_plan AS text) AS outline,
+                   CAST(COALESCE((SELECT jsonb_agg(c.card ORDER BY c.ordinal)
+                      FROM book_creation_plan_chapter c WHERE c.plan_id=p.id), '[]'::jsonb) AS text) AS cards,
+                   p.failure, CAST(p.continuation AS text) AS continuation
+            FROM book_creation_plan p WHERE p.id=#{planId} AND p.book_id=#{bookId}
+    </sql>
+
+    <select id="lockBook" resultType="java.lang.Long">
+        SELECT id FROM book_info WHERE id=#{bookId} FOR UPDATE
+    </select>
+
+    <select id="insert" resultType="long" flushCache="true" useCache="false">
+            INSERT INTO book_creation_plan (book_id, revision, source_plan_id, status, intent, continuation)
+            SELECT #{bookId}, COALESCE(MAX(revision), 0) + 1, #{sourcePlanId,jdbcType=BIGINT},
+                   'GENERATING', CAST(#{intent} AS jsonb), CAST(#{continuation} AS jsonb)
+            FROM book_creation_plan WHERE book_id=#{bookId}
+            RETURNING id
+    </select>
+
+    <select id="find" resultType="com.linpj.novel.create.bookcreation.BookPlanRow">
+        <include refid="PLAN_QUERY"/>
+    </select>
+
+    <select id="lock" resultType="com.linpj.novel.create.bookcreation.BookPlanRow">
+        <include refid="PLAN_QUERY"/> FOR UPDATE OF p
+    </select>
+
+    <update id="saveDraft">
+            UPDATE book_creation_plan SET status='DRAFT', story_plan=CAST(#{outline} AS jsonb),
+                version=version+1, updated_at=CURRENT_TIMESTAMP
+            WHERE id=#{planId} AND status=#{expectedStatus} AND version=#{version}
+    </update>
+
+    <insert id="insertCard">
+            INSERT INTO book_creation_plan_chapter (plan_id, chapter_key, ordinal, target_words, card)
+            VALUES (#{planId}, CAST(#{chapterKey} AS uuid), #{ordinal}, #{words}, CAST(#{card} AS jsonb))
+    </insert>
+
+    <update id="confirm">
+            UPDATE book_creation_plan SET status='CONFIRMED', version=version+1,
+                continuation=CAST(#{continuation} AS jsonb), updated_at=CURRENT_TIMESTAMP
+            WHERE id=#{planId} AND status='DRAFT' AND version=#{version}
+    </update>
+
+    <update id="bindPlaceholder">
+            UPDATE book_creation_plan_chapter c
+            SET bound_draft_id=d.id, bound_content_revision=d.content_revision
+            FROM book_creation_plan p, create_book d
+            WHERE p.id=#{planId} AND c.plan_id=p.id AND c.ordinal=#{ordinal}
+              AND d.id=#{draftId} AND d.book_id=p.book_id AND d.number=c.ordinal AND d.content_revision=#{revision}
+    </update>
+
+    <update id="fail">
+            UPDATE book_creation_plan SET status='FAILED', failure=#{reason},
+                version=version+1, updated_at=CURRENT_TIMESTAMP
+            WHERE id=#{planId} AND status='GENERATING'
+    </update>
+
+</mapper>

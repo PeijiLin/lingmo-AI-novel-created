@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.linpj.novel.create.mapper.novel.BookSettlementMapper">
+
+    <sql id="SETTLEMENT">
+        SELECT s.id, s.book_id, s.chapter_id, s.content_revision, s.ordinal, d.title,
+               s.core_status, s.core_failure, s.rag_status, s.rag_attempts, s.rag_retry_at,
+               s.wiki_status, s.wiki_attempts, s.wiki_retry_at,
+               s.content_snapshot::text AS content_snapshot, s.extraction::text AS extraction
+        FROM chapter_settlement s LEFT JOIN create_book d ON d.id=s.chapter_id
+    </sql>
+
+    <select id="find" resultType="com.linpj.novel.create.mapper.novel.BookSettlementMapper$Settlement">
+        <include refid="SETTLEMENT"/>
+        WHERE s.id=#{id}
+    </select>
+
+    <select id="lock" resultType="com.linpj.novel.create.mapper.novel.BookSettlementMapper$Settlement" useCache="false" flushCache="true">
+        <include refid="SETTLEMENT"/>
+        WHERE s.id=#{id} FOR UPDATE OF s
+    </select>
+
+    <insert id="initState">
+        INSERT INTO book_creation_book_state(book_id) VALUES(#{bookId}) ON CONFLICT DO NOTHING
+    </insert>
+
+    <select id="lockState" resultType="com.linpj.novel.create.mapper.novel.BookSettlementMapper$BookState" useCache="false" flushCache="true">
+        SELECT book_id, baseline_revision, settled_through_ordinal, rebuild_from_ordinal
+        FROM book_creation_book_state WHERE book_id=#{bookId} FOR UPDATE
+    </select>
+
+    <update id="advanceWatermark">
+        UPDATE book_creation_book_state
+        SET settled_through_ordinal=GREATEST(settled_through_ordinal, #{ordinal})
+        WHERE book_id=#{bookId}
+    </update>
+
+    <update id="markRebuildFrom">
+        UPDATE book_creation_book_state
+        SET rebuild_from_ordinal=LEAST(COALESCE(rebuild_from_ordinal, #{ordinal}), #{ordinal})
+        WHERE book_id=#{bookId}
+    </update>
+
+    <update id="supersedeStages">
+        UPDATE chapter_settlement
+        SET core_status=CASE WHEN core_status IN ('PENDING','FAILED') THEN 'SUPERSEDED' ELSE core_status END,
+            rag_status=CASE WHEN rag_status IN ('PENDING','FAILED') THEN 'SUPERSEDED' ELSE rag_status END,
+            wiki_status=CASE WHEN wiki_status IN ('PENDING','FAILED') THEN 'SUPERSEDED' ELSE wiki_status END
+        WHERE id=#{id}
+    </update>
+
+    <update id="markRagFailed">
+        UPDATE chapter_settlement SET rag_status='FAILED', rag_attempts=rag_attempts+1, rag_retry_at=#{retryAt}
+        WHERE id=#{id} AND rag_status IN ('PENDING','FAILED')
+    </update>
+
+    <update id="markWikiFailed">
+        UPDATE chapter_settlement SET wiki_status='FAILED', wiki_attempts=wiki_attempts+1, wiki_retry_at=#{retryAt}
+        WHERE id=#{id} AND wiki_status IN ('PENDING','FAILED')
+    </update>
+
+    <select id="due" resultType="java.lang.Long">
+        SELECT s.id FROM chapter_settlement s
+        WHERE (s.core_status='PENDING' OR (s.core_status='FAILED' AND s.core_failure IS NULL)
+               OR (s.core_status='DONE' AND (
+                   (s.rag_status='FAILED' AND s.rag_attempts&lt;8
+                       AND (s.rag_retry_at IS NULL OR s.rag_retry_at&lt;=clock_timestamp()))
+                   OR (s.wiki_status='FAILED' AND s.wiki_attempts&lt;8
+                       AND (s.wiki_retry_at IS NULL OR s.wiki_retry_at&lt;=clock_timestamp())))))
+        ORDER BY s.book_id, s.ordinal, s.id
+        LIMIT #{limit}
+    </select>
+</mapper>

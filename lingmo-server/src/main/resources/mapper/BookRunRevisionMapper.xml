@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.linpj.novel.create.mapper.novel.BookRunRevisionMapper">
+
+    <sql id="HISTORY">
+            SELECT ca.id, ca.revision, ca.source_candidate_id, ca.content, ca.review::text AS review,
+                   ca.snapshot_id, s.fingerprint, ca.continuity_report::text AS continuity_report
+            FROM book_creation_candidate ca JOIN book_creation_context_snapshot s ON s.id=ca.snapshot_id
+                AND s.run_id=ca.run_id AND s.chapter_key=ca.chapter_key
+            JOIN creation_task t ON t.id=ca.task_id AND t.book_run_id=ca.run_id
+                AND t.task_kind='BOOK_CHAPTER' AND t.status='COMPLETED'
+                AND t.params->>'snapshotId'=s.id::text AND t.params->>'fingerprint'=s.fingerprint
+            WHERE ca.run_id=#{runId} AND ca.chapter_key=CAST(#{chapterKey} AS uuid)
+    </sql>
+
+    <select id="historical" resultType="com.linpj.novel.create.mapper.novel.BookRunRevisionMapper$Historical">
+        <include refid="HISTORY"/> AND ca.id=#{candidateId}
+    </select>
+
+    <select id="history" resultType="com.linpj.novel.create.mapper.novel.BookRunRevisionMapper$Historical">
+        <include refid="HISTORY"/> ORDER BY ca.revision DESC
+    </select>
+
+    <select id="rewrite" resultType="com.linpj.novel.create.mapper.novel.BookRunRevisionMapper$Rewrite">
+            SELECT ca.id AS candidate_id, ca.content AS text, i.rewrite_feedback AS feedback
+            FROM book_creation_run_item i JOIN book_creation_candidate ca ON ca.id=i.rewrite_source_candidate_id
+                AND ca.run_id=i.run_id AND ca.chapter_key=i.chapter_key
+            WHERE i.run_id=#{runId} AND i.chapter_key=CAST(#{chapterKey} AS uuid)
+    </select>
+
+    <select id="hasLiveWork" resultType="boolean">
+            SELECT EXISTS(SELECT 1 FROM creation_task WHERE book_run_id=#{runId}
+              AND task_kind IN ('BOOK_CHAPTER','BOOK_EXTRACTION') AND status='RUNNING' AND lease_until>clock_timestamp())
+    </select>
+
+    <update id="cancelSuffix">
+            UPDATE creation_task t SET status='FAILED', error='该尝试已由新版本取代', lease_until=NULL,
+                book_retry_at=NULL, book_failure_code=NULL, updated_at=clock_timestamp()
+            WHERE t.book_run_id=#{runId} AND (t.status='PENDING' OR
+                (t.status='RUNNING' AND t.lease_until&lt;=clock_timestamp()))
+              AND EXISTS (
+                SELECT 1 FROM book_creation_run_item i
+                JOIN book_creation_plan_chapter c ON c.plan_id=i.plan_id AND c.chapter_key=i.chapter_key
+                LEFT JOIN book_creation_candidate ca ON ca.id=i.current_candidate_id AND ca.run_id=i.run_id
+                WHERE i.run_id=t.book_run_id AND c.ordinal>=#{from} AND i.status&lt;&gt;'ADOPTED'
+                  AND ((t.task_kind='BOOK_CHAPTER' AND t.id=i.execution_task_id)
+                       OR (t.task_kind='BOOK_EXTRACTION' AND t.id=ca.continuity_task_id))
+              )
+    </update>
+
+    <update id="invalidateRewrite">
+            UPDATE book_creation_run_item i
+            SET status=CASE WHEN i.current_candidate_id IS NULL AND i.status&lt;&gt;'STALE' THEN 'PENDING' ELSE 'STALE' END,
+                current_candidate_id=NULL, execution_task_id=NULL,
+                rewrite_source_candidate_id=CASE WHEN c.ordinal=#{from} THEN #{candidateId} ELSE NULL END,
+                rewrite_feedback=CASE WHEN c.ordinal=#{from} THEN #{feedback} ELSE NULL END
+            FROM book_creation_plan_chapter c
+            WHERE i.run_id=#{runId} AND i.plan_id=c.plan_id AND i.chapter_key=c.chapter_key
+              AND c.ordinal>=#{from} AND i.status&lt;&gt;'ADOPTED'
+    </update>
+
+    <select id="reuseTask" resultType="java.lang.Long" flushCache="true" useCache="false">
+            INSERT INTO creation_task(book_id, mode, status, params, task_kind, book_plan_id, book_run_id, book_execution_key,
+                                      total_tokens, elapsed_ms)
+            SELECT r.book_id,r.quality_mode,'COMPLETED',CAST(#{params} AS jsonb),'BOOK_CHAPTER',r.plan_id,r.id,
+                   #{key},0,0
+            FROM book_creation_run r WHERE r.id=#{runId} AND r.status='QUEUED'
+            RETURNING id
+    </select>
+
+    <insert id="reuseResult">
+            INSERT INTO creation_task_result(task_id,result_type,schema_version,payload)
+            SELECT #{taskId},result.result_type,result.schema_version,result.payload
+            FROM book_creation_candidate ca JOIN creation_task_result result ON result.task_id=ca.task_id
+            WHERE ca.id=#{sourceId} AND result.result_type='CHAPTER_DRAFT' AND result.schema_version=1
+    </insert>
+
+    <select id="reuseCandidate" resultType="java.lang.Long" flushCache="true" useCache="false">
+            INSERT INTO book_creation_candidate(run_id,chapter_key,revision,task_id,snapshot_id,source_candidate_id,
+                                                content,review,continuity,continuity_report)
+            SELECT #{runId},ca.chapter_key,1,#{taskId},#{snapshotId},ca.id,ca.content,ca.review,ca.continuity,ca.continuity_report
+            FROM book_creation_candidate ca
+            WHERE ca.id=#{sourceId} AND ca.continuity->>'schemaVersion'='1'
+            RETURNING id
+    </select>
+
+    <update id="reopenFailed">
+            UPDATE creation_task SET status='PENDING', error=NULL, book_failure_code=NULL, book_retry_at=NULL,
+                lease_until=NULL, book_manual_generation=COALESCE(execution_generation,0)+1, updated_at=clock_timestamp()
+            WHERE id=#{taskId} AND book_run_id=#{runId} AND task_kind='BOOK_CHAPTER' AND status='FAILED'
+    </update>
+
+</mapper>
