@@ -54,6 +54,11 @@ public class WikiGetTool implements AgentTool {
     }
 
     @Override
+    public ToolCapability capability() {
+        return ToolCapability.reader("DIRECTOR", "PLANNER", "WRITER", "CRITIC");
+    }
+
+    @Override
     public Object execute(AgentToolContext context, String argumentsJson) throws Exception {
         AgentTool.AgentContext ctx = context.toAgentContext();
         Map<String, Object> args = parseArgs(argumentsJson);

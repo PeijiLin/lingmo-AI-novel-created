@@ -377,6 +377,7 @@ public class WriterL2Gateway {
 
     private static Map<String, Object> toolContext(PipelineRequest request) {
         Map<String, Object> ctx = new LinkedHashMap<>();
+        ctx.put("role", "WRITER");
         if (request.getBookId() != null) {
             ctx.put("bookId", request.getBookId());
         }

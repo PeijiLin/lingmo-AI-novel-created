@@ -61,6 +61,11 @@ public class ProposalEmitTool implements AgentTool {
 
     /** 执行：暂存提案（幂等），返回结构化条目（proposalId + 内容回显） */
     @Override
+    public ToolCapability capability() {
+        return ToolCapability.writer("WRITER");
+    }
+
+    @Override
     public Object execute(AgentToolContext context, String argumentsJson) {
         Long runId = context.runId();
         String nodeId = context.nodeId();

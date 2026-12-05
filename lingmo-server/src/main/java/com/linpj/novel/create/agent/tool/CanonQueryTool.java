@@ -65,6 +65,11 @@ public class CanonQueryTool implements AgentTool {
 
     /** 执行：证据型工具——返回结构化条目，由 Registry 注入 evidenceId（引文协议 R1b） */
     @Override
+    public ToolCapability capability() {
+        return ToolCapability.reader("DIRECTOR", "PLANNER", "WRITER", "CRITIC");
+    }
+
+    @Override
     public Object execute(AgentToolContext context, String argumentsJson) throws Exception {
         AgentTool.AgentContext ctx = context.toAgentContext();
         Map<String, Object> args = parseArgs(argumentsJson);

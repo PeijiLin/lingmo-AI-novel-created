@@ -108,12 +108,14 @@ public class ToolRegistry {
                                  AgentToolContext context, ToolReceiptService receiptService) {
         AgentTool.AgentContext agentContext = context.toAgentContext();
         String argsHash = sha256(argumentsJson == null ? "" : argumentsJson);
+        // A3.1：快照/黑板换版时回执不能复用——作用域并入回执节点键（旧调用无 receiptScope 不变）
+        String receiptNode = receiptNode(context);
 
         // ---- 白名单拒绝（未注册工具：拒绝留痕 + 拒因回喂，不执行） ----
         if (!has(toolName)) {
             NovelToolReceipt receipt = null;
             try {
-                receipt = receiptService.record(context.runId(), context.nodeId(),
+                receipt = receiptService.record(context.runId(), receiptNode,
                         "rejected:" + toolName, argsHash, 0,
                         "工具不在白名单：" + toolName, false, 0, 0);
             } catch (Exception e) {
@@ -125,12 +127,29 @@ public class ToolRegistry {
                     "拒绝执行：工具 " + toolName + " 不在白名单", false);
         }
 
+        // ---- A3.1 授权：角色白名单 + 作品/快照作用域（执行与回执重放前同校验） ----
+        ToolAccessPolicy.Decision access = ToolAccessPolicy.check(tools.get(toolName), agentContext);
+        if (!access.allowed()) {
+            NovelToolReceipt receipt = null;
+            try {
+                receipt = receiptService.record(context.runId(), receiptNode,
+                        "denied:" + toolName, argsHash, 0,
+                        "拒绝执行：" + access.reason(), false, 0, 0);
+            } catch (Exception e) {
+                log.warn("授权拒绝回执落账失败（拒因直接回喂）: tool={}, error={}", toolName, e.getMessage());
+            }
+            log.info("授权拒绝工具调用: run={}, node={}, tool={}, reason={}",
+                    context.runId(), context.nodeId(), toolName, access.reason());
+            return new ToolExecution(receipt == null ? null : receipt.getId(), false,
+                    "拒绝执行：" + access.reason(), false);
+        }
+
         // ---- 幂等重放：任意成功回执直接复用（不执行不计费）；
         //      结构化回执重打 evidenceId（回执存原文，模型文本带 id——纯函数保序列一致） ----
         try {
-            if (receiptService.hasSucceeded(context.runId(), context.nodeId(), toolName, argsHash)) {
+            if (receiptService.hasSucceeded(context.runId(), receiptNode, toolName, argsHash)) {
                 NovelToolReceipt latest = receiptService.latest(
-                        context.runId(), context.nodeId(), toolName, argsHash);
+                        context.runId(), receiptNode, toolName, argsHash);
                 log.debug("工具回执幂等重放: run={}, tool={}, receipt={}",
                         context.runId(), toolName, latest == null ? null : latest.getId());
                 String replayText = latest == null ? "（回执缺失）"
@@ -146,12 +165,12 @@ public class ToolRegistry {
         int attempt = 0;
         try {
             NovelToolReceipt latest = receiptService.latest(
-                    context.runId(), context.nodeId(), toolName, argsHash);
+                    context.runId(), receiptNode, toolName, argsHash);
             if (latest != null && !Boolean.TRUE.equals(latest.getOk())) {
                 attempt = (latest.getAttempt() == null ? 0 : latest.getAttempt()) + 1;
                 if (attempt > 1) {
                     // 重试预算（≤1）已耗尽：直接失败回执，不再执行
-                    NovelToolReceipt exhausted = receiptService.record(context.runId(), context.nodeId(),
+                    NovelToolReceipt exhausted = receiptService.record(context.runId(), receiptNode,
                             toolName, argsHash, latest.getAttempt() == null ? 1 : latest.getAttempt(),
                             "重试预算已耗尽（上次执行失败）", false, 0, 0);
                     return new ToolExecution(exhausted == null ? null : exhausted.getId(), false,
@@ -186,7 +205,7 @@ public class ToolRegistry {
                 : String.valueOf(rawResult);
         Long receiptId = null;
         try {
-            NovelToolReceipt receipt = receiptService.record(context.runId(), context.nodeId(),
+            NovelToolReceipt receipt = receiptService.record(context.runId(), receiptNode,
                     toolName, argsHash, attempt, receiptPayload, ok, 0, costMs);
             receiptId = receipt == null ? null : receipt.getId();
         } catch (Exception e) {
@@ -198,6 +217,14 @@ public class ToolRegistry {
                 : receiptPayload;
         executionCounts.computeIfAbsent(toolName, k -> new AtomicInteger()).incrementAndGet();
         return new ToolExecution(receiptId, ok, resultText, true);
+    }
+
+    /** 回执节点键：节点身份 + 可选作用域（快照/黑板版本），换版不复用旧回执 */
+    private static String receiptNode(AgentToolContext context) {
+        AgentTool.AgentContext agentContext = context.toAgentContext();
+        Object scope = agentContext.get("receiptScope");
+        String base = context.nodeId() == null ? "" : context.nodeId();
+        return scope == null || String.valueOf(scope).isBlank() ? base : base + "|" + scope;
     }
 
     /** 执行并施加墙钟硬上限（守护线程实现：正典只读工具不应超时，超过即失败回执） */

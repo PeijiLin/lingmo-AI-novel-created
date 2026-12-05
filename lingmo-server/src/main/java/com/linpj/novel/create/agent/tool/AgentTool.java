@@ -1,9 +1,10 @@
 package com.linpj.novel.create.agent.tool;
 
 import java.util.Map;
+import java.util.Set;
 
 /**
- * Agent 工具接口（自主性改造 R1a：§12.8）
+ * Agent 工具接口（自主性改造 R1a：§12.8；A3.1 增加能力元信息）
  *
  * <p>与 Spring AI 的 ToolCallback 分层：本接口是<b>节点语义层</b>（业务上下文寻址、
  * 结果语义），经 {@link ToolRegistry} 适配为 ToolCallback（描述注册）；执行<b>只走
@@ -17,6 +18,30 @@ import java.util.Map;
  */
 public interface AgentTool {
 
+    /**
+     * 工具能力元信息（A3.1）：角色白名单、作品/快照作用域要求、读写性质、幂等语义。
+     * 空角色集合 = 不限制角色（仅供兼容旧工具）；新整书工具应显式声明。
+     */
+    record ToolCapability(Set<String> roles, boolean requiresBook, boolean requiresSnapshot,
+                          boolean readOnly, boolean idempotent) {
+        public ToolCapability {
+            roles = roles == null ? Set.of() : Set.copyOf(roles);
+        }
+
+        /** 旧工具兼容：不限角色、无作用域要求、只读 */
+        public static ToolCapability open() {
+            return new ToolCapability(Set.of(), false, false, true, true);
+        }
+
+        public static ToolCapability reader(String... roles) {
+            return new ToolCapability(Set.of(roles), true, false, true, true);
+        }
+
+        public static ToolCapability writer(String... roles) {
+            return new ToolCapability(Set.of(roles), true, false, false, false);
+        }
+    }
+
     /** 注册名（模型可见，如 canon.query） */
     String name();
 
@@ -25,6 +50,11 @@ public interface AgentTool {
 
     /** 参数 JSON Schema（模型侧输入契约） */
     String inputSchema();
+
+    /** 能力元信息；未声明时按旧工具开放语义处理（兼容既有单章路径） */
+    default ToolCapability capability() {
+        return ToolCapability.open();
+    }
 
     /**
      * 执行（只经 Registry 调用）。
@@ -49,6 +79,16 @@ public interface AgentTool {
 
         public Long chapterId() {
             Object v = get("chapterId");
+            return v instanceof Number n ? n.longValue() : null;
+        }
+
+        public String role() {
+            Object v = get("role");
+            return v == null ? null : String.valueOf(v);
+        }
+
+        public Long snapshotId() {
+            Object v = get("snapshotId");
             return v instanceof Number n ? n.longValue() : null;
         }
     }

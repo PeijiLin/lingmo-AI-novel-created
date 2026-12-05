@@ -416,9 +416,10 @@ public class CriticL2Gateway {
         return prompt.toString();
     }
 
-    /** 工具上下文：正典寻址数据面（bookId/chapterId 从请求/上下文取） */
+    /** 工具上下文：正典寻址数据面（bookId/chapterId 与角色从请求/上下文取） */
     private static Map<String, Object> toolContext(PipelineRequest request, CriticContext context) {
         Map<String, Object> ctx = new LinkedHashMap<>();
+        ctx.put("role", "CRITIC");
         if (request.getBookId() != null) {
             ctx.put("bookId", request.getBookId());
         }

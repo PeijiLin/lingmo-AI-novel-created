@@ -225,6 +225,22 @@
             <version>3.0.4</version>
             <scope>test</scope>
         </dependency>
+        <!-- 集成测试依赖（仅编译期需要；*IT.java 只由 -Pwhole-book-integration 的 failsafe 执行） -->
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>postgresql</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>kafka</artifactId>
+            <scope>test</scope>
+        </dependency>
 <!--        <dependency>-->
 <!--            <groupId>com.alibaba.cloud.ai</groupId>-->
 <!--            <artifactId>spring-ai-alibaba-starter-dashscope</artifactId>-->
@@ -304,5 +320,33 @@
             </plugin>
         </plugins>
     </build>
+
+    <!-- 整书集成验证（需 Docker/CI）：Testcontainers PostgreSQL + Kafka，failsafe 执行 *IT.java -->
+    <profiles>
+        <profile>
+            <id>whole-book-integration</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-failsafe-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <goals>
+                                    <goal>integration-test</goal>
+                                    <goal>verify</goal>
+                                </goals>
+                                <configuration>
+                                    <includes>
+                                        <include>**/*IT.java</include>
+                                    </includes>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 
 </project>

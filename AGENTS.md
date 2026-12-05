@@ -69,7 +69,7 @@ Frontend commands run from `lingmo-web/` (npm; on Windows PowerShell use `npm.cm
 ## Verification
 
 - No lint/formatter/static-analysis config for the backend and no CI. `cd lingmo-server && mvn test` is the backend gate. Frontend gate: `cd lingmo-web && npm.cmd run type-check && npm.cmd run test:unit -- --run && npm.cmd run build`.
-- Tests are unit-level; there is no test profile/config for Spring-context tests.
+- Integration gate (phase 2): `mvn -Pwhole-book-integration verify` runs `*IT.java` via failsafe with Testcontainers PostgreSQL 16 (Docker required; CI-only). It is opt-in: default `mvn test` stays self-contained and must not require Docker.
 
 ## Workflow
 

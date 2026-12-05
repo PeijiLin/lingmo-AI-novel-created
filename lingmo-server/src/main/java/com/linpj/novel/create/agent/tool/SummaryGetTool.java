@@ -49,6 +49,11 @@ public class SummaryGetTool implements AgentTool {
 
     /** 执行：证据型工具——返回结构化条目（R1b 引文协议） */
     @Override
+    public ToolCapability capability() {
+        return ToolCapability.reader("DIRECTOR", "PLANNER", "WRITER", "CRITIC");
+    }
+
+    @Override
     public Object execute(AgentToolContext context, String argumentsJson) throws Exception {
         AgentTool.AgentContext ctx = context.toAgentContext();
         Long bookId = ctx.bookId();

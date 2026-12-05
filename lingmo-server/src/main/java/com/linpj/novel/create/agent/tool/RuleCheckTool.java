@@ -59,6 +59,11 @@ public class RuleCheckTool implements AgentTool {
 
     /** 执行：规则校验（确定性）；返回结构化条目（每条违规一证据） */
     @Override
+    public ToolCapability capability() {
+        return ToolCapability.reader("PLANNER", "CRITIC");
+    }
+
+    @Override
     public Object execute(AgentToolContext context, String argumentsJson) {
         try {
             Map<String, Object> args = argumentsJson == null || argumentsJson.isBlank()

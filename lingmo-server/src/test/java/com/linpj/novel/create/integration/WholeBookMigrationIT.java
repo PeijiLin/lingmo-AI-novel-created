@@ -1,0 +1,103 @@
+package com.linpj.novel.create.integration;
+
+import org.junit.jupiter.api.Test;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.ResultSet;
+import java.sql.Statement;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * 整书集成门禁首批用例（P2-0.1）：
+ * 隔离 PostgreSQL 16 上按部署顺序应用基础 DDL 与整书迁移，验证：
+ * 迁移可重复执行（幂等）、M11 结算重试列存在、章节结算版本唯一约束与每书活跃任务约束生效。
+ *
+ * 运行：mvn -Pwhole-book-integration verify（需 Docker；默认 mvn test 不执行本类）。
+ */
+@Testcontainers
+class WholeBookMigrationIT {
+
+    @Container
+    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
+
+    private static final List<String> DEPLOYMENT_ORDER = List.of(
+            "sql/base_schema.sql",
+            "sql/multi_agent.sql",
+            "sql/chapter_content_revision.sql",
+            "sql/chapter_publication_identity.sql",
+            "sql/creation_task_result.sql",
+            "sql/whole_book_creation.sql"
+    );
+
+    @Test
+    void migrationsApplyIdempotentlyAndExposeSettlementContract() throws Exception {
+        try (Connection db = DriverManager.getConnection(
+                POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())) {
+            for (String script : DEPLOYMENT_ORDER) {
+                apply(db, script);
+            }
+            // 幂等重放：整书迁移与前置迁移重复执行不得报错
+            apply(db, "sql/whole_book_creation.sql");
+            apply(db, "sql/chapter_content_revision.sql");
+
+            assertColumn(db, "chapter_settlement", "core_failure");
+            assertColumn(db, "chapter_settlement", "rag_attempts");
+            assertColumn(db, "chapter_settlement", "rag_retry_at");
+            assertColumn(db, "chapter_settlement", "wiki_attempts");
+            assertColumn(db, "chapter_settlement", "wiki_retry_at");
+            assertUniqueIndex(db, "chapter_settlement", "chapter_id", "content_revision");
+            assertUniqueIndex(db, "book_creation_run", "book_id");
+        }
+    }
+
+    private static void apply(Connection db, String script) throws Exception {
+        String sql = Files.readString(Path.of(script), StandardCharsets.UTF_8);
+        try (Statement statement = db.createStatement()) {
+            statement.execute(sql);
+        }
+    }
+
+    private static void assertColumn(Connection db, String table, String column) throws Exception {
+        try (var ps = db.prepareStatement("""
+                SELECT 1 FROM information_schema.columns
+                WHERE table_schema='public' AND table_name=? AND column_name=?
+                """)) {
+            ps.setString(1, table);
+            ps.setString(2, column);
+            try (ResultSet rs = ps.executeQuery()) {
+                assertTrue(rs.next(), table + "." + column + " 缺失");
+            }
+        }
+    }
+
+    /** 断言存在覆盖指定列集合的唯一索引（列集合按给定顺序出现在 indexdef 中） */
+    private static void assertUniqueIndex(Connection db, String table, String... columns) throws Exception {
+        String needle = "(" + String.join(", ", columns) + ")";
+        try (var ps = db.prepareStatement("""
+                SELECT indexdef FROM pg_indexes
+                WHERE schemaname='public' AND tablename=? AND indexdef LIKE '%UNIQUE%'
+                """)) {
+            ps.setString(1, table);
+            try (ResultSet rs = ps.executeQuery()) {
+                boolean found = false;
+                while (rs.next()) {
+                    String def = rs.getString(1);
+                    if (def != null && def.contains(needle)) {
+                        found = true;
+                        break;
+                    }
+                }
+                assertTrue(found, table + " 缺少唯一索引 " + needle);
+            }
+        }
+    }
+}
