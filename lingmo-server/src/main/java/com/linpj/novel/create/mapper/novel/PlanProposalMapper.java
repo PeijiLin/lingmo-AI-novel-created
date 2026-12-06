@@ -24,6 +24,8 @@ public interface PlanProposalMapper {
 
     Row findByProposalId(@Param("proposalId") String proposalId);
 
+    Row findPending(@Param("runId") long runId);
+
     Row lockPending(@Param("bookId") long bookId, @Param("runId") long runId,
                     @Param("proposalId") String proposalId);
 

@@ -31,9 +31,10 @@ class BookRunAdvancerTest {
     private final BookDirectorContextService directorContexts = mock(BookDirectorContextService.class);
     private final com.linpj.novel.create.config.BookDirectorProperties directorProperties =
             new com.linpj.novel.create.config.BookDirectorProperties();
+    private final BookDirectorProgressService directorProgress = mock(BookDirectorProgressService.class);
     private final BookRunAdvancer advancer = new BookRunAdvancer(runs, new WorkflowStrategy(),
             new BookCreationActionValidator(policies), executor, policies, wakeup, inputs, continuity,
-            executions, directorContexts, directorProperties);
+            executions, directorContexts, directorProperties, directorProgress);
 
     @Test
     void dispatchesOnlyTheRangeStartAsTrialThroughTheSharedExecutor() {
@@ -224,7 +225,7 @@ class BookRunAdvancerTest {
     private BookRunAdvancer autonomousAdvancer() {
         var enabled = new BookCreationPolicyResolver(true);
         return new BookRunAdvancer(runs, new WorkflowStrategy(), new BookCreationActionValidator(enabled), executor,
-                enabled, wakeup, inputs, continuity, executions, directorContexts, directorProperties);
+                enabled, wakeup, inputs, continuity, executions, directorContexts, directorProperties, directorProgress);
     }
 
     @Test
@@ -255,6 +256,19 @@ class BookRunAdvancerTest {
 
         verify(executions, never()).enqueue(anyLong(), any(), any(), any(), any(), any());
         verify(runs).transition(31L, 4L, "NEEDS_ATTENTION", null, "导演回合已用尽，请核对后继续");
+    }
+
+    @Test
+    void noProgressBreakerStopsBeforeAllocatingAnotherRound() {
+        when(runs.lock(31L)).thenReturn(run("QUEUED", true, null, "AUTONOMOUS"));
+        when(runs.chapters(31L)).thenReturn(List.of(pending(FIRST, 5), pending(SECOND, 6)));
+        when(directorProgress.violation(31L)).thenReturn("相同动作连续 3 次无进展，已转待处理");
+        when(runs.transition(31L, 4L, "NEEDS_ATTENTION", null, "相同动作连续 3 次无进展，已转待处理")).thenReturn(1);
+
+        autonomousAdvancer().advance(new BookRunWakeup.Event(31L, 4L));
+
+        verify(executions, never()).enqueue(anyLong(), any(), any(), any(), any(), any());
+        verify(runs).transition(31L, 4L, "NEEDS_ATTENTION", null, "相同动作连续 3 次无进展，已转待处理");
     }
 
     @Test

@@ -34,4 +34,7 @@ public interface BookModelCallMapper {
     List<TaskWait> runWaits(long runId);
 
     TaskWait planningWait(@Param("bookId") long bookId, @Param("planId") long planId);
+
+    /** A5：本任务导演执行累计已结算 token（跨恢复累计）。 */
+    long directorUsage(@Param("runId") long runId);
 }

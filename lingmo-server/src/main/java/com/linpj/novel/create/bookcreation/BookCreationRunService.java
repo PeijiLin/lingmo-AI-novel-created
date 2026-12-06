@@ -272,7 +272,8 @@ public class BookCreationRunService {
                     adoptedDraft == null ? null : adoptedDraft.contentRevision());
         }).toList();
         return new BookCreationRunVo(summary(run), chapters, cost.used(),
-                new BookCreationRunVo.Usage(cost.used(), cost.reserved(), cost.uncertain()));
+                new BookCreationRunVo.Usage(cost.used(), cost.reserved(), cost.uncertain()),
+                pending.pending(runId));
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -525,8 +526,12 @@ public class BookCreationRunService {
         var policy = policies.readStored(BookExecutionMode.valueOf(run.executionMode()), CreationMode.valueOf(run.qualityMode()),
                 permissions(run.permissions()));
         List<String> actions = switch (run.status()) {
-            case "WAITING_CONFIRMATION" -> TRIAL.equals(run.waitingReason())
-                    ? List.of("pause", "resume", "cancel", "rewrite") : List.of("cancel");
+            case "WAITING_CONFIRMATION" -> switch (Objects.toString(run.waitingReason(), "")) {
+                case TRIAL -> List.of("pause", "resume", "cancel", "rewrite");
+                case "AUTHOR_QUESTION", "REWRITE_AUTHORIZATION" -> List.of("respond", "pause", "cancel");
+                case "PLAN_CHANGE" -> List.of("resolve-proposal", "pause", "cancel");
+                default -> List.of("cancel");
+            };
             case "PAUSED" -> List.of("resume", "cancel", "rewrite", "switch");
             case "READY" -> List.of("rewrite", "switch");
             case "NEEDS_ATTENTION" -> attentionActions(run);

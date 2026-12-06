@@ -71,6 +71,13 @@
         FROM creation_task WHERE book_run_id=#{runId} AND book_failure_code IS NOT NULL
     </select>
 
+    <select id="directorUsage" resultType="long">
+        SELECT COALESCE(SUM(COALESCE(m.total_tokens, COALESCE(m.input_tokens, 0) + COALESCE(m.output_tokens, 0), 0))
+                        FILTER (WHERE m.status='USED'), 0)
+        FROM book_creation_model_call m JOIN creation_task t ON t.id=m.task_id
+        WHERE t.book_run_id=#{runId} AND t.task_kind='BOOK_DIRECTOR'
+    </select>
+
     <select id="planningWait" resultType="com.linpj.novel.create.mapper.novel.BookModelCallMapper$TaskWait">
         SELECT id AS task_id, book_failure_code AS failure_code, error AS reason, book_retry_at AS retry_at
         FROM creation_task WHERE book_id=#{bookId} AND book_plan_id=#{planId}

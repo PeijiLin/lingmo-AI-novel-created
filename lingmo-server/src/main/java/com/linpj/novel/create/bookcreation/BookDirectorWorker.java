@@ -65,12 +65,14 @@ public class BookDirectorWorker {
                 if (failure.scheduledAt() != null) {
                     executions.defer(claim, KIND, failure);
                 } else {
-                    rounds.markFailure(claim, failure.getMessage());
+                    // 契约/响应类失败允许自动再试一拍；鉴权/额度/预算类直接停车。
+                    rounds.markFailure(claim, failure.getMessage(),
+                            failure.kind() == BookModelFailure.Kind.RESPONSE);
                 }
                 return;
             } catch (BusinessException e) {
                 watch.check();
-                rounds.markFailure(claim, e.getMessage());
+                rounds.markFailure(claim, e.getMessage(), false);
                 return;
             }
             watch.check();

@@ -9,8 +9,16 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
-public record BookCreationRunVo(Summary run, List<Chapter> chapters, long totalTokens, Usage usage) {
+public record BookCreationRunVo(Summary run, List<Chapter> chapters, long totalTokens, Usage usage,
+                                Pending pending) {
+    public BookCreationRunVo(Summary run, List<Chapter> chapters, long totalTokens, Usage usage) {
+        this(run, chapters, totalTokens, usage, null);
+    }
+
     public record Usage(long usedTokens, long reservedTokens, long uncertainTokens) {}
+
+    /** A6：刷新后仍可见的待处理卡点（作者请求 / 规划提案）。 */
+    public record Pending(BookCreationAuthorRequestVo authorRequest, BookCreationPlanProposalVo planProposal) {}
 
     public record Summary(long id, long bookId, long planId, long planVersion, Long sourceRunId, long version,
                           int startOrdinal, int endOrdinal, String status, boolean trialEnabled, boolean trialConfirmed,

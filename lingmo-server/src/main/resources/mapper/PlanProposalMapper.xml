@@ -26,6 +26,12 @@
         WHERE proposal_id=CAST(#{proposalId} AS uuid)
     </select>
 
+    <select id="findPending" resultType="com.linpj.novel.create.mapper.novel.PlanProposalMapper$Row">
+        SELECT <include refid="PROPOSAL_COLUMNS"/>
+        FROM book_creation_plan_proposal
+        WHERE run_id=#{runId} AND status='PENDING'
+    </select>
+
     <select id="lockPending" resultType="com.linpj.novel.create.mapper.novel.PlanProposalMapper$Row"
             flushCache="true" useCache="false">
         SELECT p.id, p.proposal_id::text AS proposal_id, p.run_id, p.decision_id, p.base_plan_id,

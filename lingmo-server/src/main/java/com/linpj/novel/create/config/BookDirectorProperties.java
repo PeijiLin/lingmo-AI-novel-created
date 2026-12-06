@@ -22,6 +22,9 @@ public class BookDirectorProperties {
 
     private long wallClockMs = 120_000;
 
+    /** 单任务导演累计 token 上限；0 = 不设独立上限（沿用整书预算）。 */
+    private long maxTokensPerRun = 0;
+
     public int getMaxRoundsPerChapter() {
         return maxRoundsPerChapter;
     }
@@ -60,5 +63,13 @@ public class BookDirectorProperties {
 
     public void setWallClockMs(long wallClockMs) {
         this.wallClockMs = wallClockMs;
+    }
+
+    public long getMaxTokensPerRun() {
+        return maxTokensPerRun;
+    }
+
+    public void setMaxTokensPerRun(long maxTokensPerRun) {
+        this.maxTokensPerRun = maxTokensPerRun;
     }
 }

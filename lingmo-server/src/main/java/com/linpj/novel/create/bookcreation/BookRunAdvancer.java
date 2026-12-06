@@ -44,12 +44,13 @@ public class BookRunAdvancer {
     private final BookCreationExecution executions;
     private final BookDirectorContextService directorContexts;
     private final BookDirectorProperties directorProperties;
+    private final BookDirectorProgressService directorProgress;
 
     public BookRunAdvancer(BookCreationRunMapper runs, WorkflowStrategy workflow, BookCreationActionValidator validator,
                            BookCreationActionExecutor executor, BookCreationPolicyResolver policies, BookRunWakeup wakeup,
                            BookCreationContextService inputs, BookContinuityService continuity,
                            BookCreationExecution executions, BookDirectorContextService directorContexts,
-                           BookDirectorProperties directorProperties) {
+                           BookDirectorProperties directorProperties, BookDirectorProgressService directorProgress) {
         this.runs = runs;
         this.workflow = workflow;
         this.validator = validator;
@@ -61,6 +62,7 @@ public class BookRunAdvancer {
         this.executions = executions;
         this.directorContexts = directorContexts;
         this.directorProperties = directorProperties;
+        this.directorProgress = directorProgress;
     }
 
     /** One transition per delivery. New work is published only after the dispatch transaction commits. */
@@ -170,6 +172,11 @@ public class BookRunAdvancer {
      * 提交事务再复核黑板版本并执行动作。
      */
     private void startDirectorRound(Run run, Chapter next) {
+        String violation = directorProgress.violation(run.id());
+        if (violation != null) {
+            transition(run, "NEEDS_ATTENTION", null, violation);
+            return;
+        }
         String target = next == null ? null : next.chapterKey();
         if (!directorContexts.roundAllowed(run.id(), target, directorProperties.getMaxRoundsPerChapter(),
                 directorProperties.getMaxRoundsPerRun())) {

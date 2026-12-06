@@ -45,12 +45,13 @@ public class BookDirectorRoundService {
     private final BookRunWakeup wakeup;
     private final AuthorRequestService authorRequests;
     private final PlanProposalService planProposals;
+    private final BookDirectorProgressService progress;
 
     public BookDirectorRoundService(BookCreationRunMapper runs, BookDirectorDecisionMapper decisions,
                                     BookDirectorContextService contexts, BookCreationActionValidator validator,
                                     BookCreationActionExecutor executor, BookCreationExecution executions,
                                     BookRunWakeup wakeup, AuthorRequestService authorRequests,
-                                    PlanProposalService planProposals) {
+                                    PlanProposalService planProposals, BookDirectorProgressService progress) {
         this.runs = runs;
         this.decisions = decisions;
         this.contexts = contexts;
@@ -60,6 +61,7 @@ public class BookDirectorRoundService {
         this.wakeup = wakeup;
         this.authorRequests = authorRequests;
         this.planProposals = planProposals;
+        this.progress = progress;
     }
 
     public record Outcome(long decisionId, String status, Long childTaskId) {}
@@ -141,7 +143,7 @@ public class BookDirectorRoundService {
      * 回合号含失败拍，恢复后从下一回合重新决策，不重复使用已终结的执行任务。
      */
     @Transactional
-    public void markFailure(BookExecutionClaim claim, String detail) {
+    public void markFailure(BookExecutionClaim claim, String detail, boolean retryable) {
         Binding binding = binding(claim.params());
         Run run = runs.lock(claim.runId());
         if (!executions.fail(claim.taskId(), KIND, claim.generation(), detail, "RESPONSE")) {
@@ -153,8 +155,16 @@ public class BookDirectorRoundService {
         if (run == null) {
             return;
         }
+        // A5：失败拍已入账，熔断从持久账本推导（恢复不重置）。
+        String violation = progress.violation(claim.runId());
         if ("RUNNING".equals(run.status())) {
-            requireWrite(runs.transition(run.id(), run.version(), "NEEDS_ATTENTION", null, detail));
+            if (retryable && violation == null) {
+                requireWrite(runs.transition(run.id(), run.version(), "QUEUED", null, null));
+                wakeup.afterTransition(run.id(), run.version() + 1);
+            } else {
+                requireWrite(runs.transition(run.id(), run.version(), "NEEDS_ATTENTION", null,
+                        violation == null ? detail : violation));
+            }
         } else if ("PAUSING".equals(run.status())) {
             requireWrite(runs.transition(run.id(), run.version(), "PAUSED", null, detail));
         }

@@ -232,7 +232,10 @@ public class PlanProposalService {
                 .getBytes(StandardCharsets.UTF_8)).toString();
     }
 
-    private static BookCreationPlanProposalVo view(Row row) {
+    static BookCreationPlanProposalVo view(Row row) {
+        if (row == null) {
+            return null;
+        }
         return new BookCreationPlanProposalVo(row.id(), row.proposalId(), row.runId(), row.decisionId(),
                 row.basePlanId(), row.basePlanVersion(), row.diff(), row.reason(), row.impact(), row.status(),
                 row.version(), row.resolvedAt(), row.successorPlanId(), row.successorRunId(), row.createdAt());

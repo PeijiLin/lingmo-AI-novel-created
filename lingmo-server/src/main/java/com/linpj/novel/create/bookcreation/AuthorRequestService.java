@@ -273,7 +273,10 @@ public class AuthorRequestService {
                 .getBytes(StandardCharsets.UTF_8)).toString();
     }
 
-    private static BookCreationAuthorRequestVo view(Row row) {
+    static BookCreationAuthorRequestVo view(Row row) {
+        if (row == null) {
+            return null;
+        }
         return new BookCreationAuthorRequestVo(row.id(), row.requestId(), row.runId(), row.decisionId(),
                 row.originRole(), row.executionTaskId(), row.nodeId(), row.attempt(), row.snapshotId(),
                 row.suspendedStepNo(), row.candidateId(), row.requestType(), row.question(), row.status(),

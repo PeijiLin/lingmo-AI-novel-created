@@ -2,6 +2,7 @@ package com.linpj.novel.create.bookcreation;
 
 import com.linpj.novel.create.mapper.novel.AuthorRequestMapper;
 import com.linpj.novel.create.mapper.novel.PlanProposalMapper;
+import com.linpj.novel.create.pojo.vo.BookCreationRunVo;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,5 +22,12 @@ public class BookPendingService {
     public void expire(long runId) {
         requests.expire(runId);
         proposals.expire(runId);
+    }
+
+    /** A6：任务详情里展示的待处理卡点（刷新不丢）。 */
+    public BookCreationRunVo.Pending pending(long runId) {
+        return new BookCreationRunVo.Pending(
+                AuthorRequestService.view(requests.findPending(runId)),
+                PlanProposalService.view(proposals.findPending(runId)));
     }
 }

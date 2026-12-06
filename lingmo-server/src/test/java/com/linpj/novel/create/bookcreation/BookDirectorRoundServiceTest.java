@@ -62,10 +62,11 @@ class BookDirectorRoundServiceTest {
     private final BookRunRevisionService revisions = mock(BookRunRevisionService.class);
     private final AuthorRequestService authorRequests = mock(AuthorRequestService.class);
     private final PlanProposalService planProposals = mock(PlanProposalService.class);
+    private final BookDirectorProgressService progress = mock(BookDirectorProgressService.class);
     private final BookCreationActionExecutor executor =
             new BookCreationActionExecutor(chapters, revisions, authorRequests, runs);
     private final BookDirectorRoundService rounds = new BookDirectorRoundService(runs, decisions, contexts,
-            validator, executor, executions, wakeup, authorRequests, planProposals);
+            validator, executor, executions, wakeup, authorRequests, planProposals, progress);
 
     private final Run run = run();
     private final BookExecutionClaim claim = new BookExecutionClaim(TASK_ID, 5, 12, 1,
@@ -168,6 +169,43 @@ class BookDirectorRoundServiceTest {
         assertParked(BookCreationAction.ASK_AUTHOR, "AUTHOR_QUESTION",
                 decision(BookCreationAction.ASK_AUTHOR, null, null, null,
                         JsonParser.parseString("{\"question\":\"是否保留该角色？\"}").getAsJsonObject()));
+    }
+
+    @Test
+    void retryableFailureWithoutBreakerQueuesOneMoreRound() {
+        when(executions.fail(TASK_ID, CreationTaskKind.BOOK_DIRECTOR, 1L, "模型响应无效", "RESPONSE"))
+                .thenReturn(true);
+        when(progress.violation(RUN_ID)).thenReturn(null);
+        when(runs.transition(RUN_ID, 4L, "QUEUED", null, null)).thenReturn(1);
+
+        rounds.markFailure(claim, "模型响应无效", true);
+
+        verify(wakeup).afterTransition(RUN_ID, 5L);
+    }
+
+    @Test
+    void secondConsecutiveFailureStopsTheRun() {
+        when(executions.fail(TASK_ID, CreationTaskKind.BOOK_DIRECTOR, 1L, "模型响应无效", "RESPONSE"))
+                .thenReturn(true);
+        when(progress.violation(RUN_ID)).thenReturn("连续失败 2 次，已转待处理");
+        when(runs.transition(RUN_ID, 4L, "NEEDS_ATTENTION", null, "连续失败 2 次，已转待处理")).thenReturn(1);
+
+        rounds.markFailure(claim, "模型响应无效", true);
+
+        verify(runs).transition(RUN_ID, 4L, "NEEDS_ATTENTION", null, "连续失败 2 次，已转待处理");
+        verify(wakeup, never()).afterTransition(anyLong(), anyLong());
+    }
+
+    @Test
+    void nonRetryableFailureStopsImmediately() {
+        when(executions.fail(TASK_ID, CreationTaskKind.BOOK_DIRECTOR, 1L, "模型鉴权失败", "RESPONSE"))
+                .thenReturn(true);
+        when(progress.violation(RUN_ID)).thenReturn(null);
+        when(runs.transition(RUN_ID, 4L, "NEEDS_ATTENTION", null, "模型鉴权失败")).thenReturn(1);
+
+        rounds.markFailure(claim, "模型鉴权失败", false);
+
+        verify(runs).transition(RUN_ID, 4L, "NEEDS_ATTENTION", null, "模型鉴权失败");
     }
 
     @Test

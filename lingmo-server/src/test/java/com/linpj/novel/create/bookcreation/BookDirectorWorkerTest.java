@@ -90,7 +90,7 @@ class BookDirectorWorkerTest {
         worker.process(TASK_ID);
 
         verify(executions).defer(claim, CreationTaskKind.BOOK_DIRECTOR, failure);
-        verify(rounds, never()).markFailure(any(), any());
+        verify(rounds, never()).markFailure(any(), any(), org.mockito.ArgumentMatchers.anyBoolean());
     }
 
     @Test
@@ -101,7 +101,7 @@ class BookDirectorWorkerTest {
 
         worker.process(TASK_ID);
 
-        verify(rounds).markFailure(claim, failure.getMessage());
+        verify(rounds).markFailure(claim, failure.getMessage(), false);
     }
 
     @Test
