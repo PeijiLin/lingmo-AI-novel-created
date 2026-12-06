@@ -32,9 +32,11 @@ class BookRunAdvancerTest {
     private final com.linpj.novel.create.config.BookDirectorProperties directorProperties =
             new com.linpj.novel.create.config.BookDirectorProperties();
     private final BookDirectorProgressService directorProgress = mock(BookDirectorProgressService.class);
+    private final com.linpj.novel.create.mapper.novel.BookSettlementMapper settlements =
+            mock(com.linpj.novel.create.mapper.novel.BookSettlementMapper.class);
     private final BookRunAdvancer advancer = new BookRunAdvancer(runs, new WorkflowStrategy(),
             new BookCreationActionValidator(policies), executor, policies, wakeup, inputs, continuity,
-            executions, directorContexts, directorProperties, directorProgress);
+            executions, directorContexts, directorProperties, directorProgress, settlements);
 
     @Test
     void dispatchesOnlyTheRangeStartAsTrialThroughTheSharedExecutor() {
@@ -222,10 +224,16 @@ class BookRunAdvancerTest {
                 4L, true, trialConfirmed, wait, null, "create-fingerprint");
     }
 
+    static Run runWithBaseline(String status, String wait, String baseline) {
+        return new Run(31L, 8L, 12L, 3L, null, "WORKFLOW", "STANDARD", 5, 6, baseline, "{}", status,
+                4L, true, true, wait, null, "create-fingerprint");
+    }
+
     private BookRunAdvancer autonomousAdvancer() {
         var enabled = new BookCreationPolicyResolver(true);
         return new BookRunAdvancer(runs, new WorkflowStrategy(), new BookCreationActionValidator(enabled), executor,
-                enabled, wakeup, inputs, continuity, executions, directorContexts, directorProperties, directorProgress);
+                enabled, wakeup, inputs, continuity, executions, directorContexts, directorProperties, directorProgress,
+                settlements);
     }
 
     @Test
@@ -256,6 +264,39 @@ class BookRunAdvancerTest {
 
         verify(executions, never()).enqueue(anyLong(), any(), any(), any(), any(), any());
         verify(runs).transition(31L, 4L, "NEEDS_ATTENTION", null, "导演回合已用尽，请核对后继续");
+    }
+
+    @Test
+    void adoptedPrefixWaitsForFormalSettlementBeforeDispatching() {
+        String baseline = com.linpj.novel.create.utils.JsonUtil.toJson(
+                new com.linpj.novel.create.pojo.pipeline.BookContinuationBaseline(2,
+                        List.of(new com.linpj.novel.create.pojo.pipeline.BookContinuationBaseline.DraftRef(55L, 1, 3L)),
+                        List.of()));
+        when(runs.lock(31L)).thenReturn(runWithBaseline("QUEUED", null, baseline));
+        when(settlements.state(8L)).thenReturn(
+                new com.linpj.novel.create.mapper.novel.BookSettlementMapper.BookState(8L, 1L, 0, null));
+        when(runs.transition(31L, 4L, "QUEUED", "SETTLEMENT", "等待前文章节正式结算")).thenReturn(1);
+
+        advancer.advance(new BookRunWakeup.Event(31L, 4L));
+
+        verifyNoInteractions(executor, wakeup);
+    }
+
+    @Test
+    void settlementCompletionClearsTheWaitAndWakesTheNextRound() {
+        String baseline = com.linpj.novel.create.utils.JsonUtil.toJson(
+                new com.linpj.novel.create.pojo.pipeline.BookContinuationBaseline(2,
+                        List.of(new com.linpj.novel.create.pojo.pipeline.BookContinuationBaseline.DraftRef(55L, 1, 3L)),
+                        List.of()));
+        when(runs.lock(31L)).thenReturn(runWithBaseline("QUEUED", "SETTLEMENT", baseline));
+        when(settlements.state(8L)).thenReturn(
+                new com.linpj.novel.create.mapper.novel.BookSettlementMapper.BookState(8L, 1L, 1, null));
+        when(runs.transition(31L, 4L, "QUEUED", null, null)).thenReturn(1);
+
+        advancer.advance(new BookRunWakeup.Event(31L, 4L));
+
+        verify(wakeup).afterTransition(31L, 5L);
+        verifyNoInteractions(executor);
     }
 
     @Test

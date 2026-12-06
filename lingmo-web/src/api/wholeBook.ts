@@ -22,6 +22,22 @@ export interface BookPlanIntent {
   style?: string | null
   mainCharacters?: string[] | null
   lockedConstraints?: string[] | null
+  /** 分卷章数（缺省不分卷）；每卷 1–30，合计等于 chapterCount */
+  volumeChapterCounts?: number[] | null
+}
+
+/** 分卷概要（L1）：卷键稳定，区间为连续章序 */
+export interface BookVolumeSummary {
+  volumeKey?: string | null
+  volumeNo?: number | null
+  startOrdinal?: number | null
+  endOrdinal?: number | null
+  goal?: string | null
+  mainConflict?: string | null
+  turn?: string | null
+  endChange?: string | null
+  nextCondition?: string | null
+  status?: string | null
 }
 
 /** 章节卡：列表顺序即阅读章序；chapterKey 由服务端分配，新增卡为 null（服务端派发），编辑时原样带回 */
@@ -39,6 +55,7 @@ export interface BookPlanContent {
   mainPlot?: string | null
   characterArcs?: string[] | null
   endingDirection?: string | null
+  volumes?: BookVolumeSummary[] | null
   chapters?: BookChapterCard[] | null
 }
 
@@ -94,6 +111,11 @@ export function editBookPlan(
   content: BookPlanContent,
 ): Promise<BookPlanVo> {
   return http.put<BookPlanVo>(`/books/${bookId}/creation/plans/${planId}`, { expectedVersion, content })
+}
+
+/** 细化当前卷：派生 GENERATING 规划修订并登记卷细化任务（轮询到 DRAFT 后确认） */
+export function refineBookVolume(bookId: number, planId: number, volumeKey: string): Promise<BookPlanVo> {
+  return http.post<BookPlanVo>(`/books/${bookId}/creation/plans/${planId}/volumes/${volumeKey}/refine`)
 }
 
 /** 确认规划为不可变版本（校验未通过时返回参数错误） */
@@ -252,13 +274,15 @@ export interface BookCandidateVersion {
   sourceCandidateId?: number | null
 }
 
-/** 换版重写影响：会作废的后序章 */
+/** 换版重写影响：会作废的后序章 + L3 依赖证据（无证据时 conservative=true） */
 export interface BookRewriteImpact {
   expectedVersion: number
   candidateId: number
   fromOrdinal: number
   endOrdinal: number
   laterCandidates: number[]
+  evidence?: Array<{ ordinal: number; reason: string }> | null
+  conservative?: boolean
 }
 
 /** 批量采用结果（40900 冲突响应的 data 同构） */

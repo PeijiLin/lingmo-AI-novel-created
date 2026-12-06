@@ -37,7 +37,9 @@ class WholeBookMigrationIT {
             "sql/creation_task_result.sql",
             "sql/whole_book_creation.sql",
             "sql/book_director.sql",
-            "sql/book_author_requests.sql"
+            "sql/book_author_requests.sql",
+            "sql/book_volumes.sql",
+            "sql/book_dependencies.sql"
     );
 
     @Test
@@ -51,6 +53,8 @@ class WholeBookMigrationIT {
             apply(db, "sql/whole_book_creation.sql");
             apply(db, "sql/book_director.sql");
             apply(db, "sql/book_author_requests.sql");
+            apply(db, "sql/book_volumes.sql");
+            apply(db, "sql/book_dependencies.sql");
             apply(db, "sql/chapter_content_revision.sql");
 
             assertColumn(db, "chapter_settlement", "core_failure");
@@ -72,6 +76,10 @@ class WholeBookMigrationIT {
             assertUniqueIndex(db, "book_creation_author_request", "run_id");
             assertUniqueIndex(db, "book_creation_plan_proposal", "proposal_id");
             assertUniqueIndex(db, "book_creation_plan_proposal", "run_id");
+            // L1 分卷：卷键/卷序/区间唯一，章卡可绑定卷键
+            assertColumn(db, "book_creation_plan_chapter", "volume_key");
+            assertUniqueIndex(db, "book_creation_plan_volume", "plan_id", "volume_key");
+            assertUniqueIndex(db, "book_creation_plan_volume", "plan_id", "volume_no");
         }
     }
 

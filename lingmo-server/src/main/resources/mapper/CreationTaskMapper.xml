@@ -66,7 +66,7 @@ SET status='RUNNING', execution_generation=COALESCE(t.execution_generation, 0) +
 WHERE t.id=#{taskId} AND t.task_kind=#{kind} AND t.book_execution_key IS NOT NULL
   AND (t.status='PENDING' OR (t.status='RUNNING' AND t.lease_until &lt;= clock_timestamp()))
   AND (t.book_retry_at IS NULL OR t.book_retry_at &lt;= clock_timestamp())
-  AND (t.task_kind &lt;&gt; 'BOOK_PLANNING' OR EXISTS (
+  AND (t.task_kind NOT IN ('BOOK_PLANNING', 'BOOK_VOLUME_PLANNING') OR EXISTS (
       SELECT 1 FROM book_creation_plan p WHERE p.id=t.book_plan_id AND p.status='GENERATING'
   ))
   AND (t.task_kind &lt;&gt; 'BOOK_CHAPTER' OR (

@@ -37,8 +37,9 @@ public class BookCreationExecution {
     public long enqueue(long planId, Long runId, CreationTaskKind kind, CreationMode quality,
                         String executionKey, Object params) {
         requireBookTask(kind);
+        boolean planLevel = kind == CreationTaskKind.BOOK_PLANNING || kind == CreationTaskKind.BOOK_VOLUME_PLANNING;
         ThrowsUtils.throwIf(planId <= 0 || quality == null || executionKey == null || executionKey.isBlank()
-                        || (kind == CreationTaskKind.BOOK_PLANNING) != (runId == null),
+                        || planLevel != (runId == null),
                 ErrorCode.PARAMS_ERROR, "整书执行参数无效");
         Long taskId = tasks.allocateBookExecution(planId, runId, kind.name(), quality.name(), executionKey,
                 JsonUtil.toJson(params == null ? Map.of() : params));

@@ -28,6 +28,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -89,8 +91,8 @@ class BookPlanServiceTest {
         when(mapper.lock(8, 32)).thenReturn(row("DRAFT", 2, outline(A, B)));
         when(mapper.find(8, 32)).thenReturn(row("DRAFT", 3, outline(B, A)));
         when(mapper.saveDraft(eq(32L), eq(2L), eq("DRAFT"), any())).thenReturn(1);
-        when(mapper.insertCard(eq(32L), eq(B.chapterKey().toString()), eq(1), eq(2500), any())).thenReturn(1);
-        when(mapper.insertCard(eq(32L), eq(A.chapterKey().toString()), eq(2), eq(2500), any())).thenReturn(1);
+        when(mapper.insertCardInVolume(eq(32L), eq(B.chapterKey().toString()), eq(1), eq(2500), any(), any())).thenReturn(1);
+        when(mapper.insertCardInVolume(eq(32L), eq(A.chapterKey().toString()), eq(2), eq(2500), any(), any())).thenReturn(1);
 
         var edited = service.edit(8, 32, 2L, outline(B, A));
 
@@ -100,10 +102,39 @@ class BookPlanServiceTest {
     }
 
     @Test
+    void 分卷规划落卷行并给章卡绑定卷键() {
+        var twoVolumes = new Intent("旧案", 5000, 2, 2500, null, null, List.of(), List.of("卷末才公布真相"),
+                List.of(1, 1));
+        when(mapper.lock(8, 32)).thenReturn(new BookPlanRow(32, 8, 1, 2, null, "DRAFT",
+                JsonUtil.toJson(twoVolumes),
+                JsonUtil.toJson(outline(A, B).withChapters(null)), JsonUtil.toJson(List.of(A, B)), null,
+                JsonUtil.toJson(BookContinuationBaseline.empty())));
+        when(mapper.saveDraft(eq(32L), eq(2L), eq("DRAFT"), any())).thenReturn(1);
+        when(mapper.insertCardInVolume(eq(32L), any(), anyInt(), eq(2500), any(), anyString())).thenReturn(1);
+        when(mapper.listVolumes(32L)).thenReturn(List.of(
+                new BookPlanMapper.Volume(1, "11111111-1111-1111-1111-111111111111", 1, 1, 1, null,
+                        null, null, null, null, null, null, "SUMMARY", 1),
+                new BookPlanMapper.Volume(2, "22222222-2222-2222-2222-222222222222", 2, 2, 2, null,
+                        null, null, null, null, null, null, "SUMMARY", 1)));
+        when(mapper.find(8, 32)).thenReturn(row("DRAFT", 3, outline(A, B)));
+
+        service.edit(8, 32, 2L, outline(A, B));
+
+        verify(mapper).insertVolume(eq(32L), eq("11111111-1111-1111-1111-111111111111"), eq(1), eq(1), eq(1),
+                any(), any(), any(), any(), any(), any(), any(), eq("SUMMARY"));
+        verify(mapper).insertVolume(eq(32L), eq("22222222-2222-2222-2222-222222222222"), eq(2), eq(2), eq(2),
+                any(), any(), any(), any(), any(), any(), any(), eq("SUMMARY"));
+        verify(mapper).insertCardInVolume(eq(32L), any(), eq(1), eq(2500), any(),
+                eq("11111111-1111-1111-1111-111111111111"));
+        verify(mapper).insertCardInVolume(eq(32L), any(), eq(2), eq(2500), any(),
+                eq("22222222-2222-2222-2222-222222222222"));
+    }
+
+    @Test
     void 生成稿的字数偏差保留给作者修订并由服务端发放章卡标识() {
         when(mapper.lock(8, 32)).thenReturn(row("GENERATING", 1, null));
         when(mapper.saveDraft(eq(32L), eq(1L), eq("GENERATING"), any())).thenReturn(1);
-        when(mapper.insertCard(eq(32L), any(), eq(1), eq(2500), any())).thenReturn(1);
+        when(mapper.insertCardInVolume(eq(32L), any(), eq(1), eq(2500), any(), any())).thenReturn(1);
         var task = new BookExecutionClaim(45L, 8L, 32L, 1L, "{}");
 
         service.finishGeneration(task, outline(A.withKey(null)));
@@ -111,6 +142,27 @@ class BookPlanServiceTest {
         ArgumentCaptor<BookPlanContent> result = ArgumentCaptor.forClass(BookPlanContent.class);
         verify(execution).complete(eq(45L), eq(CreationTaskKind.BOOK_PLANNING), eq(1L), result.capture());
         assertNotNull(result.getValue().chapters().get(0).chapterKey());
+    }
+
+    @Test
+    void 卷细化派生生成中修订并只允许当前卷() {
+        String first = "11111111-1111-1111-1111-111111111111";
+        String second = "22222222-2222-2222-2222-222222222222";
+        when(mapper.lock(8, 32)).thenReturn(row("CONFIRMED", 3, outline(A, B)));
+        when(mapper.listVolumes(32L)).thenReturn(List.of(
+                new BookPlanMapper.Volume(1, first, 1, 1, 1, null, null, null, null, null, null, null, "SUMMARY", 1),
+                new BookPlanMapper.Volume(2, second, 2, 2, 2, null, null, null, null, null, null, null, "SUMMARY", 1)));
+        when(mapper.insert(8, 32L, JsonUtil.toJson(INTENT), JsonUtil.toJson(BookContinuationBaseline.empty())))
+                .thenReturn(33L);
+        when(mapper.find(8, 33)).thenReturn(row("GENERATING", 1, null));
+
+        service.refineVolume(8, 32, UUID.fromString(first));
+
+        verify(execution).enqueue(eq(33L), org.mockito.ArgumentMatchers.isNull(),
+                eq(CreationTaskKind.BOOK_VOLUME_PLANNING), eq(CreationMode.STANDARD),
+                eq("book-volume:33:" + first), any());
+        assertEquals(40900, assertThrows(BusinessException.class,
+                () -> service.refineVolume(8, 32, UUID.fromString(second))).getCode());
     }
 
     @Test

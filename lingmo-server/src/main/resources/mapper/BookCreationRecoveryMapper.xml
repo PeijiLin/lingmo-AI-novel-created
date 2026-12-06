@@ -25,7 +25,7 @@
           AND (o.id IS NULL OR o.delivered_at &lt;= clock_timestamp() - INTERVAL '10 seconds')
           AND NOT EXISTS (SELECT 1 FROM book_creation_author_request ar
               WHERE ar.execution_task_id=t.id AND ar.status IN ('PENDING', 'ANSWERED'))
-          AND ((t.task_kind='BOOK_PLANNING' AND EXISTS (
+          AND ((t.task_kind IN ('BOOK_PLANNING', 'BOOK_VOLUME_PLANNING') AND EXISTS (
               SELECT 1 FROM book_creation_plan p WHERE p.id=t.book_plan_id AND p.status='GENERATING'
           )) OR (t.task_kind='BOOK_CHAPTER' AND EXISTS (
               SELECT 1 FROM book_creation_run r JOIN book_creation_run_item i ON i.run_id=r.id

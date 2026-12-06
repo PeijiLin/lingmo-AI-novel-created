@@ -253,6 +253,8 @@ const rewriteState = reactive({
   ordinal: 0,
   reason: '',
   laterCount: 0,
+  evidence: [] as Array<{ ordinal: number; reason: string }>,
+  conservative: true,
   loaded: false,
 })
 
@@ -262,10 +264,14 @@ async function openRewrite(chapter: BookRunChapter) {
   rewriteState.ordinal = chapter.ordinal
   rewriteState.reason = ''
   rewriteState.laterCount = 0
+  rewriteState.evidence = []
+  rewriteState.conservative = true
   rewriteState.loaded = false
   try {
     const impact = await getRewriteImpact(props.bookId, detail.value.run.id, chapter.chapterKey)
     rewriteState.laterCount = impact.laterCandidates.length
+    rewriteState.evidence = impact.evidence ?? []
+    rewriteState.conservative = impact.conservative ?? true
   } catch (err) {
     emit('error', err)
     return
@@ -552,6 +558,14 @@ function can(action: string): boolean {
         <h4 class="text-xs font-semibold text-ink">换版重写第 {{ rewriteState.ordinal }} 章</h4>
         <p v-if="rewriteState.loaded" class="mt-1 text-xs leading-5 text-ink-secondary">
           重写将作废之后的 {{ rewriteState.laterCount }} 个候选章节卡，后章基于新稿重新生成。
+        </p>
+        <ul v-if="rewriteState.evidence.length" class="mt-1 space-y-0.5 text-[10px] leading-4 text-ink-secondary" data-rewrite-evidence>
+          <li v-for="item in rewriteState.evidence" :key="`${item.ordinal}-${item.reason}`">
+            第 {{ item.ordinal }} 章：{{ item.reason }}
+          </li>
+        </ul>
+        <p v-else-if="rewriteState.loaded && rewriteState.conservative" class="mt-1 text-[10px] text-mist">
+          暂无依赖证据，按保守范围失效。
         </p>
         <Textarea v-model="rewriteState.reason" class="mt-2" :rows="2" placeholder="重写方向与反馈（如：节奏太拖，直接从冲突爆发写起）" data-rewrite-reason />
         <div class="mt-2 flex justify-end gap-2">

@@ -15,6 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -29,15 +30,18 @@ public class BookChapterExecutionService {
     private final BookCreationExecution executions;
     private final BookRunWakeup wakeup;
     private final AuthorRequestService authorRequests;
+    private final com.linpj.novel.create.mapper.novel.BookDependencyMapper dependencies;
 
     public BookChapterExecutionService(BookChapterExecutionMapper storage, BookCreationContextService inputs,
                                        BookCreationExecution executions, BookRunWakeup wakeup,
-                                       AuthorRequestService authorRequests) {
+                                       AuthorRequestService authorRequests,
+                                       com.linpj.novel.create.mapper.novel.BookDependencyMapper dependencies) {
         this.storage = storage;
         this.inputs = inputs;
         this.executions = executions;
         this.wakeup = wakeup;
         this.authorRequests = authorRequests;
+        this.dependencies = dependencies;
     }
 
     public record Binding(long runId, UUID chapterKey, int attempt, long snapshotId, String fingerprint) {
@@ -152,6 +156,7 @@ public class BookChapterExecutionService {
                 claim.taskId(), binding.snapshotId(), result.text(), JsonUtil.toJson(result.reviewReport())) != 1) {
             throw new IllegalStateException("候选终稿未写入");
         }
+        recordDependencies(work);
         var usage = outcome.usage();
         if (storage.recordUsage(claim.taskId(), outcome.degraded(), usage.getElapsedMs()) != 1) {
             throw new BookLeaseLost();
@@ -160,6 +165,38 @@ public class BookChapterExecutionService {
         // A4：重放过的作者答复在任务成功时消费（与候选写入同事务）。
         authorRequests.consumeForTask(claim.taskId());
         wakeup.afterChild(binding.runId(), claim.taskId());
+    }
+
+    /**
+     * L3 依赖落账：本章候选依赖的最邻近前序候选、证据来源与规划版本。
+     * 以章序为依赖主体（候选换版不改变依赖身份），重复执行按主体重建。
+     */
+    private void recordDependencies(Work work) {
+        var snapshot = work.snapshot();
+        if (snapshot == null) {
+            return;
+        }
+        long runId = work.binding().runId();
+        int ordinal = snapshot.ordinal();
+        dependencies.deleteForDependent(runId, "CHAPTER", ordinal);
+        var prior = snapshot.priorCandidates() == null ? List.<BookCreationSnapshot.PriorCandidate>of()
+                : snapshot.priorCandidates();
+        int previous = prior.stream().mapToInt(BookCreationSnapshot.PriorCandidate::ordinal).max().orElse(0);
+        if (previous > 0) {
+            insertDependency(runId, ordinal, "CHAPTER", "chapter:" + previous, previous);
+        }
+        var evidence = snapshot.evidence() == null ? List.<BookCreationSnapshot.Evidence>of() : snapshot.evidence();
+        evidence.stream().map(BookCreationSnapshot.Evidence::pageId).filter(java.util.Objects::nonNull).distinct()
+                .forEach(pageId -> insertDependency(runId, ordinal, "WIKI", "wiki:" + pageId, null));
+        evidence.forEach(item -> insertDependency(runId, ordinal, "EVIDENCE",
+                item.kind() + ":" + item.id(), item.chapterOrdinal()));
+        insertDependency(runId, ordinal, "PLAN", "plan:" + snapshot.planId() + ":" + snapshot.planVersion(), null);
+    }
+
+    private void insertDependency(long runId, int ordinal, String sourceKind, String sourceId,
+                                  Integer sourceOrdinal) {
+        dependencies.insert(new com.linpj.novel.create.mapper.novel.BookDependencyMapper.NewDependency(
+                runId, "CHAPTER", ordinal, sourceKind, sourceId, sourceOrdinal, null));
     }
 
     /** A4：章内 ask_human 停车——持久化作者请求并主动过期租约（恢复走答复接口重开）。 */

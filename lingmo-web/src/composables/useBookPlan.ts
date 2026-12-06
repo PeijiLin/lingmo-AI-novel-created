@@ -10,6 +10,7 @@ import {
   createBookPlan,
   editBookPlan,
   getBookPlan,
+  refineBookVolume,
   type BookPlanContent,
   type BookPlanIntent,
   type BookPlanVo,
@@ -112,6 +113,15 @@ export function useBookPlan(bookId: number) {
     }
   }
 
+  /** L1 卷细化：派生生成中修订并进入轮询（完成后自动转 DRAFT） */
+  async function refineVolume(volumeKey: string): Promise<BookPlanVo> {
+    if (!plan.value) throw new Error('尚未创建规划')
+    const next = await refineBookVolume(bookId, plan.value.id, volumeKey)
+    localStorage.setItem(planStorageKey(bookId), String(next.id))
+    apply(next)
+    return next
+  }
+
   /** 确认当前草稿为不可变版本 */
   async function confirm(): Promise<BookPlanVo> {
     if (!plan.value) throw new Error('尚未创建规划')
@@ -136,6 +146,7 @@ export function useBookPlan(bookId: number) {
     restore,
     generate,
     saveEdits,
+    refineVolume,
     confirm,
   }
 }

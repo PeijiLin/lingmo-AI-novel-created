@@ -61,6 +61,36 @@
               AND c.ordinal>=#{from} AND i.status&lt;&gt;'ADOPTED'
     </update>
 
+    <update id="cancelOrdinals">
+            UPDATE creation_task t SET status='FAILED', error='该任务已被新版本取代', lease_until=NULL,
+                book_retry_at=NULL, book_failure_code=NULL, updated_at=clock_timestamp()
+            WHERE t.book_run_id=#{runId} AND (t.status='PENDING' OR
+                (t.status='RUNNING' AND t.lease_until&lt;=clock_timestamp()))
+              AND EXISTS (
+                SELECT 1 FROM book_creation_run_item i
+                JOIN book_creation_plan_chapter c ON c.plan_id=i.plan_id AND c.chapter_key=i.chapter_key
+                LEFT JOIN book_creation_candidate ca ON ca.id=i.current_candidate_id AND ca.run_id=i.run_id
+                WHERE i.run_id=t.book_run_id AND i.status&lt;&gt;'ADOPTED'
+                  AND c.ordinal IN
+                  <foreach collection="ordinals" item="ordinal" open="(" separator="," close=")">#{ordinal}</foreach>
+                  AND ((t.task_kind='BOOK_CHAPTER' AND t.id=i.execution_task_id)
+                       OR (t.task_kind='BOOK_EXTRACTION' AND t.id=ca.continuity_task_id))
+              )
+    </update>
+
+    <update id="invalidateRewriteOrdinals">
+            UPDATE book_creation_run_item i
+            SET status=CASE WHEN i.current_candidate_id IS NULL AND i.status&lt;&gt;'STALE' THEN 'PENDING' ELSE 'STALE' END,
+                current_candidate_id=NULL, execution_task_id=NULL,
+                rewrite_source_candidate_id=CASE WHEN c.ordinal=#{targetOrdinal} THEN #{candidateId} ELSE NULL END,
+                rewrite_feedback=CASE WHEN c.ordinal=#{targetOrdinal} THEN #{feedback} ELSE NULL END
+            FROM book_creation_plan_chapter c
+            WHERE i.run_id=#{runId} AND i.plan_id=c.plan_id AND i.chapter_key=c.chapter_key
+              AND i.status&lt;&gt;'ADOPTED'
+              AND c.ordinal IN
+              <foreach collection="ordinals" item="ordinal" open="(" separator="," close=")">#{ordinal}</foreach>
+    </update>
+
     <select id="reuseTask" resultType="java.lang.Long" flushCache="true" useCache="false">
             INSERT INTO creation_task(book_id, mode, status, params, task_kind, book_plan_id, book_run_id, book_execution_key,
                                       total_tokens, elapsed_ms)

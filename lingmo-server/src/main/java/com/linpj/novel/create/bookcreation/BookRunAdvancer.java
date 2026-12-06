@@ -4,8 +4,10 @@ import com.linpj.novel.create.config.BookDirectorProperties;
 import com.linpj.novel.create.exception.BusinessException;
 import com.linpj.novel.create.mapper.novel.BookCreationRunMapper;
 import com.linpj.novel.create.mapper.novel.BookCreationRunMapper.Chapter;
+import com.linpj.novel.create.mapper.novel.BookSettlementMapper;
 import com.linpj.novel.create.mapper.novel.BookCreationRunMapper.Run;
 import com.linpj.novel.create.pojo.pipeline.ActionReceipt;
+import com.linpj.novel.create.pojo.pipeline.BookContinuationBaseline;
 import com.linpj.novel.create.pojo.pipeline.BookCreationDecisionContext;
 import com.linpj.novel.create.pojo.pipeline.BookCreationDecisionContext.ChapterSlot;
 import com.linpj.novel.create.pojo.pipeline.BookCreationDecisionContext.DecisionRole;
@@ -45,12 +47,14 @@ public class BookRunAdvancer {
     private final BookDirectorContextService directorContexts;
     private final BookDirectorProperties directorProperties;
     private final BookDirectorProgressService directorProgress;
+    private final BookSettlementMapper settlements;
 
     public BookRunAdvancer(BookCreationRunMapper runs, WorkflowStrategy workflow, BookCreationActionValidator validator,
                            BookCreationActionExecutor executor, BookCreationPolicyResolver policies, BookRunWakeup wakeup,
                            BookCreationContextService inputs, BookContinuityService continuity,
                            BookCreationExecution executions, BookDirectorContextService directorContexts,
-                           BookDirectorProperties directorProperties, BookDirectorProgressService directorProgress) {
+                           BookDirectorProperties directorProperties, BookDirectorProgressService directorProgress,
+                           BookSettlementMapper settlements) {
         this.runs = runs;
         this.workflow = workflow;
         this.validator = validator;
@@ -63,6 +67,7 @@ public class BookRunAdvancer {
         this.directorContexts = directorContexts;
         this.directorProperties = directorProperties;
         this.directorProgress = directorProgress;
+        this.settlements = settlements;
     }
 
     /** One transition per delivery. New work is published only after the dispatch transaction commits. */
@@ -81,6 +86,18 @@ public class BookRunAdvancer {
     }
 
     private void advanceQueued(Run run) {
+        // L2 跨卷接续：已采用正文前缀未完成正式结算时等待，不提前读取未定型的正式状态。
+        if (!settled(run)) {
+            if (!"SETTLEMENT".equals(run.waitingReason())) {
+                transition(run, "QUEUED", "SETTLEMENT", "等待前文章节正式结算");
+            }
+            return;
+        }
+        if ("SETTLEMENT".equals(run.waitingReason())) {
+            transition(run, "QUEUED", null, null);
+            wakeup.afterTransition(run.id(), run.version() + 1);
+            return;
+        }
         List<Chapter> chapters = runs.chapters(run.id());
         if (!matchesRange(run, chapters)) {
             transition(run, "NEEDS_ATTENTION", null, "任务章序与确认范围不一致");
@@ -265,6 +282,22 @@ public class BookRunAdvancer {
         if (run != null && "QUEUED".equals(run.status()) && run.version() == blocked.version) {
             transition(run, "NEEDS_ATTENTION", null, blocked.getMessage());
         }
+    }
+
+    /**
+     * 已采用正文前缀是否已完成正式结算（未启用整书结算的书保持旧行为）。
+     *
+     * <p>水位是单调下界：只要求覆盖前缀；重建标记不参与门禁（避免重建未清时永久阻塞），
+     * 投影落后由读取侧的版本核验处理。
+     */
+    private boolean settled(Run run) {
+        var baseline = JsonUtil.fromJson(run.baseline(), BookContinuationBaseline.class);
+        int prefix = baseline == null || baseline.prefix() == null ? 0 : baseline.prefix().size();
+        if (prefix == 0) {
+            return true;
+        }
+        var state = settlements.state(run.bookId());
+        return state == null || state.settledThroughOrdinal() >= prefix;
     }
 
     private static boolean ready(Chapter chapter) {

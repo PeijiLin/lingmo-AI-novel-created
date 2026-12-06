@@ -15,8 +15,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import static com.linpj.novel.create.bookcreation.BookCreationContextService.conflict;
 import static com.linpj.novel.create.bookcreation.BookRunAdvancer.requireWrite;
@@ -32,10 +34,12 @@ public class BookRunRevisionService {
     private final BookCandidateReuse reuse;
     private final BookCreationContextService inputs;
     private final InputGuard inputGuard;
+    private final com.linpj.novel.create.mapper.novel.BookDependencyMapper bookDependencies;
 
     public BookRunRevisionService(BookCreationRunMapper runs, BookRunRevisionMapper revisions, CreateBookMapper drafts,
                                   BookCreationExecution executions, BookRunWakeup wakeup, BookCandidateReuse reuse,
-                                  BookCreationContextService inputs, InputGuard inputGuard) {
+                                  BookCreationContextService inputs, InputGuard inputGuard,
+                                  com.linpj.novel.create.mapper.novel.BookDependencyMapper bookDependencies) {
         this.runs = runs;
         this.revisions = revisions;
         this.drafts = drafts;
@@ -44,6 +48,7 @@ public class BookRunRevisionService {
         this.reuse = reuse;
         this.inputs = inputs;
         this.inputGuard = inputGuard;
+        this.bookDependencies = bookDependencies;
     }
 
     BookCreationRunVo.RewriteImpact impact(Run run, String chapterKey) {
@@ -67,9 +72,47 @@ public class BookRunRevisionService {
                 .stream().anyMatch(row -> !ChapterText.isEmpty(ChapterText.plainText(row.getContent())))) {
             throw conflict("重写范围内已有正式正文，请通过章节编辑器修改");
         }
-        var affected = suffix.stream().filter(ch -> ch.ordinal() > target.ordinal() && ch.candidateId() != null)
-                .map(BookCreationRunMapper.Chapter::ordinal).toList();
-        return new BookCreationRunVo.RewriteImpact(run.version(), target.candidateId(), target.ordinal(), run.endOrdinal(), affected);
+        // L3：沿依赖账本传播影响；任一后序候选缺账本即退回保守后缀（绝不静默缩小范围）。
+        var byDependent = bookDependencies.byRun(run.id()).stream()
+                .collect(Collectors.groupingBy(
+                        com.linpj.novel.create.mapper.novel.BookDependencyMapper.Dependency::dependentOrdinal));
+        java.util.Set<Integer> reachable = new java.util.HashSet<>();
+        reachable.add(target.ordinal());
+        boolean changed = true;
+        while (changed) {
+            changed = false;
+            for (var entry : byDependent.entrySet()) {
+                if (reachable.contains(entry.getKey())) {
+                    continue;
+                }
+                boolean hit = entry.getValue().stream().anyMatch(dependency ->
+                        "CHAPTER".equals(dependency.sourceKind()) && dependency.sourceOrdinal() != null
+                                && reachable.contains(dependency.sourceOrdinal()));
+                if (hit) {
+                    reachable.add(entry.getKey());
+                    changed = true;
+                }
+            }
+        }
+        List<Integer> affected = new ArrayList<>();
+        List<BookCreationRunVo.DependencyEvidence> evidence = new ArrayList<>();
+        boolean conservative = false;
+        for (var chapter : suffix) {
+            if (chapter.ordinal() <= target.ordinal() || chapter.candidateId() == null) {
+                continue;
+            }
+            var recorded = byDependent.get(chapter.ordinal());
+            if (recorded == null || recorded.isEmpty()) {
+                conservative = true;
+                affected.add(chapter.ordinal());
+                evidence.add(new BookCreationRunVo.DependencyEvidence(chapter.ordinal(), "无依赖记录：保守失效"));
+            } else if (reachable.contains(chapter.ordinal())) {
+                affected.add(chapter.ordinal());
+                evidence.add(new BookCreationRunVo.DependencyEvidence(chapter.ordinal(), "依赖已改写章节的候选/证据"));
+            }
+        }
+        return new BookCreationRunVo.RewriteImpact(run.version(), target.candidateId(), target.ordinal(),
+                run.endOrdinal(), List.copyOf(affected), List.copyOf(evidence), conservative);
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
@@ -118,9 +161,21 @@ public class BookRunRevisionService {
             throw conflict(verdict.reason());
         }
         verifyPrefix(run, chapters, impact.fromOrdinal());
-        revisions.cancelSuffix(run.id(), impact.fromOrdinal());
-        if (revisions.invalidateRewrite(run.id(), impact.fromOrdinal(), candidateId, feedback)
-                != impact.endOrdinal() - impact.fromOrdinal() + 1) {
+        if (impact.conservative()) {
+            revisions.cancelSuffix(run.id(), impact.fromOrdinal());
+            if (revisions.invalidateRewrite(run.id(), impact.fromOrdinal(), candidateId, feedback)
+                    != impact.endOrdinal() - impact.fromOrdinal() + 1) {
+                throw conflict("重写范围已变化，请刷新后重试");
+            }
+            return;
+        }
+        // L4：依赖证据完整时只作废受影响章（目标章 + 传播可达章）。
+        List<Integer> ordinals = new ArrayList<>();
+        ordinals.add(impact.fromOrdinal());
+        ordinals.addAll(impact.laterCandidates());
+        revisions.cancelOrdinals(run.id(), ordinals);
+        if (revisions.invalidateRewriteOrdinals(run.id(), ordinals, impact.fromOrdinal(), candidateId, feedback)
+                != ordinals.size()) {
             throw conflict("重写范围已变化，请刷新后重试");
         }
     }

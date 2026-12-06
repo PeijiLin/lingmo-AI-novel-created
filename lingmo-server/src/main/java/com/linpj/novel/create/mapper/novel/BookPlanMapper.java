@@ -7,6 +7,8 @@ import com.linpj.novel.create.bookcreation.BookPlanRow;
 import com.linpj.novel.create.pojo.entity.BookCreationPlanChapter;
 import org.apache.ibatis.annotations.Param;
 
+import java.util.List;
+
 public interface BookPlanMapper {
     Long lockBook(@Param("bookId") long bookId);
 
@@ -29,7 +31,48 @@ public interface BookPlanMapper {
     int insertCard(@Param("planId") long planId, @Param("chapterKey") String chapterKey,
                    @Param("ordinal") int ordinal, @Param("words") int words, @Param("card") String card);
 
+    record Volume(long id, String volumeKey, int volumeNo, int startOrdinal, int endOrdinal, Integer targetWords,
+                  String goal, String mainConflict, String turn, String endChange, String nextCondition,
+                  String summary, String status, long version) {
+        @org.apache.ibatis.annotations.AutomapConstructor
+        public Volume {}
+    }
+
     int copyCards(@Param("fromPlanId") long fromPlanId, @Param("toPlanId") long toPlanId);
+
+    int insertCardInVolume(@Param("planId") long planId, @Param("chapterKey") String chapterKey,
+                           @Param("ordinal") int ordinal, @Param("words") int words, @Param("card") String card,
+                           @Param("volumeKey") String volumeKey);
+
+    int clearVolumes(@Param("planId") long planId);
+
+    int insertVolume(@Param("planId") long planId, @Param("volumeKey") String volumeKey,
+                     @Param("volumeNo") int volumeNo, @Param("start") int start, @Param("end") int end,
+                     @Param("targetWords") Integer targetWords, @Param("goal") String goal,
+                     @Param("mainConflict") String mainConflict, @Param("turn") String turn,
+                     @Param("endChange") String endChange, @Param("nextCondition") String nextCondition,
+                     @Param("summary") String summary, @Param("status") String status);
+
+    List<Volume> listVolumes(@Param("planId") long planId);
+
+    int copyVolumes(@Param("fromPlanId") long fromPlanId, @Param("toPlanId") long toPlanId);
+
+    int copyOutline(@Param("fromPlanId") long fromPlanId, @Param("toPlanId") long toPlanId);
+
+    int deleteCardsRange(@Param("planId") long planId, @Param("from") int from, @Param("to") int to);
+
+    int updateVolume(@Param("planId") long planId, @Param("volumeKey") String volumeKey,
+                     @Param("goal") String goal, @Param("mainConflict") String mainConflict,
+                     @Param("turn") String turn, @Param("endChange") String endChange,
+                     @Param("nextCondition") String nextCondition, @Param("summary") String summary,
+                     @Param("status") String status);
+
+    record CardSlot(int ordinal, String chapterKey) {
+        @org.apache.ibatis.annotations.AutomapConstructor
+        public CardSlot {}
+    }
+
+    List<CardSlot> cardSlots(@Param("planId") long planId, @Param("from") int from, @Param("to") int to);
 
     int deleteCardsFrom(@Param("planId") long planId, @Param("fromOrdinal") int fromOrdinal);
 

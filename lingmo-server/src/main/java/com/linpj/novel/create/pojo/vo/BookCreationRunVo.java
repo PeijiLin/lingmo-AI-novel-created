@@ -37,7 +37,17 @@ public record BookCreationRunVo(Summary run, List<Chapter> chapters, long totalT
     public record CandidateVersion(long id, int revision, Long sourceCandidateId) {}
     public record ExecutionCard(int revision, String card) {}
     public record RewriteImpact(long expectedVersion, long candidateId, int fromOrdinal, int endOrdinal,
-                                List<Integer> laterCandidates) {}
+                                List<Integer> laterCandidates, List<DependencyEvidence> evidence,
+                                boolean conservative) {
+        /** 旧构造器兼容：无依赖证据时按保守失效展示。 */
+        public RewriteImpact(long expectedVersion, long candidateId, int fromOrdinal, int endOrdinal,
+                             List<Integer> laterCandidates) {
+            this(expectedVersion, candidateId, fromOrdinal, endOrdinal, laterCandidates, List.of(), true);
+        }
+    }
+
+    /** L3 影响证据：受影响的章与原因（依赖传播或无账本保守失效）。 */
+    public record DependencyEvidence(int ordinal, String reason) {}
 
     public record Continuity(Long taskId, String status, String failureCode, String failureReason,
                              Instant retryAt, BookContinuity.Report report) {}

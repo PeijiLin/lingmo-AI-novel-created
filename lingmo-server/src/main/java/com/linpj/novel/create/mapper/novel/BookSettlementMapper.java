@@ -66,6 +66,14 @@ public interface BookSettlementMapper {
 
     BookState lockState(@Param("bookId") long bookId);
 
+    /** L2：非锁定读取结算水位（接续门禁；水位单调递增，无需加锁）。 */
+    BookState state(@Param("bookId") long bookId);
+
+    record WaitingRun(long id, long version) {}
+
+    /** L2：等待正式结算水位的整书任务（核心结算推进后唤醒）。 */
+    List<WaitingRun> waitingRuns(@Param("bookId") long bookId);
+
     int advanceWatermark(@Param("bookId") long bookId, @Param("ordinal") int ordinal);
 
     int markRebuildFrom(@Param("bookId") long bookId, @Param("ordinal") int ordinal);

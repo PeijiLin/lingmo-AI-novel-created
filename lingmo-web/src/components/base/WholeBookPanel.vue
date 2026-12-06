@@ -1,4 +1,4 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
 /**
  * 整书创作面板（M12 规划 + M13 任务挂载点）
  *
@@ -11,7 +11,7 @@ import { ArrowDown, ArrowUp, BookOpen, Check, Lock, Plus, RefreshCw, Trash2 } fr
 import { Badge, Button, Input, Textarea } from '@/components/ui'
 import { useBookPlan } from '@/composables/useBookPlan'
 import WholeBookRunPanel from './WholeBookRunPanel.vue'
-import { isWholeBookUnavailable, type BookChapterCard, type BookPlanVo } from '@/api/wholeBook'
+import { isWholeBookUnavailable, type BookChapterCard, type BookPlanVo, type BookVolumeSummary } from '@/api/wholeBook'
 
 const props = defineProps<{
   bookId: number
@@ -26,7 +26,7 @@ const emit = defineEmits<{
   (e: 'adopted', ordinals: number[]): void
 }>()
 
-const { plan, loading, submitting, savingDraft, confirming, restore, generate, saveEdits, confirm } =
+const { plan, loading, submitting, savingDraft, confirming, restore, generate, saveEdits, refineVolume, confirm } =
   useBookPlan(props.bookId)
 
 const available = ref(true)
@@ -56,11 +56,32 @@ const intentForm = reactive({
   style: '',
   mainCharacters: '',
   lockedConstraints: '',
+  volumeChapterCounts: '',
 })
 
 const isPositiveInt = (value: unknown) => Number.isInteger(Number(value)) && Number(value) > 0
+
+/** "6,6" → [6,6]；空串 = 不分卷（单卷） */
+function parseVolumeCounts(text: string): number[] | null {
+  const parts = text.split(/[,;\s]+/).map((part) => part.trim()).filter(Boolean)
+  if (parts.length === 0) return null
+  return parts.map(Number)
+}
+
+const volumeCounts = computed(() => parseVolumeCounts(intentForm.volumeChapterCounts))
+
+/** 分卷章数：每卷 1–30，合计等于章数（服务端同样校验） */
+const volumesValid = computed(() => {
+  const counts = volumeCounts.value
+  if (!counts) return true
+  const total = counts.reduce((sum, n) => sum + n, 0)
+  return counts.every((n) => Number.isInteger(n) && n >= 1 && n <= 30)
+    && total === (Number(intentForm.chapterCount) || 0)
+})
+
 const intentValid = computed(
-  () => intentForm.synopsis.trim().length > 0 && isPositiveInt(intentForm.chapterCount) && isPositiveInt(intentForm.targetTotalWords),
+  () => intentForm.synopsis.trim().length > 0 && isPositiveInt(intentForm.chapterCount)
+    && isPositiveInt(intentForm.targetTotalWords) && volumesValid.value,
 )
 
 function lines(text: string): string[] {
@@ -81,6 +102,7 @@ async function handleGenerate() {
       style: intentForm.style.trim() || null,
       mainCharacters: lines(intentForm.mainCharacters),
       lockedConstraints: lines(intentForm.lockedConstraints),
+      volumeChapterCounts: volumeCounts.value,
     })
   } catch (err) {
     emit('error', err)
@@ -150,6 +172,29 @@ function appendCard() {
 
 const issues = computed(() => plan.value?.validationIssues ?? [])
 
+/* ---------------- 分卷细化（L1） ---------------- */
+
+const refining = ref(false)
+const nextOrdinal = computed(() => plan.value?.continuation?.startOrdinal ?? 1)
+
+/** 当前卷 = 包含下一待写章序的卷（服务端同样校验） */
+function isCurrentVolume(volume: BookVolumeSummary): boolean {
+  return volume.startOrdinal != null && volume.endOrdinal != null
+    && nextOrdinal.value >= volume.startOrdinal && nextOrdinal.value <= volume.endOrdinal
+}
+
+async function handleRefineVolume(volumeKey?: string | null) {
+  if (!volumeKey) return
+  refining.value = true
+  try {
+    await refineVolume(volumeKey)
+  } catch (err) {
+    emit('error', err)
+  } finally {
+    refining.value = false
+  }
+}
+
 function buildContent() {
   return {
     mainPlot: draftForm.mainPlot.trim() || null,
@@ -206,6 +251,7 @@ function buildIntentFromForm() {
     style: plan.value?.intent.style ?? (intentForm.style.trim() || null),
     mainCharacters: plan.value?.intent.mainCharacters || lines(intentForm.mainCharacters),
     lockedConstraints: plan.value?.intent.lockedConstraints || lines(intentForm.lockedConstraints),
+    volumeChapterCounts: plan.value?.intent.volumeChapterCounts ?? volumeCounts.value,
   }
 }
 
@@ -261,6 +307,11 @@ const continuationHint = computed(() => {
             <Input v-model="intentForm.targetChapterWords" inputmode="numeric" placeholder="2500" data-intent-chapter-words />
           </label>
         </div>
+        <label class="block">
+          <span class="mb-1 block text-xs font-medium text-ink-secondary">分卷章数（逗号分隔，可空 = 单卷）</span>
+          <Input v-model="intentForm.volumeChapterCounts" placeholder="例：6,6（每卷 1–30，合计等于章数）" data-intent-volumes />
+          <span v-if="!volumesValid" class="mt-1 block text-[10px] text-cinnabar">各卷章数须为 1–30 且合计等于章数</span>
+        </label>
         <div class="grid grid-cols-2 gap-2">
           <label class="block">
             <span class="mb-1 block text-xs font-medium text-ink-secondary">叙事视角</span>
@@ -358,6 +409,33 @@ const continuationHint = computed(() => {
         </ul>
       </section>
 
+      <!-- 分卷概要（L1）：卷键稳定，区间连续覆盖章节 -->
+      <section v-if="plan?.content?.volumes?.length" class="mt-4" aria-label="分卷概要" data-plan-volumes>
+        <h4 class="text-xs font-semibold text-ink-secondary">分卷（{{ plan.content.volumes.length }} 卷）</h4>
+        <ol class="mt-2 space-y-1">
+          <li
+            v-for="volume in plan.content.volumes"
+            :key="volume.volumeKey ?? String(volume.volumeNo ?? volume.startOrdinal)"
+            class="flex items-center gap-2 rounded border border-mist-line bg-paper px-3 py-1.5 text-xs text-ink"
+          >
+            <span class="font-book font-semibold text-cinnabar">第 {{ volume.volumeNo }} 卷</span>
+            <span class="text-ink-secondary">第 {{ volume.startOrdinal }}–{{ volume.endOrdinal }} 章</span>
+            <Badge variant="outline" :class="isCurrentVolume(volume) ? '' : 'ml-auto'">{{ volume.status ?? 'SUMMARY' }}</Badge>
+            <Button
+              v-if="isCurrentVolume(volume)"
+              variant="outline"
+              size="sm"
+              class="ml-auto"
+              :loading="refining"
+              data-refine-volume
+              @click="handleRefineVolume(volume.volumeKey)"
+            >
+              细化本卷
+            </Button>
+          </li>
+        </ol>
+      </section>
+
       <!-- 章节卡：顺序即章序 -->
       <section class="mt-4" aria-label="章节卡">
         <div class="flex items-center gap-2">
@@ -431,6 +509,26 @@ const continuationHint = computed(() => {
         <span v-if="continuationHint" class="text-xs text-ink-secondary">{{ continuationHint }}</span>
       </header>
       <p v-if="confirmedPlan.content?.mainPlot" class="mt-3 text-sm leading-6 text-ink">{{ confirmedPlan.content.mainPlot }}</p>
+      <ol v-if="confirmedPlan.content?.volumes?.length" class="mt-3 flex flex-wrap gap-1.5" aria-label="确认分卷" data-confirmed-volumes>
+        <li
+          v-for="volume in confirmedPlan.content.volumes"
+          :key="volume.volumeKey ?? String(volume.volumeNo ?? volume.startOrdinal)"
+          class="rounded border border-mist-line bg-paper px-2.5 py-1 text-xs text-ink-secondary"
+        >
+          <span class="font-book font-semibold text-cinnabar">第 {{ volume.volumeNo }} 卷</span>
+          · 第 {{ volume.startOrdinal }}–{{ volume.endOrdinal }} 章
+          <button
+            v-if="isCurrentVolume(volume)"
+            type="button"
+            class="ml-1 text-cinnabar underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+            :disabled="refining"
+            data-refine-volume
+            @click="handleRefineVolume(volume.volumeKey)"
+          >
+            细化
+          </button>
+        </li>
+      </ol>
       <ol class="mt-3 space-y-1.5" aria-label="确认章节卡">
         <li
           v-for="(card, index) in confirmedPlan.content?.chapters ?? []"

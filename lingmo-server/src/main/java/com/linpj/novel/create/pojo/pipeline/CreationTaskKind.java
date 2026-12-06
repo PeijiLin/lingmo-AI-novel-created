@@ -3,6 +3,7 @@ package com.linpj.novel.create.pojo.pipeline;
 public enum CreationTaskKind {
     LEGACY_CHAPTER("CHAPTER_DRAFT"),
     BOOK_PLANNING("BOOK_PLAN"),
+    BOOK_VOLUME_PLANNING("VOLUME_PLAN"),
     BOOK_DIRECTOR("DIRECTOR_DECISION"),
     BOOK_CHAPTER("CHAPTER_DRAFT"),
     BOOK_REVIEW("REVIEW_REPORT"),

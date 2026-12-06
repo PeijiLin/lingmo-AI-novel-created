@@ -27,7 +27,8 @@ class ChapterSettlementCoreTest {
     private final BookSettlementMapper storage = mock(BookSettlementMapper.class);
     private final StoryDigestService digests = mock(StoryDigestService.class);
     private final EventTimelineService events = mock(EventTimelineService.class);
-    private final ChapterSettlementCore core = new ChapterSettlementCore(storage, digests, events);
+    private final BookRunWakeup wakeup = mock(BookRunWakeup.class);
+    private final ChapterSettlementCore core = new ChapterSettlementCore(storage, digests, events, wakeup);
 
     private static final String EXTRACTION = """
             {"schemaVersion":1,"storyTime":"第三天夜里","summary":"温言在渡口与旧友重逢，得知封港另有隐情。",
@@ -45,12 +46,14 @@ class ChapterSettlementCoreTest {
         when(storage.settledRevision(51L, 55L)).thenReturn(null);
         when(storage.markCoreDone(55L)).thenReturn(1);
         when(digests.getDigest(8L)).thenReturn("第6章 旧信：上一章摘要");
+        when(storage.waitingRuns(8L)).thenReturn(List.of(new BookSettlementMapper.WaitingRun(31L, 4L)));
 
         var outcome = core.settle(55);
 
         assertEquals(ChapterSettlementCore.Outcome.DONE, outcome);
         verify(storage).initState(8L);
         verify(storage).lockState(8L);
+        verify(wakeup).afterSettlement(31L, 4L);
         verify(digests).saveDigest(eq(8L), eq(51L), eq("第6章 旧信：上一章摘要\n第7章 雾港：温言在渡口与旧友重逢，得知封港另有隐情。"));
         // Offset 为 worldstate 包私有类型：此处使用全裸值校验（与被测实现入参一致）
         verify(events).recordEvent(8L, 51L, null, "NORMAL", null,

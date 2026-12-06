@@ -18,9 +18,11 @@ class BookRunRevisionServiceTest {
     private final BookRunWakeup wakeup = mock(BookRunWakeup.class);
     private final BookCreationExecution executions = mock(BookCreationExecution.class);
     private final BookCreationContextService inputs = mock(BookCreationContextService.class);
+    private final com.linpj.novel.create.mapper.novel.BookDependencyMapper dependencies =
+            mock(com.linpj.novel.create.mapper.novel.BookDependencyMapper.class);
     private final BookRunRevisionService service = new BookRunRevisionService(runs, revisions, mock(CreateBookMapper.class),
             executions, wakeup, mock(BookCandidateReuse.class), inputs,
-            new com.linpj.novel.create.security.InputGuard());
+            new com.linpj.novel.create.security.InputGuard(), dependencies);
 
     @Test
     void authorMustConfirmInvalidatingLaterCandidatesBeforeTheRewriteIsQueued() {
@@ -41,6 +43,52 @@ class BookRunRevisionServiceTest {
         ordered.verify(revisions).invalidateRewrite(31L, 5, 19L, "调整视角");
         ordered.verify(runs).transition(31L, 4L, "QUEUED", null, null);
         ordered.verify(wakeup).afterTransition(31L, 5L);
+    }
+
+    @Test
+    void rewriteImpactPropagatesAlongDependenciesAndFallsBackWithoutEvidence() {
+        var run = BookRunAdvancerTest.run("READY", true, null);
+        String second = "9017eb32-dfd4-45c3-943e-7340afe46839";
+        when(runs.chapters(31L)).thenReturn(List.of(
+                new BookCreationRunMapper.Chapter(KEY, 5, "READY", 1, 70L, "COMPLETED", null, 19L, 17L, "旧稿", true, 1600),
+                new BookCreationRunMapper.Chapter(second, 6, "READY", 1, 71L, "COMPLETED", null, 20L, 18L, "后章", true, 1600)));
+        when(dependencies.byRun(31L)).thenReturn(List.of(
+                new com.linpj.novel.create.mapper.novel.BookDependencyMapper.Dependency(1, 31, "CHAPTER", 6,
+                        "CHAPTER", "chapter:5", 5, null)));
+
+        var impact = service.impact(run, KEY);
+
+        assertEquals(List.of(6), impact.laterCandidates());
+        assertFalse(impact.conservative());
+        assertEquals(1, impact.evidence().size());
+
+        when(dependencies.byRun(31L)).thenReturn(List.of());
+        var fallback = service.impact(run, KEY);
+
+        assertEquals(List.of(6), fallback.laterCandidates());
+        assertTrue(fallback.conservative());
+        assertEquals("无依赖记录：保守失效", fallback.evidence().get(0).reason());
+    }
+
+    @Test
+    void evidenceBackedRewriteInvalidatesOnlyAffectedOrdinals() {
+        var run = BookRunAdvancerTest.run("READY", true, null);
+        String second = "9017eb32-dfd4-45c3-943e-7340afe46839";
+        when(runs.chapters(31L)).thenReturn(List.of(
+                new BookCreationRunMapper.Chapter(KEY, 5, "READY", 1, 70L, "COMPLETED", null, 19L, 17L, "旧稿", true, 1600),
+                new BookCreationRunMapper.Chapter(second, 6, "READY", 1, 71L, "COMPLETED", null, 20L, 18L, "后章", true, 1600)));
+        when(dependencies.byRun(31L)).thenReturn(List.of(
+                new com.linpj.novel.create.mapper.novel.BookDependencyMapper.Dependency(1, 31, "CHAPTER", 6,
+                        "CHAPTER", "chapter:5", 5, null)));
+        when(revisions.invalidateRewriteOrdinals(31L, List.of(5, 6), 5, 19L, "调整视角")).thenReturn(2);
+        when(runs.transition(31L, 4L, "QUEUED", null, null)).thenReturn(1);
+
+        service.rewrite(run, KEY, 19L, "调整视角", true);
+
+        verify(revisions).cancelOrdinals(31L, List.of(5, 6));
+        verify(revisions).invalidateRewriteOrdinals(31L, List.of(5, 6), 5, 19L, "调整视角");
+        verify(revisions, never()).cancelSuffix(anyLong(), anyInt());
+        verify(revisions, never()).invalidateRewrite(anyLong(), anyInt(), anyLong(), anyString());
     }
 
     @Test

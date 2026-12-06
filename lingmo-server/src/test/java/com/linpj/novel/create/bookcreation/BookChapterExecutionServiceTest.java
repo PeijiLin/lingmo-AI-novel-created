@@ -56,7 +56,8 @@ class BookChapterExecutionServiceTest {
     private final BookCreationExecution executions = mock(BookCreationExecution.class);
     private final BookRunWakeup wakeup = mock(BookRunWakeup.class);
     private final AuthorRequestService authorRequests = mock(AuthorRequestService.class);
-    private final BookChapterExecutionService service = new BookChapterExecutionService(storage, inputs, executions, wakeup, authorRequests);
+    private final BookChapterExecutionService service = new BookChapterExecutionService(storage, inputs, executions, wakeup, authorRequests,
+            mock(com.linpj.novel.create.mapper.novel.BookDependencyMapper.class));
     private final BookChapterExecutionService.Binding binding =
             new BookChapterExecutionService.Binding(RUN, KEY, 1, 22L, FINGERPRINT);
     private final BookExecutionClaim claim = new BookExecutionClaim(TASK, 8L, 13L, 2L, JsonUtil.toJson(binding), RUN);

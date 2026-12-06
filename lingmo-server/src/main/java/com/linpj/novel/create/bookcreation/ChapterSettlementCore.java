@@ -35,12 +35,14 @@ public class ChapterSettlementCore {
     private final BookSettlementMapper storage;
     private final StoryDigestService digests;
     private final EventTimelineService events;
+    private final BookRunWakeup wakeup;
 
     public ChapterSettlementCore(BookSettlementMapper storage, StoryDigestService digests,
-                                 EventTimelineService events) {
+                                 EventTimelineService events, BookRunWakeup wakeup) {
         this.storage = storage;
         this.digests = digests;
         this.events = events;
+        this.wakeup = wakeup;
     }
 
     @Transactional
@@ -89,6 +91,10 @@ public class ChapterSettlementCore {
             throw new BusinessException(ErrorCode.CONFLICT_ERROR, "章节结算状态已变更，请重试");
         }
         storage.advanceWatermark(row.bookId(), row.ordinal());
+        // L2：水位推进后唤醒等待接续的整书任务（同事务 outbox）。
+        for (var waiting : storage.waitingRuns(row.bookId())) {
+            wakeup.afterSettlement(waiting.id(), waiting.version());
+        }
         return Outcome.DONE;
     }
 

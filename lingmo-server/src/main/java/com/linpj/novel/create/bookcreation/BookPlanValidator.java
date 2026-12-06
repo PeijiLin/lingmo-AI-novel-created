@@ -30,7 +30,23 @@ final class BookPlanValidator {
         }
         ThrowsUtils.throwIf(count > intent.targetTotalWords(), ErrorCode.PARAMS_ERROR, "目标字数不足以分配到各章");
         return new Intent(intent.synopsis().strip(), intent.targetTotalWords(), count, intent.targetChapterWords(),
-                intent.pov(), intent.style(), clean(intent.mainCharacters()), clean(intent.lockedConstraints()));
+                intent.pov(), intent.style(), clean(intent.mainCharacters()), clean(intent.lockedConstraints()),
+                normalizeVolumes(intent.volumeChapterCounts(), count));
+    }
+
+    /** 分卷章数：缺省单卷；每卷 1–30 章且合计必须等于计划章数。 */
+    static List<Integer> normalizeVolumes(List<Integer> requested, int chapterCount) {
+        if (requested == null || requested.isEmpty()) {
+            return List.of(chapterCount);
+        }
+        long sum = 0;
+        for (Integer size : requested) {
+            ThrowsUtils.throwIf(size == null || size < 1 || size > 30, ErrorCode.PARAMS_ERROR,
+                    "每卷章数必须在 1 到 30 之间");
+            sum += size;
+        }
+        ThrowsUtils.throwIf(sum != chapterCount, ErrorCode.PARAMS_ERROR, "各卷章数合计必须等于计划章数");
+        return List.copyOf(requested);
     }
 
     static List<String> issues(Intent intent, BookPlanContent content) {
@@ -67,6 +83,23 @@ final class BookPlanValidator {
         }
         if (words != intent.targetTotalWords()) {
             issues.add("章节目标合计 " + words + " 字，作品目标为 " + intent.targetTotalWords() + " 字");
+        }
+        var volumes = content.volumes() == null ? List.<BookPlanContent.VolumeSummary>of() : content.volumes();
+        if (!volumes.isEmpty()) {
+            int first = volumes.get(0).startOrdinal() == null ? -1 : volumes.get(0).startOrdinal();
+            int expected = first;
+            boolean covered = first > 0;
+            for (var volume : volumes) {
+                if (volume == null || volume.startOrdinal() == null || volume.endOrdinal() == null
+                        || volume.startOrdinal() != expected || volume.endOrdinal() < volume.startOrdinal()) {
+                    covered = false;
+                    break;
+                }
+                expected = volume.endOrdinal() + 1;
+            }
+            if (!covered || expected - first != chapters.size()) {
+                issues.add("分卷区间必须连续覆盖全部章节");
+            }
         }
         return List.copyOf(issues);
     }

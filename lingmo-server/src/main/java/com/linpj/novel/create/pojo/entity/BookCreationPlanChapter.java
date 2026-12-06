@@ -28,4 +28,7 @@ public class BookCreationPlanChapter implements Serializable {
 
     @TableField(typeHandler = JsonbTypeHandler.class)
     private Object card;
+
+    @TableField(typeHandler = UuidTypeHandler.class)
+    private UUID volumeKey;
 }

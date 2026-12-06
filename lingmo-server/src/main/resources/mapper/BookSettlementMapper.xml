@@ -31,6 +31,17 @@
         FROM book_creation_book_state WHERE book_id=#{bookId} FOR UPDATE
     </select>
 
+    <select id="state" resultType="com.linpj.novel.create.mapper.novel.BookSettlementMapper$BookState">
+        SELECT book_id, baseline_revision, settled_through_ordinal, rebuild_from_ordinal
+        FROM book_creation_book_state WHERE book_id=#{bookId}
+    </select>
+
+    <select id="waitingRuns" resultType="com.linpj.novel.create.mapper.novel.BookSettlementMapper$WaitingRun">
+        SELECT id, version FROM book_creation_run
+        WHERE book_id=#{bookId} AND status='QUEUED' AND waiting_reason='SETTLEMENT'
+        ORDER BY id
+    </select>
+
     <update id="advanceWatermark">
         UPDATE book_creation_book_state
         SET settled_through_ordinal=GREATEST(settled_through_ordinal, #{ordinal})

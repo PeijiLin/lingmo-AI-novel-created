@@ -79,6 +79,8 @@ class DualModeAcceptanceTest {
     private final BookRunRevisionService revisions = mock(BookRunRevisionService.class);
     private final BookCreationContextService inputs = mock(BookCreationContextService.class);
     private final BookContinuityService continuity = mock(BookContinuityService.class);
+    private final com.linpj.novel.create.mapper.novel.BookSettlementMapper settlements =
+            mock(com.linpj.novel.create.mapper.novel.BookSettlementMapper.class);
     private final BookDirectorProperties properties = new BookDirectorProperties();
     private final BookCreationPolicyResolver enabled = new BookCreationPolicyResolver(true);
     private final BookCreationActionValidator validator = new BookCreationActionValidator(enabled);
@@ -87,7 +89,7 @@ class DualModeAcceptanceTest {
     private final BookDirectorRoundService rounds = new BookDirectorRoundService(runs, decisions, contexts,
             validator, executor, executions, wakeup, authorRequests, planProposals, progress);
     private final BookRunAdvancer advancer = new BookRunAdvancer(runs, new WorkflowStrategy(), validator, executor,
-            enabled, wakeup, inputs, continuity, executions, contexts, properties, progress);
+            enabled, wakeup, inputs, continuity, executions, contexts, properties, progress, settlements);
 
     private final BookExecutionClaim firstClaim = new BookExecutionClaim(DIRECTOR_TASK_1, 5, 12, 1,
             JsonUtil.toJson(new BookDirectorTaskParams(1, 7)), RUN_ID);

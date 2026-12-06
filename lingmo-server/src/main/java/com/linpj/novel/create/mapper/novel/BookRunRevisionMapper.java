@@ -40,6 +40,13 @@ public interface BookRunRevisionMapper {
     int invalidateRewrite(@Param("runId") long runId, @Param("from") int from, @Param("candidateId") long candidateId,
                           @Param("feedback") String feedback);
 
+    /** L4：按影响证据只作废受影响章序（保守失效时仍用区间版本）。 */
+    int cancelOrdinals(@Param("runId") long runId, @Param("ordinals") List<Integer> ordinals);
+
+    int invalidateRewriteOrdinals(@Param("runId") long runId, @Param("ordinals") List<Integer> ordinals,
+                                  @Param("targetOrdinal") int targetOrdinal, @Param("candidateId") long candidateId,
+                                  @Param("feedback") String feedback);
+
     default int invalidateSealed(long runId) {
         LambdaUpdateWrapper<BookCreationRunItem> wrapper = new LambdaUpdateWrapper<BookCreationRunItem>()
                 .set(BookCreationRunItem::getStatus, "STALE")

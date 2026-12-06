@@ -19,6 +19,8 @@ import com.linpj.novel.create.pojo.pipeline.BookPlanContent.ChapterCard;
 import com.linpj.novel.create.pojo.pipeline.BookPlanningContext;
 import com.linpj.novel.create.pojo.pipeline.CreationMode;
 import com.linpj.novel.create.pojo.pipeline.CreationTaskKind;
+import com.linpj.novel.create.pojo.pipeline.VolumePlanContent;
+import com.linpj.novel.create.pojo.pipeline.VolumePlanningContext;
 import com.linpj.novel.create.pojo.vo.BookPlanVo;
 import com.linpj.novel.create.security.InputGuard;
 import com.linpj.novel.create.security.SafetyAuditService;
@@ -132,6 +134,85 @@ public class BookPlanService {
         return get(bookId, planId);
     }
 
+    /**
+     * L1 卷细化：从当前规划派生一个 GENERATING 修订并登记卷细化任务；只允许细化包含下一待写章的当前卷。
+     * 后续卷保留概要，细化结果由 worker 写回该修订后转 DRAFT 供作者确认。
+     */
+    @Transactional
+    public BookPlanVo refineVolume(long bookId, long planId, UUID volumeKey) {
+        ThrowsUtils.throwIf(plans.lockBook(bookId) == null, ErrorCode.NOT_FOUND_ERROR, "作品不存在");
+        BookPlanVo current = toView(requirePlan(plans.lock(bookId, planId)));
+        ThrowsUtils.throwIf(!List.of("DRAFT", "CONFIRMED").contains(current.status()),
+                ErrorCode.CONFLICT_ERROR, "当前规划不可细化");
+        var volume = current.content() == null ? null : current.content().volumes().stream()
+                .filter(item -> volumeKey != null && volumeKey.equals(item.volumeKey())).findFirst().orElse(null);
+        ThrowsUtils.throwIf(volume == null || volume.startOrdinal() == null || volume.endOrdinal() == null,
+                ErrorCode.NOT_FOUND_ERROR, "分卷不存在");
+        int next = current.continuation().startOrdinal();
+        ThrowsUtils.throwIf(next < volume.startOrdinal() || next > volume.endOrdinal(),
+                ErrorCode.CONFLICT_ERROR, "只能细化当前卷（包含下一待写章）");
+        long derived = deriveVolumeDraft(bookId, current);
+        executions.enqueue(derived, null, CreationTaskKind.BOOK_VOLUME_PLANNING, CreationMode.STANDARD,
+                "book-volume:" + derived + ":" + volumeKey, new VolumePlanningContext(volumeKey.toString()));
+        return get(bookId, derived);
+    }
+
+    private long deriveVolumeDraft(long bookId, BookPlanVo source) {
+        long derived = plans.insert(bookId, source.id(), JsonUtil.toJson(source.intent()),
+                JsonUtil.toJson(source.continuation()));
+        plans.copyCards(source.id(), derived);
+        plans.copyVolumes(source.id(), derived);
+        plans.copyOutline(source.id(), derived);
+        return derived;
+    }
+
+    /** L1 卷细化完成：替换本卷章卡（稳定章键）、更新卷概要、规划转 DRAFT 等作者确认。 */
+    @Transactional
+    public void finishVolumeRefinement(BookExecutionClaim task, String volumeKey, VolumePlanContent content) {
+        var plan = plans.lock(task.bookId(), task.planId());
+        ThrowsUtils.throwIf(plan == null || !"GENERATING".equals(plan.status()), ErrorCode.CONFLICT_ERROR,
+                "规划当前不可写入细化稿");
+        ThrowsUtils.throwIf(content == null || content.chapters().isEmpty(), ErrorCode.PARAMS_ERROR,
+                "卷细化模型未返回章卡");
+        var volume = plans.listVolumes(task.planId()).stream()
+                .filter(item -> volumeKey.equals(item.volumeKey())).findFirst().orElse(null);
+        ThrowsUtils.throwIf(volume == null, ErrorCode.NOT_FOUND_ERROR, "分卷不存在");
+        int count = volume.endOrdinal() - volume.startOrdinal() + 1;
+        ThrowsUtils.throwIf(content.chapters().size() != count, ErrorCode.PARAMS_ERROR,
+                "卷细化章数必须等于本卷章数（" + count + "）");
+        var slots = plans.cardSlots(task.planId(), volume.startOrdinal(), volume.endOrdinal()).stream()
+                .collect(Collectors.toMap(BookPlanMapper.CardSlot::ordinal, BookPlanMapper.CardSlot::chapterKey));
+        plans.deleteCardsRange(task.planId(), volume.startOrdinal(), volume.endOrdinal());
+        for (int i = 0; i < count; i++) {
+            int ordinal = volume.startOrdinal() + i;
+            ChapterCard card = content.chapters().get(i);
+            ThrowsUtils.throwIf(card == null || card.title() == null || card.title().isBlank()
+                            || card.targetWords() == null || card.targetWords() <= 0,
+                    ErrorCode.PARAMS_ERROR, "第 " + ordinal + " 章细化章卡不完整");
+            String key = slots.getOrDefault(ordinal, UUID.randomUUID().toString());
+            ChapterCard prepared = card.withKey(UUID.fromString(key));
+            ThrowsUtils.throwIf(plans.insertCardInVolume(task.planId(), key, ordinal, prepared.targetWords(),
+                    JsonUtil.toJson(prepared), volume.volumeKey()) != 1,
+                    ErrorCode.SYSTEM_ERROR, "细化章卡保存失败");
+        }
+        ThrowsUtils.throwIf(plans.updateVolume(task.planId(), volumeKey, content.goal(), content.mainConflict(),
+                        content.turn(), content.endChange(), content.nextCondition(), JsonUtil.toJson(content),
+                        "REFINED") != 1,
+                ErrorCode.CONFLICT_ERROR, "分卷状态已变化");
+        ThrowsUtils.throwIf(plans.saveDraft(task.planId(), plan.version(), "GENERATING", plan.outline()) != 1,
+                ErrorCode.CONFLICT_ERROR, "规划版本已变化");
+        executions.complete(task.taskId(), CreationTaskKind.BOOK_VOLUME_PLANNING, task.generation(), content);
+    }
+
+    @Transactional
+    public void failVolumeRefinement(BookExecutionClaim task, String reason) {
+        var plan = plans.lock(task.bookId(), task.planId());
+        if (plan != null && "GENERATING".equals(plan.status())
+                && executions.fail(task.taskId(), CreationTaskKind.BOOK_VOLUME_PLANNING, task.generation(), reason)) {
+            plans.fail(plan.id(), reason);
+        }
+    }
+
     @Transactional
     public void finishGeneration(BookExecutionClaim task, BookPlanContent content) {
         var current = toView(requirePlan(plans.lock(task.bookId(), task.planId())));
@@ -178,14 +259,45 @@ public class BookPlanService {
             throw new BusinessException(ErrorCode.CONFLICT_ERROR, "规划版本已变更");
         }
         plans.clearCards(current.id());
+        var volumes = persistVolumes(current.id(), current.intent(), current.continuation().startOrdinal());
         for (int i = 0; i < content.chapters().size(); i++) {
             ChapterCard card = content.chapters().get(i);
             int ordinal = current.continuation().startOrdinal() + i;
-            if (plans.insertCard(current.id(), card.chapterKey().toString(), ordinal,
-                    card.targetWords(), JsonUtil.toJson(card)) != 1) {
+            String volumeKey = volumes.stream()
+                    .filter(volume -> ordinal >= volume.startOrdinal() && ordinal <= volume.endOrdinal())
+                    .map(BookPlanMapper.Volume::volumeKey)
+                    .findFirst().orElse(null);
+            if (plans.insertCardInVolume(current.id(), card.chapterKey().toString(), ordinal,
+                    card.targetWords(), JsonUtil.toJson(card), volumeKey) != 1) {
                 throw new BusinessException(ErrorCode.SYSTEM_ERROR, "保存章卡失败");
             }
         }
+    }
+
+    /**
+     * 按意图的分卷章数重建卷行：卷键按卷序保留（稳定），区间从续写起点连续展开。
+     * 已有卷的概要/状态字段在重建时保留，供后续卷细化写入。
+     */
+    private List<BookPlanMapper.Volume> persistVolumes(long planId, Intent intent, int startOrdinal) {
+        var previous = plans.listVolumes(planId).stream()
+                .collect(Collectors.toMap(BookPlanMapper.Volume::volumeNo, volume -> volume));
+        plans.clearVolumes(planId);
+        List<Integer> counts = intent.volumeChapterCounts() == null || intent.volumeChapterCounts().isEmpty()
+                ? List.of(intent.chapterCount()) : intent.volumeChapterCounts();
+        int ordinal = startOrdinal;
+        for (int i = 0; i < counts.size(); i++) {
+            var prior = previous.get(i + 1);
+            int end = ordinal + counts.get(i) - 1;
+            plans.insertVolume(planId,
+                    prior == null ? UUID.randomUUID().toString() : prior.volumeKey(),
+                    i + 1, ordinal, end, prior == null ? null : prior.targetWords(),
+                    prior == null ? null : prior.goal(), prior == null ? null : prior.mainConflict(),
+                    prior == null ? null : prior.turn(), prior == null ? null : prior.endChange(),
+                    prior == null ? null : prior.nextCondition(), prior == null ? null : prior.summary(),
+                    prior == null ? "SUMMARY" : prior.status());
+            ordinal = end + 1;
+        }
+        return plans.listVolumes(planId);
     }
 
     private BookContinuation.Inspection readContinuation(long bookId, int plannedCount, boolean lockDrafts) {
@@ -230,19 +342,29 @@ public class BookPlanService {
         return plan;
     }
 
-    private static BookPlanVo toView(BookPlanRow row) {
+    private BookPlanVo toView(BookPlanRow row) {
         return toView(row, null);
     }
 
-    private static BookPlanVo toView(BookPlanRow row, BookModelCallMapper.TaskWait wait) {
+    private BookPlanVo toView(BookPlanRow row, BookModelCallMapper.TaskWait wait) {
         Intent intent = JsonUtil.fromJson(row.intent(), Intent.class);
         BookPlanContent outline = JsonUtil.fromJson(row.outline(), BookPlanContent.class);
-        BookPlanContent content = outline == null ? null : outline.withChapters(JsonUtil.fromJson(row.cards(), CARD_LIST));
+        var volumes = plans.listVolumes(row.id()).stream().map(BookPlanService::volumeSummary).toList();
+        BookPlanContent content = outline == null ? null
+                : outline.withChapters(JsonUtil.fromJson(row.cards(), CARD_LIST)).withVolumes(volumes);
         BookContinuationBaseline continuation = row.continuation() == null ? BookContinuationBaseline.empty()
                 : JsonUtil.fromJson(row.continuation(), BookContinuationBaseline.class);
         return new BookPlanVo(row.id(), row.bookId(), row.revision(), row.version(), row.sourcePlanId(), row.status(),
                 intent, content, BookPlanValidator.issues(intent, content), row.failure(), continuation,
                 wait == null ? null : wait.failureCode(), wait == null ? null : wait.reason(),
                 wait == null ? null : wait.retryAt());
+    }
+
+    private static BookPlanContent.VolumeSummary volumeSummary(BookPlanMapper.Volume volume) {
+        return new BookPlanContent.VolumeSummary(
+                volume.volumeKey() == null ? null : UUID.fromString(volume.volumeKey()),
+                volume.volumeNo(), volume.startOrdinal(), volume.endOrdinal(), volume.goal(),
+                volume.mainConflict(), volume.turn(), volume.endChange(), volume.nextCondition(),
+                volume.status());
     }
 }

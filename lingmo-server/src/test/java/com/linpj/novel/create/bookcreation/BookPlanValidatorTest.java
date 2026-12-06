@@ -1,5 +1,6 @@
 package com.linpj.novel.create.bookcreation;
 
+import com.linpj.novel.create.exception.BusinessException;
 import com.linpj.novel.create.pojo.dto.BookPlanRequest;
 import com.linpj.novel.create.pojo.pipeline.BookPlanContent;
 import org.junit.jupiter.api.Test;
@@ -8,6 +9,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class BookPlanValidatorTest {
@@ -29,6 +31,33 @@ class BookPlanValidatorTest {
 
         assertEquals(List.of("章节目标合计 4000 字，作品目标为 5000 字"),
                 BookPlanValidator.issues(INTENT, content));
+    }
+
+    @Test
+    void 未指定分卷时按单卷处理() {
+        assertEquals(List.of(2), BookPlanValidator.normalize(INTENT).volumeChapterCounts());
+    }
+
+    @Test
+    void 分卷章数合计必须等于计划章数() {
+        var mismatched = new BookPlanRequest.Intent("调查旧案", 5000, 2, 2500, null, null, null, null, List.of(1));
+        var tooLarge = new BookPlanRequest.Intent("调查旧案", 5000, 40, 125, null, null, null, null, List.of(40));
+
+        assertThrows(BusinessException.class, () -> BookPlanValidator.normalize(mismatched));
+        assertThrows(BusinessException.class, () -> BookPlanValidator.normalize(tooLarge));
+        assertEquals(List.of(1, 1), BookPlanValidator.normalize(new BookPlanRequest.Intent(
+                "调查旧案", 5000, 2, 2500, null, null, null, null, List.of(1, 1))).volumeChapterCounts());
+    }
+
+    @Test
+    void 卷区间不连续覆盖时不可确认() {
+        var volumes = List.of(
+                new BookPlanContent.VolumeSummary(UUID.randomUUID(), 1, 1, 1, null, null, null, null, null, "SUMMARY"),
+                new BookPlanContent.VolumeSummary(UUID.randomUUID(), 2, 3, 3, null, null, null, null, null, "SUMMARY"));
+        var content = new BookPlanContent("找出寄信人", List.of("林舟学会信任证人"), "找到证词", volumes,
+                List.of(chapter(2500), chapter(2500)));
+
+        assertEquals(List.of("分卷区间必须连续覆盖全部章节"), BookPlanValidator.issues(INTENT, content));
     }
 
     private static BookPlanContent.ChapterCard chapter(int words) {

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.linpj.novel.create.mapper.novel.BookDependencyMapper">
+
+    <select id="insert" resultType="java.lang.Long" flushCache="true" useCache="false">
+        INSERT INTO book_creation_dependency
+            (run_id, dependent_kind, dependent_ordinal, source_kind, source_id, source_ordinal, detail)
+        VALUES (#{dependency.runId}, #{dependency.dependentKind}, #{dependency.dependentOrdinal},
+                #{dependency.sourceKind}, #{dependency.sourceId}, #{dependency.sourceOrdinal,jdbcType=INTEGER},
+                CAST(#{dependency.detail,jdbcType=VARCHAR} AS jsonb))
+        ON CONFLICT (run_id, dependent_kind, dependent_ordinal, source_kind, source_id) DO NOTHING
+        RETURNING id
+    </select>
+
+    <select id="byRun" resultType="com.linpj.novel.create.mapper.novel.BookDependencyMapper$Dependency">
+        SELECT id, run_id, dependent_kind, dependent_ordinal, source_kind, source_id, source_ordinal,
+               detail::text AS detail
+        FROM book_creation_dependency WHERE run_id=#{runId} ORDER BY dependent_ordinal, id
+    </select>
+
+    <delete id="deleteForDependent">
+        DELETE FROM book_creation_dependency
+        WHERE run_id=#{runId} AND dependent_kind=#{dependentKind} AND dependent_ordinal=#{dependentOrdinal}
+    </delete>
+
+</mapper>

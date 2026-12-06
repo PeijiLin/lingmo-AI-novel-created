@@ -46,9 +46,72 @@
 
     <insert id="copyCards">
             INSERT INTO book_creation_plan_chapter
-                (plan_id, chapter_key, ordinal, target_words, bound_draft_id, bound_content_revision, card)
-            SELECT #{toPlanId}, chapter_key, ordinal, target_words, bound_draft_id, bound_content_revision, card
+                (plan_id, chapter_key, ordinal, target_words, bound_draft_id, bound_content_revision, card, volume_key)
+            SELECT #{toPlanId}, chapter_key, ordinal, target_words, bound_draft_id, bound_content_revision, card,
+                   volume_key
             FROM book_creation_plan_chapter WHERE plan_id=#{fromPlanId}
+    </insert>
+
+    <insert id="insertCardInVolume">
+            INSERT INTO book_creation_plan_chapter(plan_id, chapter_key, ordinal, target_words, card, volume_key)
+            VALUES (#{planId}, CAST(#{chapterKey} AS uuid), #{ordinal}, #{words}, CAST(#{card} AS jsonb),
+                    CAST(#{volumeKey,jdbcType=VARCHAR} AS uuid))
+    </insert>
+
+    <delete id="clearVolumes">
+            DELETE FROM book_creation_plan_volume WHERE plan_id=#{planId}
+    </delete>
+
+    <insert id="insertVolume">
+            INSERT INTO book_creation_plan_volume
+                (plan_id, volume_key, volume_no, start_ordinal, end_ordinal, target_words, goal, main_conflict,
+                 turn, end_change, next_condition, summary, status)
+            VALUES (#{planId}, CAST(#{volumeKey} AS uuid), #{volumeNo}, #{start}, #{end},
+                    #{targetWords,jdbcType=INTEGER}, #{goal,jdbcType=VARCHAR}, #{mainConflict,jdbcType=VARCHAR},
+                    #{turn,jdbcType=VARCHAR}, #{endChange,jdbcType=VARCHAR}, #{nextCondition,jdbcType=VARCHAR},
+                    CAST(#{summary,jdbcType=VARCHAR} AS jsonb), #{status})
+    </insert>
+
+    <select id="listVolumes" resultType="com.linpj.novel.create.mapper.novel.BookPlanMapper$Volume">
+            SELECT id, volume_key::text AS volume_key, volume_no, start_ordinal, end_ordinal, target_words,
+                   goal, main_conflict, turn, end_change, next_condition, summary::text AS summary, status, version
+            FROM book_creation_plan_volume WHERE plan_id=#{planId} ORDER BY volume_no
+    </select>
+
+    <update id="copyOutline">
+            UPDATE book_creation_plan SET story_plan = (
+                SELECT story_plan FROM book_creation_plan WHERE id=#{fromPlanId}
+            ), updated_at=CURRENT_TIMESTAMP WHERE id=#{toPlanId}
+    </update>
+
+    <delete id="deleteCardsRange">
+            DELETE FROM book_creation_plan_chapter
+            WHERE plan_id=#{planId} AND ordinal BETWEEN #{from} AND #{to}
+    </delete>
+
+    <update id="updateVolume">
+            UPDATE book_creation_plan_volume
+            SET goal=#{goal,jdbcType=VARCHAR}, main_conflict=#{mainConflict,jdbcType=VARCHAR},
+                turn=#{turn,jdbcType=VARCHAR}, end_change=#{endChange,jdbcType=VARCHAR},
+                next_condition=#{nextCondition,jdbcType=VARCHAR}, summary=CAST(#{summary,jdbcType=VARCHAR} AS jsonb),
+                status=#{status}, version=version+1, updated_at=CURRENT_TIMESTAMP
+            WHERE plan_id=#{planId} AND volume_key=CAST(#{volumeKey} AS uuid)
+    </update>
+
+    <select id="cardSlots" resultType="com.linpj.novel.create.mapper.novel.BookPlanMapper$CardSlot">
+            SELECT ordinal, chapter_key::text AS chapter_key
+            FROM book_creation_plan_chapter
+            WHERE plan_id=#{planId} AND ordinal BETWEEN #{from} AND #{to}
+            ORDER BY ordinal
+    </select>
+
+    <insert id="copyVolumes">
+            INSERT INTO book_creation_plan_volume
+                (plan_id, volume_key, volume_no, start_ordinal, end_ordinal, target_words, goal, main_conflict,
+                 turn, end_change, next_condition, summary, status, version)
+            SELECT #{toPlanId}, volume_key, volume_no, start_ordinal, end_ordinal, target_words, goal,
+                   main_conflict, turn, end_change, next_condition, summary, status, version
+            FROM book_creation_plan_volume WHERE plan_id=#{fromPlanId}
     </insert>
 
     <delete id="deleteCardsFrom">

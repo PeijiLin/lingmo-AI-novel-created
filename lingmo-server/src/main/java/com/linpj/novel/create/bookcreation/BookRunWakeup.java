@@ -27,6 +27,11 @@ public class BookRunWakeup {
         enqueue("book-run:" + runId + ":continuity:" + candidateId + ":" + taskId, new Event(runId, null));
     }
 
+    /** L2：正式结算水位推进后唤醒等待接续的任务（独立业务键，避免与既有转换事件去重）。 */
+    void afterSettlement(long runId, long version) {
+        enqueue("book-run:" + runId + ":settlement:" + version, new Event(runId, version));
+    }
+
     void retryTransition(long runId, long version) {
         afterTransition(runId, version);
         outbox.reopen("book-run:" + runId + ":version:" + version);

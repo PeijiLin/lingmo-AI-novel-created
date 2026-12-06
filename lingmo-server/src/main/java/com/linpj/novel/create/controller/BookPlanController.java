@@ -51,6 +51,13 @@ public class BookPlanController {
         return ResultUtils.success(plans.edit(bookId, planId, request.expectedVersion(), request.content()));
     }
 
+    @PostMapping("/{planId}/volumes/{volumeKey}/refine")
+    public BaseResponse<BookPlanVo> refineVolume(@PathVariable long bookId, @PathVariable long planId,
+                                                 @PathVariable java.util.UUID volumeKey) {
+        ownership.requireOwnedBook(bookId);
+        return ResultUtils.success(plans.refineVolume(bookId, planId, volumeKey));
+    }
+
     @PostMapping("/{planId}/confirm")
     public BaseResponse<BookPlanVo> confirm(@PathVariable long bookId, @PathVariable long planId,
                                          @RequestBody BookPlanRequest.Confirm request) {

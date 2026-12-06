@@ -8,6 +8,7 @@ const planState = vi.hoisted(() => ({
   restore: vi.fn(),
   generate: vi.fn(),
   saveEdits: vi.fn(),
+  refineVolume: vi.fn(),
   confirm: vi.fn(),
 }))
 
@@ -21,6 +22,7 @@ vi.mock('@/composables/useBookPlan', () => ({
     restore: planState.restore,
     generate: planState.generate,
     saveEdits: planState.saveEdits,
+    refineVolume: planState.refineVolume,
     confirm: planState.confirm,
   }),
 }))
@@ -223,6 +225,71 @@ describe('WholeBookPanel 整书规划面板 · M12', () => {
       expect.objectContaining({ synopsis: '雨夜小城的旧邮差' }),
       null,
     )
+    wrapper.unmount()
+  })
+
+  it('分卷章数透传，合计不符时禁用生成', async () => {
+    const wrapper = await mountPanel()
+    await wrapper.find('[data-intent-synopsis]').setValue('雨夜小城的旧邮差')
+    await wrapper.find('[data-intent-volumes]').setValue('6,6')
+    await wrapper.find('[data-generate-plan]').trigger('click')
+    await flushPromises()
+
+    expect(planState.generate).toHaveBeenCalledWith(
+      expect.objectContaining({ volumeChapterCounts: [6, 6] }),
+    )
+
+    await wrapper.find('[data-intent-volumes]').setValue('6')
+    expect(wrapper.find('[data-generate-plan]').attributes('disabled')).toBeDefined()
+    wrapper.unmount()
+  })
+
+  it('当前卷可触发细化，非当前卷不显示入口', async () => {
+    planState.plan = vo('DRAFT', {
+      content: {
+        mainPlot: '一条主线',
+        characterArcs: [],
+        endingDirection: '结局',
+        chapters: [
+          { chapterKey: 'k1', title: '第一章', objective: '目标', plotTurn: '转折', targetWords: 2500 },
+          { chapterKey: 'k2', title: '第二章', objective: '目标', plotTurn: '转折', targetWords: 2500 },
+        ],
+        volumes: [
+          { volumeKey: 'v1', volumeNo: 1, startOrdinal: 1, endOrdinal: 1, status: 'SUMMARY' },
+          { volumeKey: 'v2', volumeNo: 2, startOrdinal: 2, endOrdinal: 2, status: 'SUMMARY' },
+        ],
+      },
+    })
+    const wrapper = await mountPanel()
+
+    const buttons = wrapper.findAll('[data-refine-volume]')
+    expect(buttons).toHaveLength(1)
+    await buttons[0].trigger('click')
+
+    expect(planState.refineVolume).toHaveBeenCalledWith('v1')
+    wrapper.unmount()
+  })
+
+  it('草稿展示服务端分卷概要', async () => {
+    planState.plan = vo('DRAFT', {
+      content: {
+        mainPlot: '一条主线',
+        characterArcs: [],
+        endingDirection: '结局',
+        chapters: [
+          { chapterKey: 'k1', title: '第一章', objective: '目标', plotTurn: '转折', targetWords: 2500 },
+          { chapterKey: 'k2', title: '第二章', objective: '目标', plotTurn: '转折', targetWords: 2500 },
+        ],
+        volumes: [
+          { volumeNo: 1, startOrdinal: 1, endOrdinal: 1, status: 'SUMMARY' },
+          { volumeNo: 2, startOrdinal: 2, endOrdinal: 2, status: 'SUMMARY' },
+        ],
+      },
+    })
+    const wrapper = await mountPanel()
+
+    expect(wrapper.find('[data-plan-volumes]').text()).toContain('第 2 卷')
+    expect(wrapper.find('[data-plan-volumes]').text()).toContain('2–2 章')
     wrapper.unmount()
   })
 })
