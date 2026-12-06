@@ -125,6 +125,12 @@ onMounted(load)
               参与创作
             </Button>
           </RouterLink>
+          <RouterLink :to="`/creation/${bookId}`">
+            <Button variant="ghost" data-book-creation-entry>
+              <BookOpen class="size-4 text-cinnabar" />
+              整书创作
+            </Button>
+          </RouterLink>
         </div>
       </div>
     </div>

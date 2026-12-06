@@ -1,0 +1,155 @@
+<script setup lang="ts">
+/**
+ * 整书创作工作室（A6）：独立页面承载双模式规划、生成、审阅与导演控制台。
+ *
+ * 与章节创作台分离：/creator/:id 只保留入口按钮；本页负责整书任务全生命周期。
+ * 左右布局：主区 Tab（规划与生成 / 导演），右栏为模式说明与快捷入口（xl+）。
+ */
+import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { Feather, Gavel, ScrollText } from 'lucide-vue-next'
+import { Badge, Button } from '@/components/ui'
+import { getBookInfo } from '@/api/books'
+import type { BookInfoVo } from '@/api/types'
+import WholeBookPanel from '@/components/base/WholeBookPanel.vue'
+import DirectorConsole from '@/components/creation/DirectorConsole.vue'
+import { useToast } from '@/composables/useToast'
+
+const props = defineProps<{ id: string }>()
+
+const bookId = Number(props.id)
+const router = useRouter()
+const toast = useToast()
+const book = ref<BookInfoVo | null>(null)
+const activeTab = ref<'workspace' | 'director'>('workspace')
+
+const tabs = computed(() => [
+  { key: 'workspace' as const, label: '规划与生成', icon: ScrollText },
+  { key: 'director' as const, label: '导演', icon: Gavel },
+])
+
+onMounted(async () => {
+  try {
+    book.value = await getBookInfo(bookId)
+  } catch (err) {
+    toast.error('作品加载失败', err instanceof Error ? err.message : undefined)
+  }
+})
+
+function onWholeBookError(err: unknown) {
+  if (err instanceof Error && err.message.includes('已变化')) {
+    toast.warning('版本已变化', '请刷新后基于最新版本重试')
+    return
+  }
+  toast.error('整书操作失败', err instanceof Error ? err.message : undefined)
+}
+
+function onWholeBookAdopted(ordinals: number[]) {
+  toast.success(`已采用 ${ordinals.length} 章`, '正式结算将在后台自动推进摘要/状态/RAG/Wiki')
+}
+
+function onWholeBookConfirmed() {
+  toast.success('整书规划已确认', '可在下方启动整书任务')
+}
+
+function onDirectorError(err: unknown) {
+  toast.error('导演操作失败', err instanceof Error ? err.message : undefined)
+}
+</script>
+
+<template>
+  <div class="flex min-h-screen flex-col bg-paper">
+    <header class="flex h-12 shrink-0 items-center gap-3 border-b border-mist-line bg-paper-surface px-3 sm:px-4">
+      <button
+        type="button"
+        class="inline-flex shrink-0 items-center gap-1 rounded-sm px-2 py-1 text-xs text-ink-secondary transition-colors hover:bg-paper hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+        aria-label="返回工作台"
+        @click="router.push('/workbench')"
+      >
+        <span aria-hidden="true">←</span>
+        <span class="hidden sm:inline">工作台</span>
+      </button>
+      <div class="min-w-0 flex-1">
+        <h1 class="truncate font-book text-sm font-semibold text-ink">{{ book?.bookName || '整书创作' }}</h1>
+      </div>
+      <Badge variant="outline" class="hidden sm:inline-flex">整书创作工作室</Badge>
+      <RouterLink :to="`/creator/${bookId}`">
+        <Button variant="ghost" size="sm" aria-label="打开章节创作台">
+          <Feather class="size-3.5 text-cinnabar" />
+          <span class="hidden sm:inline">章节创作台</span>
+        </Button>
+      </RouterLink>
+    </header>
+
+    <div class="mx-auto grid w-full max-w-7xl flex-1 items-start gap-4 px-3 py-4 xl:grid-cols-[minmax(0,1fr)_22rem] xl:px-6">
+      <main class="min-w-0">
+        <div role="tablist" aria-label="整书创作工作区" class="flex gap-1 border-b border-mist-line">
+          <button
+            v-for="tab in tabs"
+            :key="tab.key"
+            type="button"
+            role="tab"
+            :aria-selected="activeTab === tab.key"
+            :data-tab="tab.key"
+            :class="[
+              'inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40',
+              activeTab === tab.key
+                ? 'border-cinnabar text-cinnabar'
+                : 'border-transparent text-ink-secondary hover:text-ink',
+            ]"
+            @click="activeTab = tab.key"
+          >
+            <component :is="tab.icon" class="size-3.5" />
+            {{ tab.label }}
+          </button>
+        </div>
+
+        <div v-show="activeTab === 'workspace'" role="tabpanel" aria-label="规划与生成" class="mt-4">
+          <WholeBookPanel
+            :book-id="bookId"
+            :book-name="book?.bookName"
+            :book-desc="book?.bookDesc"
+            @confirmed="onWholeBookConfirmed"
+            @error="onWholeBookError"
+            @adopted="onWholeBookAdopted"
+          />
+        </div>
+        <div v-show="activeTab === 'director'" role="tabpanel" aria-label="导演" class="mt-4">
+          <DirectorConsole :book-id="bookId" @error="onDirectorError" />
+        </div>
+      </main>
+
+      <aside class="hidden space-y-3 xl:block" aria-label="创作模式说明">
+        <section class="rounded-lg border border-mist-line bg-paper-surface p-3">
+          <h2 class="font-book text-sm font-semibold text-ink">两种执行模式</h2>
+          <dl class="mt-2 space-y-2 text-xs leading-5 text-ink-secondary">
+            <div>
+              <dt class="font-semibold text-ink">工作流</dt>
+              <dd>固定流程按章推进：生成 → 审查 → 重写，稳定可预期。</dd>
+            </div>
+            <div>
+              <dt class="font-semibold text-ink">自主导演</dt>
+              <dd>导演读取任务黑板，在细化章卡、生成、重写、检查、规划提案、作者问询之间选择动作；每一拍都有决策记录与用量。</dd>
+            </div>
+          </dl>
+        </section>
+        <section class="rounded-lg border border-mist-line bg-paper-surface p-3">
+          <h2 class="font-book text-sm font-semibold text-ink">快捷入口</h2>
+          <div class="mt-2 flex flex-wrap gap-2">
+            <Button variant="outline" size="sm" @click="activeTab = 'director'">
+              <Gavel class="size-3.5" />
+              处理卡点 / 看决策
+            </Button>
+            <Button variant="ghost" size="sm" @click="router.push(`/creator/${bookId}`)">
+              <Feather class="size-3.5 text-cinnabar" />
+              章节创作台
+            </Button>
+          </div>
+        </section>
+        <p class="px-1 text-[10px] leading-4 text-mist">
+          采用与发布始终由作者主动操作；卡点答复与规划裁定携带版本校验，过期答复会被拒绝。
+        </p>
+      </aside>
+    </div>
+  </div>
+</template>

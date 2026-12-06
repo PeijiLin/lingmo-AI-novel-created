@@ -15,8 +15,10 @@ import {
   getRewriteImpact,
   getRunChapterCandidate,
   type AdoptionSelection,
+  type BookExecutionMode,
   type BookRunCandidate,
   type BookRunChapter,
+  type CreationMode,
 } from '@/api/wholeBook'
 
 const props = defineProps<{
@@ -45,6 +47,16 @@ onMounted(async () => {
 /* ---------------- 无任务：创建表单 ---------------- */
 
 const trialEnabled = ref(true)
+const executionMode = ref<BookExecutionMode>('WORKFLOW')
+const qualityMode = ref<CreationMode>('STANDARD')
+
+/** 质量档：后端当前只接入 STANDARD（章内 L2 适配完成前其余档位不可选） */
+const qualityOptions: Array<{ value: CreationMode; label: string; ready: boolean }> = [
+  { value: 'STANDARD', label: '标准', ready: true },
+  { value: 'FAST', label: '快速', ready: false },
+  { value: 'REFINED', label: '精修', ready: false },
+  { value: 'PRECISE', label: '精确定稿', ready: false },
+]
 
 async function handleCreate() {
   if (!props.confirmedPlanId) return
@@ -52,6 +64,8 @@ async function handleCreate() {
     await create(props.confirmedPlanId, {
       planVersion: props.confirmedPlanVersion ?? undefined,
       trialEnabled: trialEnabled.value,
+      executionMode: executionMode.value,
+      mode: qualityMode.value,
     })
   } catch (err) {
     emit('error', err)
@@ -75,6 +89,18 @@ const statusLabel: Record<string, string> = {
   NEEDS_ATTENTION: '需处理',
   READY: '已完成',
   CANCELLED: '已取消',
+}
+
+/** 等待原因（A2/A4 新增 DECIDING 与作者卡点） */
+const waitingLabel: Record<string, string> = {
+  DECIDING: '导演决策中',
+  WAITING_CHILD: '等待子任务',
+  TRIAL: '待确认试写',
+  AUTHOR_QUESTION: '等待作者答复',
+  REWRITE_AUTHORIZATION: '等待重写授权',
+  PLAN_CHANGE: '等待规划裁定',
+  REVIEW_PENDING: '等待审查接入',
+  CONTINUITY: '等待连续性',
 }
 
 /** 试写确认态：首章已出候选，等待作者放行范围 */
@@ -291,6 +317,50 @@ function can(action: string): boolean {
       <p class="text-sm leading-6 text-ink-secondary">
         规划已确认，可启动整书任务连续生成剩余章节。
       </p>
+      <fieldset class="mt-4">
+        <legend class="text-xs font-semibold text-ink">执行模式</legend>
+        <label class="mt-2 flex items-start gap-2 rounded border border-mist-line bg-paper-surface/60 px-3 py-2">
+          <input v-model="executionMode" type="radio" value="WORKFLOW" class="mt-0.5" data-execution-mode-workflow />
+          <span class="text-xs leading-5 text-ink-secondary">
+            工作流
+            <span class="block text-[10px] text-mist">固定流程按章推进，稳定可预期</span>
+          </span>
+        </label>
+        <label class="mt-1.5 flex items-start gap-2 rounded border border-mist-line bg-paper-surface/60 px-3 py-2">
+          <input v-model="executionMode" type="radio" value="AUTONOMOUS" class="mt-0.5" data-execution-mode-autonomous />
+          <span class="text-xs leading-5 text-ink-secondary">
+            自主导演
+            <span class="block text-[10px] text-mist">导演按任务黑板选择动作（问询/提案/重写），费用与决策次数可见；需后端开启自主创作</span>
+          </span>
+        </label>
+      </fieldset>
+
+      <fieldset class="mt-3">
+        <legend class="text-xs font-semibold text-ink">质量档</legend>
+        <div class="mt-2 flex flex-wrap gap-1.5">
+          <label
+            v-for="option in qualityOptions"
+            :key="option.value"
+            :class="[
+              'flex items-center gap-1.5 rounded border px-2.5 py-1.5 text-xs transition-colors',
+              option.ready
+                ? 'cursor-pointer border-mist-line text-ink-secondary hover:border-ink-indigo/40'
+                : 'cursor-not-allowed border-dashed border-mist-line text-mist',
+            ]"
+          >
+            <input
+              v-model="qualityMode"
+              type="radio"
+              :value="option.value"
+              :disabled="!option.ready"
+              :data-quality-mode="option.value"
+            />
+            {{ option.label }}
+            <span v-if="!option.ready" class="text-[10px]">待接入</span>
+          </label>
+        </div>
+      </fieldset>
+
       <label class="mt-3 flex items-start gap-2 rounded border border-mist-line bg-paper-surface/60 px-3 py-2">
         <input v-model="trialEnabled" type="checkbox" class="mt-0.5" data-trial-enabled />
         <span class="text-xs leading-5 text-ink-secondary">
@@ -308,12 +378,33 @@ function can(action: string): boolean {
       <!-- 任务状态头 -->
       <header class="flex flex-wrap items-center gap-2" data-run-header>
         <Badge>{{ statusLabel[detail.run.status] ?? detail.run.status }}</Badge>
+        <span v-if="detail.run.waitingReason" class="text-xs text-ink-secondary" data-run-waiting>
+          {{ waitingLabel[detail.run.waitingReason] ?? detail.run.waitingReason }}
+        </span>
         <span class="text-xs text-ink-secondary">
           第 {{ detail.run.startOrdinal }}–{{ detail.run.endOrdinal }} 章 · 已用 {{ detail.usage.usedTokens }} tokens
         </span>
         <span v-if="!planMatches" class="text-[10px] text-cinnabar">规划已派生新版本，本任务基于旧确认版</span>
         <span v-if="detail.run.detail" class="w-full text-xs text-cinnabar">{{ detail.run.detail }}</span>
       </header>
+
+      <!-- 待处理卡点（刷新不丢；详细答复/裁定在「导演」工作区） -->
+      <section
+        v-if="detail.pending?.authorRequest || detail.pending?.planProposal"
+        class="rounded border border-cinnabar-line bg-cinnabar-wash/50 p-3"
+        aria-label="待处理卡点"
+        data-run-pending
+      >
+        <h4 class="text-xs font-semibold text-ink">待处理卡点</h4>
+        <p v-if="detail.pending?.authorRequest" class="mt-1 text-xs leading-5 text-ink-secondary">
+          {{ detail.pending.authorRequest.requestType === 'REWRITE_AUTHORIZATION' ? '重写授权：' : '作者问询：' }}
+          {{ detail.pending.authorRequest.question }}
+        </p>
+        <p v-else-if="detail.pending?.planProposal" class="mt-1 text-xs leading-5 text-ink-secondary">
+          规划变更提案：{{ detail.pending.planProposal.reason }}
+        </p>
+        <p class="mt-1 text-[10px] text-mist">请到「导演」工作区答复或裁定。</p>
+      </section>
 
       <!-- 试写确认 -->
       <section

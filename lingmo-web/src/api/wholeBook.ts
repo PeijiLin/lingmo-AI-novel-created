@@ -160,12 +160,62 @@ export interface BookRunChapter {
   adoptedContentRevision?: number | null
 }
 
-/** 任务详情：摘要 + 全部章节 + 用量 */
+/** A4/A6 待处理作者请求（问询 / 重写授权） */
+export interface AuthorRequest {
+  id: number
+  requestId: string
+  runId: number
+  decisionId?: number | null
+  originRole: string
+  executionTaskId?: number | null
+  nodeId?: string | null
+  attempt?: number | null
+  snapshotId?: number | null
+  suspendedStepNo?: number | null
+  candidateId?: number | null
+  requestType: 'QUESTION' | 'REWRITE_AUTHORIZATION'
+  question: string
+  status: string
+  version: number
+  replyType?: string | null
+  replyText?: string | null
+  repliedAt?: string | null
+  consumedAt?: string | null
+  createdAt: string
+}
+
+/** A4/A6 待处理规划变更提案 */
+export interface PlanProposal {
+  id: number
+  proposalId: string
+  runId: number
+  decisionId?: number | null
+  basePlanId: number
+  basePlanVersion: number
+  diff: string
+  reason: string
+  impact?: string | null
+  status: string
+  version: number
+  resolvedAt?: string | null
+  successorPlanId?: number | null
+  successorRunId?: number | null
+  createdAt: string
+}
+
+/** 刷新后仍可见的待处理卡点 */
+export interface RunPending {
+  authorRequest?: AuthorRequest | null
+  planProposal?: PlanProposal | null
+}
+
+/** 任务详情：摘要 + 全部章节 + 用量 + 待处理卡点 */
 export interface BookRunDetail {
   run: BookRunSummary
   chapters: BookRunChapter[]
   totalTokens: number
   usage: { usedTokens: number; reservedTokens: number; uncertainTokens: number }
+  pending?: RunPending | null
 }
 
 /** 候选正文审阅（含流水线评审、连续性报告与占位章绑定信息） */
@@ -230,13 +280,20 @@ export interface BookAdoptionVo {
   }>
 }
 
+export type BookExecutionMode = 'WORKFLOW' | 'AUTONOMOUS'
+export type CreationMode = 'FAST' | 'STANDARD' | 'REFINED' | 'PRECISE'
+
 /** 创建任务请求（planId 必填；trialEnabled 默认开 → 先试写第一章） */
 export interface CreateRunRequest {
   planId: number
   expectedPlanVersion?: number
-  executionMode: 'WORKFLOW'
+  executionMode: BookExecutionMode
+  mode?: CreationMode
   trialEnabled?: boolean
   idempotencyKey: string
+  /** 模式切换：来源任务 + 期望版本（同书已采用前缀复用） */
+  sourceRunId?: number | null
+  expectedSourceVersion?: number | null
 }
 
 /** 采用章节选择（draftId/expectedContentRevision 必须成对出现，来自候选绑定信息） */
@@ -359,4 +416,74 @@ export function adoptionConflicts(err: unknown): BookAdoptionVo['conflicts'] | n
   if (!(err instanceof ApiClientError) || err.code !== 40900) return null
   const data = err.data as BookAdoptionVo | undefined
   return data?.conflicts ?? null
+}
+
+/* ================= A2/A4/A6：导演决策、作者卡点与规划提案 ================= */
+
+/** 导演决策（回合/动作/目标/理由/证据/状态/用量） */
+export interface DirectorDecision {
+  id: number
+  round: number
+  action: string
+  targetChapterKey?: string | null
+  targetRangeStart?: number | null
+  targetRangeEnd?: number | null
+  candidateRevision?: number | null
+  reason: string
+  evidenceIds: number[]
+  status: string
+  childTaskId?: number | null
+  inputTokens?: number | null
+  outputTokens?: number | null
+  totalTokens?: number | null
+  detail?: string | null
+  createdAt: string
+}
+
+/** 执行章卡版本（导演细化产生） */
+export interface ExecutionCard {
+  revision: number
+  card: string
+}
+
+export function listDirectorDecisions(bookId: number, runId: number, limit = 50): Promise<DirectorDecision[]> {
+  return http.get<DirectorDecision[]>(`/books/${bookId}/creation/runs/${runId}/decisions`, { params: { limit } })
+}
+
+export function listAuthorRequests(bookId: number, runId: number, limit = 50): Promise<AuthorRequest[]> {
+  return http.get<AuthorRequest[]>(`/books/${bookId}/creation/runs/${runId}/author-requests`, { params: { limit } })
+}
+
+/** 答复作者卡点：QUESTION 用 ANSWER；REWRITE_AUTHORIZATION 用 APPROVE/REJECT */
+export function respondAuthorRequest(
+  bookId: number,
+  runId: number,
+  requestId: string,
+  payload: { expectedVersion: number; replyType: 'ANSWER' | 'APPROVE' | 'REJECT'; text?: string | null; candidateId?: number | null },
+): Promise<AuthorRequest> {
+  return http.post<AuthorRequest>(
+    `/books/${bookId}/creation/runs/${runId}/author-requests/${requestId}/respond`,
+    payload,
+  )
+}
+
+export function listPlanProposals(bookId: number, runId: number, limit = 50): Promise<PlanProposal[]> {
+  return http.get<PlanProposal[]>(`/books/${bookId}/creation/runs/${runId}/proposals`, { params: { limit } })
+}
+
+/** 规划提案裁定：接受会派生确认版并创建后继任务 */
+export function resolvePlanProposal(
+  bookId: number,
+  runId: number,
+  proposalId: string,
+  payload: { expectedVersion: number; accept: boolean; note?: string | null },
+): Promise<PlanProposal> {
+  return http.post<PlanProposal>(
+    `/books/${bookId}/creation/runs/${runId}/proposals/${proposalId}/resolve`,
+    payload,
+  )
+}
+
+export function listExecutionCards(bookId: number, runId: number, chapterKey: string): Promise<ExecutionCard[]> {
+  return http.get<ExecutionCard[]>(`/books/${bookId}/creation/runs/${runId}/chapters/${chapterKey}/cards`)
 }

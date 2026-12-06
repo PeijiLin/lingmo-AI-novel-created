@@ -17,9 +17,11 @@ import {
   retryRunChapter,
   type AdoptionSelection,
   type BookAdoptionVo,
+  type BookExecutionMode,
   type BookRunDetail,
   type BookRunSummary,
   type ChapterRetryMode,
+  type CreationMode,
 } from '@/api/wholeBook'
 
 const POLL_INTERVAL_MS = 3000
@@ -90,14 +92,21 @@ export function useBookRun(bookId: number) {
   /** 创建任务后进入轮询（trialEnabled 默认开 → 先试写首章再人工确认） */
   async function create(
     planId: number,
-    options?: { planVersion?: number; trialEnabled?: boolean; idempotencyKey?: string },
+    options?: {
+      planVersion?: number
+      trialEnabled?: boolean
+      idempotencyKey?: string
+      executionMode?: BookExecutionMode
+      mode?: CreationMode
+    },
   ): Promise<BookRunSummary> {
     creating.value = true
     try {
       const summary = await createBookRun(bookId, {
         planId,
         expectedPlanVersion: options?.planVersion ?? undefined,
-        executionMode: 'WORKFLOW',
+        executionMode: options?.executionMode ?? 'WORKFLOW',
+        mode: options?.mode,
         trialEnabled: options?.trialEnabled ?? true,
         idempotencyKey: options?.idempotencyKey ?? `web-run-${planId}-${Date.now()}`,
       })

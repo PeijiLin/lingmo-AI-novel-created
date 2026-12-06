@@ -130,7 +130,26 @@ describe('WholeBookRunPanel 整书任务面板 · M13', () => {
     await wrapper.find('[data-create-run]').trigger('click')
     await flushPromises()
 
-    expect(runState.create).toHaveBeenCalledWith(21, { planVersion: 2, trialEnabled: false })
+    expect(runState.create).toHaveBeenCalledWith(21, {
+      planVersion: 2,
+      trialEnabled: false,
+      executionMode: 'WORKFLOW',
+      mode: 'STANDARD',
+    })
+    wrapper.unmount()
+  })
+
+  it('自主导演模式透传执行模式，质量档默认 STANDARD', async () => {
+    const wrapper = await mountPanel()
+
+    await wrapper.find('[data-execution-mode-autonomous]').setValue()
+    await wrapper.find('[data-create-run]').trigger('click')
+    await flushPromises()
+
+    expect(runState.create).toHaveBeenCalledWith(21, expect.objectContaining({
+      executionMode: 'AUTONOMOUS',
+      mode: 'STANDARD',
+    }))
     wrapper.unmount()
   })
 
