@@ -124,7 +124,8 @@ public class AgentRuntime {
             }
 
             int stepNo = nextStep;
-            List<Message> messages = AgentMessages.build(task, history, this::loadReceipt, stepNo);
+            List<Message> messages = AgentMessages.build(task, history, this::loadReceipt,
+                    com.linpj.novel.create.bookcreation.BookAuthorReplyContext.current(), stepNo);
 
             // ---- 模型调用（自动工具执行禁用——执行权归 Registry） ----
             emitStep(task, stepNo, "RUNNING");
@@ -201,8 +202,9 @@ public class AgentRuntime {
                         && task.fence().allowAskHuman()) {
                     // ---- 单独 ask_human：人工卡点（R3：任务转人审，问题不丢） ----
                     String question = AgentProtocol.extractQuestion(call.arguments());
+                    String requestId = AgentProtocol.authorRequestId(task.runId(), task.nodeId(), stepNo);
                     recordStep(task, stepNo, KIND_ASK_HUMAN,
-                            Map.of("question", question, "args", nvl(call.arguments(), "{}")),
+                            Map.of("question", question, "args", nvl(call.arguments(), "{}"), "requestId", requestId),
                             null, "DONE", stepTokens, "ask-human");
                     if (task.emitter() != null) {
                         task.emitter().emitAgent(AgentEvent.askHuman(
@@ -210,7 +212,9 @@ public class AgentRuntime {
                     }
                     log.info("ask_human 卡点（转人审）: run={}, node={}, step={}, question={}",
                             task.runId(), task.nodeId(), stepNo, truncate(question, 80));
-                    finishResult = new AgentResult.WaitingHuman(question, tokensUsed);
+                    Object role = task.toolContext() == null ? null : task.toolContext().get("role");
+                    finishResult = new AgentResult.WaitingHuman(question, tokensUsed, requestId,
+                            role == null ? null : String.valueOf(role), task.nodeId(), stepNo);
                     break;
                 }
                 if (AgentProtocol.FINISH_TOOL.equals(call.name())) {

@@ -81,6 +81,27 @@ public class BookRunRevisionService {
         if (revisions.hasOtherActiveRun(run.bookId(), run.id())) {
             throw conflict("该作品已有其他活跃的整书任务");
         }
+        rewriteCore(run, chapterKey, candidateId, feedback, confirmImpact);
+        requireWrite(runs.transition(run.id(), run.version(), "QUEUED", null, null));
+        wakeup.afterTransition(run.id(), run.version() + 1);
+    }
+
+    /**
+     * A4 导演授权重写：作者已批准的重写只使后缀失效并绑定重写来源，
+     * 由协调器负责回 QUEUED（不在此处迁移状态）。
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    void rewriteForDirector(Run run, String chapterKey, long candidateId, String feedback) {
+        if (revisions.hasLiveWork(run.id())) {
+            throw conflict("请先等待当前工作收尾");
+        }
+        if (revisions.hasOtherActiveRun(run.bookId(), run.id())) {
+            throw conflict("该作品已有其他活跃的整书任务");
+        }
+        rewriteCore(run, chapterKey, candidateId, feedback, true);
+    }
+
+    private void rewriteCore(Run run, String chapterKey, long candidateId, String feedback, boolean confirmImpact) {
         var chapters = runs.chapters(run.id());
         var impact = impact(run, chapterKey, chapters);
         if (impact.candidateId() != candidateId) {
@@ -102,8 +123,6 @@ public class BookRunRevisionService {
                 != impact.endOrdinal() - impact.fromOrdinal() + 1) {
             throw conflict("重写范围已变化，请刷新后重试");
         }
-        requireWrite(runs.transition(run.id(), run.version(), "QUEUED", null, null));
-        wakeup.afterTransition(run.id(), run.version() + 1);
     }
 
     @Transactional(propagation = Propagation.MANDATORY)

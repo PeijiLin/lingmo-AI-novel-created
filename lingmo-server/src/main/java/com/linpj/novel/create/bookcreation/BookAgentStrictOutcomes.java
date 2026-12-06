@@ -37,17 +37,50 @@ public final class BookAgentStrictOutcomes {
         }
     }
 
-    /** 人工卡点异常：严格模式下不回退 L1，由章节执行器转 NEEDS_ATTENTION/waitingReason */
+    /**
+     * 人工卡点异常：严格模式下不回退 L1，由整书执行器持久化为作者请求。
+     *
+     * <p>A4 携带稳定请求 ID 与来源节点/步骤；旧构造器保持兼容。
+     */
     public static final class WaitingAuthorException extends RuntimeException {
         private final String question;
+        private final String requestId;
+        private final String originRole;
+        private final String nodeId;
+        private final int stepNo;
 
         public WaitingAuthorException(String question) {
+            this(question, null, null, null, 0);
+        }
+
+        public WaitingAuthorException(String question, String requestId, String originRole, String nodeId,
+                                       int stepNo) {
             super("整书章内执行等待作者答复：" + (question == null ? "" : question));
             this.question = question == null ? "" : question;
+            this.requestId = requestId;
+            this.originRole = originRole;
+            this.nodeId = nodeId;
+            this.stepNo = stepNo;
         }
 
         public String question() {
             return question;
+        }
+
+        public String requestId() {
+            return requestId;
+        }
+
+        public String originRole() {
+            return originRole;
+        }
+
+        public String nodeId() {
+            return nodeId;
+        }
+
+        public int stepNo() {
+            return stepNo;
         }
     }
 
@@ -67,7 +100,8 @@ public final class BookAgentStrictOutcomes {
             return StrictOutcome.budgetFallback(result, fallback.reason());
         }
         if (result instanceof AgentResult.WaitingHuman waiting) {
-            throw new WaitingAuthorException(waiting.question());
+            throw new WaitingAuthorException(waiting.question(), waiting.requestId(), waiting.originRole(),
+                    waiting.nodeId(), waiting.stepNo());
         }
         if (result instanceof AgentResult.Degraded degraded) {
             throw new StrictContractException(degraded.reason() == null ? "L2 契约型失败" : degraded.reason());

@@ -136,6 +136,25 @@ class AgentMessagesTest {
     }
 
     @Test
+    void 人工卡点重放注入已持久化答复() {
+        List<NovelAgentStep> history = List.of(
+                step(1, "ASK_HUMAN", "DONE",
+                        Map.of("question", "是否保留该角色？", "args", "{\"question\":\"是否保留该角色？\"}",
+                                "requestId", "req-1"), null, 80));
+
+        List<Message> replied = AgentMessages.build(task(8), history, NO_RECEIPT,
+                requestId -> "req-1".equals(requestId) ? "作者答复（ANSWER）：保留" : null, 2);
+        ToolResponseMessage withReply = assertInstanceOf(ToolResponseMessage.class, replied.get(3));
+        assertEquals("作者答复（ANSWER）：保留", withReply.getResponses().get(0).responseData(),
+                "A4：答复按 requestId 幂等注入原挂起节点");
+
+        List<Message> pending = AgentMessages.build(task(8), history, NO_RECEIPT, null, 2);
+        ToolResponseMessage placeholder = assertInstanceOf(ToolResponseMessage.class, pending.get(3));
+        assertTrue(placeholder.getResponses().get(0).responseData().contains("人审通道"),
+                "未答复时保持占位文本");
+    }
+
+    @Test
     void 内联结果回退与回执缺失占位() {
         List<NovelAgentStep> history = List.of(
                 step(1, "TOOL_CALL", "DONE",

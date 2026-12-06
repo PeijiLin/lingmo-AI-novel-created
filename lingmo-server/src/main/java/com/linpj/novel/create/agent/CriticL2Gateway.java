@@ -126,11 +126,10 @@ public class CriticL2Gateway {
         long tokenBudget = Math.max(0, setting.getTokenBudget());
 
         AgentTask task = new AgentTask(runId, criticNodeId,
-                setting.isAllowAskHuman()
-                        ? AgentFence.withAskHuman(maxSteps, tokenBudget, CRITIC_L2_WALL_CLOCK_MS,
-                                WriterL2Gateway.readerTools())
-                        : AgentFence.of(maxSteps, tokenBudget, CRITIC_L2_WALL_CLOCK_MS,
-                                WriterL2Gateway.readerTools()),
+                AgentFence.of(maxSteps, tokenBudget, CRITIC_L2_WALL_CLOCK_MS, WriterL2Gateway.readerTools())
+                        // A4：整书章节路径允许 ask_human（持久作者请求）；旧路径沿用自主配置。
+                        .askHuman(setting.isAllowAskHuman()
+                                || com.linpj.novel.create.bookcreation.BookModelUsage.current() != null),
                 systemPrompt(), taskPrompt(context), chatClient,
                 criticContract(runId, criticNodeId),
                 // 预算型降级：L1 现状调用（同源 CriticContext；L2 工具成果不注入——消融基线隔离）

@@ -32,7 +32,7 @@ public interface BookDirectorDecisionMapper {
         public Usage {}
     }
 
-    Long insert(NewDecision decision);
+    Long insert(@Param("decision") NewDecision decision);
 
     Row findByRound(@Param("runId") long runId, @Param("roundNo") int roundNo);
 

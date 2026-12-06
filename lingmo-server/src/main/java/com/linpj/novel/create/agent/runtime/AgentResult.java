@@ -31,7 +31,16 @@ public sealed interface AgentResult permits
     record Degraded(String reason, long tokensSpent, int stepsExecuted) implements AgentResult {
     }
 
-    /** 内层人工卡点（R3 落地；R1a allowAskHuman=false 不可达） */
-    record WaitingHuman(String question, long tokensSpent) implements AgentResult {
+    /**
+     * 内层人工卡点（R3 落地；围栏 allowAskHuman=false 时不可达）。
+     *
+     * <p>A4：携带稳定请求 ID 与来源节点/步骤，供整书层持久化为作者请求并在答复后
+     * 幂等恢复原节点；旧构造器保持兼容（字段为空）。
+     */
+    record WaitingHuman(String question, long tokensSpent, String requestId, String originRole, String nodeId,
+                        int stepNo) implements AgentResult {
+        public WaitingHuman(String question, long tokensSpent) {
+            this(question, tokensSpent, null, null, null, 0);
+        }
     }
 }

@@ -27,6 +27,7 @@ public record BookCreationRunVo(Summary run, List<Chapter> chapters, long totalT
                             Long draftId, Long expectedContentRevision) {}
 
     public record CandidateVersion(long id, int revision, Long sourceCandidateId) {}
+    public record ExecutionCard(int revision, String card) {}
     public record RewriteImpact(long expectedVersion, long candidateId, int fromOrdinal, int endOrdinal,
                                 List<Integer> laterCandidates) {}
 

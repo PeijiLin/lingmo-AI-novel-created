@@ -28,13 +28,16 @@ public class BookChapterExecutionService {
     private final BookCreationContextService inputs;
     private final BookCreationExecution executions;
     private final BookRunWakeup wakeup;
+    private final AuthorRequestService authorRequests;
 
     public BookChapterExecutionService(BookChapterExecutionMapper storage, BookCreationContextService inputs,
-                                       BookCreationExecution executions, BookRunWakeup wakeup) {
+                                       BookCreationExecution executions, BookRunWakeup wakeup,
+                                       AuthorRequestService authorRequests) {
         this.storage = storage;
         this.inputs = inputs;
         this.executions = executions;
         this.wakeup = wakeup;
+        this.authorRequests = authorRequests;
     }
 
     public record Binding(long runId, UUID chapterKey, int attempt, long snapshotId, String fingerprint) {
@@ -154,7 +157,20 @@ public class BookChapterExecutionService {
             throw new BookLeaseLost();
         }
         executions.complete(claim.taskId(), KIND, claim.generation(), result);
+        // A4：重放过的作者答复在任务成功时消费（与候选写入同事务）。
+        authorRequests.consumeForTask(claim.taskId());
         wakeup.afterChild(binding.runId(), claim.taskId());
+    }
+
+    /** A4：章内 ask_human 停车——持久化作者请求并主动过期租约（恢复走答复接口重开）。 */
+    @Transactional
+    public void suspend(Work work, BookAgentStrictOutcomes.WaitingAuthorException waiting) {
+        lock(work);
+        var claim = work.claim();
+        var binding = work.binding();
+        authorRequests.createFromChapter(binding.runId(), claim.taskId(), binding.chapterKey().toString(),
+                binding.attempt(), binding.snapshotId(), waiting);
+        executions.expireLease(claim);
     }
 
     @Transactional
@@ -163,6 +179,7 @@ public class BookChapterExecutionService {
         if (!rejectInvalid(work.claim(), reason)) {
             throw new BookLeaseLost();
         }
+        authorRequests.consumeForTask(work.claim().taskId());
     }
 
     @Transactional

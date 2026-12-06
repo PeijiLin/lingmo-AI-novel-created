@@ -56,7 +56,9 @@ class BookCreationActionExecutorTest {
     private final BookChapterExecutionService chapters = mock(BookChapterExecutionService.class);
     private final BookCreationPolicyResolver policies = new BookCreationPolicyResolver(false);
     private final BookCreationActionValidator validator = new BookCreationActionValidator(policies);
-    private final BookCreationActionExecutor executor = new BookCreationActionExecutor(chapters);
+    private final BookCreationActionExecutor executor = new BookCreationActionExecutor(chapters,
+            mock(BookRunRevisionService.class), mock(AuthorRequestService.class),
+            mock(com.linpj.novel.create.mapper.novel.BookCreationRunMapper.class));
 
     @Test
     void dispatchesTrustedAttemptAndPreservesBothIdsOnReplays() {

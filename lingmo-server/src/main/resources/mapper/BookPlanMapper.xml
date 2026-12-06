@@ -44,6 +44,17 @@
             VALUES (#{planId}, CAST(#{chapterKey} AS uuid), #{ordinal}, #{words}, CAST(#{card} AS jsonb))
     </insert>
 
+    <insert id="copyCards">
+            INSERT INTO book_creation_plan_chapter
+                (plan_id, chapter_key, ordinal, target_words, bound_draft_id, bound_content_revision, card)
+            SELECT #{toPlanId}, chapter_key, ordinal, target_words, bound_draft_id, bound_content_revision, card
+            FROM book_creation_plan_chapter WHERE plan_id=#{fromPlanId}
+    </insert>
+
+    <delete id="deleteCardsFrom">
+            DELETE FROM book_creation_plan_chapter WHERE plan_id=#{planId} AND ordinal &gt;= #{fromOrdinal}
+    </delete>
+
     <update id="confirm">
             UPDATE book_creation_plan SET status='CONFIRMED', version=version+1,
                 continuation=CAST(#{continuation} AS jsonb), updated_at=CURRENT_TIMESTAMP

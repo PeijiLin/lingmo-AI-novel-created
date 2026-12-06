@@ -86,6 +86,23 @@ public class BookCreationExecution {
                 String.valueOf(taskId), new Event(taskId));
     }
 
+    /** A4：作者答复后重开被挂起的章节执行任务（租约已被 suspend 主动过期）。 */
+    public void resumeSuspended(long taskId) {
+        publish(taskId, CreationTaskKind.BOOK_CHAPTER);
+        outbox.reopen("book-execution:" + taskId);
+    }
+
+    public String taskParams(long taskId) {
+        return tasks.bookExecutionParams(taskId);
+    }
+
+    /** A4：人工卡点挂起时主动过期租约，答复后由 resumeSuspended 重新可领取。 */
+    public void expireLease(BookExecutionClaim claim) {
+        if (tasks.expireBookLease(claim.taskId(), claim.generation()) != 1) {
+            throw new BookLeaseLost();
+        }
+    }
+
     private void publish(long taskId, CreationTaskKind kind) {
         outbox.enqueue("book-execution:" + taskId, kind.name(), String.valueOf(taskId), new Event(taskId));
     }

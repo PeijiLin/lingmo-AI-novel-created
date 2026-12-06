@@ -38,6 +38,10 @@ public interface CreationTaskMapper extends BaseMapper<CreationTask> {
     BookExecutionClaim claimBookExecution(@Param("taskId") long taskId, @Param("kind") String kind,
                                            @Param("maxChapters") int maxChapters);
 
+    String bookExecutionParams(@Param("taskId") long taskId);
+
+    int expireBookLease(@Param("taskId") long taskId, @Param("generation") long generation);
+
     int renewBookExecution(@Param("taskId") long taskId, @Param("kind") String kind,
                            @Param("generation") long generation);
 

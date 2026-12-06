@@ -42,4 +42,11 @@ public record AgentFence(int maxSteps, long tokenBudget, long wallClockMs,
                 toolWhitelist == null ? Set.of() : Set.copyOf(toolWhitelist),
                 2, 3, true);
     }
+
+    /** 同一围栏下切换 ask_human 开放（整书章节路径按持久上下文决定，旧路径保持关闭）。 */
+    public AgentFence askHuman(boolean allowed) {
+        return allowed == allowAskHuman ? this
+                : new AgentFence(maxSteps, tokenBudget, wallClockMs, toolWhitelist,
+                        maxConsecutiveFailures, maxRepeatSignature, allowed);
+    }
 }

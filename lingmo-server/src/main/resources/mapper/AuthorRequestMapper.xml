@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.linpj.novel.create.mapper.novel.AuthorRequestMapper">
+
+    <sql id="REQUEST_COLUMNS">
+        id, request_id::text AS request_id, run_id, decision_id, origin_role, execution_task_id, node_id,
+        variant, attempt, snapshot_id, suspended_step_no, candidate_id, chapter_key::text AS chapter_key,
+        request_type, question,
+        input_fingerprint, status, version, reply_type, reply_text, replied_by, replied_at, consumed_at,
+        created_at
+    </sql>
+
+    <select id="insert" resultType="java.lang.Long" flushCache="true" useCache="false">
+        INSERT INTO book_creation_author_request
+            (run_id, decision_id, origin_role, execution_task_id, node_id, variant, attempt, snapshot_id,
+             suspended_step_no, candidate_id, chapter_key, request_id, request_type, question, input_fingerprint,
+                status)
+        VALUES (#{request.runId}, #{request.decisionId,jdbcType=BIGINT}, #{request.originRole},
+                #{request.executionTaskId,jdbcType=BIGINT}, #{request.nodeId,jdbcType=VARCHAR},
+                #{request.variant,jdbcType=VARCHAR}, #{request.attempt,jdbcType=INTEGER},
+                #{request.snapshotId,jdbcType=BIGINT}, #{request.suspendedStepNo,jdbcType=INTEGER},
+                #{request.candidateId,jdbcType=BIGINT}, CAST(#{request.chapterKey,jdbcType=VARCHAR} AS uuid),
+                CAST(#{request.requestId} AS uuid),
+                #{request.requestType}, #{request.question}, #{request.inputFingerprint}, 'PENDING')
+        ON CONFLICT (request_id) DO NOTHING
+        RETURNING id
+    </select>
+
+    <select id="findByRequestId" resultType="com.linpj.novel.create.mapper.novel.AuthorRequestMapper$Row">
+        SELECT <include refid="REQUEST_COLUMNS"/>
+        FROM book_creation_author_request
+        WHERE request_id=CAST(#{requestId} AS uuid)
+    </select>
+
+    <select id="findPending" resultType="com.linpj.novel.create.mapper.novel.AuthorRequestMapper$Row">
+        SELECT <include refid="REQUEST_COLUMNS"/>
+        FROM book_creation_author_request
+        WHERE run_id=#{runId} AND status='PENDING'
+    </select>
+
+    <select id="lockPending" resultType="com.linpj.novel.create.mapper.novel.AuthorRequestMapper$Row"
+            flushCache="true" useCache="false">
+        SELECT ar.id, ar.request_id::text AS request_id, ar.run_id, ar.decision_id, ar.origin_role,
+               ar.execution_task_id, ar.node_id, ar.variant, ar.attempt, ar.snapshot_id, ar.suspended_step_no,
+               ar.candidate_id, ar.chapter_key::text AS chapter_key, ar.request_type, ar.question, ar.input_fingerprint, ar.status, ar.version,
+               ar.reply_type, ar.reply_text, ar.replied_by, ar.replied_at, ar.consumed_at, ar.created_at
+        FROM book_creation_author_request ar
+        JOIN book_creation_run r ON r.id=ar.run_id
+        WHERE r.book_id=#{bookId} AND ar.run_id=#{runId} AND ar.request_id=CAST(#{requestId} AS uuid)
+        FOR UPDATE OF ar
+    </select>
+
+    <select id="findAnswerForStep" resultType="com.linpj.novel.create.mapper.novel.AuthorRequestMapper$Row">
+        SELECT <include refid="REQUEST_COLUMNS"/>
+        FROM book_creation_author_request
+        WHERE execution_task_id=#{taskId} AND node_id=#{nodeId} AND suspended_step_no=#{stepNo}
+          AND status='ANSWERED' AND consumed_at IS NULL
+        ORDER BY id DESC
+        LIMIT 1
+    </select>
+
+    <select id="findAnswered" resultType="com.linpj.novel.create.mapper.novel.AuthorRequestMapper$Row">
+        SELECT <include refid="REQUEST_COLUMNS"/>
+        FROM book_creation_author_request
+        WHERE run_id=#{runId} AND status='ANSWERED' AND consumed_at IS NULL
+        ORDER BY id DESC
+        LIMIT 1
+    </select>
+
+    <select id="findApprovedRewrite" resultType="com.linpj.novel.create.mapper.novel.AuthorRequestMapper$Row">
+        SELECT <include refid="REQUEST_COLUMNS"/>
+        FROM book_creation_author_request
+        WHERE run_id=#{runId} AND status='ANSWERED' AND consumed_at IS NULL
+          AND request_type='REWRITE_AUTHORIZATION' AND reply_type='APPROVE'
+          AND chapter_key=CAST(#{chapterKey} AS uuid) AND candidate_id=#{candidateId}
+        ORDER BY id DESC
+        LIMIT 1
+    </select>
+
+    <update id="markConsumedByRun">
+        UPDATE book_creation_author_request
+        SET status='CONSUMED', consumed_at=clock_timestamp(), updated_at=clock_timestamp()
+        WHERE run_id=#{runId} AND status='ANSWERED' AND consumed_at IS NULL
+    </update>
+
+    <update id="markConsumedByTask">
+        UPDATE book_creation_author_request
+        SET status='CONSUMED', consumed_at=clock_timestamp(), updated_at=clock_timestamp()
+        WHERE execution_task_id=#{taskId} AND status='ANSWERED' AND consumed_at IS NULL
+    </update>
+
+    <update id="answer">
+        UPDATE book_creation_author_request
+        SET status='ANSWERED', reply_type=#{replyType}, reply_text=#{replyText,jdbcType=VARCHAR},
+            replied_by=#{repliedBy,jdbcType=BIGINT}, replied_at=clock_timestamp(),
+            version=version+1, updated_at=clock_timestamp()
+        WHERE id=#{id} AND version=#{version} AND status='PENDING'
+    </update>
+
+    <update id="markConsumed">
+        UPDATE book_creation_author_request
+        SET status='CONSUMED', consumed_at=clock_timestamp(), updated_at=clock_timestamp()
+        WHERE id=#{id} AND status='ANSWERED' AND consumed_at IS NULL
+    </update>
+
+    <update id="expire">
+        UPDATE book_creation_author_request
+        SET status='EXPIRED', version=version+1, updated_at=clock_timestamp()
+        WHERE run_id=#{runId} AND status='PENDING'
+    </update>
+
+    <select id="listByRun" resultType="com.linpj.novel.create.mapper.novel.AuthorRequestMapper$Row">
+        SELECT <include refid="REQUEST_COLUMNS"/>
+        FROM book_creation_author_request
+        WHERE run_id=#{runId}
+        ORDER BY id DESC
+        LIMIT #{limit}
+    </select>
+
+</mapper>

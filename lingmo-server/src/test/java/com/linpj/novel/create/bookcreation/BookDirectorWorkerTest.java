@@ -47,8 +47,9 @@ class BookDirectorWorkerTest {
     private final BookLeaseHeartbeat heartbeats = mock(BookLeaseHeartbeat.class);
     private final BookLeaseHeartbeat.Watch watch = mock(BookLeaseHeartbeat.Watch.class);
     private final BookModelCalls modelCalls = mock(BookModelCalls.class);
+    private final AuthorRequestService authorRequests = mock(AuthorRequestService.class);
     private final BookDirectorWorker worker = new BookDirectorWorker(executions, runs, contexts, strategy, rounds,
-            heartbeats, modelCalls);
+            heartbeats, modelCalls, authorRequests);
 
     private final Run run = new Run(RUN_ID, 5, 12, 3, null, "AUTONOMOUS", "STANDARD", 1, 1, "{}", "{}",
             "RUNNING", 4L, true, true, "DECIDING", null, "create-fingerprint", null, 7L);

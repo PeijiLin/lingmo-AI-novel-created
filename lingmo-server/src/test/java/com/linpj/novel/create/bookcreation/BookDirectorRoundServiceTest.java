@@ -34,6 +34,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -58,9 +59,13 @@ class BookDirectorRoundServiceTest {
     private final BookRunWakeup wakeup = mock(BookRunWakeup.class);
     private final BookCreationActionValidator validator =
             new BookCreationActionValidator(new BookCreationPolicyResolver(true));
-    private final BookCreationActionExecutor executor = new BookCreationActionExecutor(chapters);
+    private final BookRunRevisionService revisions = mock(BookRunRevisionService.class);
+    private final AuthorRequestService authorRequests = mock(AuthorRequestService.class);
+    private final PlanProposalService planProposals = mock(PlanProposalService.class);
+    private final BookCreationActionExecutor executor =
+            new BookCreationActionExecutor(chapters, revisions, authorRequests, runs);
     private final BookDirectorRoundService rounds = new BookDirectorRoundService(runs, decisions, contexts,
-            validator, executor, executions, wakeup);
+            validator, executor, executions, wakeup, authorRequests, planProposals);
 
     private final Run run = run();
     private final BookExecutionClaim claim = new BookExecutionClaim(TASK_ID, 5, 12, 1,
@@ -125,6 +130,24 @@ class BookDirectorRoundServiceTest {
         assertParked(BookCreationAction.REWRITE_CHAPTER, "REWRITE_AUTHORIZATION",
                 decision(BookCreationAction.REWRITE_CHAPTER, CHAPTER, null, 2,
                         JsonParser.parseString("{\"feedback\":\"加强冲突\"}").getAsJsonObject()));
+    }
+
+    @Test
+    void approvedRewriteIsExecutedOnceAndReturnsToTheNextRound() {
+        var context = context(new ChapterSlot(CHAPTER, 1, 1), new Progress(Phase.FIRST_TRIAL, false, false, false));
+        when(contexts.assemble(run, claim, null)).thenReturn(context);
+        when(runs.chapters(RUN_ID)).thenReturn(List.of(new BookCreationRunMapper.Chapter(CHAPTER.toString(), 1,
+                "READY", 2, 71L, "COMPLETED", null, 19L, 17L, "候选正文", true, 1600)));
+        when(authorRequests.approvedRewrite(RUN_ID, CHAPTER.toString(), 19L)).thenReturn(true);
+        when(runs.bumpBlackboard(RUN_ID)).thenReturn(1);
+        when(runs.transition(RUN_ID, 4L, "QUEUED", null, null)).thenReturn(1);
+
+        var outcome = rounds.commit(claim, decision(BookCreationAction.REWRITE_CHAPTER, CHAPTER, null, 2,
+                JsonParser.parseString("{\"feedback\":\"加强冲突\"}").getAsJsonObject()));
+
+        assertEquals("APPLIED", outcome.status());
+        verify(revisions).rewriteForDirector(run, CHAPTER.toString(), 19L, "加强冲突");
+        verify(wakeup).afterTransition(RUN_ID, 5L);
     }
 
     @Test
@@ -201,6 +224,14 @@ class BookDirectorRoundServiceTest {
 
         assertEquals("WAITING_CONFIRMATION", outcome.status());
         verify(runs).transition(RUN_ID, 4L, "WAITING_CONFIRMATION", reason, null);
+        if (action == BookCreationAction.PROPOSE_PLAN_CHANGE) {
+            verify(planProposals).createFromDirector(eq(run), eq(99L), eq(1), any(), eq("导演理由"));
+        } else if (action == BookCreationAction.REWRITE_CHAPTER || action == BookCreationAction.ASK_AUTHOR) {
+            verify(authorRequests).createFromDirector(eq(run), eq(99L), eq(TASK_ID), eq(1), any(), eq(FP));
+        } else {
+            verify(authorRequests, never()).createFromDirector(any(), anyLong(), anyLong(), anyInt(), any(), any());
+            verify(planProposals, never()).createFromDirector(any(), anyLong(), anyInt(), any(), any());
+        }
     }
 
     private static BookDirectorDecision decision(BookCreationAction action, UUID target, OrdinalRange range,

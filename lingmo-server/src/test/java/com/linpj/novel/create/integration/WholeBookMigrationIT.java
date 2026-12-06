@@ -36,7 +36,8 @@ class WholeBookMigrationIT {
             "sql/chapter_publication_identity.sql",
             "sql/creation_task_result.sql",
             "sql/whole_book_creation.sql",
-            "sql/book_director.sql"
+            "sql/book_director.sql",
+            "sql/book_author_requests.sql"
     );
 
     @Test
@@ -49,6 +50,7 @@ class WholeBookMigrationIT {
             // 幂等重放：整书迁移与前置迁移重复执行不得报错
             apply(db, "sql/whole_book_creation.sql");
             apply(db, "sql/book_director.sql");
+            apply(db, "sql/book_author_requests.sql");
             apply(db, "sql/chapter_content_revision.sql");
 
             assertColumn(db, "chapter_settlement", "core_failure");
@@ -63,6 +65,13 @@ class WholeBookMigrationIT {
             assertColumn(db, "book_creation_director_decision", "input_fingerprint");
             assertUniqueIndex(db, "book_creation_director_decision", "run_id", "round_no");
             assertUniqueIndex(db, "book_creation_director_decision", "execution_task_id");
+            // A4 作者请求与规划提案：稳定请求 ID、挂起步骤绑定、每任务一个待处理卡点
+            assertColumn(db, "book_creation_author_request", "suspended_step_no");
+            assertColumn(db, "book_creation_author_request", "chapter_key");
+            assertUniqueIndex(db, "book_creation_author_request", "request_id");
+            assertUniqueIndex(db, "book_creation_author_request", "run_id");
+            assertUniqueIndex(db, "book_creation_plan_proposal", "proposal_id");
+            assertUniqueIndex(db, "book_creation_plan_proposal", "run_id");
         }
     }
 

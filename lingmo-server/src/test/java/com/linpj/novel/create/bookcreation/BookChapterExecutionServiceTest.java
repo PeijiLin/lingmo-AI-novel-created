@@ -55,7 +55,8 @@ class BookChapterExecutionServiceTest {
     private final BookCreationContextService inputs = mock(BookCreationContextService.class);
     private final BookCreationExecution executions = mock(BookCreationExecution.class);
     private final BookRunWakeup wakeup = mock(BookRunWakeup.class);
-    private final BookChapterExecutionService service = new BookChapterExecutionService(storage, inputs, executions, wakeup);
+    private final AuthorRequestService authorRequests = mock(AuthorRequestService.class);
+    private final BookChapterExecutionService service = new BookChapterExecutionService(storage, inputs, executions, wakeup, authorRequests);
     private final BookChapterExecutionService.Binding binding =
             new BookChapterExecutionService.Binding(RUN, KEY, 1, 22L, FINGERPRINT);
     private final BookExecutionClaim claim = new BookExecutionClaim(TASK, 8L, 13L, 2L, JsonUtil.toJson(binding), RUN);
@@ -81,7 +82,7 @@ class BookChapterExecutionServiceTest {
     void workerDoesNotRunModelOnDuplicateDeliveryOrInvalidSnapshot() {
         var pipeline = mock(CreationPipelineService.class);
         var worker = new BookChapterWorker(service, pipeline, new InputGuard(), mock(SafetyAuditService.class),
-                mock(BookLeaseHeartbeat.class), mock(BookModelCalls.class));
+                mock(BookLeaseHeartbeat.class), mock(BookModelCalls.class), mock(AuthorRequestService.class));
         when(executions.claim(TASK, KIND)).thenReturn(null, null, claim);
         String error = "无效快照";
         when(inputs.load(22L, FINGERPRINT, RUN, KEY, 8L, 13L))
@@ -95,6 +96,20 @@ class BookChapterExecutionServiceTest {
         verify(executions).fail(TASK, KIND, 2L, error);
         verify(wakeup).afterChild(RUN, TASK);
         verifyNoInteractions(pipeline);
+    }
+
+    @Test
+    void askHumanSuspendsTheChapterAndPersistsAPersistentRequest() {
+        when(storage.lockLease(TASK, 2L, RUN, KEY.toString(), 1, 22L, FINGERPRINT)).thenReturn(1L);
+        var work = new BookChapterExecutionService.Work(claim, binding, null);
+        var waiting = new BookAgentStrictOutcomes.WaitingAuthorException("是否保留？", "req-1", "WRITER",
+                "WRITING:1", 3);
+
+        service.suspend(work, waiting);
+
+        verify(authorRequests).createFromChapter(RUN, TASK, KEY.toString(), 1, 22L, waiting);
+        verify(executions).expireLease(claim);
+        verify(storage, never()).insertCandidate(anyLong(), anyString(), anyInt(), anyLong(), anyLong(), anyString(), anyString());
     }
 
     @Test

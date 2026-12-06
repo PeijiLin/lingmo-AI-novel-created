@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.linpj.novel.create.mapper.novel.PlanProposalMapper">
+
+    <sql id="PROPOSAL_COLUMNS">
+        id, proposal_id::text AS proposal_id, run_id, decision_id, base_plan_id, base_plan_version,
+        diff::text AS diff, reason, impact::text AS impact, status, version, resolved_by, resolved_at,
+        successor_plan_id, successor_run_id, created_at
+    </sql>
+
+    <select id="insert" resultType="java.lang.Long" flushCache="true" useCache="false">
+        INSERT INTO book_creation_plan_proposal
+            (run_id, decision_id, base_plan_id, base_plan_version, proposal_id, diff, reason, impact, status)
+        VALUES (#{proposal.runId}, #{proposal.decisionId,jdbcType=BIGINT}, #{proposal.basePlanId},
+                #{proposal.basePlanVersion}, CAST(#{proposal.proposalId} AS uuid), CAST(#{proposal.diff} AS jsonb),
+                #{proposal.reason}, CAST(#{proposal.impact,jdbcType=VARCHAR} AS jsonb), 'PENDING')
+        ON CONFLICT (proposal_id) DO NOTHING
+        RETURNING id
+    </select>
+
+    <select id="findByProposalId" resultType="com.linpj.novel.create.mapper.novel.PlanProposalMapper$Row">
+        SELECT <include refid="PROPOSAL_COLUMNS"/>
+        FROM book_creation_plan_proposal
+        WHERE proposal_id=CAST(#{proposalId} AS uuid)
+    </select>
+
+    <select id="lockPending" resultType="com.linpj.novel.create.mapper.novel.PlanProposalMapper$Row"
+            flushCache="true" useCache="false">
+        SELECT p.id, p.proposal_id::text AS proposal_id, p.run_id, p.decision_id, p.base_plan_id,
+               p.base_plan_version, p.diff::text AS diff, p.reason, p.impact::text AS impact, p.status,
+               p.version, p.resolved_by, p.resolved_at, p.successor_plan_id, p.successor_run_id, p.created_at
+        FROM book_creation_plan_proposal p
+        JOIN book_creation_run r ON r.id=p.run_id
+        WHERE r.book_id=#{bookId} AND p.run_id=#{runId} AND p.proposal_id=CAST(#{proposalId} AS uuid)
+        FOR UPDATE OF p
+    </select>
+
+    <update id="resolve">
+        UPDATE book_creation_plan_proposal
+        SET status=#{status}, version=version+1, resolved_by=COALESCE(#{resolvedBy,jdbcType=BIGINT}, resolved_by),
+            resolved_at=clock_timestamp(), successor_plan_id=#{successorPlanId,jdbcType=BIGINT},
+            successor_run_id=#{successorRunId,jdbcType=BIGINT}, updated_at=clock_timestamp()
+        WHERE id=#{id} AND version=#{version} AND status='PENDING'
+    </update>
+
+    <update id="expire">
+        UPDATE book_creation_plan_proposal
+        SET status='EXPIRED', version=version+1, updated_at=clock_timestamp()
+        WHERE run_id=#{runId} AND status='PENDING'
+    </update>
+
+    <select id="listByRun" resultType="com.linpj.novel.create.mapper.novel.PlanProposalMapper$Row">
+        SELECT <include refid="PROPOSAL_COLUMNS"/>
+        FROM book_creation_plan_proposal
+        WHERE run_id=#{runId}
+        ORDER BY id DESC
+        LIMIT #{limit}
+    </select>
+
+</mapper>

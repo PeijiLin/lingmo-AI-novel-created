@@ -754,7 +754,7 @@ public class CreationPipelineService {
             try {
                 review = candidate.journal.model("CRITIC:" + round + ":" + inputHash,
                         () -> criticAgent.review(candidate.snapshot.critic(draft, outline)));
-            } catch (BookModelFailure | BookLeaseLost | org.springframework.dao.DataAccessException e) {
+            } catch (BookModelFailure | BookLeaseLost | org.springframework.dao.DataAccessException | com.linpj.novel.create.bookcreation.BookAgentStrictOutcomes.WaitingAuthorException e) {
                 throw e;
             } catch (RuntimeException e) {
                 throw new CandidateRejected("候选审查无法完成", e);

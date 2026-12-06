@@ -86,6 +86,12 @@ public final class AgentProtocol {
                 .build();
     }
 
+    /** A4：人工卡点的稳定请求 ID（同一执行任务/节点/步骤重放得到同一 ID）。 */
+    public static String authorRequestId(Long runId, String nodeId, int stepNo) {
+        return java.util.UUID.nameUUIDFromBytes(("author-request:" + runId + ":" + nodeId + ":" + stepNo)
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+    }
+
     /** 从 ask_human 参数解析问题文本（失败返回兑底模板） */
     public static String extractQuestion(String askHumanArgumentsJson) {
         try {

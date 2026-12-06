@@ -24,6 +24,10 @@ public class BookModelCalls {
         } catch (StreamSensitiveHitException stop) {
             ledger.settle(reservation, usage.tokens(), null);
             throw stop;
+        } catch (BookAgentStrictOutcomes.WaitingAuthorException waiting) {
+            // A4：人工卡点不是模型故障——用量照实入账后透传，由整书执行器持久化请求。
+            ledger.settle(reservation, usage.tokens(), null);
+            throw waiting;
         } catch (RuntimeException error) {
             Instant now = Instant.now();
             var failure = BookModelFailure.classify(error, now).forAttempt(reservation.failures() + 1, now);

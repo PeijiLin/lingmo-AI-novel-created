@@ -62,12 +62,13 @@ public class BookCreationRunService {
     private final BookContinuityService continuity;
     private final BookRunRevisionService revisions;
     private final BookDirectorDecisionMapper decisions;
+    private final BookPendingService pending;
 
     public BookCreationRunService(BookCreationRunMapper runs, BookPlanMapper plans, CreateBookMapper drafts,
                                   BookCreationPolicyResolver policies, BookCreationContextService inputs,
                                   BookRunAdvancer advancer, BookRunWakeup wakeup, BookModelCallMapper usage,
                                   BookContinuityService continuity, BookRunRevisionService revisions,
-                                  BookDirectorDecisionMapper decisions) {
+                                  BookDirectorDecisionMapper decisions, BookPendingService pending) {
         this.runs = runs;
         this.plans = plans;
         this.drafts = drafts;
@@ -79,6 +80,7 @@ public class BookCreationRunService {
         this.continuity = continuity;
         this.revisions = revisions;
         this.decisions = decisions;
+        this.pending = pending;
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -298,6 +300,17 @@ public class BookCreationRunService {
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public List<BookCreationRunVo.ExecutionCard> cards(long bookId, long runId, UUID chapterKey) {
+        requireRun(bookId, runId);
+        if (chapterKey == null || runs.chapters(runId).stream()
+                .noneMatch(chapter -> chapterKey.toString().equals(chapter.chapterKey()))) {
+            throw invalid("章节不在整书任务范围内");
+        }
+        return inputs.cards(runId, chapterKey).stream()
+                .map(card -> new BookCreationRunVo.ExecutionCard(card.revision(), card.card())).toList();
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public BookCreationRunVo.Candidate historicalCandidate(long bookId, long runId, UUID chapterKey, long candidateId) {
         var run = requireRun(bookId, runId);
         var draft = revisions.historical(runId, chapterKey.toString(), candidateId);
@@ -492,6 +505,7 @@ public class BookCreationRunService {
         }
         runs.cancelUndelivered(run.id());
         runs.cancelUnready(run.id());
+        pending.expire(run.id());
         transition(run, "CANCELLED", null);
     }
 

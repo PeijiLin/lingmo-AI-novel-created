@@ -43,11 +43,14 @@ public class BookDirectorRoundService {
     private final BookCreationActionExecutor executor;
     private final BookCreationExecution executions;
     private final BookRunWakeup wakeup;
+    private final AuthorRequestService authorRequests;
+    private final PlanProposalService planProposals;
 
     public BookDirectorRoundService(BookCreationRunMapper runs, BookDirectorDecisionMapper decisions,
                                     BookDirectorContextService contexts, BookCreationActionValidator validator,
                                     BookCreationActionExecutor executor, BookCreationExecution executions,
-                                    BookRunWakeup wakeup) {
+                                    BookRunWakeup wakeup, AuthorRequestService authorRequests,
+                                    PlanProposalService planProposals) {
         this.runs = runs;
         this.decisions = decisions;
         this.contexts = contexts;
@@ -55,6 +58,8 @@ public class BookDirectorRoundService {
         this.executor = executor;
         this.executions = executions;
         this.wakeup = wakeup;
+        this.authorRequests = authorRequests;
+        this.planProposals = planProposals;
     }
 
     public record Outcome(long decisionId, String status, Long childTaskId) {}
@@ -90,7 +95,7 @@ public class BookDirectorRoundService {
         if (run == null) {
             throw conflict("整书任务不存在");
         }
-        var context = contexts.assemble(run, claim, null);
+        var context = contexts.assemble(run, claim, authorRequests.pendingReply(run.id()));
         if (!"RUNNING".equals(run.status()) || !"DECIDING".equals(run.waitingReason())) {
             return recordObsolete(run, claim, binding, proposal, "整书任务已不在决策中");
         }
@@ -107,7 +112,9 @@ public class BookDirectorRoundService {
         }
         ActionReceipt receipt = executor.execute(action);
         long decisionId = insertDecision(claim, binding, actionId, proposal, receipt, receipt.status().name(), null);
-        apply(run, action, receipt);
+        apply(run, claim, binding, action, receipt, decisionId, proposal);
+        // 本决策已基于答复做出：答复只消费一次（OBSOLETE/REJECTED 不消费，留给下一回合）。
+        authorRequests.consume(run.id());
         executions.complete(claim.taskId(), KIND, claim.generation(), new DirectorResult(decisionId,
                 binding.round(), action.action().name(), receipt.status().name(),
                 action.targetChapterKey() == null ? null : action.targetChapterKey().toString(),
@@ -181,7 +188,8 @@ public class BookDirectorRoundService {
         return new Outcome(decisionId, "REJECTED", null);
     }
 
-    private void apply(Run run, ValidatedCreationAction action, ActionReceipt receipt) {
+    private void apply(Run run, BookExecutionClaim claim, Binding binding, ValidatedCreationAction action,
+                       ActionReceipt receipt, long decisionId, BookDirectorDecision proposal) {
         switch (receipt.status()) {
             case DISPATCHED -> {
                 if (action.chapter() != null) {
@@ -196,8 +204,16 @@ public class BookDirectorRoundService {
                 transition(run, "QUEUED", null, null);
                 wakeup.afterTransition(run.id(), run.version() + 1);
             }
-            case WAITING_CONFIRMATION -> transition(run, "WAITING_CONFIRMATION",
-                    waitingReason(action.action()), null);
+            case WAITING_CONFIRMATION -> {
+                if (action.action() == BookCreationAction.ASK_AUTHOR
+                        || action.action() == BookCreationAction.REWRITE_CHAPTER) {
+                    authorRequests.createFromDirector(run, decisionId, claim.taskId(), binding.round(), action,
+                            proposal.inputFingerprint());
+                } else if (action.action() == BookCreationAction.PROPOSE_PLAN_CHANGE) {
+                    planProposals.createFromDirector(run, decisionId, binding.round(), action, proposal.reason());
+                }
+                transition(run, "WAITING_CONFIRMATION", waitingReason(action.action()), null);
+            }
         }
     }
 

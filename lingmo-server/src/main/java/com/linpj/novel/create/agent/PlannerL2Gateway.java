@@ -95,8 +95,10 @@ public class PlannerL2Gateway {
         long tokenBudget = Math.max(0, setting.getTokenBudget());
 
         AgentTask task = new AgentTask(runId, nodeId,
+                // A4：整书章节路径允许 ask_human（持久作者请求）；旧单章路径保持关闭。
                 AgentFence.of(maxSteps, tokenBudget, PLANNER_L2_WALL_CLOCK_MS,
-                        WriterL2Gateway.readerToolsWithRuleCheck()),
+                                WriterL2Gateway.readerToolsWithRuleCheck())
+                        .askHuman(com.linpj.novel.create.bookcreation.BookModelUsage.current() != null),
                 systemPrompt(), taskPrompt(context), chatClient,
                 outlineContract(),
                 // 预算型降级：L1 单次大纲兜底（L2 工具成果不注入——消融基线隔离）

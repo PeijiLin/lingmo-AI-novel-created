@@ -47,9 +47,10 @@ class BookCreationRunServiceTest {
     private final BookContinuityService continuity = mock(BookContinuityService.class);
     private final BookRunRevisionService revisions = mock(BookRunRevisionService.class);
     private final BookDirectorDecisionMapper decisions = mock(BookDirectorDecisionMapper.class);
+    private final BookPendingService pending = mock(BookPendingService.class);
     private final BookCreationRunService service = new BookCreationRunService(runs, plans, drafts,
             new BookCreationPolicyResolver(false), inputs, advancer, wakeup, calls, continuity, revisions,
-            decisions);
+            decisions, pending);
 
     @Test
     void versionedSwitchSealsBeforeCreatingTheSuccessorAndReusesBeforePublishing() {

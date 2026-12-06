@@ -23,7 +23,9 @@ class BookCreationRunControllerTest {
     private final BookCreationRunService runs = mock(BookCreationRunService.class);
     private final BookOwnershipService ownership = mock(BookOwnershipService.class);
     private final BookCreationRunController controller = new BookCreationRunController(runs, ownership,
-            mock(com.linpj.novel.create.bookcreation.BookAdoptionService.class));
+            mock(com.linpj.novel.create.bookcreation.BookAdoptionService.class),
+            mock(com.linpj.novel.create.bookcreation.AuthorRequestService.class),
+            mock(com.linpj.novel.create.bookcreation.PlanProposalService.class));
 
     @Test
     void simultaneousCommandRechecksItsReceiptInANewTransaction() {

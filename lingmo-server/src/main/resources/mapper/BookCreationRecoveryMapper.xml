@@ -23,6 +23,8 @@
               OR (t.status='RUNNING' AND t.lease_until &lt;= clock_timestamp()))
           AND (t.book_retry_at IS NULL OR t.book_retry_at &lt;= clock_timestamp())
           AND (o.id IS NULL OR o.delivered_at &lt;= clock_timestamp() - INTERVAL '10 seconds')
+          AND NOT EXISTS (SELECT 1 FROM book_creation_author_request ar
+              WHERE ar.execution_task_id=t.id AND ar.status IN ('PENDING', 'ANSWERED'))
           AND ((t.task_kind='BOOK_PLANNING' AND EXISTS (
               SELECT 1 FROM book_creation_plan p WHERE p.id=t.book_plan_id AND p.status='GENERATING'
           )) OR (t.task_kind='BOOK_CHAPTER' AND EXISTS (

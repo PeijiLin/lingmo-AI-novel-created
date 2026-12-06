@@ -90,6 +90,14 @@ RETURNING t.id AS task_id, t.book_id, t.book_plan_id AS plan_id, t.execution_gen
           CAST(t.params AS text) AS params, t.book_run_id AS run_id
 </select>
 
+    <select id="bookExecutionParams" resultType="java.lang.String">SELECT CAST(params AS text) FROM creation_task
+WHERE id=#{taskId} AND task_kind &lt;&gt; 'LEGACY_CHAPTER'
+</select>
+
+    <update id="expireBookLease">UPDATE creation_task SET lease_until=clock_timestamp(), updated_at=clock_timestamp()
+WHERE id=#{taskId} AND status='RUNNING' AND execution_generation=#{generation}
+</update>
+
     <update id="renewBookExecution">UPDATE creation_task SET heartbeat_at=clock_timestamp(), lease_until=clock_timestamp()+INTERVAL '120 seconds'
 WHERE id=#{taskId} AND task_kind=#{kind} AND status='RUNNING'
   AND execution_generation=#{generation} AND lease_until > clock_timestamp()

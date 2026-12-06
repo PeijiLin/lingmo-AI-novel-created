@@ -26,16 +26,18 @@ public class BookChapterWorker {
     private final SafetyAuditService audit;
     private final BookLeaseHeartbeat heartbeats;
     private final BookModelCalls modelCalls;
+    private final AuthorRequestService authorRequests;
 
     public BookChapterWorker(BookChapterExecutionService execution, CreationPipelineService pipeline,
                              InputGuard guard, SafetyAuditService audit, BookLeaseHeartbeat heartbeats,
-                             BookModelCalls modelCalls) {
+                             BookModelCalls modelCalls, AuthorRequestService authorRequests) {
         this.execution = execution;
         this.pipeline = pipeline;
         this.guard = guard;
         this.audit = audit;
         this.heartbeats = heartbeats;
         this.modelCalls = modelCalls;
+        this.authorRequests = authorRequests;
     }
 
     public void process(long taskId) {
@@ -57,7 +59,14 @@ public class BookChapterWorker {
             CandidateOutcome outcome;
             try {
                 precheck(work.snapshot());
-                outcome = pipeline.runCandidate(taskId, work.snapshot(), journal(work, watch));
+                try (var replies = BookAuthorReplyContext.scope(authorRequests::replyForResume)) {
+                    outcome = pipeline.runCandidate(taskId, work.snapshot(), journal(work, watch));
+                }
+            } catch (BookAgentStrictOutcomes.WaitingAuthorException waiting) {
+                // A4：章内 ask_human 不是失败——持久化作者请求并挂起，答复后恢复原节点。
+                watch.check();
+                execution.suspend(work, waiting);
+                return;
             } catch (BookModelFailure failure) {
                 watch.check();
                 execution.modelFailed(work, failure);

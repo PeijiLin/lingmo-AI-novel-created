@@ -77,6 +77,10 @@ public class BookCreationContextService {
         return storage.lockItem(runId, chapterKey.toString());
     }
 
+    List<BookChapterExecutionMapper.Card> cards(long runId, UUID chapterKey) {
+        return storage.cards(runId, chapterKey.toString());
+    }
+
     List<BookContinuationBaseline.DraftRef> adoptedDrafts(long runId, int through) {
         return storage.adoptedDrafts(runId, through);
     }

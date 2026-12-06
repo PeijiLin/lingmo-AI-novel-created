@@ -31,6 +31,8 @@ public interface BookChapterExecutionMapper {
 
     Card latestCard(@Param("runId") long runId, @Param("chapterKey") String chapterKey);
 
+    List<Card> cards(@Param("runId") long runId, @Param("chapterKey") String chapterKey);
+
     void insertInitialCard(@Param("runId") long runId, @Param("chapterKey") String chapterKey,
                            @Param("card") String card);
 

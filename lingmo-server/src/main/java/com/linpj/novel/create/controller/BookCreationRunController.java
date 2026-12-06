@@ -1,17 +1,23 @@
 package com.linpj.novel.create.controller;
 
+import com.linpj.novel.create.bookcreation.AuthorRequestService;
 import com.linpj.novel.create.bookcreation.BookCreationRunService;
 import com.linpj.novel.create.bookcreation.BookAdoptionService;
 import com.linpj.novel.create.bookcreation.BookCreationRunService.Operation;
+import com.linpj.novel.create.bookcreation.PlanProposalService;
 import com.linpj.novel.create.constant.BaseResponse;
 import com.linpj.novel.create.constant.ResultUtils;
 import com.linpj.novel.create.exception.BusinessException;
 import com.linpj.novel.create.exception.ErrorCode;
+import com.linpj.novel.create.pojo.dto.BookCreationAuthorRequestReply;
+import com.linpj.novel.create.pojo.dto.BookCreationProposalResolveRequest;
 import com.linpj.novel.create.pojo.dto.BookCreationRunRequest;
 import com.linpj.novel.create.pojo.dto.BookAdoptionRequest;
 import com.linpj.novel.create.pojo.dto.BookCreationRunRequest.Transition;
 import com.linpj.novel.create.pojo.dto.BookCreationRunRequest.ChapterRetry;
+import com.linpj.novel.create.pojo.vo.BookCreationAuthorRequestVo;
 import com.linpj.novel.create.pojo.vo.BookCreationDirectorDecisionVo;
+import com.linpj.novel.create.pojo.vo.BookCreationPlanProposalVo;
 import com.linpj.novel.create.pojo.vo.BookCreationRunVo;
 import com.linpj.novel.create.pojo.vo.BookAdoptionVo;
 import com.linpj.novel.create.service.BookOwnershipService;
@@ -35,11 +41,17 @@ public class BookCreationRunController {
     private final BookCreationRunService runs;
     private final BookOwnershipService ownership;
     private final BookAdoptionService adoption;
+    private final AuthorRequestService authorRequests;
+    private final PlanProposalService planProposals;
 
-    public BookCreationRunController(BookCreationRunService runs, BookOwnershipService ownership, BookAdoptionService adoption) {
+    public BookCreationRunController(BookCreationRunService runs, BookOwnershipService ownership,
+                                     BookAdoptionService adoption, AuthorRequestService authorRequests,
+                                     PlanProposalService planProposals) {
         this.runs = runs;
         this.ownership = ownership;
         this.adoption = adoption;
+        this.authorRequests = authorRequests;
+        this.planProposals = planProposals;
     }
 
     @PostMapping
@@ -111,6 +123,14 @@ public class BookCreationRunController {
         return ResultUtils.success(runs.rewriteImpact(bookId, runId, chapterKey));
     }
 
+    @GetMapping("/{runId}/chapters/{chapterKey}/cards")
+    public BaseResponse<List<BookCreationRunVo.ExecutionCard>> cards(@PathVariable long bookId,
+                                                                     @PathVariable long runId,
+                                                                     @PathVariable UUID chapterKey) {
+        ownership.requireOwnedBook(bookId);
+        return ResultUtils.success(runs.cards(bookId, runId, chapterKey));
+    }
+
     @GetMapping("/{runId}/chapters/{chapterKey}/candidates")
     public BaseResponse<List<BookCreationRunVo.CandidateVersion>> history(@PathVariable long bookId, @PathVariable long runId,
                                                                           @PathVariable UUID chapterKey) {
@@ -124,6 +144,38 @@ public class BookCreationRunController {
                                                                         @PathVariable long candidateId) {
         ownership.requireOwnedBook(bookId);
         return ResultUtils.success(runs.historicalCandidate(bookId, runId, chapterKey, candidateId));
+    }
+
+    @GetMapping("/{runId}/author-requests")
+    public BaseResponse<List<BookCreationAuthorRequestVo>> authorRequests(@PathVariable long bookId,
+                                                                          @PathVariable long runId,
+                                                                          @RequestParam(defaultValue = "50") int limit) {
+        ownership.requireOwnedBook(bookId);
+        return ResultUtils.success(authorRequests.list(bookId, runId, limit));
+    }
+
+    @PostMapping("/{runId}/author-requests/{requestId}/respond")
+    public BaseResponse<BookCreationAuthorRequestVo> respond(@PathVariable long bookId, @PathVariable long runId,
+                                                             @PathVariable UUID requestId,
+                                                             @RequestBody BookCreationAuthorRequestReply reply) {
+        ownership.requireOwnedBook(bookId);
+        return ResultUtils.success(authorRequests.respond(bookId, runId, requestId, reply));
+    }
+
+    @GetMapping("/{runId}/proposals")
+    public BaseResponse<List<BookCreationPlanProposalVo>> proposals(@PathVariable long bookId,
+                                                                    @PathVariable long runId,
+                                                                    @RequestParam(defaultValue = "50") int limit) {
+        ownership.requireOwnedBook(bookId);
+        return ResultUtils.success(planProposals.list(bookId, runId, limit));
+    }
+
+    @PostMapping("/{runId}/proposals/{proposalId}/resolve")
+    public BaseResponse<BookCreationPlanProposalVo> resolve(@PathVariable long bookId, @PathVariable long runId,
+                                                            @PathVariable UUID proposalId,
+                                                            @RequestBody BookCreationProposalResolveRequest request) {
+        ownership.requireOwnedBook(bookId);
+        return ResultUtils.success(planProposals.resolve(bookId, runId, proposalId, request));
     }
 
     @PostMapping("/{runId}/pause")

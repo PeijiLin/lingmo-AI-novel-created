@@ -1,6 +1,7 @@
 package com.linpj.novel.create.mapper.novel;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.extension.toolkit.Db;
 import com.baomidou.mybatisplus.extension.toolkit.SqlHelper;
 import com.linpj.novel.create.bookcreation.BookPlanRow;
 import com.linpj.novel.create.pojo.entity.BookCreationPlanChapter;
@@ -27,6 +28,16 @@ public interface BookPlanMapper {
 
     int insertCard(@Param("planId") long planId, @Param("chapterKey") String chapterKey,
                    @Param("ordinal") int ordinal, @Param("words") int words, @Param("card") String card);
+
+    int copyCards(@Param("fromPlanId") long fromPlanId, @Param("toPlanId") long toPlanId);
+
+    int deleteCardsFrom(@Param("planId") long planId, @Param("fromOrdinal") int fromOrdinal);
+
+    default BookCreationPlanChapter card(long planId, int ordinal) {
+        return Db.getOne(new LambdaQueryWrapper<BookCreationPlanChapter>()
+                .eq(BookCreationPlanChapter::getPlanId, planId)
+                .eq(BookCreationPlanChapter::getOrdinal, ordinal));
+    }
 
     int confirm(@Param("planId") long planId, @Param("version") long version,
                 @Param("continuation") String continuation);

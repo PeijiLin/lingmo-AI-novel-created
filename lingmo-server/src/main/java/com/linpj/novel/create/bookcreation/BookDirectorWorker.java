@@ -26,11 +26,12 @@ public class BookDirectorWorker {
     private final BookDirectorRoundService rounds;
     private final BookLeaseHeartbeat heartbeats;
     private final BookModelCalls modelCalls;
+    private final AuthorRequestService authorRequests;
 
     public BookDirectorWorker(BookCreationExecution executions, BookCreationRunMapper runs,
                               BookDirectorContextService contexts, BookDirectorStrategy strategy,
                               BookDirectorRoundService rounds, BookLeaseHeartbeat heartbeats,
-                              BookModelCalls modelCalls) {
+                              BookModelCalls modelCalls, AuthorRequestService authorRequests) {
         this.executions = executions;
         this.runs = runs;
         this.contexts = contexts;
@@ -38,6 +39,7 @@ public class BookDirectorWorker {
         this.rounds = rounds;
         this.heartbeats = heartbeats;
         this.modelCalls = modelCalls;
+        this.authorRequests = authorRequests;
     }
 
     public void process(long taskId) {
@@ -56,7 +58,7 @@ public class BookDirectorWorker {
         try (var watch = heartbeats.start(() -> executions.renew(claim, KIND))) {
             BookDirectorDecision decision;
             try {
-                var context = contexts.assemble(run, claim, null);
+                var context = contexts.assemble(run, claim, authorRequests.pendingReply(run.id()));
                 decision = modelCalls.execute(claim, "BOOK_DIRECTOR", () -> strategy.next(context));
             } catch (BookModelFailure failure) {
                 watch.check();

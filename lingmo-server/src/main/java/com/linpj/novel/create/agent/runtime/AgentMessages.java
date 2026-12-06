@@ -56,6 +56,15 @@ public final class AgentMessages {
      */
     public static List<Message> build(AgentTask task, List<NovelAgentStep> history,
                                       Function<Long, NovelToolReceipt> receiptLoader, int k) {
+        return build(task, history, receiptLoader, null, k);
+    }
+
+    /**
+     * @param replyLoader A4：ask_human 重放的持久答复读取（requestId → 答复文本；null 保持占位）
+     */
+    public static List<Message> build(AgentTask task, List<NovelAgentStep> history,
+                                      Function<Long, NovelToolReceipt> receiptLoader,
+                                      Function<String, String> replyLoader, int k) {
         List<Message> messages = new ArrayList<>();
         messages.add(new SystemMessage(task.systemPrompt()));
         messages.add(new UserMessage(task.taskPrompt() + AgentProtocol.protocolBlock(task)));
@@ -65,7 +74,7 @@ public final class AgentMessages {
                 if (step == null || step.getKind() == null || step.getStepNo() == null) {
                     continue;
                 }
-                appendHistory(messages, step, receiptLoader);
+                appendHistory(messages, step, receiptLoader, replyLoader);
             }
         }
 
@@ -75,12 +84,13 @@ public final class AgentMessages {
 
     /** 单账行 → 历史消息段（映射规则见类 javadoc） */
     private static void appendHistory(List<Message> messages, NovelAgentStep step,
-                                      Function<Long, NovelToolReceipt> receiptLoader) {
+                                      Function<Long, NovelToolReceipt> receiptLoader,
+                                      Function<String, String> replyLoader) {
         switch (step.getKind()) {
             case "TOOL_CALL" -> appendToolCallStep(messages, step, receiptLoader);
             case "TEXT" -> appendMalformedStep(messages, step);
             case "FINISH" -> appendFinishStep(messages, step);
-            case "ASK_HUMAN" -> appendAskHumanStep(messages, step);
+            case "ASK_HUMAN" -> appendAskHumanStep(messages, step, replyLoader);
             default -> {
                 // 未知类型：防御跳过，不破坏既有序列
             }
@@ -152,9 +162,10 @@ public final class AgentMessages {
                 decision.violations() == null ? "结构校验未通过" : decision.violations())));
     }
 
-    /** ask_human 步重放（R3）：assistant(ask_human 调用) + 卡点应答（协议逐调用应答；
-     *  恢复重跑时应答为占位文本——真实答案以人工裁定材料注入是前端批的"带答案重跑"） */
-    private static void appendAskHumanStep(List<Message> messages, NovelAgentStep step) {
+    /** ask_human 步重放（R3/A4）：assistant(ask_human 调用) + 卡点应答（协议逐调用应答）。
+     *  A4：已持久化的作者答复按 requestId 注入；无答复时保持占位文本。 */
+    private static void appendAskHumanStep(List<Message> messages, NovelAgentStep step,
+                                           Function<String, String> replyLoader) {
         StepDecision decision = StepDecision.parse(step.getDecision());
         if (decision == null || decision.finishArguments() == null) {
             return;
@@ -164,9 +175,13 @@ public final class AgentMessages {
                 new AssistantMessage.ToolCall(callId, "function",
                         AgentProtocol.ASK_HUMAN_TOOL, decision.finishArguments())))
                 .build());
+        String reply = replyLoader == null || decision.requestId() == null
+                ? null : replyLoader.apply(decision.requestId());
         messages.add(ToolResponseMessage.builder().responses(List.of(
                 new ToolResponseMessage.ToolResponse(callId, AgentProtocol.ASK_HUMAN_TOOL,
-                        "已转入人审通道。请基于已有材料继续，或调用 agent_finish 收口。")))
+                        reply == null
+                                ? "已转入人审通道。请基于已有材料继续，或调用 agent_finish 收口。"
+                                : reply)))
                 .build());
     }
 
@@ -226,6 +241,11 @@ public final class AgentMessages {
 
         String violations() {
             Object raw = node.get("violations");
+            return raw == null ? null : String.valueOf(raw);
+        }
+
+        String requestId() {
+            Object raw = node.get("requestId");
             return raw == null ? null : String.valueOf(raw);
         }
     }

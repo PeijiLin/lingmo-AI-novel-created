@@ -27,6 +27,13 @@
         ORDER BY revision DESC LIMIT 1
     </select>
 
+    <select id="cards" resultType="com.linpj.novel.create.mapper.novel.BookChapterExecutionMapper$Card">
+        SELECT revision, CAST(card AS text) AS card
+        FROM book_creation_execution_card
+        WHERE run_id=#{runId} AND chapter_key=CAST(#{chapterKey} AS uuid)
+        ORDER BY revision
+    </select>
+
     <insert id="insertInitialCard">
         INSERT INTO book_creation_execution_card(run_id, chapter_key, revision, card)
         VALUES(#{runId}, CAST(#{chapterKey} AS uuid), 1, CAST(#{card} AS jsonb))
