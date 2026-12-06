@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.linpj.novel.create.mapper.novel.BookDirectorDecisionMapper">
+
+    <sql id="DECISION_COLUMNS">
+        id, run_id, round_no, execution_task_id, action_id::text AS action_id, action,
+        target_chapter_key::text AS target_chapter_key, target_range_start, target_range_end,
+        candidate_revision, reason, evidence_ids::text AS evidence_ids, payload::text AS payload,
+        input_fingerprint, expected_blackboard_revision, status, child_task_id,
+        usage_input_tokens, usage_output_tokens, usage_total_tokens, detail, created_at
+    </sql>
+
+    <select id="insert" resultType="java.lang.Long" flushCache="true" useCache="false">
+        INSERT INTO book_creation_director_decision
+            (run_id, round_no, execution_task_id, action_id, action, target_chapter_key,
+             target_range_start, target_range_end, candidate_revision, reason, evidence_ids, payload,
+             input_fingerprint, expected_blackboard_revision, status, child_task_id,
+             usage_input_tokens, usage_output_tokens, usage_total_tokens, detail)
+        VALUES (#{decision.runId}, #{decision.roundNo}, #{decision.executionTaskId},
+                CAST(#{decision.actionId} AS uuid), #{decision.action},
+                CAST(#{decision.targetChapterKey,jdbcType=VARCHAR} AS uuid),
+                #{decision.targetRangeStart,jdbcType=INTEGER}, #{decision.targetRangeEnd,jdbcType=INTEGER},
+                #{decision.candidateRevision,jdbcType=INTEGER}, #{decision.reason},
+                CAST(#{decision.evidenceIds} AS jsonb),
+                CAST(#{decision.payload,jdbcType=VARCHAR} AS jsonb),
+                #{decision.inputFingerprint}, #{decision.expectedBlackboardRevision}, #{decision.status},
+                #{decision.childTaskId,jdbcType=BIGINT}, #{decision.usageInputTokens,jdbcType=BIGINT},
+                #{decision.usageOutputTokens,jdbcType=BIGINT}, #{decision.usageTotalTokens,jdbcType=BIGINT},
+                #{decision.detail,jdbcType=VARCHAR})
+        ON CONFLICT (run_id, round_no) DO NOTHING
+        RETURNING id
+    </select>
+
+    <select id="findByRound" resultType="com.linpj.novel.create.mapper.novel.BookDirectorDecisionMapper$Row">
+        SELECT <include refid="DECISION_COLUMNS"/>
+        FROM book_creation_director_decision
+        WHERE run_id=#{runId} AND round_no=#{roundNo}
+    </select>
+
+    <select id="findLatest" resultType="com.linpj.novel.create.mapper.novel.BookDirectorDecisionMapper$Row">
+        SELECT <include refid="DECISION_COLUMNS"/>
+        FROM book_creation_director_decision
+        WHERE run_id=#{runId}
+        ORDER BY round_no DESC
+        LIMIT 1
+    </select>
+
+    <select id="maxRound" resultType="int">
+        SELECT COALESCE(MAX(round_no), 0) FROM book_creation_director_decision WHERE run_id=#{runId}
+    </select>
+
+    <select id="countRoundsForTarget" resultType="int">
+        SELECT COUNT(*) FROM book_creation_director_decision
+        WHERE run_id=#{runId} AND target_chapter_key=CAST(#{chapterKey} AS uuid)
+    </select>
+
+    <select id="listByRun" resultType="com.linpj.novel.create.mapper.novel.BookDirectorDecisionMapper$Row">
+        SELECT <include refid="DECISION_COLUMNS"/>
+        FROM book_creation_director_decision
+        WHERE run_id=#{runId}
+        ORDER BY round_no DESC
+        LIMIT #{limit}
+    </select>
+
+    <select id="usageOfTask" resultType="com.linpj.novel.create.mapper.novel.BookDirectorDecisionMapper$Usage">
+        SELECT COALESCE(SUM(input_tokens), 0) AS input,
+               COALESCE(SUM(output_tokens), 0) AS output,
+               COALESCE(SUM(COALESCE(total_tokens, COALESCE(input_tokens, 0) + COALESCE(output_tokens, 0))), 0) AS total
+        FROM book_creation_model_call
+        WHERE task_id=#{taskId} AND status='USED'
+    </select>
+
+</mapper>

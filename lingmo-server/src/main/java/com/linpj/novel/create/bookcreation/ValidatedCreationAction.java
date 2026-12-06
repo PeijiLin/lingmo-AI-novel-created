@@ -1,7 +1,9 @@
 package com.linpj.novel.create.bookcreation;
 
+import com.google.gson.JsonObject;
 import com.linpj.novel.create.pojo.pipeline.BookCreationAction;
 import com.linpj.novel.create.pojo.pipeline.BookCreationDecisionContext.ChapterSlot;
+import com.linpj.novel.create.pojo.pipeline.BookCreationDecisionContext.OrdinalRange;
 
 import java.util.UUID;
 
@@ -14,4 +16,12 @@ public sealed interface ValidatedCreationAction permits BookCreationActionValida
     BookCreationAction action();
 
     ChapterSlot chapter();
+
+    UUID targetChapterKey();
+
+    OrdinalRange targetRange();
+
+    Integer candidateRevision();
+
+    JsonObject payload();
 }

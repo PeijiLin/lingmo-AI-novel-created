@@ -1,10 +1,13 @@
 package com.linpj.novel.create.bookcreation;
 
+import com.google.gson.JsonObject;
 import com.linpj.novel.create.exception.BusinessException;
 import com.linpj.novel.create.exception.ErrorCode;
 import com.linpj.novel.create.pojo.pipeline.BookCreationAction;
 import com.linpj.novel.create.pojo.pipeline.BookCreationDecisionContext;
 import com.linpj.novel.create.pojo.pipeline.BookCreationDecisionContext.ChapterSlot;
+import com.linpj.novel.create.pojo.pipeline.BookCreationDecisionContext.DecisionRole;
+import com.linpj.novel.create.pojo.pipeline.BookCreationDecisionContext.OrdinalRange;
 import com.linpj.novel.create.pojo.pipeline.BookDirectorDecision;
 import com.linpj.novel.create.pojo.pipeline.BookRunPolicy.Level;
 import com.linpj.novel.create.pojo.pipeline.CreationMode;
@@ -40,16 +43,32 @@ public class BookCreationActionValidator {
                 validateFinish(current, proposal);
                 yield null;
             }
-            default -> throw new BusinessException(ErrorCode.OPERATION_ERROR, "当前执行器尚未接入此整书动作");
+            case REFINE_CHAPTER -> validateRefine(current, proposal);
+            case REWRITE_CHAPTER -> {
+                validateRewrite(current, proposal);
+                yield null;
+            }
+            case REVIEW_RANGE -> {
+                validateReview(current, proposal);
+                yield null;
+            }
+            case PROPOSE_PLAN_CHANGE -> {
+                validateProposal(current, proposal);
+                yield null;
+            }
+            case ASK_AUTHOR -> {
+                validateAsk(current, proposal);
+                yield null;
+            }
         };
-        return new ApprovedAction(serverActionId, current.bookRunId(), proposal.action(), chapter);
+        return new ApprovedAction(serverActionId, current.bookRunId(), proposal, chapter);
     }
 
     private static ChapterSlot validateGeneration(BookCreationDecisionContext current, BookDirectorDecision proposal) {
         requireEmptyPayload(proposal);
         ChapterSlot next = current.nextChapter();
         if (proposal.targetRange() != null || !current.canGenerateNext()
-                || !next.chapterKey().equals(proposal.targetChapterKey())) {
+                || next == null || !next.chapterKey().equals(proposal.targetChapterKey())) {
             throw new BusinessException(ErrorCode.CONFLICT_ERROR, "目标章节尚不可派发");
         }
         if (current.policy().mode() != CreationMode.STANDARD
@@ -67,6 +86,83 @@ public class BookCreationActionValidator {
         }
     }
 
+    private static ChapterSlot validateRefine(BookCreationDecisionContext current, BookDirectorDecision proposal) {
+        requireDirector(current);
+        ChapterSlot next = current.nextChapter();
+        if (proposal.targetRange() != null || proposal.candidateRevision() != null || next == null
+                || next.nextAttempt() != 1 || !next.chapterKey().equals(proposal.targetChapterKey())) {
+            throw new BusinessException(ErrorCode.CONFLICT_ERROR, "只能细化最早待写且尚未尝试的章节");
+        }
+        JsonObject payload = proposal.payload();
+        if (payload == null || payload.isEmpty() || !isCardPatch(payload)) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "章节细化缺少章卡字段");
+        }
+        return next;
+    }
+
+    private static void validateRewrite(BookCreationDecisionContext current, BookDirectorDecision proposal) {
+        requireDirector(current);
+        if (proposal.targetChapterKey() == null || proposal.targetRange() != null
+                || proposal.candidateRevision() == null || proposal.candidateRevision() <= 0
+                || !hasText(proposal.payload(), "feedback")) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "定向重写需要目标章节、候选版本和反馈");
+        }
+    }
+
+    private static void validateReview(BookCreationDecisionContext current, BookDirectorDecision proposal) {
+        requireDirector(current);
+        OrdinalRange range = proposal.targetRange();
+        if (proposal.targetChapterKey() != null || range == null || range.start() < current.targetRange().start()
+                || range.end() > current.targetRange().end() || proposal.hasPayload()) {
+            throw new BusinessException(ErrorCode.CONFLICT_ERROR, "检查范围必须在本次任务范围内");
+        }
+    }
+
+    private static void validateProposal(BookCreationDecisionContext current, BookDirectorDecision proposal) {
+        requireDirector(current);
+        if (proposal.targetChapterKey() != null || proposal.targetRange() != null
+                || proposal.candidateRevision() != null || proposal.payload() == null || proposal.payload().isEmpty()) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "规划变更提案需要差异载荷");
+        }
+    }
+
+    private static void validateAsk(BookCreationDecisionContext current, BookDirectorDecision proposal) {
+        requireDirector(current);
+        if (proposal.targetChapterKey() != null || proposal.targetRange() != null
+                || proposal.candidateRevision() != null || !hasText(proposal.payload(), "question")) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "作者问询需要问题内容");
+        }
+    }
+
+    private static void requireDirector(BookCreationDecisionContext current) {
+        if (current.role() != DecisionRole.DIRECTOR) {
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "该整书动作仅由导演策略产生");
+        }
+    }
+
+    private static boolean isCardPatch(JsonObject payload) {
+        for (String field : new String[]{"title", "objective", "plotTurn", "storyTime"}) {
+            if (payload.has(field)) {
+                var value = payload.get(field);
+                if (!value.isJsonPrimitive() || value.getAsString().isBlank()) {
+                    return false;
+                }
+            }
+        }
+        if (payload.has("targetWords")) {
+            var value = payload.get("targetWords");
+            if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber() || value.getAsInt() <= 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean hasText(JsonObject payload, String field) {
+        return payload != null && payload.has(field) && payload.get(field).isJsonPrimitive()
+                && !payload.get(field).getAsString().isBlank();
+    }
+
     private static void requireEmptyPayload(BookDirectorDecision proposal) {
         if (proposal.hasPayload() || proposal.candidateRevision() != null) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "该整书动作不接收额外载荷或候选版本");
@@ -78,12 +174,20 @@ public class BookCreationActionValidator {
         private final long bookRunId;
         private final BookCreationAction action;
         private final ChapterSlot chapter;
+        private final UUID targetChapterKey;
+        private final OrdinalRange targetRange;
+        private final Integer candidateRevision;
+        private final JsonObject payload;
 
-        private ApprovedAction(UUID actionId, long bookRunId, BookCreationAction action, ChapterSlot chapter) {
+        private ApprovedAction(UUID actionId, long bookRunId, BookDirectorDecision proposal, ChapterSlot chapter) {
             this.actionId = actionId;
             this.bookRunId = bookRunId;
-            this.action = action;
+            this.action = proposal.action();
             this.chapter = chapter;
+            this.targetChapterKey = proposal.targetChapterKey();
+            this.targetRange = proposal.targetRange();
+            this.candidateRevision = proposal.candidateRevision();
+            this.payload = proposal.payload();
         }
 
         public UUID actionId() {
@@ -100,6 +204,22 @@ public class BookCreationActionValidator {
 
         public ChapterSlot chapter() {
             return chapter;
+        }
+
+        public UUID targetChapterKey() {
+            return targetChapterKey;
+        }
+
+        public OrdinalRange targetRange() {
+            return targetRange;
+        }
+
+        public Integer candidateRevision() {
+            return candidateRevision;
+        }
+
+        public JsonObject payload() {
+            return payload == null ? null : payload.deepCopy();
         }
     }
 }

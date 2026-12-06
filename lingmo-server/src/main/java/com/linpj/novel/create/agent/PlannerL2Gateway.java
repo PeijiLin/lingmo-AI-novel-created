@@ -96,7 +96,7 @@ public class PlannerL2Gateway {
 
         AgentTask task = new AgentTask(runId, nodeId,
                 AgentFence.of(maxSteps, tokenBudget, PLANNER_L2_WALL_CLOCK_MS,
-                        Set.of(CanonQueryTool.NAME, SummaryGetTool.NAME, RuleCheckTool.NAME, WikiGetTool.NAME)),
+                        WriterL2Gateway.readerToolsWithRuleCheck()),
                 systemPrompt(), taskPrompt(context), chatClient,
                 outlineContract(),
                 // 预算型降级：L1 单次大纲兜底（L2 工具成果不注入——消融基线隔离）
@@ -105,6 +105,16 @@ public class PlannerL2Gateway {
                 emitter);
 
         AgentResult result = agentRuntime.run(task);
+        // A3.4：整书路径严格映射——人工卡点/契约失败抛出，不被 null 安全网回退 L1
+        if (com.linpj.novel.create.bookcreation.BookModelUsage.current() != null) {
+            boolean delivered = false;
+            if (result instanceof AgentResult.Success success) {
+                var outline = parseOutline(success.deliverableJson());
+                delivered = outline != null && outline.getScenes() != null && !outline.getScenes().isEmpty();
+            }
+            com.linpj.novel.create.bookcreation.BookAgentStrictOutcomes.map(result, delivered,
+                    "Planner L2 交付大纲缺失");
+        }
         return consume(result);
     }
 
@@ -238,6 +248,7 @@ public class PlannerL2Gateway {
         if (request.getChapterId() != null) {
             ctx.put("chapterId", request.getChapterId());
         }
+        WriterL2Gateway.applyBookBinding(ctx);
         return ctx;
     }
 

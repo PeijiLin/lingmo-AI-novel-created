@@ -35,7 +35,8 @@ class WholeBookMigrationIT {
             "sql/chapter_content_revision.sql",
             "sql/chapter_publication_identity.sql",
             "sql/creation_task_result.sql",
-            "sql/whole_book_creation.sql"
+            "sql/whole_book_creation.sql",
+            "sql/book_director.sql"
     );
 
     @Test
@@ -47,6 +48,7 @@ class WholeBookMigrationIT {
             }
             // 幂等重放：整书迁移与前置迁移重复执行不得报错
             apply(db, "sql/whole_book_creation.sql");
+            apply(db, "sql/book_director.sql");
             apply(db, "sql/chapter_content_revision.sql");
 
             assertColumn(db, "chapter_settlement", "core_failure");
@@ -56,6 +58,11 @@ class WholeBookMigrationIT {
             assertColumn(db, "chapter_settlement", "wiki_retry_at");
             assertUniqueIndex(db, "chapter_settlement", "chapter_id", "content_revision");
             assertUniqueIndex(db, "book_creation_run", "book_id");
+            // A2 导演决策账本：回合唯一（重投不重开回合）与执行任务唯一
+            assertColumn(db, "book_creation_director_decision", "expected_blackboard_revision");
+            assertColumn(db, "book_creation_director_decision", "input_fingerprint");
+            assertUniqueIndex(db, "book_creation_director_decision", "run_id", "round_no");
+            assertUniqueIndex(db, "book_creation_director_decision", "execution_task_id");
         }
     }
 

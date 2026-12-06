@@ -1,0 +1,159 @@
+package com.linpj.novel.create.agent;
+
+import com.linpj.novel.create.agent.runtime.AgentProtocol;
+import com.linpj.novel.create.agent.runtime.AgentRuntime;
+import com.linpj.novel.create.agent.tool.ToolRegistry;
+import com.linpj.novel.create.bookcreation.BookAgentStrictOutcomes;
+import com.linpj.novel.create.bookcreation.BookCreationPolicyResolver;
+import com.linpj.novel.create.pojo.entity.NovelAgentStep;
+import com.linpj.novel.create.pojo.pipeline.BookCreationAction;
+import com.linpj.novel.create.pojo.pipeline.BookCreationDecisionContext;
+import com.linpj.novel.create.pojo.pipeline.BookCreationDecisionContext.ChapterSlot;
+import com.linpj.novel.create.pojo.pipeline.BookCreationDecisionContext.DecisionRole;
+import com.linpj.novel.create.pojo.pipeline.BookCreationDecisionContext.ExecutionIdentity;
+import com.linpj.novel.create.pojo.pipeline.BookCreationDecisionContext.OrdinalRange;
+import com.linpj.novel.create.pojo.pipeline.BookCreationDecisionContext.Phase;
+import com.linpj.novel.create.pojo.pipeline.BookCreationDecisionContext.Progress;
+import com.linpj.novel.create.pojo.pipeline.BookExecutionMode;
+import com.linpj.novel.create.pojo.pipeline.CreationMode;
+import com.linpj.novel.create.pojo.pipeline.CreationTaskKind;
+import com.linpj.novel.create.worldstate.AgentStepService;
+import com.linpj.novel.create.worldstate.ToolReceiptService;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.api.Test;
+import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.model.Generation;
+import org.springframework.ai.tool.ToolCallback;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+class BookDirectorAgentTest {
+    private static final UUID CHAPTER = UUID.fromString("241a5dfa-90dc-4da8-9cfe-70767215da21");
+    private static final String FP = "a".repeat(64);
+    private static final long RUN_ID = 8;
+    private static final long TASK_ID = 31;
+
+    private AgentStepService stepService;
+    private ToolReceiptService receiptService;
+    private ChatClient chatClient;
+    private ChatClient.ChatClientRequestSpec spec;
+    private ChatClient.CallResponseSpec callSpec;
+    private final List<NovelAgentStep> ledger = new ArrayList<>();
+
+    @BeforeEach
+    void setUp() {
+        stepService = mock(AgentStepService.class);
+        receiptService = mock(ToolReceiptService.class);
+        chatClient = mock(ChatClient.class);
+        spec = mock(ChatClient.ChatClientRequestSpec.class);
+        callSpec = mock(ChatClient.CallResponseSpec.class);
+
+        when(chatClient.prompt()).thenReturn(spec);
+        when(spec.messages(any(List.class))).thenReturn(spec);
+        when(spec.toolCallbacks(any(ToolCallback[].class))).thenReturn(spec);
+        when(spec.toolCallbacks(org.mockito.ArgumentMatchers.<List<ToolCallback>>any())).thenReturn(spec);
+        when(spec.options(any())).thenReturn(spec);
+        when(spec.call()).thenReturn(callSpec);
+        when(stepService.stepsOf(anyLong(), anyString())).thenAnswer(inv -> new ArrayList<>(ledger));
+        when(stepService.tokensUsed(anyLong(), anyString())).thenAnswer(inv ->
+                ledger.stream().filter(s -> s.getTokens() != null).mapToLong(NovelAgentStep::getTokens).sum());
+        when(stepService.recordStep(anyLong(), anyString(), anyInt(), anyString(),
+                any(), any(), anyString(), anyInt(), any())).thenAnswer(inv -> {
+            NovelAgentStep step = new NovelAgentStep();
+            step.setId((long) (ledger.size() + 1));
+            step.setRunId(inv.getArgument(0));
+            step.setNodeId(inv.getArgument(1));
+            step.setStepNo(inv.getArgument(2));
+            step.setKind(inv.getArgument(3));
+            step.setDecision(inv.getArgument(4));
+            step.setReceiptId(inv.getArgument(5));
+            step.setStatus(inv.getArgument(6));
+            step.setTokens(inv.getArgument(7));
+            ledger.add(step);
+            return step.getId();
+        });
+    }
+
+    @ParameterizedTest
+    @EnumSource(BookCreationAction.class)
+    void standInModelDrivesEveryDirectorAction(BookCreationAction action) {
+        script(finish(decision(action)));
+
+        var decision = agent().decide(context());
+
+        assertEquals(action, decision.action());
+        assertEquals(7, decision.expectedBlackboardRevision());
+        assertEquals(FP, decision.inputFingerprint());
+    }
+
+    @Test
+    void unknownActionFailsStrictlyInsteadOfFallingBack() {
+        script(finish("{\"action\":\"WRITE_ANYTHING\",\"expectedBlackboardRevision\":7,"
+                + "\"inputFingerprint\":\"" + FP + "\",\"reason\":\"越权\"}"));
+
+        assertThrows(BookAgentStrictOutcomes.StrictContractException.class, () -> agent().decide(context()));
+    }
+
+    @Test
+    void missingFingerprintIsRejectedByTheContract() {
+        script(finish("{\"action\":\"GENERATE_NEXT\",\"expectedBlackboardRevision\":7,\"reason\":\"缺指纹\"}"));
+
+        assertThrows(BookAgentStrictOutcomes.StrictContractException.class, () -> agent().decide(context()));
+    }
+
+    private BookDirectorAgent agent() {
+        return new BookDirectorAgent(chatClient, new AgentRuntime(stepService, receiptService, new ToolRegistry()),
+                6, 12_000, 120_000);
+    }
+
+    private void script(ChatResponse... responses) {
+        List<ChatResponse> queue = List.of(responses);
+        final int[] cursor = {0};
+        org.mockito.Mockito.doAnswer(inv -> {
+            if (cursor[0] >= queue.size()) {
+                throw new IllegalStateException("模型替身脚本耗尽");
+            }
+            return queue.get(cursor[0]++);
+        }).when(callSpec).chatResponse();
+    }
+
+    private static ChatResponse finish(String deliverable) {
+        AssistantMessage message = AssistantMessage.builder().content("")
+                .toolCalls(List.of(new AssistantMessage.ToolCall("f1", "function", AgentProtocol.FINISH_TOOL,
+                        "{\"deliverable\":" + deliverable + "}")))
+                .build();
+        return new ChatResponse(List.of(new Generation(message)));
+    }
+
+    private static String decision(BookCreationAction action) {
+        return "{\"action\":\"" + action.name() + "\",\"expectedBlackboardRevision\":7,"
+                + "\"inputFingerprint\":\"" + FP + "\",\"reason\":\"依据黑板\","
+                + (action == BookCreationAction.REWRITE_CHAPTER ? "\"candidateRevision\":1," : "")
+                + "\"payload\":{}}";
+    }
+
+    private static BookCreationDecisionContext context() {
+        var policy = new BookCreationPolicyResolver(true)
+                .resolveForNewRun(BookExecutionMode.AUTONOMOUS, CreationMode.STANDARD);
+        var identity = new ExecutionIdentity(TASK_ID, RUN_ID, CreationTaskKind.BOOK_DIRECTOR, 1);
+        return new BookCreationDecisionContext(5, RUN_ID, identity, DecisionRole.DIRECTOR, policy, 2, null, 7, FP,
+                new OrdinalRange(1, 1), new ChapterSlot(CHAPTER, 1, 1),
+                new Progress(Phase.FIRST_TRIAL, false, false, false), 5_000L, null, null);
+    }
+}

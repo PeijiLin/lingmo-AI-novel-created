@@ -1,0 +1,64 @@
+package com.linpj.novel.create.config;
+
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.stereotype.Component;
+
+/**
+ * A2 导演回合配置：单回合围栏（步数/token/墙钟）与回合上限（每目标章/每任务）。
+ *
+ * <p>围栏是硬上限，不因恢复或换租约重置；A5 再接入跨恢复预算与无进展熔断。
+ */
+@Component
+@ConfigurationProperties(prefix = "novel.book-creation.director")
+public class BookDirectorProperties {
+
+    private int maxRoundsPerChapter = 8;
+
+    private int maxRoundsPerRun = 40;
+
+    private int maxSteps = 6;
+
+    private long tokenBudget = 12_000;
+
+    private long wallClockMs = 120_000;
+
+    public int getMaxRoundsPerChapter() {
+        return maxRoundsPerChapter;
+    }
+
+    public void setMaxRoundsPerChapter(int maxRoundsPerChapter) {
+        this.maxRoundsPerChapter = maxRoundsPerChapter;
+    }
+
+    public int getMaxRoundsPerRun() {
+        return maxRoundsPerRun;
+    }
+
+    public void setMaxRoundsPerRun(int maxRoundsPerRun) {
+        this.maxRoundsPerRun = maxRoundsPerRun;
+    }
+
+    public int getMaxSteps() {
+        return maxSteps;
+    }
+
+    public void setMaxSteps(int maxSteps) {
+        this.maxSteps = maxSteps;
+    }
+
+    public long getTokenBudget() {
+        return tokenBudget;
+    }
+
+    public void setTokenBudget(long tokenBudget) {
+        this.tokenBudget = tokenBudget;
+    }
+
+    public long getWallClockMs() {
+        return wallClockMs;
+    }
+
+    public void setWallClockMs(long wallClockMs) {
+        this.wallClockMs = wallClockMs;
+    }
+}

@@ -1,0 +1,218 @@
+package com.linpj.novel.create.agent;
+
+import com.linpj.novel.create.agent.runtime.AgentFence;
+import com.linpj.novel.create.agent.runtime.AgentResult;
+import com.linpj.novel.create.agent.runtime.AgentRuntime;
+import com.linpj.novel.create.agent.runtime.AgentTask;
+import com.linpj.novel.create.agent.runtime.DeliverableContract;
+import com.linpj.novel.create.agent.tool.BlackboardReadTool;
+import com.linpj.novel.create.agent.tool.CanonQueryTool;
+import com.linpj.novel.create.agent.tool.SummaryGetTool;
+import com.linpj.novel.create.agent.tool.WikiGetTool;
+import com.linpj.novel.create.bookcreation.BookAgentStrictOutcomes;
+import com.linpj.novel.create.config.BookDirectorProperties;
+import com.linpj.novel.create.pojo.pipeline.BookCreationAction;
+import com.linpj.novel.create.pojo.pipeline.BookCreationDecisionContext;
+import com.linpj.novel.create.pojo.pipeline.BookDirectorDecision;
+import com.linpj.novel.create.utils.JsonUtil;
+import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.stereotype.Component;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * A2 整书导演 Agent：一个有界决策回合。
+ *
+ * <p>复用 {@link AgentRuntime} 的工具协议与围栏；每回合只交付一个
+ * {@link BookDirectorDecision}。工具全部只读，身份（作品/任务/角色）由服务端注入，
+ * 模型参数不能指定执行身份或授权级别。
+ */
+@Component
+@ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
+public class BookDirectorAgent {
+    public static final String NAME = "BOOK_DIRECTOR";
+    public static final Set<String> TOOLS = Set.of(BlackboardReadTool.NAME, CanonQueryTool.NAME,
+            SummaryGetTool.NAME, WikiGetTool.NAME);
+
+    private final ChatClient chatClient;
+    private final AgentRuntime agentRuntime;
+    private final int maxSteps;
+    private final long tokenBudget;
+    private final long wallClockMs;
+
+    @Autowired
+    public BookDirectorAgent(ChatModel chatModel, ModelCallLog modelCallLog, AgentRuntime agentRuntime,
+                             BookDirectorProperties properties) {
+        this(ChatClient.builder(chatModel)
+                        .defaultAdvisors(new ModelCallRecorder(NAME, modelCallLog)).build(),
+                agentRuntime, properties.getMaxSteps(), properties.getTokenBudget(), properties.getWallClockMs());
+    }
+
+    /** 测试装配：直传 ChatClient（脚本化模型替身）。 */
+    BookDirectorAgent(ChatClient chatClient, AgentRuntime agentRuntime, int maxSteps, long tokenBudget,
+                      long wallClockMs) {
+        if (maxSteps < 1 || tokenBudget < 1 || wallClockMs < 1) {
+            throw new IllegalArgumentException("导演回合围栏必须为正数");
+        }
+        this.chatClient = chatClient;
+        this.agentRuntime = agentRuntime;
+        this.maxSteps = maxSteps;
+        this.tokenBudget = tokenBudget;
+        this.wallClockMs = wallClockMs;
+    }
+
+    public BookDirectorDecision decide(BookCreationDecisionContext context) {
+        var task = new AgentTask(context.executionIdentity().taskId(),
+                "DIRECTOR:" + context.executionIdentity().taskId(),
+                AgentFence.of(maxSteps, tokenBudget, wallClockMs, TOOLS),
+                systemPrompt(), taskPrompt(context), chatClient, decisionContract(), null,
+                toolContext(context), null);
+        AgentResult result = agentRuntime.run(task);
+        BookDirectorDecision decision = result instanceof AgentResult.Success success
+                ? parseDecision(success.deliverableJson()) : null;
+        // A3.4 严格映射：契约失败/人工卡点抛出，不被安全网吞成工作流回退；预算型降级无 L1 回调。
+        BookAgentStrictOutcomes.map(result, decision != null, "导演决策交付缺失或格式无效");
+        return decision;
+    }
+
+    static Map<String, Object> toolContext(BookCreationDecisionContext context) {
+        Map<String, Object> ctx = new LinkedHashMap<>();
+        ctx.put("role", "DIRECTOR");
+        ctx.put("bookId", context.bookId());
+        ctx.put("bookRunId", context.bookRunId());
+        // 黑板版本入回执作用域：换版后旧工具回执不复用。
+        ctx.put("receiptScope", "bb-" + context.blackboardRevision());
+        return ctx;
+    }
+
+    public static BookDirectorDecision parseDecision(String deliverableJson) {
+        if (deliverableJson == null || deliverableJson.isBlank()) {
+            return null;
+        }
+        try {
+            BookDirectorDecision decision = JsonUtil.fromJson(deliverableJson, BookDirectorDecision.class);
+            return decision == null || decision.action() == null ? null : decision;
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // 提示词与契约
+    // ------------------------------------------------------------------
+
+    static String systemPrompt() {
+        return """
+                你是整书创作导演 Agent。每个回合只做一个决策：选择下一个整书动作并说明理由。
+
+                【决策原则】
+                1. 先调用 blackboard.read 读取任务黑板；需要人物/前文/设定事实时调用 canon.query / summary.get / wiki.get 取证，不得凭空虚构。
+                2. 只在动作前置条件满足时选择该动作；服务端会拒绝越权、越界或依据过期的动作。
+                3. 每回合只交付一个动作；不直接写正文、不修改正式正典、不指定执行身份或权限。
+                4. 可选动作：REFINE_CHAPTER（细化最早待写且未尝试章节的章卡）、GENERATE_NEXT（生成最早待写章）、
+                   REWRITE_CHAPTER（定向重写未采用候选）、REVIEW_RANGE（检查已有候选范围）、
+                   PROPOSE_PLAN_CHANGE（提交规划变更）、ASK_AUTHOR（请求作者处理）、FINISH（范围完成）。
+                5. 信息不足时优先取证或 ASK_AUTHOR，不猜测；不要重复选择未产生进展的动作。
+                6. 用 agent_finish 交付决策；expectedBlackboardRevision 与 inputFingerprint 必须原样回填任务材料中的值。
+                """;
+    }
+
+    static String taskPrompt(BookCreationDecisionContext context) {
+        var progress = context.progress();
+        StringBuilder prompt = new StringBuilder();
+        prompt.append("【整书任务】作品 ").append(context.bookId()).append("，任务 ").append(context.bookRunId())
+                .append("，规划版本 ").append(context.planRevision())
+                .append("，目标第 ").append(context.targetRange().start()).append("-")
+                .append(context.targetRange().end()).append(" 章。\n");
+        prompt.append("【执行策略】模式 ").append(context.policy().executionMode())
+                .append("，质量档 ").append(context.policy().mode()).append("。\n");
+        prompt.append("【当前进度】phase=").append(progress.phase());
+        if (context.nextChapter() != null) {
+            prompt.append("，最早待写章=第").append(context.nextChapter().ordinal())
+                    .append("章（下次尝试 ").append(context.nextChapter().nextAttempt()).append("）");
+        } else {
+            prompt.append("，最早待写章=无");
+        }
+        prompt.append("，全候选有效=").append(progress.allCandidatesValid())
+                .append("，连续性齐备=").append(progress.allContinuityReady())
+                .append("，未决硬问题=").append(progress.unresolvedHardProblems()).append("。\n");
+        if (context.lastAction() != null) {
+            prompt.append("【上次动作】").append(context.lastAction().actionId())
+                    .append("，状态 ").append(context.lastAction().status());
+            if (context.lastAction().executionTaskId() != null) {
+                prompt.append("，子任务 ").append(context.lastAction().executionTaskId());
+            }
+            prompt.append("。\n");
+        } else {
+            prompt.append("【上次动作】无。\n");
+        }
+        prompt.append("【剩余预算】").append(context.remainingTokens() == null
+                ? "未设置硬上限" : context.remainingTokens() + " tokens").append("。\n");
+        prompt.append("【决策依据】expectedBlackboardRevision=").append(context.blackboardRevision())
+                .append("，inputFingerprint=").append(context.inputFingerprint()).append("。\n");
+        prompt.append("\n请先读黑板，再交付一个动作。");
+        return prompt.toString();
+    }
+
+    static DeliverableContract decisionContract() {
+        return new DeliverableContract() {
+            @Override
+            public String finishSchema() {
+                return """
+                        {"type":"object","properties":{
+                          "action":{"type":"string","enum":["REFINE_CHAPTER","GENERATE_NEXT","REWRITE_CHAPTER",
+                            "REVIEW_RANGE","PROPOSE_PLAN_CHANGE","ASK_AUTHOR","FINISH"]},
+                          "targetChapterKey":{"type":"string","description":"目标章键（GENERATE_NEXT/REFINE/REWRITE 必填）"},
+                          "targetRange":{"type":"object","properties":{
+                            "start":{"type":"integer"},"end":{"type":"integer"}}},
+                          "candidateRevision":{"type":"integer","description":"REWRITE 的目标候选版本"},
+                          "expectedBlackboardRevision":{"type":"integer"},
+                          "inputFingerprint":{"type":"string"},
+                          "payload":{"type":"object","description":"动作载荷（REFINE 章卡补丁 / REWRITE feedback / ASK question 等）"},
+                          "reason":{"type":"string","description":"简短理由，不写隐式思维链"},
+                          "evidenceIds":{"type":"array","items":{"type":"integer"}}
+                        },"required":["action","expectedBlackboardRevision","inputFingerprint","reason"]}""";
+            }
+
+            @Override
+            public String expectations() {
+                return "交付一个整书动作：action 必填且为七动作之一；expectedBlackboardRevision 与 "
+                        + "inputFingerprint 原样回填任务材料；reason 简短说明依据；targetChapterKey/targetRange/"
+                        + "candidateRevision/payload 按动作前置填写。";
+            }
+
+            @Override
+            public ContractCheck validate(String deliverableJson) {
+                BookDirectorDecision decision = parseDecision(deliverableJson);
+                if (decision == null) {
+                    return ContractCheck.fail("决策不是合法 JSON 或缺少 action");
+                }
+                if (decision.reason() == null || decision.reason().isBlank()) {
+                    return ContractCheck.fail("缺少动作理由");
+                }
+                if (decision.inputFingerprint() == null
+                        || !decision.inputFingerprint().matches("[a-f0-9]{64}")) {
+                    return ContractCheck.fail("inputFingerprint 无效");
+                }
+                if (decision.expectedBlackboardRevision() < 0) {
+                    return ContractCheck.fail("expectedBlackboardRevision 无效");
+                }
+                if (decision.action() == BookCreationAction.REWRITE_CHAPTER
+                        && (decision.candidateRevision() == null || decision.candidateRevision() <= 0)) {
+                    return ContractCheck.fail("REWRITE_CHAPTER 需要 candidateRevision");
+                }
+                if (decision.targetRange() != null
+                        && (decision.targetRange().start() <= 0
+                        || decision.targetRange().end() < decision.targetRange().start())) {
+                    return ContractCheck.fail("targetRange 无效");
+                }
+                return ContractCheck.passed();
+            }
+        };
+    }
+}

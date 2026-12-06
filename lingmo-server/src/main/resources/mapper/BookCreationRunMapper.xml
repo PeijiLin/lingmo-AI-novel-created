@@ -100,6 +100,15 @@
         WHERE id=#{id} AND version=#{version}
     </update>
 
+    <!-- A2：在途导演执行（PENDING 或持有效租约的 RUNNING）；过期租约不算在途，允许父任务收尾 -->
+    <select id="hasLiveDirectorTask" resultType="boolean">
+        SELECT EXISTS (
+            SELECT 1 FROM creation_task t
+            WHERE t.book_run_id=#{runId} AND t.task_kind='BOOK_DIRECTOR'
+              AND (t.status='PENDING' OR (t.status='RUNNING' AND t.lease_until > clock_timestamp()))
+        )
+    </select>
+
     <!-- A3.2：黑板版本递增（候选替换/状态结算/章卡细化/作者裁定等有效变化；心跳与轮询不递增） -->
     <update id="bumpBlackboard">
         UPDATE book_creation_run SET blackboard_revision=blackboard_revision+1 WHERE id=#{runId}

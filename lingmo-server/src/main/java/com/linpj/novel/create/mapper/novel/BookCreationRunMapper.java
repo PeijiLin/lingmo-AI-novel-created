@@ -71,6 +71,9 @@ public interface BookCreationRunMapper {
                         "PAUSING", "PAUSED", "NEEDS_ATTENTION")) > 0;
     }
 
+    /** A2：该任务是否仍有在途导演执行（PENDING 或持有效租约的 RUNNING）。 */
+    boolean hasLiveDirectorTask(@Param("runId") long runId);
+
     default Integer lastOrdinal(long planId) {
         QueryWrapper<BookCreationPlanChapter> wrapper = new QueryWrapper<BookCreationPlanChapter>()
                 .select("MAX(ordinal)")

@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import com.linpj.novel.create.utils.JsonbTypeHandler;
+import com.linpj.novel.create.utils.UuidTypeHandler;
 import lombok.Data;
 
 import java.io.Serializable;
@@ -20,6 +21,7 @@ public class BookCreationContextSnapshot implements Serializable {
 
     private Long runId;
 
+    @TableField(typeHandler = UuidTypeHandler.class)
     private UUID chapterKey;
 
     private Integer cardRevision;

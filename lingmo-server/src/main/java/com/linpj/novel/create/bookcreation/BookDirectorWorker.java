@@ -1,0 +1,80 @@
+package com.linpj.novel.create.bookcreation;
+
+import com.linpj.novel.create.exception.BusinessException;
+import com.linpj.novel.create.mapper.novel.BookCreationRunMapper;
+import com.linpj.novel.create.pojo.pipeline.BookDirectorDecision;
+import com.linpj.novel.create.pojo.pipeline.BookExecutionClaim;
+import com.linpj.novel.create.pojo.pipeline.CreationTaskKind;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.stereotype.Component;
+
+/**
+ * A2 导演回合 worker：领取执行任务 → 装配上下文 → 有界模型回合 → 提交决策。
+ *
+ * <p>模型调用不持数据库事务；提交事务复核黑板版本与输入指纹。失败分类沿用整书章级语义：
+ * 可重试失败延迟重投，终态失败进入待处理（不静默切回工作流）。
+ */
+@Component
+@ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
+public class BookDirectorWorker {
+    private static final CreationTaskKind KIND = CreationTaskKind.BOOK_DIRECTOR;
+
+    private final BookCreationExecution executions;
+    private final BookCreationRunMapper runs;
+    private final BookDirectorContextService contexts;
+    private final BookDirectorStrategy strategy;
+    private final BookDirectorRoundService rounds;
+    private final BookLeaseHeartbeat heartbeats;
+    private final BookModelCalls modelCalls;
+
+    public BookDirectorWorker(BookCreationExecution executions, BookCreationRunMapper runs,
+                              BookDirectorContextService contexts, BookDirectorStrategy strategy,
+                              BookDirectorRoundService rounds, BookLeaseHeartbeat heartbeats,
+                              BookModelCalls modelCalls) {
+        this.executions = executions;
+        this.runs = runs;
+        this.contexts = contexts;
+        this.strategy = strategy;
+        this.rounds = rounds;
+        this.heartbeats = heartbeats;
+        this.modelCalls = modelCalls;
+    }
+
+    public void process(long taskId) {
+        if (taskId <= 0) {
+            return;
+        }
+        BookExecutionClaim claim = executions.claim(taskId, KIND);
+        if (claim == null) {
+            return;
+        }
+        var run = claim.runId() == null ? null : runs.find(claim.bookId(), claim.runId());
+        if (run == null || !"RUNNING".equals(run.status()) || !"DECIDING".equals(run.waitingReason())) {
+            rounds.discard(claim, "整书任务已不在决策中");
+            return;
+        }
+        try (var watch = heartbeats.start(() -> executions.renew(claim, KIND))) {
+            BookDirectorDecision decision;
+            try {
+                var context = contexts.assemble(run, claim, null);
+                decision = modelCalls.execute(claim, "BOOK_DIRECTOR", () -> strategy.next(context));
+            } catch (BookModelFailure failure) {
+                watch.check();
+                if (failure.scheduledAt() != null) {
+                    executions.defer(claim, KIND, failure);
+                } else {
+                    rounds.markFailure(claim, failure.getMessage());
+                }
+                return;
+            } catch (BusinessException e) {
+                watch.check();
+                rounds.markFailure(claim, e.getMessage());
+                return;
+            }
+            watch.check();
+            rounds.commit(claim, decision);
+        } catch (BookLeaseLost ignored) {
+            // 租约过期后由协调器重发；决策 (run_id, round_no) 唯一，恢复不重复派发。
+        }
+    }
+}

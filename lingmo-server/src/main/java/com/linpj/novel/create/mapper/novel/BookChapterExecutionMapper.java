@@ -34,6 +34,9 @@ public interface BookChapterExecutionMapper {
     void insertInitialCard(@Param("runId") long runId, @Param("chapterKey") String chapterKey,
                            @Param("card") String card);
 
+    int insertCardRevision(@Param("runId") long runId, @Param("chapterKey") String chapterKey,
+                           @Param("revision") int revision, @Param("card") String card);
+
     Snapshot findSnapshot(long id);
 
     default Long findSnapshotId(long runId, String chapterKey, String fingerprint) {

@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -26,8 +27,13 @@ class BookRunAdvancerTest {
     private final BookCreationPolicyResolver policies = new BookCreationPolicyResolver(false);
     private final BookCreationContextService inputs = mock(BookCreationContextService.class);
     private final BookContinuityService continuity = mock(BookContinuityService.class);
+    private final BookCreationExecution executions = mock(BookCreationExecution.class);
+    private final BookDirectorContextService directorContexts = mock(BookDirectorContextService.class);
+    private final com.linpj.novel.create.config.BookDirectorProperties directorProperties =
+            new com.linpj.novel.create.config.BookDirectorProperties();
     private final BookRunAdvancer advancer = new BookRunAdvancer(runs, new WorkflowStrategy(),
-            new BookCreationActionValidator(policies), executor, policies, wakeup, inputs, continuity);
+            new BookCreationActionValidator(policies), executor, policies, wakeup, inputs, continuity,
+            executions, directorContexts, directorProperties);
 
     @Test
     void dispatchesOnlyTheRangeStartAsTrialThroughTheSharedExecutor() {
@@ -207,8 +213,72 @@ class BookRunAdvancerTest {
     }
 
     static Run run(String status, boolean trialConfirmed, String wait) {
-        return new Run(31L, 8L, 12L, 3L, null, "WORKFLOW", "STANDARD", 5, 6, "{}", "{}", status,
+        return run(status, trialConfirmed, wait, "WORKFLOW");
+    }
+
+    static Run run(String status, boolean trialConfirmed, String wait, String executionMode) {
+        return new Run(31L, 8L, 12L, 3L, null, executionMode, "STANDARD", 5, 6, "{}", "{}", status,
                 4L, true, trialConfirmed, wait, null, "create-fingerprint");
+    }
+
+    private BookRunAdvancer autonomousAdvancer() {
+        var enabled = new BookCreationPolicyResolver(true);
+        return new BookRunAdvancer(runs, new WorkflowStrategy(), new BookCreationActionValidator(enabled), executor,
+                enabled, wakeup, inputs, continuity, executions, directorContexts, directorProperties);
+    }
+
+    @Test
+    void autonomousModeAllocatesADirectorRoundInsteadOfRunningTheWorkflow() {
+        when(runs.lock(31L)).thenReturn(run("QUEUED", true, null, "AUTONOMOUS"));
+        when(runs.chapters(31L)).thenReturn(List.of(pending(FIRST, 5), pending(SECOND, 6)));
+        when(directorContexts.roundAllowed(31L, FIRST.toString(), 8, 40)).thenReturn(true);
+        when(directorContexts.nextRound(31L)).thenReturn(1);
+        when(runs.transition(31L, 4L, "RUNNING", "DECIDING", null)).thenReturn(1);
+
+        autonomousAdvancer().advance(new BookRunWakeup.Event(31L, 4L));
+
+        verify(executions).enqueue(12L, 31L, com.linpj.novel.create.pojo.pipeline.CreationTaskKind.BOOK_DIRECTOR,
+                com.linpj.novel.create.pojo.pipeline.CreationMode.STANDARD, "book-director:31:1",
+                new com.linpj.novel.create.pojo.pipeline.BookDirectorTaskParams(1, 1L));
+        verify(runs).transition(31L, 4L, "RUNNING", "DECIDING", null);
+        verifyNoInteractions(wakeup);
+    }
+
+    @Test
+    void exhaustedDirectorRoundsStopTheRunWithoutAllocatingAnotherTask() {
+        when(runs.lock(31L)).thenReturn(run("QUEUED", true, null, "AUTONOMOUS"));
+        when(runs.chapters(31L)).thenReturn(List.of(pending(FIRST, 5), pending(SECOND, 6)));
+        when(directorContexts.roundAllowed(31L, FIRST.toString(), 8, 40)).thenReturn(false);
+        when(runs.transition(31L, 4L, "NEEDS_ATTENTION", null, "导演回合已用尽，请核对后继续")).thenReturn(1);
+
+        autonomousAdvancer().advance(new BookRunWakeup.Event(31L, 4L));
+
+        verify(executions, never()).enqueue(anyLong(), any(), any(), any(), any(), any());
+        verify(runs).transition(31L, 4L, "NEEDS_ATTENTION", null, "导演回合已用尽，请核对后继续");
+    }
+
+    @Test
+    void pausingADecidingRunSettlesToPausedOnceTheDirectorTaskIsTerminal() {
+        when(runs.lock(31L)).thenReturn(run("PAUSING", true, "DECIDING", "AUTONOMOUS"));
+        when(runs.hasLiveDirectorTask(31L)).thenReturn(false);
+        when(runs.transition(31L, 4L, "PAUSED", null, null)).thenReturn(1);
+
+        autonomousAdvancer().advance(new BookRunWakeup.Event(31L, null));
+
+        verify(runs).transition(31L, 4L, "PAUSED", null, null);
+    }
+
+    @Test
+    void lostDirectorTransitionIsReopenedAsTheNextRound() {
+        when(runs.lock(31L)).thenReturn(run("RUNNING", true, "DECIDING", "AUTONOMOUS"));
+        when(runs.hasLiveDirectorTask(31L)).thenReturn(false);
+        when(directorContexts.latestDecision(31L)).thenReturn(null);
+        when(runs.transition(31L, 4L, "QUEUED", null, null)).thenReturn(1);
+
+        autonomousAdvancer().advance(new BookRunWakeup.Event(31L, null));
+
+        verify(runs).transition(31L, 4L, "QUEUED", null, null);
+        verify(wakeup).afterTransition(31L, 5L);
     }
 
     private static Chapter pending(UUID key, int ordinal) {

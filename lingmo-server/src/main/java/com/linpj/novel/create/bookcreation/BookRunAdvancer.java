@@ -1,5 +1,6 @@
 package com.linpj.novel.create.bookcreation;
 
+import com.linpj.novel.create.config.BookDirectorProperties;
 import com.linpj.novel.create.exception.BusinessException;
 import com.linpj.novel.create.mapper.novel.BookCreationRunMapper;
 import com.linpj.novel.create.mapper.novel.BookCreationRunMapper.Chapter;
@@ -11,8 +12,10 @@ import com.linpj.novel.create.pojo.pipeline.BookCreationDecisionContext.Decision
 import com.linpj.novel.create.pojo.pipeline.BookCreationDecisionContext.OrdinalRange;
 import com.linpj.novel.create.pojo.pipeline.BookCreationDecisionContext.Phase;
 import com.linpj.novel.create.pojo.pipeline.BookCreationDecisionContext.Progress;
+import com.linpj.novel.create.pojo.pipeline.BookDirectorTaskParams;
 import com.linpj.novel.create.pojo.pipeline.BookExecutionMode;
 import com.linpj.novel.create.pojo.pipeline.CreationMode;
+import com.linpj.novel.create.pojo.pipeline.CreationTaskKind;
 import com.linpj.novel.create.utils.ChapterText;
 import com.linpj.novel.create.utils.JsonUtil;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -38,10 +41,15 @@ public class BookRunAdvancer {
     private final BookRunWakeup wakeup;
     private final BookCreationContextService inputs;
     private final BookContinuityService continuity;
+    private final BookCreationExecution executions;
+    private final BookDirectorContextService directorContexts;
+    private final BookDirectorProperties directorProperties;
 
     public BookRunAdvancer(BookCreationRunMapper runs, WorkflowStrategy workflow, BookCreationActionValidator validator,
                            BookCreationActionExecutor executor, BookCreationPolicyResolver policies, BookRunWakeup wakeup,
-                           BookCreationContextService inputs, BookContinuityService continuity) {
+                           BookCreationContextService inputs, BookContinuityService continuity,
+                           BookCreationExecution executions, BookDirectorContextService directorContexts,
+                           BookDirectorProperties directorProperties) {
         this.runs = runs;
         this.workflow = workflow;
         this.validator = validator;
@@ -50,6 +58,9 @@ public class BookRunAdvancer {
         this.wakeup = wakeup;
         this.inputs = inputs;
         this.continuity = continuity;
+        this.executions = executions;
+        this.directorContexts = directorContexts;
+        this.directorProperties = directorProperties;
     }
 
     /** One transition per delivery. New work is published only after the dispatch transaction commits. */
@@ -130,8 +141,9 @@ public class BookRunAdvancer {
         var policy = policies.readStored(BookExecutionMode.valueOf(run.executionMode()),
                 CreationMode.valueOf(run.qualityMode()), BookCreationRunService.permissions(run.permissions()));
         policies.requireModeAvailable(policy.executionMode());
-        if (policy.executionMode() != BookExecutionMode.WORKFLOW) {
-            throw conflict("自主导演尚未接入整书调度");
+        if (policy.executionMode() == BookExecutionMode.AUTONOMOUS) {
+            startDirectorRound(run, chapter);
+            return;
         }
         var slot = chapter == null ? null : new ChapterSlot(UUID.fromString(chapter.chapterKey()), chapter.ordinal(),
                 Math.incrementExact(chapter.attempt()));
@@ -153,7 +165,45 @@ public class BookRunAdvancer {
         }
     }
 
+    /**
+     * 自主模式只分配导演回合，不同步调用模型：决策由 BOOK_DIRECTOR 执行任务在事务外产出，
+     * 提交事务再复核黑板版本并执行动作。
+     */
+    private void startDirectorRound(Run run, Chapter next) {
+        String target = next == null ? null : next.chapterKey();
+        if (!directorContexts.roundAllowed(run.id(), target, directorProperties.getMaxRoundsPerChapter(),
+                directorProperties.getMaxRoundsPerRun())) {
+            transition(run, "NEEDS_ATTENTION", null, "导演回合已用尽，请核对后继续");
+            return;
+        }
+        int round = directorContexts.nextRound(run.id());
+        executions.enqueue(run.planId(), run.id(), CreationTaskKind.BOOK_DIRECTOR, CreationMode.STANDARD,
+                "book-director:" + run.id() + ":" + round,
+                new BookDirectorTaskParams(round, run.blackboardRevision()));
+        transition(run, "RUNNING", "DECIDING", null);
+    }
+
     private void settleChild(Run run) {
+        if ("DECIDING".equals(run.waitingReason())) {
+            if (runs.hasLiveDirectorTask(run.id())) {
+                return;
+            }
+            if ("PAUSING".equals(run.status())) {
+                transition(run, "PAUSED", null, null);
+                return;
+            }
+            if ("RUNNING".equals(run.status())) {
+                // 回合任务已终止而状态未落（进程中断窗口）：可重开则回 QUEUED，否则停车人工核对。
+                var latest = directorContexts.latestDecision(run.id());
+                if (latest == null || "OBSOLETE".equals(latest.status())) {
+                    transition(run, "QUEUED", null, null);
+                    wakeup.afterTransition(run.id(), run.version() + 1);
+                } else {
+                    transition(run, "NEEDS_ATTENTION", null, "导演回合状态异常，请核对后继续");
+                }
+            }
+            return;
+        }
         var active = runs.chapters(run.id()).stream().filter(chapter -> "RUNNING".equals(chapter.status())).toList();
         if (active.size() != 1 || active.get(0).taskId() == null || active.get(0).taskStatus() == null) {
             transition(run, "NEEDS_ATTENTION", null, "缺少当前章节执行记录");

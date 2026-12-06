@@ -53,6 +53,11 @@ WHERE t.id=#{taskId} AND t.task_kind='BOOK_EXTRACTION' AND r.status='QUEUED' AND
 FOR UPDATE OF r
 </select>
 
+    <select id="lockBookDirectorRun" resultType="java.lang.Long">SELECT r.id FROM book_creation_run r JOIN creation_task t ON t.book_run_id=r.id
+WHERE t.id=#{taskId} AND t.task_kind='BOOK_DIRECTOR' AND r.status='RUNNING' AND r.waiting_reason='DECIDING'
+FOR UPDATE OF r
+</select>
+
     <select id="claimBookExecution" resultType="com.linpj.novel.create.pojo.pipeline.BookExecutionClaim" flushCache="true" useCache="false">UPDATE creation_task t
 SET status='RUNNING', execution_generation=COALESCE(t.execution_generation, 0) + 1,
     book_retry_at=NULL, book_failure_code=NULL, error=NULL,

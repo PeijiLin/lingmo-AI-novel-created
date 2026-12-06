@@ -33,6 +33,8 @@ public interface CreationTaskMapper extends BaseMapper<CreationTask> {
 
     Long lockBookExtractionRun(@Param("taskId") long taskId);
 
+    Long lockBookDirectorRun(@Param("taskId") long taskId);
+
     BookExecutionClaim claimBookExecution(@Param("taskId") long taskId, @Param("kind") String kind,
                                            @Param("maxChapters") int maxChapters);
 

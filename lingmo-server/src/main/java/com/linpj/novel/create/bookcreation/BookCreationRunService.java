@@ -3,11 +3,14 @@ package com.linpj.novel.create.bookcreation;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.google.gson.reflect.TypeToken;
 import com.linpj.novel.create.exception.BusinessException;
 import com.linpj.novel.create.exception.ErrorCode;
 import com.linpj.novel.create.mapper.novel.BookCreationRunMapper;
 import com.linpj.novel.create.mapper.novel.BookContinuityMapper.Current;
 import com.linpj.novel.create.mapper.novel.BookCreationRunMapper.Run;
+import com.linpj.novel.create.mapper.novel.BookDirectorDecisionMapper;
+import com.linpj.novel.create.mapper.novel.BookDirectorDecisionMapper.Row;
 import com.linpj.novel.create.mapper.novel.BookPlanMapper;
 import com.linpj.novel.create.mapper.novel.BookModelCallMapper;
 import com.linpj.novel.create.mapper.novel.CreateBookMapper;
@@ -21,6 +24,7 @@ import com.linpj.novel.create.pojo.pipeline.BookContinuationBaseline;
 import com.linpj.novel.create.pojo.pipeline.BookExecutionMode;
 import com.linpj.novel.create.pojo.pipeline.CreationMode;
 import com.linpj.novel.create.pojo.pipeline.ReviewReport;
+import com.linpj.novel.create.pojo.vo.BookCreationDirectorDecisionVo;
 import com.linpj.novel.create.pojo.vo.BookCreationRunVo;
 import com.linpj.novel.create.utils.ChapterText;
 import com.linpj.novel.create.utils.JsonUtil;
@@ -29,6 +33,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.lang.reflect.Type;
 import java.util.List;
 import java.util.ArrayList;
 import java.util.Objects;
@@ -45,6 +50,7 @@ public class BookCreationRunService {
     private static final int MAX_CHAPTERS = 12;
     private static final int MAX_KEY_LENGTH = 128;
     private static final String TRIAL = "TRIAL";
+    private static final Type EVIDENCE_IDS = new TypeToken<List<Long>>() {}.getType();
     private final BookCreationRunMapper runs;
     private final BookPlanMapper plans;
     private final CreateBookMapper drafts;
@@ -55,11 +61,13 @@ public class BookCreationRunService {
     private final BookModelCallMapper usage;
     private final BookContinuityService continuity;
     private final BookRunRevisionService revisions;
+    private final BookDirectorDecisionMapper decisions;
 
     public BookCreationRunService(BookCreationRunMapper runs, BookPlanMapper plans, CreateBookMapper drafts,
                                   BookCreationPolicyResolver policies, BookCreationContextService inputs,
                                   BookRunAdvancer advancer, BookRunWakeup wakeup, BookModelCallMapper usage,
-                                  BookContinuityService continuity, BookRunRevisionService revisions) {
+                                  BookContinuityService continuity, BookRunRevisionService revisions,
+                                  BookDirectorDecisionMapper decisions) {
         this.runs = runs;
         this.plans = plans;
         this.drafts = drafts;
@@ -70,6 +78,7 @@ public class BookCreationRunService {
         this.usage = usage;
         this.continuity = continuity;
         this.revisions = revisions;
+        this.decisions = decisions;
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -101,8 +110,8 @@ public class BookCreationRunService {
             return summary(previous);
         }
         var policy = policies.resolveForNewRun(executionMode, mode);
-        if (executionMode != BookExecutionMode.WORKFLOW || mode != CreationMode.STANDARD) {
-            throw new BusinessException(ErrorCode.OPERATION_ERROR, "当前整书调度支持 WORKFLOW 和 STANDARD");
+        if (mode != CreationMode.STANDARD) {
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "当前整书调度仅支持 STANDARD 质量档");
         }
         Run source = lockSource(bookId, command);
         if (source == null) {
@@ -202,6 +211,29 @@ public class BookCreationRunService {
             throw invalid("整书任务列表数量必须在 1 到 100 之间");
         }
         return runs.list(bookId, limit).stream().map(this::summary).toList();
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public List<BookCreationDirectorDecisionVo> decisions(long bookId, long runId, int limit) {
+        if (limit < 1 || limit > 100) {
+            throw invalid("导演决策列表数量必须在 1 到 100 之间");
+        }
+        requireRun(bookId, runId);
+        return decisions.listByRun(runId, limit).stream().map(BookCreationRunService::decisionView).toList();
+    }
+
+    private static BookCreationDirectorDecisionVo decisionView(Row row) {
+        List<Long> evidence;
+        try {
+            evidence = JsonUtil.fromJson(row.evidenceIds(), EVIDENCE_IDS);
+        } catch (RuntimeException e) {
+            evidence = List.of();
+        }
+        return new BookCreationDirectorDecisionVo(row.id(), row.roundNo(), row.action(), row.targetChapterKey(),
+                row.targetRangeStart(), row.targetRangeEnd(), row.candidateRevision(), row.reason(),
+                evidence == null ? List.of() : List.copyOf(evidence), row.status(), row.childTaskId(),
+                row.usageInputTokens(), row.usageOutputTokens(), row.usageTotalTokens(), row.detail(),
+                row.createdAt());
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -392,7 +424,8 @@ public class BookCreationRunService {
 
     private void pause(Run run) {
         switch (run.status()) {
-            case "RUNNING" -> transition(run, "PAUSING", "WAITING_CHILD");
+            // 保留当前等待原因：章节子任务为 WAITING_CHILD，导演回合为 DECIDING。
+            case "RUNNING" -> transition(run, "PAUSING", run.waitingReason());
             case "QUEUED", "WAITING_CONFIRMATION", "NEEDS_ATTENTION" -> transition(run, "PAUSED", run.waitingReason());
             default -> throw conflict("当前整书任务不可暂停");
         }

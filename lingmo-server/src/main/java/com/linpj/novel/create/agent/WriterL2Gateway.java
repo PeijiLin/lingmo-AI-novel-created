@@ -7,6 +7,7 @@ import com.linpj.novel.create.agent.runtime.AgentTask;
 import com.linpj.novel.create.agent.runtime.DeliverableContract;
 import com.linpj.novel.create.agent.tool.CanonQueryTool;
 import com.linpj.novel.create.agent.tool.EvidenceCodec;
+import com.linpj.novel.create.agent.tool.RuleCheckTool;
 import com.linpj.novel.create.agent.tool.ProposalEmitTool;
 import com.linpj.novel.create.agent.tool.SummaryGetTool;
 import com.linpj.novel.create.agent.tool.WikiGetTool;
@@ -123,7 +124,7 @@ public class WriterL2Gateway {
 
         AgentTask task = new AgentTask(runId, nodeId,
                 AgentFence.of(maxSteps, tokenBudget, WRITER_L2_WALL_CLOCK_MS,
-                        Set.of(CanonQueryTool.NAME, SummaryGetTool.NAME, ProposalEmitTool.NAME, WikiGetTool.NAME)),
+                        writerTools()),
                 systemPrompt(), taskPrompt(request, context), chatClient,
                 writerContract(runId, nodeId),
                 // 预算型降级：L1 单次生成兑底（L2 工具成果不注入——消融基线隔离；
@@ -133,6 +134,18 @@ public class WriterL2Gateway {
                 emitter);
 
         AgentResult result = agentRuntime.run(task);
+        // A3.4：整书路径（存在 BookModelUsage 预算上下文）采用严格映射——
+        // WaitingHuman/契约失败/交付缺失抛出，不被 null 安全网吞掉回退 L1；旧单章路径维持原语义。
+        if (com.linpj.novel.create.bookcreation.BookModelUsage.current() != null) {
+            String text = null;
+            if (result instanceof AgentResult.Success success) {
+                text = extractText(success.deliverableJson());
+            }
+            com.linpj.novel.create.bookcreation.BookAgentStrictOutcomes.map(result,
+                    text != null && !text.isBlank(), "Writer L2 交付正文缺失");
+            // DELIVERED / BUDGET_FALLBACK 均落到共同消费（预算型降级是有意策略，保留）
+            return consume(request, runId, nodeId, result, emitter);
+        }
         return consume(request, runId, nodeId, result, emitter);
     }
 
@@ -384,7 +397,55 @@ public class WriterL2Gateway {
         if (request.getChapterId() != null) {
             ctx.put("chapterId", request.getChapterId());
         }
+        applyBookBinding(ctx);
         return ctx;
+    }
+
+    /** A3.4：整书绑定存在时向白名单追加 evidence.search（快照内证据检索）；单章路径维持原集合 */
+    public static Set<String> writerTools() {
+        var capture = com.linpj.novel.create.bookcreation.BookModelUsage.current();
+        var binding = capture == null ? null : capture.binding();
+        Set<String> tools = new java.util.LinkedHashSet<>(
+                Set.of(CanonQueryTool.NAME, SummaryGetTool.NAME, ProposalEmitTool.NAME, WikiGetTool.NAME));
+        if (binding != null) {
+            tools.add(com.linpj.novel.create.bookcreation.EvidenceSearchTool.NAME);
+        }
+        return java.util.Collections.unmodifiableSet(tools);
+    }
+
+    /** 只读工具集（CritiC/Planner 共用基组 + 规则校验按需） */
+    public static Set<String> readerTools() {
+        var capture = com.linpj.novel.create.bookcreation.BookModelUsage.current();
+        var binding = capture == null ? null : capture.binding();
+        Set<String> tools = new java.util.LinkedHashSet<>(
+                Set.of(CanonQueryTool.NAME, SummaryGetTool.NAME, WikiGetTool.NAME));
+        if (binding != null) {
+            tools.add(com.linpj.novel.create.bookcreation.EvidenceSearchTool.NAME);
+        }
+        return java.util.Collections.unmodifiableSet(tools);
+    }
+
+    /** Planner 变体：读工具 + 规则校验 */
+    public static Set<String> readerToolsWithRuleCheck() {
+        Set<String> tools = new java.util.LinkedHashSet<>(readerTools());
+        tools.add(RuleCheckTool.NAME);
+        return java.util.Collections.unmodifiableSet(tools);
+    }
+
+    /** A3.4：整书执行上下文（BookModelUsage）存在时注入快照绑定与回执作用域 */
+    public static void applyBookBinding(Map<String, Object> ctx) {
+        var capture = com.linpj.novel.create.bookcreation.BookModelUsage.current();
+        var binding = capture == null ? null : capture.binding();
+        if (binding == null) {
+            return;
+        }
+        ctx.put("bookRunId", binding.bookRunId());
+        ctx.put("planId", binding.planId());
+        ctx.put("chapterKey", binding.chapterKey());
+        ctx.put("snapshotId", binding.snapshotId());
+        ctx.put("fingerprint", binding.fingerprint());
+        // 换快照/换候选 → 回执不复用（A3.1 receiptScope 约定）
+        ctx.put("receiptScope", "snap-" + binding.snapshotId());
     }
 
     /** deliverable JSON → text 字段（Gson 树导航） */

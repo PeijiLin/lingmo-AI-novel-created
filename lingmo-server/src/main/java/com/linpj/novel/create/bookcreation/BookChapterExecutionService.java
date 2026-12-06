@@ -197,6 +197,60 @@ public class BookChapterExecutionService {
         }
     }
 
+    /**
+     * A2 导演细化章卡：只针对未尝试、未启动的章；插入新版本而非原地修改。
+     *
+     * @return 新章卡版本号
+     */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public int refineCard(long runId, UUID chapterKey, com.google.gson.JsonObject patch) {
+        if (chapterKey == null || patch == null || patch.isEmpty()) {
+            throw conflict("章节细化参数无效");
+        }
+        var item = inputs.lockConfirmedItem(runId, chapterKey);
+        if (item == null || item.attempt() != 0 || item.executionTaskId() != null) {
+            throw conflict("只能细化尚未尝试的章节");
+        }
+        var latest = storage.latestCard(runId, chapterKey.toString());
+        if (latest == null) {
+            storage.insertInitialCard(runId, chapterKey.toString(), item.card());
+            latest = new BookChapterExecutionMapper.Card(1, item.card());
+        }
+        var card = JsonUtil.fromJson(latest.card(), com.linpj.novel.create.pojo.pipeline.BookPlanContent.ChapterCard.class);
+        if (card == null || !chapterKey.equals(card.chapterKey())) {
+            throw conflict("执行章卡缺失或与章节不匹配");
+        }
+        var refined = merge(card, patch);
+        if (blank(refined.title()) || blank(refined.objective()) || blank(refined.plotTurn())
+                || refined.targetWords() == null || refined.targetWords() <= 0) {
+            throw new com.linpj.novel.create.exception.BusinessException(
+                    com.linpj.novel.create.exception.ErrorCode.PARAMS_ERROR, "细化后的章卡不完整");
+        }
+        if (storage.insertCardRevision(runId, chapterKey.toString(), latest.revision() + 1,
+                JsonUtil.toJson(refined)) != 1) {
+            throw conflict("章卡版本已变化");
+        }
+        return latest.revision() + 1;
+    }
+
+    private static com.linpj.novel.create.pojo.pipeline.BookPlanContent.ChapterCard merge(
+            com.linpj.novel.create.pojo.pipeline.BookPlanContent.ChapterCard card, com.google.gson.JsonObject patch) {
+        return new com.linpj.novel.create.pojo.pipeline.BookPlanContent.ChapterCard(card.chapterKey(),
+                patchText(patch, "title", card.title()),
+                patchText(patch, "objective", card.objective()),
+                patchText(patch, "plotTurn", card.plotTurn()),
+                patch.has("targetWords") ? patch.get("targetWords").getAsInt() : card.targetWords(),
+                patchText(patch, "storyTime", card.storyTime()));
+    }
+
+    private static String patchText(com.google.gson.JsonObject patch, String field, String fallback) {
+        return patch.has(field) ? patch.get(field).getAsString() : fallback;
+    }
+
+    private static boolean blank(String value) {
+        return value == null || value.isBlank();
+    }
+
     static Binding parse(String json) {
         Binding binding;
         try {

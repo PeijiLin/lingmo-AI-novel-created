@@ -13,5 +13,6 @@ public record ActionReceipt(UUID actionId, long bookRunId, Long executionTaskId,
         }
     }
 
-    public enum Status { DISPATCHED, FINISH_VERIFIED }
+    /** DISPATCHED 必有执行任务；其余状态表示动作已在协调器内完成或停车，不再派生执行任务。 */
+    public enum Status { DISPATCHED, FINISH_VERIFIED, APPLIED, WAITING_CONFIRMATION }
 }

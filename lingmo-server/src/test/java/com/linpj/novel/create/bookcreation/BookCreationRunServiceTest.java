@@ -4,6 +4,7 @@ import com.linpj.novel.create.exception.BusinessException;
 import com.linpj.novel.create.mapper.novel.BookChapterExecutionMapper;
 import com.linpj.novel.create.mapper.novel.BookCreationRunMapper;
 import com.linpj.novel.create.mapper.novel.BookCreationRunMapper.Chapter;
+import com.linpj.novel.create.mapper.novel.BookDirectorDecisionMapper;
 import com.linpj.novel.create.mapper.novel.BookCreationRunMapper.NewRun;
 import com.linpj.novel.create.mapper.novel.BookPlanMapper;
 import com.linpj.novel.create.mapper.novel.BookModelCallMapper;
@@ -45,8 +46,10 @@ class BookCreationRunServiceTest {
     private final BookModelCallMapper calls = mock(BookModelCallMapper.class);
     private final BookContinuityService continuity = mock(BookContinuityService.class);
     private final BookRunRevisionService revisions = mock(BookRunRevisionService.class);
+    private final BookDirectorDecisionMapper decisions = mock(BookDirectorDecisionMapper.class);
     private final BookCreationRunService service = new BookCreationRunService(runs, plans, drafts,
-            new BookCreationPolicyResolver(false), inputs, advancer, wakeup, calls, continuity, revisions);
+            new BookCreationPolicyResolver(false), inputs, advancer, wakeup, calls, continuity, revisions,
+            decisions);
 
     @Test
     void versionedSwitchSealsBeforeCreatingTheSuccessorAndReusesBeforePublishing() {
@@ -207,6 +210,22 @@ class BookCreationRunServiceTest {
         verify(runs).cancelUndelivered(31L);
         verify(runs).cancelUnready(31L);
         verifyNoInteractions(wakeup);
+    }
+
+    @Test
+    void decisionHistoryIsMappedWithEvidenceAndUsage() {
+        when(runs.find(8L, 31L)).thenReturn(run("RUNNING", 4, true, "DECIDING", 5, 6, "fingerprint"));
+        when(decisions.listByRun(31L, 50)).thenReturn(List.of(new BookDirectorDecisionMapper.Row(9L, 31L, 2, 71L,
+                "a0c6b43b-14e1-4b05-8a99-1817d479bb68", "GENERATE_NEXT", FIRST.toString(), null, null, null,
+                "生成最早待写章节", "[7,9]", null, "b".repeat(64), 4L, "DISPATCHED", 72L, 10L, 20L, 30L,
+                null, java.time.Instant.parse("2026-12-06T08:00:00Z"))));
+
+        var history = service.decisions(8L, 31L, 50);
+
+        assertEquals(1, history.size());
+        assertEquals(List.of(7L, 9L), history.get(0).evidenceIds());
+        assertEquals(30L, history.get(0).totalTokens());
+        assertThrows(BusinessException.class, () -> service.decisions(8L, 31L, 0));
     }
 
     private void givenTrial(long frozenId) {

@@ -3,6 +3,7 @@ package com.linpj.novel.create.pojo.entity;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableName;
 import com.linpj.novel.create.utils.JsonbTypeHandler;
+import com.linpj.novel.create.utils.UuidTypeHandler;
 import lombok.Data;
 
 import java.io.Serializable;
@@ -14,6 +15,7 @@ public class BookCreationPlanChapter implements Serializable {
 
     private Long planId;
 
+    @TableField(typeHandler = UuidTypeHandler.class)
     private UUID chapterKey;
 
     private Integer ordinal;

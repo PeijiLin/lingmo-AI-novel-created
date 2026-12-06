@@ -128,9 +128,9 @@ public class CriticL2Gateway {
         AgentTask task = new AgentTask(runId, criticNodeId,
                 setting.isAllowAskHuman()
                         ? AgentFence.withAskHuman(maxSteps, tokenBudget, CRITIC_L2_WALL_CLOCK_MS,
-                                Set.of(CanonQueryTool.NAME, SummaryGetTool.NAME, WikiGetTool.NAME))
+                                WriterL2Gateway.readerTools())
                         : AgentFence.of(maxSteps, tokenBudget, CRITIC_L2_WALL_CLOCK_MS,
-                                Set.of(CanonQueryTool.NAME, SummaryGetTool.NAME, WikiGetTool.NAME)),
+                                WriterL2Gateway.readerTools()),
                 systemPrompt(), taskPrompt(context), chatClient,
                 criticContract(runId, criticNodeId),
                 // 预算型降级：L1 现状调用（同源 CriticContext；L2 工具成果不注入——消融基线隔离）
@@ -139,6 +139,16 @@ public class CriticL2Gateway {
                 emitter);
 
         AgentResult result = agentRuntime.run(task);
+        // A3.4：整书路径严格映射——人工卡点/契约失败抛出，不被 null 安全网回退 L1
+        if (com.linpj.novel.create.bookcreation.BookModelUsage.current() != null) {
+            boolean delivered = false;
+            if (result instanceof AgentResult.Success success) {
+                ReviewReport report = parseReport(success.deliverableJson());
+                delivered = report != null && report.getIssues() != null;
+            }
+            com.linpj.novel.create.bookcreation.BookAgentStrictOutcomes.map(result, delivered,
+                    "Critic L2 交付评审报告缺失");
+        }
         return consume(request, runId, criticNodeId, result);
     }
 
@@ -426,6 +436,7 @@ public class CriticL2Gateway {
         if (request.getChapterId() != null) {
             ctx.put("chapterId", request.getChapterId());
         }
+        WriterL2Gateway.applyBookBinding(ctx);
         return ctx;
     }
 

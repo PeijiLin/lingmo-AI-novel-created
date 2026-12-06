@@ -15,6 +15,8 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 import java.util.function.Supplier;
 
+import com.linpj.novel.create.pojo.pipeline.BookExecutionClaim;
+
 @Component
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class BookChapterWorker {
@@ -118,7 +120,12 @@ public class BookChapterWorker {
             @Override
             public <T> T model(String node, Supplier<T> call) {
                 watch.check();
-                return modelCalls.execute(work.claim(), node, call);
+                var capture = new BookModelUsage.Capture();
+                var binding = work.binding();
+                capture.bind(new BookModelUsage.Binding(binding.runId(), work.claim().planId(),
+                        binding.chapterKey().toString(), binding.snapshotId(), binding.fingerprint()));
+                return BookModelUsage.capture(capture,
+                        () -> modelCalls.execute(work.claim(), node, call));
             }
         };
     }

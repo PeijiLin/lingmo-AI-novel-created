@@ -11,6 +11,7 @@ import com.linpj.novel.create.pojo.dto.BookCreationRunRequest;
 import com.linpj.novel.create.pojo.dto.BookAdoptionRequest;
 import com.linpj.novel.create.pojo.dto.BookCreationRunRequest.Transition;
 import com.linpj.novel.create.pojo.dto.BookCreationRunRequest.ChapterRetry;
+import com.linpj.novel.create.pojo.vo.BookCreationDirectorDecisionVo;
 import com.linpj.novel.create.pojo.vo.BookCreationRunVo;
 import com.linpj.novel.create.pojo.vo.BookAdoptionVo;
 import com.linpj.novel.create.service.BookOwnershipService;
@@ -59,6 +60,14 @@ public class BookCreationRunController {
     public BaseResponse<BookCreationRunVo> get(@PathVariable long bookId, @PathVariable long runId) {
         ownership.requireOwnedBook(bookId);
         return ResultUtils.success(runs.get(bookId, runId));
+    }
+
+    @GetMapping("/{runId}/decisions")
+    public BaseResponse<List<BookCreationDirectorDecisionVo>> decisions(@PathVariable long bookId,
+                                                                        @PathVariable long runId,
+                                                                        @RequestParam(defaultValue = "50") int limit) {
+        ownership.requireOwnedBook(bookId);
+        return ResultUtils.success(runs.decisions(bookId, runId, limit));
     }
 
     @PostMapping("/{runId}/adopt")

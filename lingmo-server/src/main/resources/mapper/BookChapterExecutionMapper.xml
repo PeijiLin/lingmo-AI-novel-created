@@ -32,6 +32,11 @@
         VALUES(#{runId}, CAST(#{chapterKey} AS uuid), 1, CAST(#{card} AS jsonb))
     </insert>
 
+    <insert id="insertCardRevision">
+        INSERT INTO book_creation_execution_card(run_id, chapter_key, revision, card)
+        VALUES(#{runId}, CAST(#{chapterKey} AS uuid), #{revision}, CAST(#{card} AS jsonb))
+    </insert>
+
     <select id="findSnapshot" resultType="com.linpj.novel.create.mapper.novel.BookChapterExecutionMapper$Snapshot">
         SELECT id, run_id, CAST(chapter_key AS text) AS chapter_key, card_revision, fingerprint,
                CAST(snapshot AS text) AS snapshot

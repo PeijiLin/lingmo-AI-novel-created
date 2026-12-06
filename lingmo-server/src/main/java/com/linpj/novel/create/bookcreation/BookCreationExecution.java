@@ -59,6 +59,9 @@ public class BookCreationExecution {
         if (kind == CreationTaskKind.BOOK_EXTRACTION && tasks.lockBookExtractionRun(taskId) == null) {
             return null;
         }
+        if (kind == CreationTaskKind.BOOK_DIRECTOR && tasks.lockBookDirectorRun(taskId) == null) {
+            return null;
+        }
         return tasks.claimBookExecution(taskId, kind.name(), maxChapters);
     }
 
