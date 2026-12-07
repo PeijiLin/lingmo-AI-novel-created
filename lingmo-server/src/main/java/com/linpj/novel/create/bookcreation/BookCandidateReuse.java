@@ -1,5 +1,7 @@
 package com.linpj.novel.create.bookcreation;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.linpj.novel.create.mapper.novel.BookCreationRunMapper;
@@ -11,7 +13,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
@@ -83,18 +88,113 @@ public class BookCandidateReuse {
     static boolean sameInputs(String original, String successor, Map<Long, SourceVersion> linked) {
         var left = comparable(original);
         var right = comparable(successor);
-        var predecessors = right.getAsJsonArray("priorCandidates");
-        for (var element : predecessors) {
-            var version = element.getAsJsonObject();
-            var source = linked.get(version.get("id").getAsLong());
-            if (source == null) {
-                return false;
+        var predecessors = right.has("priorCandidates") && right.get("priorCandidates").isJsonArray()
+                ? right.getAsJsonArray("priorCandidates") : null;
+        List<JsonObject> linkedPredecessors = new ArrayList<>();
+        if (predecessors != null) {
+            for (var element : predecessors) {
+                var version = element.getAsJsonObject();
+                var source = linked.get(version.get("id").getAsLong());
+                if (source == null) {
+                    return false;
+                }
+                version.addProperty("id", source.id());
+                version.addProperty("revision", source.revision());
+                version.addProperty("snapshotId", source.snapshotId());
+                linkedPredecessors.add(version);
             }
-            version.addProperty("id", source.id());
-            version.addProperty("revision", source.revision());
-            version.addProperty("snapshotId", source.snapshotId());
         }
+        normalizePolishOnlyPredecessors(left, linkedPredecessors);
         return BookCreationSnapshot.fingerprint(left.toString()).equals(BookCreationSnapshot.fingerprint(right.toString()));
+    }
+
+    /**
+     * L4 纯润色等价：来源前序候选仅文字变化（尾段 excerpt 与事实证据引用变化）时，
+     * 若两侧连续性 State 等价（storyTime、摘要、事实三元组一致），规范化后参与比较；
+     * 不等价或无 State 时保持严格比较（回退现状：不复用、重新生成）。
+     */
+    private static void normalizePolishOnlyPredecessors(JsonObject left, List<JsonObject> linkedSuccessors) {
+        if (linkedSuccessors.isEmpty() || !left.has("priorCandidates") || !left.get("priorCandidates").isJsonArray()) {
+            return;
+        }
+        var leftPredecessors = left.getAsJsonArray("priorCandidates");
+        Map<Integer, JsonObject> byOrdinal = new HashMap<>();
+        for (var element : leftPredecessors) {
+            var entry = element.getAsJsonObject();
+            if (entry.has("ordinal") && entry.get("ordinal").isJsonPrimitive()) {
+                byOrdinal.put(entry.get("ordinal").getAsInt(), entry);
+            }
+        }
+        for (int i = 0; i < linkedSuccessors.size(); i++) {
+            var successor = linkedSuccessors.get(i);
+            JsonObject source = successor.has("ordinal") && successor.get("ordinal").isJsonPrimitive()
+                    ? byOrdinal.get(successor.get("ordinal").getAsInt())
+                    : i < leftPredecessors.size() ? leftPredecessors.get(i).getAsJsonObject() : null;
+            if (source == null) {
+                continue;
+            }
+            var strippedSource = canonicalState(source.get("continuity"));
+            var strippedSuccessor = canonicalState(successor.get("continuity"));
+            if (strippedSource == null || strippedSuccessor == null
+                    || !BookCreationSnapshot.fingerprint(strippedSource.toString())
+                            .equals(BookCreationSnapshot.fingerprint(strippedSuccessor.toString()))) {
+                continue;
+            }
+            source.remove("excerpt");
+            successor.remove("excerpt");
+            source.add("continuity", strippedSource);
+            successor.add("continuity", strippedSuccessor);
+        }
+    }
+
+    /** State 规范形：仅保留 storyTime、摘要（空白归一）与事实三元组（去证据引用、按三元组排序）；不合格返回 null。 */
+    private static JsonObject canonicalState(JsonElement element) {
+        if (element == null || element.isJsonNull() || !element.isJsonObject()) {
+            return null;
+        }
+        var state = element.getAsJsonObject();
+        if (!state.has("schemaVersion") || !state.get("schemaVersion").isJsonPrimitive()
+                || state.get("schemaVersion").getAsInt() != 1) {
+            return null;
+        }
+        String summary = normalizeText(text(state, "summary"));
+        if (summary.isEmpty() || !state.has("facts") || !state.get("facts").isJsonArray()) {
+            return null;
+        }
+        record Fact(String kind, String subject, String detail) {}
+        List<Fact> facts = new ArrayList<>();
+        for (var entry : state.getAsJsonArray("facts")) {
+            if (!entry.isJsonObject()) {
+                return null;
+            }
+            var fact = entry.getAsJsonObject();
+            facts.add(new Fact(normalizeText(text(fact, "kind")), normalizeText(text(fact, "subject")),
+                    normalizeText(text(fact, "detail"))));
+        }
+        facts.sort(Comparator.comparing((Fact f) -> f.kind()).thenComparing(Fact::subject).thenComparing(Fact::detail));
+        var result = new JsonObject();
+        result.addProperty("schemaVersion", 1);
+        result.addProperty("storyTime", normalizeText(text(state, "storyTime")));
+        result.addProperty("summary", summary);
+        var array = new JsonArray();
+        for (var fact : facts) {
+            var item = new JsonObject();
+            item.addProperty("kind", fact.kind());
+            item.addProperty("subject", fact.subject());
+            item.addProperty("detail", fact.detail());
+            array.add(item);
+        }
+        result.add("facts", array);
+        return result;
+    }
+
+    private static String text(JsonObject object, String field) {
+        return object.has(field) && object.get(field).isJsonPrimitive()
+                ? object.get(field).getAsString() : null;
+    }
+
+    private static String normalizeText(String value) {
+        return value == null ? "" : value.trim().replaceAll("\\s+", " ");
     }
 
     private static JsonObject comparable(String json) {
