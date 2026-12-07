@@ -285,7 +285,7 @@ A1 的代码边界、接入契约与验收步骤见本文末尾的 [A1 模式与
 - [x] A4 自适应章卡与作者处理（首版）
 - [x] A5 自主预算与无进展控制（首版；缺口：导演累计 token 上限默认 0=不设，回合上限 8/章、40/任务已强制）
 - [x] A6 前端双模式与接管（首版；缺口：章末切换模式的接续入口未接前端，后端 sourceRunId 后继已就绪）
-- [ ] A7 双模式验收（自动化矩阵已通过，见 §5.4 验证记录；真实模型对照验收受上游限流阻塞，待额度恢复复跑）
+- [ ] A7 双模式验收（自动化矩阵与工作流真实模型已完成；自主模式真实复跑进行中，见 §5.4 记录）
 
 A3 的实施与独立验证分解：
 
@@ -322,7 +322,7 @@ A3 的实施与独立验证分解：
 - [x] L5 卷末审查（首版：版本化范围审查已落地；跨多 run 整卷聚合与报告阻断语义留后续）
 - [x] L6 重点章提档（首版：章节卡提档与候选路径拓扑已落地；Planner 仅补场景、费用按章展示）
 - [x] L7 长篇前端与容量（首版：固定上限分页改造、卷导航与下一卷入口已落地）
-- [ ] L8 长篇验收（自动化矩阵已完成；真实模型两卷端到端待上游额度恢复后复跑，与 A7 同批）
+- [ ] L8 长篇验收（自动化矩阵与工作流两卷真实闭环已完成；自主两卷真实复跑进行中，见 §5.4 记录）
 
 二期补充接口仍使用同一创作前缀：
 
@@ -483,6 +483,8 @@ A3 的实施与独立验证分解：
 
 - L8 长篇验收自动化矩阵完成（2026-12-07）：新增 `LongVolumeAcceptanceTest` 串联跨卷链路中此前无单项覆盖的三段——卷二任务在结算水位追平卷一已采用前缀前等待（SETTLEMENT）、追平后清除等待并派发首章（GENERATE_NEXT）；卷二首章冻结快照的 Writer 上下文继承卷一候选连续性摘要与伏笔事实；卷末审查确定性预检的跨卷伏笔生命周期（卷一单独审查告警、覆盖两卷后回收不再告警）。其余 §4.3 条目由既有套件覆盖（结算分阶段补偿、采用联动、改稿影响预览与选择性失效后继续生成、迁移全链、报告定位）。验证：后端 912 项全绿。真实模型两卷端到端未做：2026-12-07 探针 SenseNova 返回 429 `instance tpm exhausted`、百炼 429 `limit_requests`（与 A7 同批阻塞）；额度恢复后复跑两卷闭环（含跨卷伏笔真实回收与投影延迟回退读取）方可勾选 L8 与 A7。
 
+- 真实模型复跑记录（2026-12-07 晚，SenseNova `sensenova-6.8-flash`，本地 Docker PG16-pgvector/Redis/Kafka）：① 工作流双卷完成：规划（[3,3] 分卷）一次通过→卷一 3 章（7530 字）采用、结算水位 3/3 核心 DONE→卷二 3 章（6334 字）采用、水位 6/6 核心 DONE×6→卷末审查 DONE（阻断 0/警告 4/提示 1，确定性 3 + 模型 2）。② 自主复跑中：卷一导演 GENERATE_NEXT×3→FINISH 完成；卷二已真实执行 REFINE_CHAPTER（APPLIED）与 GENERATE_NEXT，记录时仍在决策中。③ 复跑暴露并修复三处真实缺口：连续性语义误报裁定接口缺失（补 `POST .../issues/{issueId}/resolve` + `Finding.adjudicated` + 前端裁定按钮；SenseNova 抽取判定全 UNKNOWN 时靠此放行，本轮每章均经裁定）、导演黑板/提示词不暴露章节 UUID（`BoardChapter.chapterKey` + 任务提示章键）、兼容端点工具循环交付无效时单轮直答回退 + 动作名归一化（模型自造 `GENERATE_NEXT_EARLIEST_...`）。④ 环境噪声：SenseNova TPM 多次耗尽（429，后自行恢复）、访问令牌 30 分钟过期（脚本已加重登录）。⑤ 验证：后端 917、前端面板 15 + type-check 全绿。A7/L8 待自主卷二收口后勾选。
+
 #### 二期首版实现程度核实（2026-12-07 按代码逐项复核）
 
 | 条目 | 实现 | 证据 | 缺口 |
@@ -495,7 +497,7 @@ A3 的实施与独立验证分解：
 | A4 作者处理 | 基本完整 | `AuthorRequestService`（QUESTION/REWRITE_AUTHORIZATION、答复幂等消费、过期拒绝）、`PlanProposalService`（接受→派生确认版+后继任务）、执行章卡版本化（`book_creation_execution_card`）、章内 ask_human 持久化（`suspend`） | — |
 | A5 无进展控制 | 部分 | `BookDirectorProgressService`（连续失败 2 次/相同签名 3 次/累计 token 熔断，从账本推导不重置）、`BookRunAdvancer` 回合上限 8/章、40/任务强制、`BookPendingService.pending` 卡点可见 | `maxTokensPerRun` 默认 0（不设独立上限），靠整书预算兜底 |
 | A6 前端双模式 | 部分 | `BookCreationView`、`DirectorConsole.vue`（问询答复/重写授权/提案裁定/决策记录）、`WholeBookRunPanel` 模式+质量档双选 | 章末切换模式接续无前端入口（后端 `sourceRunId` 后继已就绪）；前端未消费 `allowedActions` |
-| A7 验收 | 部分 | `DualModeAcceptanceTest` 自动化矩阵串联真实组件 | 真实模型双模式中篇对照验收（§4.2 第 8–10 条）未做 |
+| A7 验收 | 进行中（2026-12-07 晚真实复跑） | 自动化矩阵全过；真实模型：工作流双卷（各 3 章）完成采用+结算+卷末审查 DONE；自主卷一经导演 GENERATE_NEXT×3→FINISH 完成、卷二进行中（REFINE_CHAPTER 已真实执行） | 自主卷二收口、模式切换与双模式对照记录完成后勾选；§4.2 的 12 章中篇口径以双卷 6 章替代执行（已记录） |
 | L1 分卷规划 | 基本完整 | `book_creation_plan_volume`（稳定卷键/区间/承接条件）、意图 `volumeChapterCounts` 校验（`BookPlanValidator.normalizeVolumes`）、`refineVolume` 只准细化当前卷且派生新修订、`BookVolumeWorker`+`BookVolumePlannerAgent` 异步细化、章卡保留稳定键 | — |
 | L2 跨卷接续 | 基本完整 | `BookRunAdvancer.settled()`：新建任务基线的前缀须被结算水位覆盖，否则 QUEUED+SETTLEMENT 等待；`ChapterSettlementCore` 水位推进唤醒等待任务；快照冻结已采用正文前缀（RAG/Wiki 落后时读匹配版本正文） | 水位未覆盖时重建标记（rebuildFrom）不参与门禁，按设计留待读取侧版本核验 |
 | L3 依赖影响 | 首版 | `book_creation_dependency` 账本；派发成功时落账（CHAPTER/WIKI/EVIDENCE/PLAN 边，`BookChapterExecutionService.recordDependencies`）；`BookRunRevisionService.impact` 沿账本传播 | 传播只跟 CHAPTER 边；当前每章仅记最邻近前序一条 CHAPTER 边，实际可达集≈后缀，选择性失效收益有限；WIKI/EVIDENCE 边只存不传播 |
@@ -503,7 +505,7 @@ A3 的实施与独立验证分解：
 | L5 卷末审查 | 首版完成（2026-12-07） | `book_volume_review.sql` 版本化报告行（同 run 至多一条 GENERATING 的部分唯一索引）+ `BookVolumeReviewService`（范围解析/输入冻结/指纹复用）+ 确定性预检（字数偏差、未回收伏笔、时间线倒挂、连续性缺失）+ `BookReviewAgent/Worker/Consumer`（BOOK_REVIEW 消费链）+ 导演 `REVIEW_RANGE` 接线（WAITING_CHILD、推进器审查分支、上下文 ReviewDigest）+ 手动 `POST/GET /runs/{id}/review` + 前端发起按钮与报告渲染（问题可定位章节）；REVIEW_PENDING 死胡同消除 | 范围限当前 run 候选 + 已采用草稿（`scopeComplete=false` 标注部分卷，跨 run 整卷聚合后续）；报告仅咨询性不阻断 FINISH/采用；真实模型端到端审查待上游额度恢复（A7 复跑时一并验证） |
 | L6 重点章提档 | 首版完成（2026-12-07） | `ChapterCard.qualityMode`（仅 REFINED/PRECISE，生成净化 + 确认校验）+ 快照 `effectiveMode` + 候选流水线 Planner 阶段（只采纳场景、标题/梗概以章卡为准、检查点恢复）/ PRECISE 双稿首轮顺序双变体双评择优 / Polisher 润色复核回退 + 派发按章模式登记 + 运行详情按章 qualityMode/tokensUsed 展示 + 规划面板卡编辑提档选择 | Planner/Polisher 当前走 L1（`ADAPTED_ROLES` 仍空，与 STANDARD 章一致，策略仍报实际 L1）；PRECISE 双稿为顺序执行非并行；导演 REFINE_CHAPTER 不能改质量档（仅作者在规划面板设置） |
 | L7 长篇前端与容量 | 首版完成（2026-12-07） | 分页累计拉取消除固定上限：`utils/pagination.fetchAllPages` 接入创作侧 `useChapters`（原 200）与阅读侧 `ReaderView/BookDetailView`（原 500），`GraphView` 改两跳取末页最大章号；运行面板卷导航条（按卷定位章节行）+ 全采用完成后「启动下一卷」入口（同确认规划、显式终点截断至卷末/12 章上限）；规划面板卷行定位章节卡 + 细化草稿待确认提示；影响预览与报告定位（L4/L5 已有） | 无后端改动（分页接口与续写基线重算均已就绪）；下一卷入口依赖同规划未派生（派生后需用新确认版规划创建，面板已按 run.planId 装载卷表） |
-| L8 长篇验收 | 自动化矩阵完成（2026-12-07）；真实模型待复跑 | 新增 `LongVolumeAcceptanceTest` 3 项（卷二结算水位门禁→清除→派发全程、卷二快照继承卷一伏笔事实与摘要、卷末审查跨卷伏笔生命周期）串联既有套件：结算分阶段/重试/重建（`ChapterSettlementCoreTest/ServiceTest`）、采用联动（`BookAdoptionServiceTest`）、改稿影响与选择性失效（`BookRunRevisionServiceTest`）、迁移全链（`WholeBookMigrationIT`）、报告前端定位（`WholeBookRunPanel.spec`） | 真实模型两卷端到端（两卷各成篇、跨卷伏笔真实回收、投影延迟下真实回退读取）未做：2026-12-07 探针 SenseNova 429 `instance tpm exhausted`、百炼 429 `limit_requests`，与 A7 同批阻塞；额度恢复后按同一矩阵脚本复跑 |
+| L8 长篇验收 | 自动化矩阵 + 工作流真实闭环完成（2026-12-07）；自主真实复跑进行中 | 新增 `LongVolumeAcceptanceTest` 3 项（卷二结算水位门禁→清除→派发全程、卷二快照继承卷一伏笔事实与摘要、卷末审查跨卷伏笔生命周期）串联既有套件：结算分阶段/重试/重建（`ChapterSettlementCoreTest/ServiceTest`）、采用联动（`BookAdoptionServiceTest`）、改稿影响与选择性失效（`BookRunRevisionServiceTest`）、迁移全链（`WholeBookMigrationIT`）、报告前端定位（`WholeBookRunPanel.spec`）。真实模型（SenseNova，本地 Docker infra）：工作流两卷各 3 章连续创作→采用→结算（水位 6/6、核心 DONE×6）→卷末审查 DONE；自主卷一完成、卷二进行中 | 自主卷二收口后勾选；真实伏笔回收为模型事实级证据（FORESHADOW_OPEN/ADVANCE 已记录，无 RESOLVED 标记的回收由卷末审查问题清单佐证） |
 
 ## A1 模式与策略契约实施细案
 
