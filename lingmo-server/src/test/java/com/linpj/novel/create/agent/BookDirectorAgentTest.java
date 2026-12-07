@@ -146,6 +146,18 @@ class BookDirectorAgentTest {
     }
 
     @Test
+    void garbledFingerprintCopyIsCorrectedWhenRevisionMatches() {
+        String garbled = decision(BookCreationAction.GENERATE_NEXT).replace(FP, "0".repeat(64));
+        script(finish(garbled));
+
+        var decision = agent().decide(context());
+
+        assertEquals(BookCreationAction.GENERATE_NEXT, decision.action());
+        assertEquals(FP, decision.inputFingerprint());
+        assertEquals(7, decision.expectedBlackboardRevision());
+    }
+
+    @Test
     void lenientParserUnwrapsNestedDecisionObject() {
         String nested = "{\"decision\":" + decision(BookCreationAction.FINISH) + "}";
         var decision = BookDirectorAgent.parseDecisionLenient(nested);

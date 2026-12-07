@@ -102,9 +102,30 @@ public class BookDirectorAgent {
             }
             var fallback = decideDirect(context);
             if (fallback != null) {
-                return fallback;
+                return correctBasis(fallback, context);
             }
             throw failure;
+        }
+        return correctBasis(decision, context);
+    }
+
+    /**
+     * 依据抄写纠正：模型回填的黑板版本与输入指纹二者其一与服务端上下文一致时，
+     * 以服务端上下文为准（64 位指纹抄错一位不应使整回合依据过期）；两者皆不符时原样返回，交提交校验判过期。
+     */
+    static BookDirectorDecision correctBasis(BookDirectorDecision decision, BookCreationDecisionContext context) {
+        if (decision == null) {
+            return null;
+        }
+        boolean revisionMatches = decision.expectedBlackboardRevision() == context.blackboardRevision();
+        boolean fingerprintMatches = context.inputFingerprint().equals(decision.inputFingerprint());
+        if (revisionMatches && fingerprintMatches) {
+            return decision;
+        }
+        if (revisionMatches || fingerprintMatches) {
+            return new BookDirectorDecision(decision.action(), decision.targetChapterKey(), decision.targetRange(),
+                    decision.candidateRevision(), context.blackboardRevision(), context.inputFingerprint(),
+                    decision.payload(), decision.reason(), decision.evidenceIds());
         }
         return decision;
     }
