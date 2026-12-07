@@ -29,10 +29,25 @@ public record BookPlanContent(String mainPlot, List<String> characterArcs, Strin
         }
     }
 
+    /**
+     * 章节卡。qualityMode 为 L6 重点章提档：null = 跟随任务质量档（STANDARD），
+     * 仅允许 REFINED/PRECISE（服务端在生成净化与确认校验时强制）。
+     */
     public record ChapterCard(UUID chapterKey, String title, String objective, String plotTurn,
-                              Integer targetWords, String storyTime) {
+                              Integer targetWords, String storyTime, CreationMode qualityMode) {
+
+        /** 旧构造器兼容：未提档章卡。 */
+        public ChapterCard(UUID chapterKey, String title, String objective, String plotTurn,
+                           Integer targetWords, String storyTime) {
+            this(chapterKey, title, objective, plotTurn, targetWords, storyTime, null);
+        }
+
         public ChapterCard withKey(UUID key) {
-            return new ChapterCard(key, title, objective, plotTurn, targetWords, storyTime);
+            return new ChapterCard(key, title, objective, plotTurn, targetWords, storyTime, qualityMode);
+        }
+
+        public ChapterCard withQuality(CreationMode quality) {
+            return new ChapterCard(chapterKey, title, objective, plotTurn, targetWords, storyTime, quality);
         }
     }
 

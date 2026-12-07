@@ -631,6 +631,8 @@ function can(action: string): boolean {
               <span class="text-[10px] text-ink-secondary">
                 {{ chapter.actualWords ? `${chapter.actualWords}/${chapter.targetWords} 字` : `目标 ${chapter.targetWords} 字` }}
                 <template v-if="chapter.candidateId"> · 候选 v{{ chapter.attempt }}</template>
+                <template v-if="chapter.qualityMode"> · {{ chapter.qualityMode === 'PRECISE' ? '精确提档' : '精修提档' }}</template>
+                <template v-if="chapter.tokensUsed"> · {{ chapter.tokensUsed }} tokens</template>
                 <template v-if="chapter.continuityReady"> · 连续性通过</template>
               </span>
               <span v-if="chapter.failureReason" class="text-[10px] text-cinnabar">

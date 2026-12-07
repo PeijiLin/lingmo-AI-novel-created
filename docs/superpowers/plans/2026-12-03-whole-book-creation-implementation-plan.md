@@ -320,7 +320,7 @@ A3 的实施与独立验证分解：
 - [x] L3 依赖与影响分析（首版：依赖账本 + 影响传播）
 - [x] L4 局部修复与复用（阶段一完成：影响预览、选择性失效与纯润色等价复用已落地；同运行内重写保留后继章、已采用正文润色复用留作后续项）
 - [x] L5 卷末审查（首版：版本化范围审查已落地；跨多 run 整卷聚合与报告阻断语义留后续）
-- [ ] L6 重点章提档
+- [x] L6 重点章提档（首版：章节卡提档与候选路径拓扑已落地；Planner 仅补场景、费用按章展示）
 - [ ] L7 长篇前端与容量（分卷摘要与细化入口已接入；分页及 200/500 章上限改造未做）
 - [ ] L8 长篇验收
 
@@ -477,6 +477,8 @@ A3 的实施与独立验证分解：
 
 - L5 卷末审查首版完成（2026-12-07）：导演 `REVIEW_RANGE` 从占位（REVIEW_PENDING 死胡同）接通真实审查链——执行器建版本化审查任务（`WAITING_CHILD`），`BookReviewWorker` 以冻结 digest 组装确定性预检（字数偏差/未回收伏笔/时间线倒挂/连续性缺失）+ 模型审查（引文逐字校验，未核实问题封顶 WARNING），报告落 `book_creation_volume_review`（同 run 单在途、输入指纹未变复用既有 DONE 报告）；推进器新增审查终结分支唤醒导演续回合，导演上下文增加最近审查摘要；手动 `POST/GET /runs/{id}/review` 限稳定态发起。验证：后端 902 项、前端 389 项 + type-check/build 全绿，`mvn -Pwhole-book-integration verify` 通过（顺带修复该 IT 两处预存缺陷：GBK 脚本解码回退、部署顺序缺 `character_cards/wiki_rag`；A2 注记的 REVIEW_RANGE 缺口已关闭）。真实模型审查待上游额度恢复后随 A7 复跑。
 
+- L6 重点章提档首版完成（2026-12-07）：`ChapterCard` 新增 `qualityMode`（null 跟随任务档，仅 REFINED/PRECISE 合法；模型生成经 `sanitizeQuality` 净化、作者编辑经 `BookPlanValidator` 校验）。快照 `effectiveMode()` 驱动 `PipelineRequest` 与派发登记质量；候选流水线对提档章增加 Planner 阶段（只采纳场景，标题/梗概与锁定约束以章卡/冻结快照为准，PLANNING 检查点恢复）、PRECISE 首轮顺序双变体 + 双 Critic 分数择优（预算 L1+ 关双稿、L3 跳过双评，与主流水线同语义；败稿/胜出者按主流水线轮次常量落 journal）、Polisher 润色 + 复核不过回退原稿（POLISHING 检查点）。运行详情新增按章 `qualityMode` 与 `tokensUsed`（`BookModelCallMapper.usageByTask` 已结算 token），规划面板卡编辑可提档。验证：后端 909、前端 391 + type-check/build 全绿（含新增流水线候选提档 3 项、快照 1 项、校验器/净化/派发各 1 项、前端 2 项）。注：Planner 仍走 L1（`ADAPTED_ROLES` 空集未变），提档收益为拓扑增益。
+
 #### 二期首版实现程度核实（2026-12-07 按代码逐项复核）
 
 | 条目 | 实现 | 证据 | 缺口 |
@@ -495,7 +497,7 @@ A3 的实施与独立验证分解：
 | L3 依赖影响 | 首版 | `book_creation_dependency` 账本；派发成功时落账（CHAPTER/WIKI/EVIDENCE/PLAN 边，`BookChapterExecutionService.recordDependencies`）；`BookRunRevisionService.impact` 沿账本传播 | 传播只跟 CHAPTER 边；当前每章仅记最邻近前序一条 CHAPTER 边，实际可达集≈后缀，选择性失效收益有限；WIKI/EVIDENCE 边只存不传播 |
 | L4 局部修复与复用 | 阶段一完成（2026-12-07） | 影响预览接口+证据回显（`rewrite-impact`）、无账本时保守失效整后缀、账本完整时只作废受影响章（`invalidateRewriteOrdinals`）；后继复用已支持纯润色等价：`BookCandidateReuse.sameInputs` 对已链接前序候选在连续性 State 等价（storyTime/摘要归一/事实三元组集合一致，`continuityReady` 即 State 落库、仅 `report.passed()` 时写入）时忽略 excerpt 与证据引用差异 | 同运行内润色重写仍作废后继章（保留需延迟作废+重冻结快照，列后续项）；已采用正文（priorDrafts）润色无 State 锚点，保持严格比较 |
 | L5 卷末审查 | 首版完成（2026-12-07） | `book_volume_review.sql` 版本化报告行（同 run 至多一条 GENERATING 的部分唯一索引）+ `BookVolumeReviewService`（范围解析/输入冻结/指纹复用）+ 确定性预检（字数偏差、未回收伏笔、时间线倒挂、连续性缺失）+ `BookReviewAgent/Worker/Consumer`（BOOK_REVIEW 消费链）+ 导演 `REVIEW_RANGE` 接线（WAITING_CHILD、推进器审查分支、上下文 ReviewDigest）+ 手动 `POST/GET /runs/{id}/review` + 前端发起按钮与报告渲染（问题可定位章节）；REVIEW_PENDING 死胡同消除 | 范围限当前 run 候选 + 已采用草稿（`scopeComplete=false` 标注部分卷，跨 run 整卷聚合后续）；报告仅咨询性不阻断 FINISH/采用；真实模型端到端审查待上游额度恢复（A7 复跑时一并验证） |
-| L6 重点章提档 | 未开始 | — | 章卡无质量档字段，整书任务质量档为任务级单一 `qualityMode` |
+| L6 重点章提档 | 首版完成（2026-12-07） | `ChapterCard.qualityMode`（仅 REFINED/PRECISE，生成净化 + 确认校验）+ 快照 `effectiveMode` + 候选流水线 Planner 阶段（只采纳场景、标题/梗概以章卡为准、检查点恢复）/ PRECISE 双稿首轮顺序双变体双评择优 / Polisher 润色复核回退 + 派发按章模式登记 + 运行详情按章 qualityMode/tokensUsed 展示 + 规划面板卡编辑提档选择 | Planner/Polisher 当前走 L1（`ADAPTED_ROLES` 仍空，与 STANDARD 章一致，策略仍报实际 L1）；PRECISE 双稿为顺序执行非并行；导演 REFINE_CHAPTER 不能改质量档（仅作者在规划面板设置） |
 | L7 长篇前端与容量 | 部分 | `WholeBookPanel` 分卷概要展示+当前卷细化入口 | 分卷导航不完整；固定读取上限仍在：创作侧 `useChapters.ts` pageSize=200、阅读侧 `ReaderView/BookDetailView/GraphView` pageSize=500，均未分页 |
 | L8 长篇验收 | 未开始 | — | 两卷接续、跨卷伏笔、改稿局部修复的端到端验收未做 |
 

@@ -340,4 +340,19 @@ describe('WholeBookRunPanel 整书任务面板 · M13', () => {
     expect(wrapper.find('[data-review-status]').text()).toContain('审查中')
     wrapper.unmount()
   })
+
+  it('提档章节展示质量档与本章费用', async () => {
+    runState.run = runDetail('READY', ['review'], [
+      chapter(1, 'READY', { qualityMode: 'PRECISE', tokensUsed: 12345 }),
+      chapter(2, 'READY', { qualityMode: 'REFINED', tokensUsed: 678 }),
+    ])
+    const wrapper = await mountPanel()
+
+    const text = wrapper.text()
+    expect(text).toContain('精确提档')
+    expect(text).toContain('精修提档')
+    expect(text).toContain('12345 tokens')
+    expect(text).toContain('678 tokens')
+    wrapper.unmount()
+  })
 })

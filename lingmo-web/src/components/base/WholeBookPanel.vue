@@ -167,6 +167,7 @@ function appendCard() {
     plotTurn: '',
     targetWords: previous?.targetWords ?? '2500',
     storyTime: '',
+    qualityMode: null,
   })
 }
 
@@ -207,6 +208,7 @@ function buildContent() {
       plotTurn: card.plotTurn.trim(),
       targetWords: Number(card.targetWords) || 0,
       storyTime: card.storyTime.trim() || null,
+      qualityMode: card.qualityMode === 'REFINED' || card.qualityMode === 'PRECISE' ? card.qualityMode : null,
     })),
   }
 }
@@ -469,7 +471,7 @@ const continuationHint = computed(() => {
             </div>
             <Textarea v-model="card.objective" class="mt-2" :rows="2" placeholder="本章目标" />
             <Textarea v-model="card.plotTurn" class="mt-2" :rows="2" placeholder="本章转折" />
-            <div class="mt-2 grid grid-cols-2 gap-2">
+            <div class="mt-2 grid grid-cols-3 gap-2">
               <label class="block">
                 <span class="mb-1 block text-[10px] text-ink-secondary">目标字数</span>
                 <Input v-model="card.targetWords" inputmode="numeric" class="h-7" placeholder="2500" />
@@ -477,6 +479,18 @@ const continuationHint = computed(() => {
               <label class="block">
                 <span class="mb-1 block text-[10px] text-ink-secondary">故事时间</span>
                 <Input v-model="card.storyTime" class="h-7" placeholder="例：第三天夜里" />
+              </label>
+              <label class="block">
+                <span class="mb-1 block text-[10px] text-ink-secondary">质量档（重点章提档）</span>
+                <select
+                  v-model="card.qualityMode"
+                  class="h-8 w-full rounded-sm border border-mist-line bg-paper-surface px-2 text-xs text-ink"
+                  :data-card-quality="index"
+                >
+                  <option :value="null">标准</option>
+                  <option value="REFINED">精修（规划+润色）</option>
+                  <option value="PRECISE">精确（双稿择优）</option>
+                </select>
               </label>
             </div>
           </article>

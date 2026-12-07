@@ -37,4 +37,7 @@ public interface BookModelCallMapper {
 
     /** A5：本任务导演执行累计已结算 token（跨恢复累计）。 */
     long directorUsage(@Param("runId") long runId);
+
+    /** L6：单执行任务已结算 token（重点章提档按章独立展示费用）。 */
+    long usageByTask(@Param("taskId") long taskId);
 }

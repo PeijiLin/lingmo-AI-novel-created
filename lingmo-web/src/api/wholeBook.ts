@@ -48,6 +48,8 @@ export interface BookChapterCard {
   plotTurn: string
   targetWords: number
   storyTime?: string | null
+  /** L6 重点章提档：null 跟随任务档（标准），或 REFINED 精修 / PRECISE 精确 */
+  qualityMode?: string | null
 }
 
 /** 规划正文：PUT 可编辑的部分（意图字段不在编辑范围内） */
@@ -180,6 +182,10 @@ export interface BookRunChapter {
   retryAt?: string | null
   adoptedDraftId?: number | null
   adoptedContentRevision?: number | null
+  /** L6 提档质量档（章节卡）：null 为标准 */
+  qualityMode?: string | null
+  /** 本章当前尝试已结算 token（独立费用展示） */
+  tokensUsed?: number
 }
 
 /** A4/A6 待处理作者请求（问询 / 重写授权） */

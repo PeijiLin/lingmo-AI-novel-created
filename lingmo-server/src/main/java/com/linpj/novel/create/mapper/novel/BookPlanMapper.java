@@ -89,4 +89,7 @@ public interface BookPlanMapper {
                         @Param("draftId") long draftId, @Param("revision") long revision);
 
     int fail(@Param("planId") long planId, @Param("reason") String reason);
+
+    /** L6：按规划+章序取章节卡 JSON（运行详情展示提档质量档）。 */
+    String cardJson(@Param("planId") long planId, @Param("ordinal") int ordinal);
 }

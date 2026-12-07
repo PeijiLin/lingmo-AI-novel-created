@@ -75,6 +75,35 @@ class BookCreationSnapshotTest {
     }
 
     @Test
+    void promotedCardQualityDrivesEffectiveModeRequestAndPlannerContext() {
+        var refined = snapshotWithQuality(com.linpj.novel.create.pojo.pipeline.CreationMode.REFINED);
+        assertEquals(com.linpj.novel.create.pojo.pipeline.CreationMode.REFINED, refined.effectiveMode());
+        assertEquals(com.linpj.novel.create.pojo.pipeline.CreationMode.REFINED, refined.request().getMode());
+        assertEquals("渡口标题", refined.plannerContext().getTitle());
+        assertTrue(refined.plannerContext().getStoryDigest().contains("他走到渡口"));
+
+        var precise = snapshotWithQuality(com.linpj.novel.create.pojo.pipeline.CreationMode.PRECISE);
+        assertEquals(com.linpj.novel.create.pojo.pipeline.CreationMode.PRECISE, precise.effectiveMode());
+
+        // FAST 不是提档值：回落 STANDARD 候选拓扑
+        var fast = snapshotWithQuality(com.linpj.novel.create.pojo.pipeline.CreationMode.FAST);
+        assertEquals(com.linpj.novel.create.pojo.pipeline.CreationMode.STANDARD, fast.effectiveMode());
+        assertEquals(com.linpj.novel.create.pojo.pipeline.CreationMode.STANDARD, fast.request().getMode());
+    }
+
+    private BookCreationSnapshot snapshotWithQuality(com.linpj.novel.create.pojo.pipeline.CreationMode quality) {
+        var card = new com.linpj.novel.create.pojo.pipeline.BookPlanContent.ChapterCard(
+                key, "渡口标题", "找到渡船", "旧友现身", 1600, "次日", quality);
+        var facts = new com.linpj.novel.create.rule.FrozenRuleFacts(List.of(), List.of(), Map.of(), Map.of(),
+                Map.of(), List.of(), List.of(), List.of(), List.of(), Map.of(), java.util.Set.of(),
+                java.util.Set.of(), Map.of());
+        return new BookCreationSnapshot(1, 10L, 8L, 13L, 3L, key, 2, 1, card, 101L, 3L, "第三人称", "简洁",
+                List.of("不可离开小镇"), "小镇",
+                List.of(new BookCreationSnapshot.PriorDraft(101, 1, 3, "上章", "他走到渡口")),
+                List.of(), List.of(), facts, List.of(), false);
+    }
+
+    @Test
     void newBookFreezesConfirmedCardAndPreservesTheEmptyPlaceholder() {
         var baseline = new BookContinuationBaseline(1, List.of(), List.of(new DraftRef(101, 1, 3)));
         var item = item(1, baseline, 101L, 3L);

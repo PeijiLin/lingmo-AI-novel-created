@@ -42,6 +42,8 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import java.util.List;
+
 import static org.mockito.Mockito.when;
 
 class BookChapterExecutionServiceTest {
@@ -67,6 +69,7 @@ class BookChapterExecutionServiceTest {
         var fresh = item(0, null);
         when(inputs.lockConfirmedItem(RUN, KEY)).thenReturn(fresh, item(1, TASK));
         when(inputs.freeze(fresh)).thenReturn(new BookCreationContextService.Frozen(22L, FINGERPRINT));
+        when(inputs.load(22L, FINGERPRINT, RUN, KEY, 8L, 13L)).thenReturn(snapshotWithQuality(null));
         when(executions.enqueue(13L, RUN, KIND, CreationMode.STANDARD,
                 "book-chapter:" + RUN + ":" + KEY + ":1", binding)).thenReturn(TASK);
         when(storage.bindAttempt(RUN, KEY.toString(), 0, 1, TASK)).thenReturn(1);
@@ -77,6 +80,28 @@ class BookChapterExecutionServiceTest {
 
         verify(inputs).freeze(fresh);
         verify(executions).enqueue(13L, RUN, KIND, CreationMode.STANDARD, "book-chapter:" + RUN + ":" + KEY + ":1", binding);
+    }
+
+    @Test
+    void dispatchEnqueuesThePromotedChapterQualityFromTheFrozenCard() {
+        var fresh = item(0, null);
+        when(inputs.lockConfirmedItem(RUN, KEY)).thenReturn(fresh);
+        when(inputs.freeze(fresh)).thenReturn(new BookCreationContextService.Frozen(22L, FINGERPRINT));
+        when(inputs.load(22L, FINGERPRINT, RUN, KEY, 8L, 13L)).thenReturn(snapshotWithQuality(CreationMode.REFINED));
+        when(executions.enqueue(13L, RUN, KIND, CreationMode.REFINED,
+                "book-chapter:" + RUN + ":" + KEY + ":1", binding)).thenReturn(TASK);
+        when(storage.bindAttempt(RUN, KEY.toString(), 0, 1, TASK)).thenReturn(1);
+
+        assertEquals(TASK, service.dispatch(RUN, KEY, 1));
+
+        verify(executions).enqueue(13L, RUN, KIND, CreationMode.REFINED, "book-chapter:" + RUN + ":" + KEY + ":1", binding);
+    }
+
+    private static BookCreationSnapshot snapshotWithQuality(CreationMode quality) {
+        var card = new com.linpj.novel.create.pojo.pipeline.BookPlanContent.ChapterCard(
+                KEY, "标题", "目标", "转折", 1800, null, quality);
+        return new BookCreationSnapshot(1, RUN, 8L, 13L, 3L, KEY, 1, 1, card, null, null, null, null,
+                List.of(), null, List.of(), List.of(), List.of(), null, List.of(), false);
     }
 
     @Test

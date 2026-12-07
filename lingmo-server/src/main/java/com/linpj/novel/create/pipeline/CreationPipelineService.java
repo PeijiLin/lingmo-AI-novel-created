@@ -580,9 +580,16 @@ public class CreationPipelineService {
                 throw new CandidateRejected("候选安全门或规则校验未配置");
             }
             var budget = new ChapterBudget(budgetProperties.getChapter(), usage, started);
-            var draft = runCandidateRounds(request, taskId, emitter, usage, outline, budget, candidate);
-            var gated = gateCandidate(draft.draft(), outline, candidate, emitter, usage, budget, taskId);
-            var review = draft.review();
+            // L6 提档：REFINED/PRECISE 先经 Planner 补场景（章卡目标/转折/锁定约束以冻结快照为准，不改写），
+            // 正文回路后经 Polisher 润色并复核（复核不过回退原稿，与主流水线同语义，均走候选 journal 落账）。
+            var mode = snapshot.effectiveMode();
+            if (mode == CreationMode.REFINED || mode == CreationMode.PRECISE) {
+                outline = planCandidateOutline(snapshot, outline, candidate, usage, budget, taskId);
+            }
+            var draft = runCandidateRounds(request, taskId, emitter, usage, outline, budget, candidate, mode);
+            var polished = polishCandidate(mode, draft, outline, candidate, usage, budget);
+            var review = polished.review() != null ? polished.review() : draft.review();
+            var gated = gateCandidate(polished.text(), outline, candidate, emitter, usage, budget, taskId);
             if (gated.repaired()) {
                 review = reviewCandidate(gated.text(), outline, POST_GATE_ROUND, candidate, usage, budget).report();
             }
@@ -590,14 +597,135 @@ public class CreationPipelineService {
                 throw new CandidateRejected("候选终稿仍有阻断规则命中");
             }
             usage.setElapsedMs(System.currentTimeMillis() - started);
-            int round = gated.repaired() ? POST_GATE_ROUND : draft.adoptedRound();
-            var result = new PipelineFinalResult(gated.text(), StageCode.WRITING.name(), round, review,
+            int round = gated.repaired() ? POST_GATE_ROUND : polished.polished() ? 1 : draft.adoptedRound();
+            String selectedStage = polished.polished() && !gated.repaired()
+                    ? StageCode.POLISHING.name() : StageCode.WRITING.name();
+            var result = new PipelineFinalResult(gated.text(), selectedStage, round, review,
                     gated.safetyDisposition());
             boolean degraded = snapshot.similarityDegraded() || !review.isApproved() || (budget != null && budget.degraded());
             return new CandidateOutcome(result, usage, degraded);
         } finally {
             emitter.complete();
         }
+    }
+
+    /** L6 候选 Planner：只采纳场景安排，标题/梗概（章卡目标与转折）不采纳 Planner 产物；失败降级为卡大纲直写。 */
+    private ChapterOutline planCandidateOutline(BookCreationSnapshot snapshot, ChapterOutline cardOutline,
+                                                CandidateSession candidate, StageUsage usage, ChapterBudget budget, long taskId) {
+        String inputHash = planningInputHash(snapshot.request());
+        var saved = candidate.journal.recover(StageCode.PLANNING, 1, inputHash);
+        ChapterOutline planned = null;
+        if (saved != null) {
+            try {
+                planned = JsonUtil.fromJson(saved.artifact(), ChapterOutline.class);
+            } catch (RuntimeException ignored) {
+                planned = null;
+            }
+        }
+        if (planned == null) {
+            guardForGeneration(budget, taskId, "候选规划");
+            PlannerAgent.PlanResult result;
+            try {
+                result = candidate.journal.model("PLANNING:1:" + inputHash,
+                        () -> plannerAgent.plan(snapshot.plannerContext()));
+            } catch (BookModelFailure | BookLeaseLost
+                     | org.springframework.dao.DataAccessException
+                     | com.linpj.novel.create.bookcreation.BookAgentStrictOutcomes.WaitingAuthorException e) {
+                throw e;
+            } catch (RuntimeException e) {
+                log.warn("候选 Planner 失败，降级为章节卡大纲直写: {}", e.getMessage());
+                return cardOutline;
+            }
+            if (result == null || result.outline() == null) {
+                return cardOutline;
+            }
+            planned = result.outline();
+            candidate.journal.write(StageCode.PLANNING, 1, planned, result.tokens(),
+                    JsonUtil.toJson(planned), inputHash);
+            usage.addTokens(result.tokens());
+            usage.setStages(usage.getStages() + 1);
+        }
+        if (planned.getScenes() == null || planned.getScenes().isEmpty()) {
+            return cardOutline;
+        }
+        cardOutline.setScenes(planned.getScenes());
+        return cardOutline;
+    }
+
+    private record PolishedDraft(String text, ReviewReport review, boolean polished) {}
+
+    /** L6 Polisher（候选版）：润色→Critic 复核，未通过或失败回退原稿；预算触顶（L3）直接跳过。 */
+    private PolishedDraft polishCandidate(CreationMode mode, DraftOutcome draft, ChapterOutline outline,
+                                          CandidateSession candidate, StageUsage usage, ChapterBudget budget) {
+        var fallback = new PolishedDraft(draft.draft(), null, false);
+        if (mode != CreationMode.REFINED && mode != CreationMode.PRECISE) {
+            return fallback;
+        }
+        if (budget != null && budget.level().atLeast(BudgetLevel.L3)) {
+            budget.markDegraded();
+            return fallback;
+        }
+        String inputHash = textHash(draft.draft());
+        String polishedText = null;
+        var saved = candidate.journal.recover(StageCode.POLISHING, 1, inputHash);
+        if (saved != null) {
+            try {
+                var artifact = JsonUtil.fromJson(saved.artifact(), Map.class);
+                Object text = artifact == null ? null : artifact.get("text");
+                if (text instanceof String value && textHash(value).equals(saved.checkedHash())
+                        && !ChapterText.isEmpty(value)) {
+                    polishedText = value;
+                }
+            } catch (RuntimeException ignored) {
+                polishedText = null;
+            }
+        }
+        if (polishedText == null) {
+            PolisherAgent.PolishResult result;
+            try {
+                result = candidate.journal.model("POLISHING:1:" + inputHash,
+                        () -> polisherAgent.polish(draft.draft(), candidate.snapshot.style(), chunk -> { }));
+            } catch (BookModelFailure | BookLeaseLost
+                     | org.springframework.dao.DataAccessException
+                     | com.linpj.novel.create.bookcreation.BookAgentStrictOutcomes.WaitingAuthorException e) {
+                throw e;
+            } catch (RuntimeException e) {
+                log.warn("候选 Polisher 失败，降级采用原稿: {}", e.getMessage());
+                return fallback;
+            }
+            if (result == null || ChapterText.isEmpty(result.text())) {
+                return fallback;
+            }
+            polishedText = DraftTextSanitizer.clean(result.text());
+            candidate.journal.write(StageCode.POLISHING, 1, Map.of("text", polishedText),
+                    result.tokens(), polishedText, inputHash);
+            usage.addTokens(result.tokens());
+            usage.setStages(usage.getStages() + 1);
+        }
+        CriticAgent.ReviewResult verify;
+        final String polishedFinal = polishedText;
+        try {
+            verify = candidate.journal.model("CRITIC:POLISH_VERIFY:" + inputHash,
+                    () -> criticAgent.verifyPolish(candidate.snapshot.critic(polishedFinal, outline), draft.draft()));
+        } catch (BookModelFailure | BookLeaseLost
+                 | org.springframework.dao.DataAccessException
+                 | com.linpj.novel.create.bookcreation.BookAgentStrictOutcomes.WaitingAuthorException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            log.warn("候选润色复核失败，回退原稿: {}", e.getMessage());
+            return fallback;
+        }
+        if (verify == null || verify.report() == null) {
+            return fallback;
+        }
+        candidate.journal.write(StageCode.CRITIC, POLISH_VERIFY_ROUND, verify.report(),
+                verify.tokens(), polishedText, "verify:" + inputHash);
+        usage.addTokens(verify.tokens());
+        usage.setStages(usage.getStages() + 1);
+        if (!verify.report().isApproved()) {
+            return fallback;
+        }
+        return new PolishedDraft(polishedText, verify.report(), true);
     }
 
     public record CandidateOutcome(PipelineFinalResult result, StageUsage usage, boolean degraded) {}
@@ -690,14 +818,41 @@ public class CreationPipelineService {
 
     private DraftOutcome runCandidateRounds(PipelineRequest request, long taskId, ProgressEmitter emitter,
                                              StageUsage usage, ChapterOutline outline, ChapterBudget budget,
-                                             CandidateSession candidate) {
+                                             CandidateSession candidate, CreationMode mode) {
         var writerContext = candidate.snapshot.writer(outline);
         var rewrite = candidate.snapshot.rewriteSource();
         ReviewReport authorFeedback = rewrite == null ? null : authorFeedback(rewrite.feedback());
         String draft = null;
         ReviewReport review = null;
         int adoptedRound = 0;
-        for (int round = 1; round <= request.getMaxRewriteRounds() + 1; round++) {
+        int startRound = 1;
+        // L6 PRECISE：首轮双稿择优（顺序双变体 + 检查点去重；主流水线为并行，候选路径以确定性换简洁）。
+        // 预算 L1+ 关双稿降级单稿、L3 跳过双评保序取 A，与主流水线同语义；双稿失败（非严格类）降级单稿。
+        if (mode == CreationMode.PRECISE && rewrite == null) {
+            if (budget != null && budget.level().atLeast(BudgetLevel.L1)) {
+                log.warn("预算预警（L1+）：候选 PRECISE 关闭双稿，降级单稿链路: taskId={}", taskId);
+                budget.markDegraded();
+            } else {
+                try {
+                    var dual = runPreciseDualRound(candidate, writerContext, outline, usage, budget, taskId);
+                    draft = dual.text();
+                    review = dual.review();
+                    adoptedRound = 1;
+                    startRound = 2;
+                } catch (BookModelFailure | BookLeaseLost
+                         | org.springframework.dao.DataAccessException
+                         | com.linpj.novel.create.bookcreation.BookAgentStrictOutcomes.WaitingAuthorException e) {
+                    throw e;
+                } catch (RuntimeException e) {
+                    log.warn("候选 PRECISE 双稿失败，降级单稿: {}", e.getMessage());
+                    draft = null;
+                    review = null;
+                    adoptedRound = 0;
+                    startRound = 1;
+                }
+            }
+        }
+        for (int round = startRound; round <= request.getMaxRewriteRounds() + 1; round++) {
             int revision = round - 1;
             if (review != null && (review.isApproved() || !shouldRewrite(review, revision, false))) {
                 break;
@@ -727,6 +882,74 @@ public class CreationPipelineService {
             adoptedRound = round;
         }
         return new DraftOutcome(draft, !review.isApproved(), adoptedRound, false, review);
+    }
+
+    private record DualOutcome(String text, ReviewReport review) {}
+
+    /** L6 PRECISE 首轮：双变体顺序生成（各自检查点去重）→ 双评择优（分数高者胜、平局取 A）→ 胜稿进重写回路。 */
+    private DualOutcome runPreciseDualRound(CandidateSession candidate, WriterContext writerContext,
+                                            ChapterOutline outline, StageUsage usage, ChapterBudget budget, long taskId) {
+        String inputHash = writingInputHash(null, null);
+        var resultA = writeVariantCandidate(candidate, writerContext, 1, inputHash, budget, taskId);
+        var resultB = writeVariantCandidate(candidate, writerContext, 2, inputHash, budget, taskId);
+        usage.addTokens(resultA.tokens() + resultB.tokens());
+        boolean pickByScore = !(budget != null && budget.level().atLeast(BudgetLevel.L3));
+        var reviewA = reviewCandidate(resultA.text(), outline, 1, candidate, usage, budget);
+        boolean blockedA = candidate.blocked;
+        CriticAgent.ReviewResult reviewB = null;
+        boolean blockedB = false;
+        boolean bWins = false;
+        if (pickByScore) {
+            reviewB = reviewCandidate(resultB.text(), outline, 1, candidate, usage, budget);
+            blockedB = candidate.blocked;
+            bWins = scoreOf(reviewB.report()) > scoreOf(reviewA.report());
+        } else {
+            budget.markDegraded();
+        }
+        var selected = bWins ? resultB : resultA;
+        var loser = bWins ? resultA : resultB;
+        int selectedVariant = bWins ? 2 : 1;
+        candidate.blocked = bWins ? blockedB : blockedA;
+        candidate.journal.write(StageCode.WRITING, 1, Map.of("text", selected.text(), "variant", selectedVariant),
+                selected.tokens(), selected.text(), inputHash);
+        if (pickByScore) {
+            candidate.journal.write(StageCode.WRITING, PRECISE_REJECTED_ROUND,
+                    Map.of("text", loser.text(), "variant", bWins ? 1 : 2, "note", "precise-loser"),
+                    loser.tokens(), loser.text(), inputHash + ":loser");
+        }
+        candidate.journal.write(StageCode.CRITIC, PRECISE_WINNER_ROUND, Map.of(
+                "winner", bWins ? "B" : "A", "variant", selectedVariant, "adoptedRound", 1,
+                "budgetExhausted", reviewB == null), 0, null, null);
+        usage.setStages(usage.getStages() + 1);
+        return new DualOutcome(selected.text(), (bWins ? reviewB : reviewA).report());
+    }
+
+    private WriterAgent.WriteResult writeVariantCandidate(CandidateSession candidate, WriterContext writerContext,
+                                                          int variant, String inputHash, ChapterBudget budget, long taskId) {
+        String variantHash = inputHash + ":variant" + variant;
+        var saved = candidate.journal.recover(StageCode.WRITING, 1, variantHash);
+        if (saved != null) {
+            try {
+                var artifact = JsonUtil.fromJson(saved.artifact(), Map.class);
+                Object text = artifact == null ? null : artifact.get("text");
+                if (text instanceof String value && textHash(value).equals(saved.checkedHash())
+                        && !ChapterText.isEmpty(value)) {
+                    return new WriterAgent.WriteResult(value, 0);
+                }
+            } catch (RuntimeException ignored) {
+                // 检查点不可读：重新生成（宁可重做不可用错稿）
+            }
+        }
+        guardForGeneration(budget, taskId, "PRECISE 双稿变体");
+        var result = candidate.journal.model("WRITING:1:variant" + variant + ":" + inputHash,
+                () -> writerAgent.writeVariant(writerContext, variant, chunk -> { }));
+        String text = DraftTextSanitizer.clean(result.text());
+        if (ChapterText.isEmpty(text)) {
+            throw new CandidateRejected("PRECISE 变体稿为空");
+        }
+        candidate.journal.write(StageCode.WRITING, 1, Map.of("text", text, "variant", variant),
+                result.tokens(), text, variantHash);
+        return new WriterAgent.WriteResult(text, result.tokens());
     }
 
     private static ReviewReport authorFeedback(String text) {

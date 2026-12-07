@@ -4,6 +4,7 @@ import com.linpj.novel.create.exception.ErrorCode;
 import com.linpj.novel.create.exception.ThrowsUtils;
 import com.linpj.novel.create.pojo.dto.BookPlanRequest.Intent;
 import com.linpj.novel.create.pojo.pipeline.BookPlanContent;
+import com.linpj.novel.create.pojo.pipeline.CreationMode;
 import org.apache.commons.lang3.StringUtils;
 
 import java.util.ArrayList;
@@ -75,6 +76,10 @@ final class BookPlanValidator {
             if (card != null) {
                 if (card.chapterKey() == null || !keys.add(card.chapterKey())) {
                     issues.add("第 " + (i + 1) + " 张章卡标识缺失或重复");
+                }
+                if (card.qualityMode() != null && card.qualityMode() != CreationMode.REFINED
+                        && card.qualityMode() != CreationMode.PRECISE) {
+                    issues.add("第 " + (i + 1) + " 张章卡质量档只能为标准（不填）、精修或精确");
                 }
                 if (positive(card.targetWords())) {
                     words += card.targetWords();

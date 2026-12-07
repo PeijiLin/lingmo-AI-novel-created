@@ -34,6 +34,20 @@ class BookPlanValidatorTest {
     }
 
     @Test
+    void 提档质量档只允许精修或精确() {
+        var promoted = new BookPlanContent("找出寄信人", List.of("林舟学会信任证人"), "找到证词",
+                List.of(chapter(2500).withQuality(com.linpj.novel.create.pojo.pipeline.CreationMode.REFINED),
+                        chapter(2500).withQuality(com.linpj.novel.create.pojo.pipeline.CreationMode.PRECISE)));
+        assertTrue(BookPlanValidator.issues(INTENT, promoted).isEmpty());
+
+        var fast = new BookPlanContent("找出寄信人", List.of("林舟学会信任证人"), "找到证词",
+                List.of(chapter(2500).withQuality(com.linpj.novel.create.pojo.pipeline.CreationMode.FAST),
+                        chapter(2500)));
+        assertEquals(List.of("第 1 张章卡质量档只能为标准（不填）、精修或精确"),
+                BookPlanValidator.issues(INTENT, fast));
+    }
+
+    @Test
     void 未指定分卷时按单卷处理() {
         assertEquals(List.of(2), BookPlanValidator.normalize(INTENT).volumeChapterCounts());
     }

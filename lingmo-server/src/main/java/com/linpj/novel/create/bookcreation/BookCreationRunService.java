@@ -262,6 +262,19 @@ public class BookCreationRunService {
                     status = extraction.retryAt() != null ? "RETRY_WAIT" : "CHECKING_CONTINUITY";
                 }
             }
+            // L6：提档质量档（章节卡）与本章尝试已结算费用独立展示。
+            String qualityMode = null;
+            try {
+                var cardJson = plans.cardJson(run.planId(), ch.ordinal());
+                if (cardJson != null) {
+                    var quality = JsonUtil.fromJson(cardJson,
+                            com.linpj.novel.create.pojo.pipeline.BookPlanContent.ChapterCard.class).qualityMode();
+                    qualityMode = quality == null ? null : quality.name();
+                }
+            } catch (RuntimeException ignored) {
+                qualityMode = null;
+            }
+            long tokensUsed = ch.taskId() == null ? 0L : usage.usageByTask(ch.taskId());
             return new BookCreationRunVo.Chapter(UUID.fromString(ch.chapterKey()), ch.ordinal(), status, ch.attempt(),
                     ch.taskId(), selected ? ch.candidateId() : null, ch.continuityReady(),
                     ch.targetWords(), selected ? ChapterText.countWords(ch.content()) : 0,
@@ -269,7 +282,8 @@ public class BookCreationRunService {
                     extracting ? extraction.extractionError() : wait == null ? null : wait.reason(),
                     extracting ? extraction.retryAt() : wait == null ? null : wait.retryAt(),
                     adoptedDraft == null ? null : adoptedDraft.draftId(),
-                    adoptedDraft == null ? null : adoptedDraft.contentRevision());
+                    adoptedDraft == null ? null : adoptedDraft.contentRevision(),
+                    qualityMode, tokensUsed);
         }).toList();
         return new BookCreationRunVo(summary(run), chapters, cost.used(),
                 new BookCreationRunVo.Usage(cost.used(), cost.reserved(), cost.uncertain()),

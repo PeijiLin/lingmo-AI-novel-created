@@ -190,7 +190,7 @@ public class BookPlanService {
                             || card.targetWords() == null || card.targetWords() <= 0,
                     ErrorCode.PARAMS_ERROR, "第 " + ordinal + " 章细化章卡不完整");
             String key = slots.getOrDefault(ordinal, UUID.randomUUID().toString());
-            ChapterCard prepared = card.withKey(UUID.fromString(key));
+            ChapterCard prepared = sanitizeQuality(card.withKey(UUID.fromString(key)));
             ThrowsUtils.throwIf(plans.insertCardInVolume(task.planId(), key, ordinal, prepared.targetWords(),
                     JsonUtil.toJson(prepared), volume.volumeKey()) != 1,
                     ErrorCode.SYSTEM_ERROR, "细化章卡保存失败");
@@ -309,6 +309,12 @@ public class BookPlanService {
         return BookContinuation.inspect(drafts.selectList(query), plannedCount);
     }
 
+    /** L6：模型生成章卡的质量档只保留 REFINED/PRECISE，其余（FAST/STANDARD/非法值）剥离为跟随任务档。 */
+    static ChapterCard sanitizeQuality(ChapterCard card) {
+        var quality = card.qualityMode();
+        return quality == CreationMode.REFINED || quality == CreationMode.PRECISE ? card : card.withQuality(null);
+    }
+
     private static BookPlanContent prepareCards(BookPlanContent content, Set<UUID> allowedKeys, boolean generated) {
         ThrowsUtils.throwIf(content == null, ErrorCode.PARAMS_ERROR, "规划正文不能为空");
         Set<UUID> usedKeys = new HashSet<>();
@@ -321,7 +327,7 @@ public class BookPlanService {
                 ThrowsUtils.throwIf(!generated, ErrorCode.PARAMS_ERROR, "章卡标识无效或重复");
                 key = null;
             }
-            ChapterCard prepared = key == null ? card.withKey(UUID.randomUUID()) : card;
+            ChapterCard prepared = sanitizeQuality(key == null ? card.withKey(UUID.randomUUID()) : card);
             usedKeys.add(prepared.chapterKey());
             result.add(prepared);
         }

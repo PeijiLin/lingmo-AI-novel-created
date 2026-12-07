@@ -39,6 +39,19 @@ import static org.mockito.Mockito.when;
 class BookPlanServiceTest {
     private static final Intent INTENT = new Intent(
             "旧案", 5000, 2, 2500, null, null, List.of(), List.of("卷末才公布真相"));
+    @Test
+    void generatedCardQualityKeepsOnlyPromotedModes() {
+        assertEquals(CreationMode.REFINED,
+                BookPlanService.sanitizeQuality(A.withQuality(CreationMode.REFINED)).qualityMode());
+        assertEquals(CreationMode.PRECISE,
+                BookPlanService.sanitizeQuality(A.withQuality(CreationMode.PRECISE)).qualityMode());
+        org.junit.jupiter.api.Assertions.assertNull(
+                BookPlanService.sanitizeQuality(A.withQuality(CreationMode.FAST)).qualityMode());
+        org.junit.jupiter.api.Assertions.assertNull(
+                BookPlanService.sanitizeQuality(A.withQuality(CreationMode.STANDARD)).qualityMode());
+        org.junit.jupiter.api.Assertions.assertNull(BookPlanService.sanitizeQuality(A).qualityMode());
+    }
+
     private static final ChapterCard A = new ChapterCard(UUID.randomUUID(), "归来", "寻找证人", "收到信", 2500, null);
     private static final ChapterCard B = new ChapterCard(UUID.randomUUID(), "真相", "对质", "公布真相", 2500, null);
 

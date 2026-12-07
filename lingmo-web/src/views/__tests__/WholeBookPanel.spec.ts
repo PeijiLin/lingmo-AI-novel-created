@@ -169,6 +169,26 @@ describe('WholeBookPanel 整书规划面板 · M12', () => {
     wrapper.unmount()
   })
 
+  it('章节卡可提档质量档并随保存提交', async () => {
+    const plan = vo('DRAFT', { validationIssues: [] }) as { content: { chapters: Array<Record<string, unknown>> } }
+    plan.content.chapters[0] = { ...plan.content.chapters[0], qualityMode: 'REFINED' }
+    planState.plan = plan
+    const wrapper = await mountPanel()
+
+    const select = wrapper.find('[data-card-quality="0"]')
+    expect((select.element as HTMLSelectElement).value).toBe('REFINED')
+    await select.setValue('PRECISE')
+    await wrapper.find('[data-save-draft]').trigger('click')
+    await flushPromises()
+
+    expect(planState.saveEdits).toHaveBeenCalledWith(
+      expect.objectContaining({
+        chapters: [expect.objectContaining({ chapterKey: 'k1', qualityMode: 'PRECISE' }), expect.objectContaining({ chapterKey: 'k2', qualityMode: null })],
+      }),
+    )
+    wrapper.unmount()
+  })
+
   it('保存冲突时向上广播 error，不触发确认', async () => {
     planState.plan = { ...vo('DRAFT', { validationIssues: [] }) }
     planState.saveEdits.mockRejectedValue(Object.assign(new Error('规划版本已变更'), { code: 40900 }))

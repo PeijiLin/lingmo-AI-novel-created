@@ -1712,6 +1712,106 @@ class CreationPipelineServiceTest {
                 artifactMapper);
     }
 
+    private BookCreationSnapshot candidateSnapshotWithQuality(CreationMode quality) {
+        var snapshot = candidateSnapshot();
+        return new BookCreationSnapshot(snapshot.schemaVersion(), snapshot.runId(), snapshot.bookId(),
+                snapshot.planId(), snapshot.planVersion(), snapshot.chapterKey(), snapshot.ordinal(),
+                snapshot.cardRevision(), snapshot.card().withQuality(quality), snapshot.placeholderId(),
+                snapshot.placeholderRevision(), snapshot.pov(), snapshot.style(), snapshot.lockedConstraints(),
+                snapshot.worldSetting(), snapshot.priorDrafts(), snapshot.wiki(), snapshot.priorCandidates(),
+                snapshot.ruleFacts(), snapshot.evidence(), snapshot.similarityDegraded(), snapshot.rewriteSource());
+    }
+
+    private ChapterOutline plannerOutline() {
+        var outline = new ChapterOutline();
+        outline.setChapterTitle("Planner 标题");
+        outline.setSynopsis("Planner 梗概");
+        var scene = new Scene();
+        scene.setConflict("找到渡船");
+        scene.setOutcome("旧友现身");
+        outline.setScenes(List.of(scene));
+        return outline;
+    }
+
+    @Test
+    void refinedCandidateUsesPlannerScenesAndPolishesWithVerification() {
+        var snapshot = candidateSnapshotWithQuality(CreationMode.REFINED);
+        var journal = mock(CreationPipelineService.CandidateJournal.class, org.mockito.Mockito.CALLS_REAL_METHODS);
+        when(plannerAgent.plan(any())).thenReturn(new PlannerAgent.PlanResult(plannerOutline(), 30L));
+        when(writerAgent.write(any(), any())).thenReturn(new WriterAgent.WriteResult("他来到了渡口", 90L));
+        when(criticAgent.review(any())).thenReturn(new CriticAgent.ReviewResult(report(true, 8), 20L));
+        when(ruleChecker.check(any())).thenReturn(new RuleCheckResult());
+        when(polisherAgent.polish(anyString(), any(), any()))
+                .thenReturn(new PolisherAgent.PolishResult("润色后正文来到渡口", 15L));
+        when(criticAgent.verifyPolish(any(), eq("他来到了渡口")))
+                .thenReturn(new CriticAgent.ReviewResult(report(true, 9), 10L));
+
+        var result = serviceWithSafetyLayers().runCandidate(42L, snapshot, journal);
+
+        assertEquals("润色后正文来到渡口", result.result().text());
+        assertEquals("POLISHING", result.result().stage());
+        assertEquals(1, result.result().round());
+        var writer = org.mockito.ArgumentCaptor.forClass(WriterContext.class);
+        verify(writerAgent).write(writer.capture(), any());
+        // Planner 只补充场景：梗概仍为章卡目标，场景来自 Planner
+        assertEquals("找到渡船", writer.getValue().getOutline().getSynopsis());
+        assertEquals(1, writer.getValue().getOutline().getScenes().size());
+        assertEquals("找到渡船", writer.getValue().getOutline().getScenes().get(0).getConflict());
+        verify(plannerAgent).plan(any());
+        verifyNoInteractions(outlineStoreService, plotThreadService);
+    }
+
+    @Test
+    void refinedCandidateFallsBackToDraftWhenPolishVerificationFails() {
+        var snapshot = candidateSnapshotWithQuality(CreationMode.REFINED);
+        var journal = mock(CreationPipelineService.CandidateJournal.class, org.mockito.Mockito.CALLS_REAL_METHODS);
+        when(writerAgent.write(any(), any())).thenReturn(new WriterAgent.WriteResult("他来到了渡口", 90L));
+        when(criticAgent.review(any())).thenReturn(new CriticAgent.ReviewResult(report(true, 8), 20L));
+        when(ruleChecker.check(any())).thenReturn(new RuleCheckResult());
+        when(polisherAgent.polish(anyString(), any(), any()))
+                .thenReturn(new PolisherAgent.PolishResult("润色后正文来到渡口", 15L));
+        when(criticAgent.verifyPolish(any(), eq("他来到了渡口")))
+                .thenReturn(new CriticAgent.ReviewResult(report(false, 3), 10L));
+
+        var result = serviceWithSafetyLayers().runCandidate(42L, snapshot, journal);
+
+        assertEquals("他来到了渡口", result.result().text());
+        assertEquals("WRITING", result.result().stage());
+    }
+
+    @Test
+    void preciseCandidatePicksHigherScoredVariantThenPolishes() {
+        var snapshot = candidateSnapshotWithQuality(CreationMode.PRECISE);
+        var journal = mock(CreationPipelineService.CandidateJournal.class, org.mockito.Mockito.CALLS_REAL_METHODS);
+        when(plannerAgent.plan(any())).thenReturn(new PlannerAgent.PlanResult(plannerOutline(), 30L));
+        when(writerAgent.writeVariant(any(), eq(1), any()))
+                .thenReturn(new WriterAgent.WriteResult("甲稿正文内容", 100L));
+        when(writerAgent.writeVariant(any(), eq(2), any()))
+                .thenReturn(new WriterAgent.WriteResult("乙稿正文内容更完整", 100L));
+        when(criticAgent.review(any())).thenReturn(
+                new CriticAgent.ReviewResult(report(true, 6), 20L),
+                new CriticAgent.ReviewResult(report(true, 9), 20L));
+        when(ruleChecker.check(any())).thenReturn(new RuleCheckResult());
+        when(polisherAgent.polish(anyString(), any(), any()))
+                .thenReturn(new PolisherAgent.PolishResult("润色后的乙稿", 15L));
+        when(criticAgent.verifyPolish(any(), eq("乙稿正文内容更完整")))
+                .thenReturn(new CriticAgent.ReviewResult(report(true, 9), 10L));
+
+        var result = serviceWithSafetyLayers().runCandidate(42L, snapshot, journal);
+
+        assertEquals("润色后的乙稿", result.result().text());
+        assertEquals("POLISHING", result.result().stage());
+        verify(writerAgent).writeVariant(any(), eq(1), any());
+        verify(writerAgent).writeVariant(any(), eq(2), any());
+        verify(writerAgent, never()).write(any(), any());
+        verify(journal).write(eq(StageCode.WRITING), eq(98),
+                argThat(artifact -> Integer.valueOf(1).equals(((Map<?, ?>) artifact).get("variant"))),
+                anyLong(), any(), any());
+        verify(journal).write(eq(StageCode.CRITIC), eq(94),
+                argThat(artifact -> Integer.valueOf(2).equals(((Map<?, ?>) artifact).get("variant"))),
+                eq(0L), isNull(), isNull());
+    }
+
     @Test
     void candidateRetainsWritingWhenReviewFails() {
         var journal = mock(CreationPipelineService.CandidateJournal.class, org.mockito.Mockito.CALLS_REAL_METHODS);

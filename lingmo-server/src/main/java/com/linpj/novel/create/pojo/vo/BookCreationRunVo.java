@@ -28,7 +28,19 @@ public record BookCreationRunVo(Summary run, List<Chapter> chapters, long totalT
     public record Chapter(UUID chapterKey, int ordinal, String status, int attempt, Long executionTaskId,
                           Long candidateId, boolean continuityReady, int targetWords, int actualWords,
                           String failureCode, String failureReason, Instant retryAt,
-                          Long adoptedDraftId, Long adoptedContentRevision) {}
+                          Long adoptedDraftId, Long adoptedContentRevision,
+                          String qualityMode, long tokensUsed) {
+
+        /** 旧构造器兼容：未提档展示路径。 */
+        public Chapter(UUID chapterKey, int ordinal, String status, int attempt, Long executionTaskId,
+                       Long candidateId, boolean continuityReady, int targetWords, int actualWords,
+                       String failureCode, String failureReason, Instant retryAt,
+                       Long adoptedDraftId, Long adoptedContentRevision) {
+            this(chapterKey, ordinal, status, attempt, executionTaskId, candidateId, continuityReady,
+                    targetWords, actualWords, failureCode, failureReason, retryAt,
+                    adoptedDraftId, adoptedContentRevision, null, 0L);
+        }
+    }
 
     public record Candidate(long id, int revision, String text, ReviewReport review, long snapshotId, String fingerprint,
                             List<Evidence> evidence, Continuity continuity, Long sourceCandidateId,

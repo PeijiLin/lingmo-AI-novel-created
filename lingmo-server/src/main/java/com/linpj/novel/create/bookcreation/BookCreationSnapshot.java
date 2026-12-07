@@ -11,6 +11,7 @@ import com.linpj.novel.create.pojo.pipeline.ChapterOutline;
 import com.linpj.novel.create.pojo.pipeline.CreationMode;
 import com.linpj.novel.create.pojo.pipeline.CriticContext;
 import com.linpj.novel.create.pojo.pipeline.PipelineRequest;
+import com.linpj.novel.create.pojo.pipeline.PlannerContext;
 import com.linpj.novel.create.pojo.pipeline.Scene;
 import com.linpj.novel.create.pojo.pipeline.WriterContext;
 import com.linpj.novel.create.rule.FrozenRuleFacts;
@@ -74,6 +75,13 @@ public record BookCreationSnapshot(int schemaVersion, long runId, long bookId, l
         return outline;
     }
 
+    /** L6 提档生效模式：章卡指定 REFINED/PRECISE 时提档，其余按 STANDARD 候选拓扑。 */
+    public CreationMode effectiveMode() {
+        var quality = card == null ? null : card.qualityMode();
+        return quality == CreationMode.REFINED || quality == CreationMode.PRECISE
+                ? quality : CreationMode.STANDARD;
+    }
+
     public PipelineRequest request() {
         var request = new PipelineRequest();
         request.setBookId(bookId);
@@ -83,8 +91,24 @@ public record BookCreationSnapshot(int schemaVersion, long runId, long bookId, l
         request.setTargetWordCount(card.targetWords());
         request.setPov(pov);
         request.setStyle(style);
-        request.setMode(CreationMode.STANDARD);
+        request.setMode(effectiveMode());
         return request;
+    }
+
+    /** L6 Planner 上下文：全部取自冻结快照（不读正式账本），与 Writer 同源。 */
+    public PlannerContext plannerContext() {
+        var context = new PlannerContext();
+        context.setBookId(bookId);
+        context.setChapterId(placeholderId);
+        context.setUserInput(instruction());
+        context.setTitle(card.title());
+        context.setWorldSetting(worldSetting);
+        context.setCharacterInfo(characterPrompt());
+        context.setStoryDigest(continuityPrompt());
+        context.setActivePlotThreads(plotPrompt());
+        context.setCreationType("续写");
+        context.setStyle(style);
+        return context;
     }
 
     public WriterContext writer(ChapterOutline outline) {

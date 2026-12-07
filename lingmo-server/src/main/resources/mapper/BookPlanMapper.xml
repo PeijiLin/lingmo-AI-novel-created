@@ -138,4 +138,9 @@
             WHERE id=#{planId} AND status='GENERATING'
     </update>
 
+    <select id="cardJson" resultType="java.lang.String">
+        SELECT card::text FROM book_creation_plan_chapter
+        WHERE plan_id=#{planId} AND ordinal=#{ordinal}
+    </select>
+
 </mapper>

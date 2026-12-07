@@ -74,7 +74,10 @@ public class BookChapterExecutionService {
         }
         var frozen = inputs.freeze(item);
         var binding = new Binding(runId, chapterKey, attempt, frozen.id(), frozen.fingerprint());
-        long taskId = executions.enqueue(item.planId(), runId, KIND, CreationMode.STANDARD,
+        // L6：按冻结章卡的提档模式登记子任务质量（费用按章独立可视化归集到该任务）。
+        var chapterMode = inputs.load(frozen.id(), frozen.fingerprint(), runId, chapterKey,
+                item.bookId(), item.planId()).effectiveMode();
+        long taskId = executions.enqueue(item.planId(), runId, KIND, chapterMode,
                 "book-chapter:" + runId + ":" + chapterKey + ":" + attempt, binding);
         if (storage.bindAttempt(runId, chapterKey.toString(), item.attempt(), attempt, taskId) != 1) {
             throw conflict("候选尝试已变化");
