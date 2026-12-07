@@ -3,7 +3,9 @@ package com.linpj.novel.create.bookcreation;
 import com.linpj.novel.create.exception.BusinessException;
 import com.linpj.novel.create.mapper.novel.BookContinuityMapper;
 import com.linpj.novel.create.mapper.novel.BookCreationRunMapper;
+import com.linpj.novel.create.pojo.dto.BookCreationIssueResolveRequest;
 import com.linpj.novel.create.pojo.pipeline.BookExecutionClaim;
+import com.linpj.novel.create.utils.JsonUtil;
 import com.linpj.novel.create.pojo.pipeline.CreationMode;
 import org.junit.jupiter.api.Test;
 
@@ -57,6 +59,58 @@ class BookContinuityServiceTest {
         when(runs.transition(31, 4, "QUEUED", "CONTINUITY", null)).thenReturn(1);
         assertEquals(82, service.retry(blocked, key, 19));
         verify(storage).attach(19, 81L, 82);
+    }
+
+    private BookContinuityMapper.Current candidateWithReport(String reportJson) {
+        return new BookContinuityMapper.Current(19, 31, 8, 12, key.toString(), 1, 17,
+                "fingerprint", "原稿", 81L, "COMPLETED", null, null, null, reportJson, null);
+    }
+
+    private static String reportJson(BookContinuity.Verdict verdict) {
+        var report = new BookContinuity.Report("第一天", "摘要", List.of(), List.of(new BookContinuity.Finding(
+                "c1", BookContinuity.Kind.LOCKED, "第6章才揭晓身份", verdict, "缺少可靠判定", null)), List.of());
+        return JsonUtil.toJson(report);
+    }
+
+    @Test
+    void adjudicationPassesTheReportPublishesStateAndResumesTheRun() {
+        var blocked = BookRunAdvancerTest.run("NEEDS_ATTENTION", true, "CONTINUITY");
+        when(runs.lockOwned(8L, 31L)).thenReturn(blocked);
+        when(storage.chapter(31L, key.toString()))
+                .thenReturn(candidateWithReport(reportJson(BookContinuity.Verdict.UNKNOWN)));
+        when(storage.updateReport(eq(19L), anyString())).thenReturn(1);
+        when(storage.updateState(eq(19L), anyString())).thenReturn(1);
+        when(runs.transition(31L, 4L, "QUEUED", null, null)).thenReturn(1);
+
+        service.adjudicate(8L, 31L, key, "c1",
+                new BookCreationIssueResolveRequest(4L, 19L, 1, "作者核对：未点明姓名，误报"));
+
+        var captor = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(storage).updateReport(eq(19L), captor.capture());
+        var updated = JsonUtil.fromJson(captor.getValue(), BookContinuity.Report.class);
+        assertTrue(updated.checks().get(0).adjudicated());
+        assertTrue(updated.passed());
+        verify(storage).updateState(eq(19L), anyString());
+        verify(runs, never()).transition(anyLong(), anyLong(), eq("NEEDS_ATTENTION"), any(), any());
+        verify(runs).transition(31L, 4L, "QUEUED", null, null);
+        verify(wakeup).afterTransition(31L, 5L);
+    }
+
+    @Test
+    void adjudicationRejectsStaleCandidateBindingAndPassingChecks() {
+        var blocked = BookRunAdvancerTest.run("NEEDS_ATTENTION", true, "CONTINUITY");
+        when(runs.lockOwned(8L, 31L)).thenReturn(blocked);
+        when(storage.chapter(31L, key.toString()))
+                .thenReturn(candidateWithReport(reportJson(BookContinuity.Verdict.UNKNOWN)));
+        assertThrows(BusinessException.class, () -> service.adjudicate(8L, 31L, key, "c1",
+                new BookCreationIssueResolveRequest(4L, 19L, 2, "版本不符")));
+        verify(storage, never()).updateReport(anyLong(), anyString());
+
+        when(storage.chapter(31L, key.toString()))
+                .thenReturn(candidateWithReport(reportJson(BookContinuity.Verdict.PASS)));
+        assertThrows(BusinessException.class, () -> service.adjudicate(8L, 31L, key, "c1",
+                new BookCreationIssueResolveRequest(4L, 19L, 1, "已通过无需裁定")));
+        verify(storage, never()).updateReport(anyLong(), anyString());
     }
 
     private BookContinuityMapper.Current candidate(Long extractionId, String status) {

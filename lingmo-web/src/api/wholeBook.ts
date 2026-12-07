@@ -272,7 +272,15 @@ export interface BookRunCandidate {
       storyTime?: string | null
       summary?: string | null
       warnings?: string[]
-      checks?: Array<{ description?: string; verdict?: string }>
+      checks?: Array<{
+        checkId?: string
+        kind?: string
+        description?: string
+        verdict?: string
+        reason?: string
+        adjudicated?: boolean
+        adjudicationReason?: string | null
+      }>
     } | null
   } | null
   sourceCandidateId?: number | null
@@ -576,6 +584,17 @@ export function createBookReview(
   payload: { volumeKey?: string | null; startOrdinal?: number | null; endOrdinal?: number | null } = {},
 ): Promise<BookVolumeReview> {
   return http.post<BookVolumeReview>(`/books/${bookId}/creation/runs/${runId}/review`, payload)
+}
+
+/** 语义误报裁定：绑定候选版本将某个非通过连续性判定标记为误报 */
+export function resolveContinuityIssue(
+  bookId: number,
+  runId: number,
+  chapterKey: string,
+  issueId: string,
+  payload: { expectedVersion: number; candidateId: number; candidateRevision: number; reason: string },
+): Promise<unknown> {
+  return http.post<unknown>(`/books/${bookId}/creation/runs/${runId}/chapters/${chapterKey}/issues/${issueId}/resolve`, payload)
 }
 
 /** 查询最近一版卷末审查（无则 null） */

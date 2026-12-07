@@ -14,6 +14,7 @@ import {
   adoptionConflicts,
   createBookReview,
   getBookPlan,
+  resolveContinuityIssue,
   getBookReview,
   getRewriteImpact,
   getRunChapterCandidate,
@@ -250,6 +251,31 @@ async function openChapter(chapter: BookRunChapter) {
     emit('error', err)
   } finally {
     candidateLoading.value = false
+  }
+}
+
+/* ---------------- 连续性语义误报裁定（M8 补齐） ---------------- */
+
+const adjudicating = ref(false)
+
+async function handleAdjudicate(checkId?: string) {
+  if (!detail.value || !candidateText.value || !checkId || openOrdinal.value == null) return
+  const chapter = detail.value.chapters.find((c) => c.ordinal === openOrdinal.value)
+  if (!chapter) return
+  adjudicating.value = true
+  try {
+    await resolveContinuityIssue(props.bookId, detail.value.run.id, chapter.chapterKey, checkId, {
+      expectedVersion: detail.value.run.version,
+      candidateId: candidateText.value.id,
+      candidateRevision: candidateText.value.revision,
+      reason: '作者核对正文：该判定为误报，约束实际未违反',
+    })
+    await restore()
+    candidateText.value = await getRunChapterCandidate(props.bookId, detail.value.run.id, chapter.chapterKey)
+  } catch (err) {
+    emit('error', err)
+  } finally {
+    adjudicating.value = false
   }
 }
 
@@ -751,6 +777,28 @@ function can(action: string): boolean {
                 <p v-for="warning in candidateText.continuity?.report?.warnings ?? []" :key="warning" class="mb-1 text-xs text-cinnabar">
                   {{ warning }}
                 </p>
+                <div
+                  v-for="check in (candidateText.continuity?.report?.checks ?? []).filter((c) => c.verdict !== 'PASS')"
+                  :key="check.checkId ?? check.description"
+                  class="mb-1 flex flex-wrap items-center gap-1.5"
+                  :data-continuity-check="check.checkId"
+                >
+                  <span class="text-xs text-cinnabar">
+                    {{ check.description }}（{{ check.verdict }}）{{ check.reason ? `：${check.reason}` : '' }}
+                  </span>
+                  <span v-if="check.adjudicated" class="text-[10px] text-mist">已裁定误报</span>
+                  <Button
+                    v-else
+                    variant="ghost"
+                    size="sm"
+                    :disabled="!check.checkId"
+                    :loading="adjudicating"
+                    :data-adjudicate="check.checkId"
+                    @click="handleAdjudicate(check.checkId)"
+                  >
+                    裁定误报
+                  </Button>
+                </div>
                 <pre class="max-h-80 overflow-y-auto whitespace-pre-wrap rounded bg-paper px-3 py-2 font-book text-sm leading-7 text-ink" data-candidate-text>{{ candidateText.text }}</pre>
               </template>
               <div v-else-if="chapter.candidateId == null" class="py-2 text-xs text-ink-secondary">本章尚未生成候选稿。</div>

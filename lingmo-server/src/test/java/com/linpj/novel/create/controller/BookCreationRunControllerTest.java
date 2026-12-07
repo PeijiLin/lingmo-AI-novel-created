@@ -26,7 +26,8 @@ class BookCreationRunControllerTest {
             mock(com.linpj.novel.create.bookcreation.BookAdoptionService.class),
             mock(com.linpj.novel.create.bookcreation.AuthorRequestService.class),
             mock(com.linpj.novel.create.bookcreation.PlanProposalService.class),
-            mock(com.linpj.novel.create.bookcreation.BookVolumeReviewService.class));
+            mock(com.linpj.novel.create.bookcreation.BookVolumeReviewService.class),
+            mock(com.linpj.novel.create.bookcreation.BookContinuityService.class));
 
     @Test
     void simultaneousCommandRechecksItsReceiptInANewTransaction() {

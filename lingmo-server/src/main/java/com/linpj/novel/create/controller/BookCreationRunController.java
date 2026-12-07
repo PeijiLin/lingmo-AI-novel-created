@@ -2,6 +2,7 @@ package com.linpj.novel.create.controller;
 
 import com.linpj.novel.create.bookcreation.AuthorRequestService;
 import com.linpj.novel.create.bookcreation.BookCreationRunService;
+import com.linpj.novel.create.bookcreation.BookContinuityService;
 import com.linpj.novel.create.bookcreation.BookVolumeReviewService;
 import com.linpj.novel.create.bookcreation.BookAdoptionService;
 import com.linpj.novel.create.bookcreation.BookCreationRunService.Operation;
@@ -11,6 +12,7 @@ import com.linpj.novel.create.constant.ResultUtils;
 import com.linpj.novel.create.exception.BusinessException;
 import com.linpj.novel.create.exception.ErrorCode;
 import com.linpj.novel.create.pojo.dto.BookCreationAuthorRequestReply;
+import com.linpj.novel.create.pojo.dto.BookCreationIssueResolveRequest;
 import com.linpj.novel.create.pojo.dto.BookVolumeReviewRequest;
 import com.linpj.novel.create.pojo.dto.BookCreationProposalResolveRequest;
 import com.linpj.novel.create.pojo.dto.BookCreationRunRequest;
@@ -47,16 +49,19 @@ public class BookCreationRunController {
     private final AuthorRequestService authorRequests;
     private final PlanProposalService planProposals;
     private final BookVolumeReviewService reviews;
+    private final BookContinuityService continuity;
 
     public BookCreationRunController(BookCreationRunService runs, BookOwnershipService ownership,
                                      BookAdoptionService adoption, AuthorRequestService authorRequests,
-                                     PlanProposalService planProposals, BookVolumeReviewService reviews) {
+                                     PlanProposalService planProposals, BookVolumeReviewService reviews,
+                                     BookContinuityService continuity) {
         this.runs = runs;
         this.ownership = ownership;
         this.adoption = adoption;
         this.authorRequests = authorRequests;
         this.planProposals = planProposals;
         this.reviews = reviews;
+        this.continuity = continuity;
     }
 
     @PostMapping
@@ -181,6 +186,15 @@ public class BookCreationRunController {
                                                             @RequestBody BookCreationProposalResolveRequest request) {
         ownership.requireOwnedBook(bookId);
         return ResultUtils.success(planProposals.resolve(bookId, runId, proposalId, request));
+    }
+
+    @PostMapping("/{runId}/chapters/{chapterKey}/issues/{issueId}/resolve")
+    public BaseResponse<Void> resolveIssue(@PathVariable long bookId, @PathVariable long runId,
+                                           @PathVariable UUID chapterKey, @PathVariable String issueId,
+                                           @RequestBody BookCreationIssueResolveRequest request) {
+        ownership.requireOwnedBook(bookId);
+        continuity.adjudicate(bookId, runId, chapterKey, issueId, request);
+        return ResultUtils.success(null);
     }
 
     @PostMapping("/{runId}/review")

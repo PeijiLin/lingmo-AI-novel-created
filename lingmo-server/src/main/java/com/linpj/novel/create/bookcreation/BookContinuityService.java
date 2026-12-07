@@ -1,9 +1,12 @@
 package com.linpj.novel.create.bookcreation;
 
+import com.linpj.novel.create.exception.BusinessException;
+import com.linpj.novel.create.exception.ErrorCode;
 import com.linpj.novel.create.mapper.novel.BookContinuityMapper;
 import com.linpj.novel.create.mapper.novel.BookContinuityMapper.Current;
 import com.linpj.novel.create.mapper.novel.BookCreationRunMapper;
 import com.linpj.novel.create.mapper.novel.BookCreationRunMapper.Run;
+import com.linpj.novel.create.pojo.dto.BookCreationIssueResolveRequest;
 import com.linpj.novel.create.pojo.pipeline.BookExecutionClaim;
 import com.linpj.novel.create.pojo.pipeline.CreationMode;
 import com.linpj.novel.create.pojo.pipeline.CreationTaskKind;
@@ -47,6 +50,9 @@ public class BookContinuityService {
     @Transactional(propagation = Propagation.MANDATORY)
     String ensure(Run run, String chapterKey, long candidateId) {
         var candidate = requireCandidate(run, chapterKey, candidateId);
+        if (candidate.state() != null && !candidate.state().isBlank()) {
+            return null;
+        }
         if (candidate.extractionTaskId() == null) {
             enqueue(run, candidate);
         } else if ("FAILED".equals(candidate.extractionStatus())) {
@@ -69,6 +75,63 @@ public class BookContinuityService {
         long taskId = enqueue(run, candidate);
         requireWrite(runs.transition(run.id(), run.version(), "QUEUED", WAITING, null));
         return taskId;
+    }
+
+    /**
+     * 语义误报裁定：作者核对正文后将指定候选版本的某个非通过判定标记为误报。
+     * 全部判定通过（含已裁定）时落库连续性 State 并唤醒父任务；绑定校验保证只对该候选版本生效。
+     */
+    @Transactional
+    public void adjudicate(long bookId, long runId, UUID chapterKey, String issueId, BookCreationIssueResolveRequest request) {
+        Objects.requireNonNull(request, "裁定请求不能为空");
+        if (issueId == null || issueId.isBlank() || request.reason() == null || request.reason().isBlank()
+                || request.reason().length() > 500) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "裁定理由不能为空且不超过 500 字");
+        }
+        var run = runs.lockOwned(bookId, runId);
+        if (run == null) {
+            throw conflict("整书任务不存在");
+        }
+        if (run.version() != request.expectedVersion()) {
+            throw conflict("任务版本已变化，请刷新后重试");
+        }
+        var candidate = storage.chapter(runId, chapterKey.toString());
+        if (candidate == null || candidate.id() != request.candidateId()
+                || candidate.revision() != request.candidateRevision()) {
+            throw conflict("候选版本已变化，请刷新后重试");
+        }
+        if (candidate.report() == null) {
+            throw conflict("该候选尚无连续性报告");
+        }
+        var report = JsonUtil.fromJson(candidate.report(), BookContinuity.Report.class);
+        if (report == null || report.checks() == null) {
+            throw conflict("该候选尚无连续性报告");
+        }
+        var target = report.checks().stream().filter(c -> issueId.equals(c.checkId())).findFirst().orElse(null);
+        if (target == null) {
+            throw conflict("问题不存在于该候选报告");
+        }
+        if (target.verdict() == BookContinuity.Verdict.PASS) {
+            throw conflict("该问题已通过，无需裁定");
+        }
+        if (target.adjudicated()) {
+            return;
+        }
+        var checks = report.checks().stream()
+                .map(c -> issueId.equals(c.checkId()) ? c.adjudicate(request.reason().strip()) : c).toList();
+        var updated = new BookContinuity.Report(report.storyTime(), report.summary(), report.facts(), checks, report.warnings());
+        requireWrite(storage.updateReport(candidate.id(), JsonUtil.toJson(updated)));
+        if (updated.passed()) {
+            requireWrite(storage.updateState(candidate.id(), JsonUtil.toJson(updated.state())));
+            runs.bumpBlackboard(runId);
+            if ("NEEDS_ATTENTION".equals(run.status()) && WAITING.equals(run.waitingReason())) {
+                requireWrite(runs.transition(runId, run.version(), "QUEUED", null, null));
+                wakeup.afterTransition(runId, run.version() + 1);
+            } else {
+                wakeup.afterContinuity(runId, candidate.id(),
+                        candidate.extractionTaskId() == null ? 0L : candidate.extractionTaskId());
+            }
+        }
     }
 
     private Current requireCandidate(Run run, String chapterKey, long candidateId) {

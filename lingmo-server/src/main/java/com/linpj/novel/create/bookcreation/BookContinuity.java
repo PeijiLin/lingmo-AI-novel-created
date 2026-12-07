@@ -36,12 +36,24 @@ public final class BookContinuity {
     public record Judgment(String checkId, String observation, String reason, String quote) {}
     public record Evidence(int paragraph, int start, int end, String quote) {}
     public record VerifiedFact(String kind, String subject, String detail, Evidence evidence) {}
-    public record Finding(String checkId, Kind kind, String description, Verdict verdict, String reason, Evidence evidence) {}
+    public record Finding(String checkId, Kind kind, String description, Verdict verdict, String reason, Evidence evidence,
+                          boolean adjudicated, String adjudicationReason) {
+
+        /** 旧构造器兼容：未裁定。 */
+        public Finding(String checkId, Kind kind, String description, Verdict verdict, String reason, Evidence evidence) {
+            this(checkId, kind, description, verdict, reason, evidence, false, null);
+        }
+
+        /** 语义误报裁定后生效的判定（作者对指定候选版本裁定，绑定候选不变）。 */
+        public Finding adjudicate(String reason) {
+            return new Finding(checkId, kind, description, verdict, reason, evidence, true, reason);
+        }
+    }
     public record State(int schemaVersion, String storyTime, String summary, List<VerifiedFact> facts) {}
     public record Report(String storyTime, String summary, List<VerifiedFact> facts,
                          List<Finding> checks, List<String> warnings) {
         public boolean passed() {
-            return checks.stream().allMatch(check -> check.verdict() == Verdict.PASS);
+            return checks.stream().allMatch(check -> check.verdict() == Verdict.PASS || check.adjudicated());
         }
 
         public State state() {

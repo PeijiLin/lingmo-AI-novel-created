@@ -8,7 +8,7 @@
         SELECT ca.id, ca.run_id, r.book_id, r.plan_id, ca.chapter_key::text AS chapter_key, ca.revision,
                ca.snapshot_id, s.fingerprint, ca.content, e.id AS extraction_task_id,
                e.status AS extraction_status, e.error AS extraction_error, e.book_failure_code AS failure_code,
-               e.book_retry_at AS retry_at, ca.continuity_report::text AS report
+               e.book_retry_at AS retry_at, ca.continuity_report::text AS report, ca.continuity::text AS state
         FROM book_creation_candidate ca
         JOIN book_creation_run_item i ON i.current_candidate_id=ca.id AND i.run_id=ca.run_id
             AND i.chapter_key=ca.chapter_key AND i.execution_task_id=ca.task_id AND i.attempt=ca.revision
@@ -59,6 +59,18 @@
                 AND i.status='READY' AND i.current_candidate_id=ca.id AND i.execution_task_id=ca.task_id
                 AND i.attempt=ca.revision
           )
+    </update>
+
+    <update id="updateReport">
+        UPDATE book_creation_candidate
+        SET continuity_report=CAST(#{report} AS jsonb)
+        WHERE id=#{id} AND continuity_task_id IS NOT NULL
+    </update>
+
+    <update id="updateState">
+        UPDATE book_creation_candidate
+        SET continuity=CAST(#{state} AS jsonb)
+        WHERE id=#{id} AND continuity_task_id IS NOT NULL
     </update>
 
 </mapper>

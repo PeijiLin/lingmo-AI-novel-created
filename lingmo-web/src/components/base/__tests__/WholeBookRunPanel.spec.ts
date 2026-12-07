@@ -95,6 +95,7 @@ const wb = vi.hoisted(() => ({
   getBookReview: vi.fn(),
   createBookReview: vi.fn(),
   getBookPlan: vi.fn(),
+  resolveContinuityIssue: vi.fn(),
 }))
 vi.mock('@/api/wholeBook', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/api/wholeBook')>()
@@ -105,6 +106,7 @@ vi.mock('@/api/wholeBook', async (importOriginal) => {
     getBookReview: wb.getBookReview,
     createBookReview: wb.createBookReview,
     getBookPlan: wb.getBookPlan,
+    resolveContinuityIssue: wb.resolveContinuityIssue,
     // 面板接收 http 层抛出的 ApiClientError（code/data）；这里按同构契约 stub
     adoptionConflicts: (err: { code?: number; data?: { conflicts?: unknown[] } }) =>
       err?.code === 40900 ? ((err.data?.conflicts as never[]) ?? null) : null,
@@ -272,6 +274,35 @@ describe('WholeBookRunPanel 整书任务面板 · M13', () => {
     const view = wrapper.find('[data-candidate-view="1"]')
     expect(view.text()).toContain('雨夜，他推开了旧宅的门。')
     expect(view.find('[data-candidate-summary]').text()).toContain('温言抵达雾港')
+    wrapper.unmount()
+  })
+
+  it('连续性未通过判定可裁定误报并绑定候选版本', async () => {
+    runState.run = runDetail('NEEDS_ATTENTION', ['pause', 'cancel', 'rewrite'], [chapter(1, 'READY')])
+    wb.getRunChapterCandidate.mockResolvedValue({
+      id: 801,
+      revision: 2,
+      text: '雨夜，他推开了旧宅的门。',
+      continuity: {
+        report: {
+          summary: '温言抵达雾港。',
+          warnings: [],
+          checks: [{ checkId: 'c1', kind: 'LOCKED', description: '第6章才揭晓身份', verdict: 'UNKNOWN', reason: '缺少可靠判定' }],
+        },
+      },
+    })
+    wb.resolveContinuityIssue.mockResolvedValue(undefined)
+    const wrapper = await mountPanel()
+
+    await wrapper.find('button[aria-label="查看第 1 章候选"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-adjudicate="c1"]').trigger('click')
+    await flushPromises()
+
+    expect(wb.resolveContinuityIssue).toHaveBeenCalledWith(
+      8, 31, 'k1', 'c1',
+      expect.objectContaining({ expectedVersion: 5, candidateId: 801, candidateRevision: 2 }),
+    )
     wrapper.unmount()
   })
 
