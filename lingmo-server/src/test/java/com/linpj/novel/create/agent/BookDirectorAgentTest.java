@@ -117,6 +117,41 @@ class BookDirectorAgentTest {
         assertThrows(BookAgentStrictOutcomes.StrictContractException.class, () -> agent().decide(context()));
     }
 
+    @Test
+    void invalidToolDeliverableFallsBackToDirectJsonDecision() {
+        // 工具循环两次交付均无效（契约失败 + 修复步纯文本）→ 单轮直答返回纯 JSON 决策
+        script(
+                finish("{\"decision\":\"GENERATE_NEXT\"}"),
+                finish("{\"decision\":\"仍然不对\"}"),
+                text("```json\n" + decision(BookCreationAction.GENERATE_NEXT) + "\n```"));
+        when(spec.system(anyString())).thenReturn(spec);
+        when(spec.user(anyString())).thenReturn(spec);
+
+        var decision = agent().decide(context());
+
+        assertEquals(BookCreationAction.GENERATE_NEXT, decision.action());
+        assertEquals(FP, decision.inputFingerprint());
+    }
+
+    @Test
+    void lenientParserNormalizesEmbellishedActionNames() {
+        String embellished = "{\"action\":\"GENERATE_NEXT_EARLIEST_PENDING_CHAPTER\","
+                + "\"expectedBlackboardRevision\":7,\"inputFingerprint\":\"" + FP + "\",\"reason\":\"依据黑板\"}";
+        var decision = BookDirectorAgent.parseDecisionLenient(embellished);
+        assertEquals(BookCreationAction.GENERATE_NEXT, decision.action());
+        // 完全未知的动作仍拒绝（不被归一化放行）
+        String unknown = "{\"action\":\"WRITE_ANYTHING\",\"expectedBlackboardRevision\":7,"
+                + "\"inputFingerprint\":\"" + FP + "\",\"reason\":\"越权\"}";
+        assertEquals(null, BookDirectorAgent.parseDecisionLenient(unknown));
+    }
+
+    @Test
+    void lenientParserUnwrapsNestedDecisionObject() {
+        String nested = "{\"decision\":" + decision(BookCreationAction.FINISH) + "}";
+        var decision = BookDirectorAgent.parseDecisionLenient(nested);
+        assertEquals(BookCreationAction.FINISH, decision.action());
+    }
+
     private BookDirectorAgent agent() {
         return new BookDirectorAgent(chatClient, new AgentRuntime(stepService, receiptService, new ToolRegistry()),
                 6, 12_000, 120_000);
@@ -131,6 +166,10 @@ class BookDirectorAgentTest {
             }
             return queue.get(cursor[0]++);
         }).when(callSpec).chatResponse();
+    }
+
+    private static ChatResponse text(String content) {
+        return new ChatResponse(List.of(new Generation(AssistantMessage.builder().content(content).build())));
     }
 
     private static ChatResponse finish(String deliverable) {

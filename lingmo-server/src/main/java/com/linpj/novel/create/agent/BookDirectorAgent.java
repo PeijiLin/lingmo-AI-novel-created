@@ -10,6 +10,8 @@ import com.linpj.novel.create.agent.tool.CanonQueryTool;
 import com.linpj.novel.create.agent.tool.SummaryGetTool;
 import com.linpj.novel.create.agent.tool.WikiGetTool;
 import com.linpj.novel.create.bookcreation.BookAgentStrictOutcomes;
+import com.linpj.novel.create.bookcreation.BookBlackboardService;
+import com.linpj.novel.create.bookcreation.BookModelFailure;
 import com.linpj.novel.create.config.BookDirectorProperties;
 import com.linpj.novel.create.pojo.pipeline.BookCreationAction;
 import com.linpj.novel.create.pojo.pipeline.BookCreationDecisionContext;
@@ -22,6 +24,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -35,6 +38,8 @@ import java.util.Set;
 @Component
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class BookDirectorAgent {
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(BookDirectorAgent.class);
+
     public static final String NAME = "BOOK_DIRECTOR";
     public static final Set<String> TOOLS = Set.of(BlackboardReadTool.NAME, CanonQueryTool.NAME,
             SummaryGetTool.NAME, WikiGetTool.NAME);
@@ -44,18 +49,25 @@ public class BookDirectorAgent {
     private final int maxSteps;
     private final long tokenBudget;
     private final long wallClockMs;
+    private final BookBlackboardService blackboards;
 
     @Autowired
     public BookDirectorAgent(ChatModel chatModel, ModelCallLog modelCallLog, AgentRuntime agentRuntime,
-                             BookDirectorProperties properties) {
+                             BookDirectorProperties properties, BookBlackboardService blackboards) {
         this(ChatClient.builder(chatModel)
                         .defaultAdvisors(new ModelCallRecorder(NAME, modelCallLog)).build(),
-                agentRuntime, properties.getMaxSteps(), properties.getTokenBudget(), properties.getWallClockMs());
+                agentRuntime, properties.getMaxSteps(), properties.getTokenBudget(), properties.getWallClockMs(),
+                blackboards);
     }
 
     /** 测试装配：直传 ChatClient（脚本化模型替身）。 */
     BookDirectorAgent(ChatClient chatClient, AgentRuntime agentRuntime, int maxSteps, long tokenBudget,
                       long wallClockMs) {
+        this(chatClient, agentRuntime, maxSteps, tokenBudget, wallClockMs, null);
+    }
+
+    BookDirectorAgent(ChatClient chatClient, AgentRuntime agentRuntime, int maxSteps, long tokenBudget,
+                      long wallClockMs, BookBlackboardService blackboards) {
         if (maxSteps < 1 || tokenBudget < 1 || wallClockMs < 1) {
             throw new IllegalArgumentException("导演回合围栏必须为正数");
         }
@@ -64,6 +76,7 @@ public class BookDirectorAgent {
         this.maxSteps = maxSteps;
         this.tokenBudget = tokenBudget;
         this.wallClockMs = wallClockMs;
+        this.blackboards = blackboards;
     }
 
     public BookDirectorDecision decide(BookCreationDecisionContext context) {
@@ -76,8 +89,117 @@ public class BookDirectorAgent {
         BookDirectorDecision decision = result instanceof AgentResult.Success success
                 ? parseDecision(success.deliverableJson()) : null;
         // A3.4 严格映射：契约失败/人工卡点抛出，不被安全网吞成工作流回退；预算型降级无 L1 回调。
-        BookAgentStrictOutcomes.map(result, decision != null, "导演决策交付缺失或格式无效");
+        try {
+            BookAgentStrictOutcomes.map(result, decision != null, "导演决策交付缺失或格式无效");
+        } catch (RuntimeException failure) {
+            // 工具循环交付无效（部分兼容端点不支持工具调用）时回退单轮直答：同一模型、同一契约，
+            // 黑板以服务端快照文本注入；直答失败仍按原严格失败抛出，不静默切换工作流。
+            boolean contractFailure = failure instanceof BookAgentStrictOutcomes.StrictContractException
+                    || (failure instanceof BookModelFailure modelFailure
+                    && modelFailure.kind() == BookModelFailure.Kind.RESPONSE);
+            if (!contractFailure) {
+                throw failure;
+            }
+            var fallback = decideDirect(context);
+            if (fallback != null) {
+                return fallback;
+            }
+            throw failure;
+        }
         return decision;
+    }
+
+    /** 单轮直答回退：无工具循环，黑板快照随提示注入，要求只输出契约 JSON 对象。 */
+    private BookDirectorDecision decideDirect(BookCreationDecisionContext context) {
+        try {
+            String boardJson = "";
+            if (blackboards != null) {
+                boardJson = JsonUtil.toJson(blackboards.read(context.bookId(), context.bookRunId(),
+                        BookBlackboardService.ViewerRole.DIRECTOR,
+                        context.nextChapter() == null ? null : context.nextChapter().ordinal()));
+            }
+            var contract = decisionContract();
+            var response = chatClient.prompt()
+                    .system(systemPrompt() + "\n【交付格式】只输出一个 JSON 对象，不要输出任何其他文字、解释或 Markdown 围栏。"
+                            + "\naction 必须逐字等于枚举值之一（REFINE_CHAPTER/GENERATE_NEXT/REWRITE_CHAPTER/REVIEW_RANGE/"
+                            + "PROPOSE_PLAN_CHANGE/ASK_AUTHOR/FINISH），禁止添加后缀、前缀或改写名称。")
+                    .user(taskPrompt(context) + "\n【黑板】\n" + boardJson
+                            + "\n【决策 JSON 结构】\n" + contract.finishSchema()
+                            + "\n" + contract.expectations())
+                    .call().chatResponse();
+            String text = WriterAgent.extractText(response);
+            var decision = parseDecisionLenient(text);
+            if (decision == null) {
+                log.warn("导演单轮直答解析失败: run={}, response={}", context.bookRunId(),
+                        text == null ? "null" : text.substring(0, Math.min(500, text.length())));
+            }
+            return decision;
+        } catch (RuntimeException e) {
+            log.warn("导演单轮直答回退失败: run={}, error={}", context.bookRunId(), e.toString());
+            return null;
+        }
+    }
+
+    private static final java.util.regex.Pattern ACTION_VALUE =
+            java.util.regex.Pattern.compile("\"action\"\\s*:\\s*\"([A-Za-z0-9_]+)\"");
+
+    /** 模型自造动作名（如 GENERATE_NEXT_EARLIEST_PENDING_CHAPTER）归一化为枚举前缀；无法识别时原样返回。 */
+    static String normalizeActionValue(String json) {
+        var matcher = ACTION_VALUE.matcher(json);
+        if (!matcher.find()) {
+            return json;
+        }
+        String raw = matcher.group(1);
+        for (var action : BookCreationAction.values()) {
+            if (raw.equals(action.name())) {
+                return json;
+            }
+        }
+        var candidates = new java.util.ArrayList<>(List.of(BookCreationAction.values()));
+        candidates.sort(java.util.Comparator.comparingInt((BookCreationAction a) -> -a.name().length()));
+        for (var action : candidates) {
+            if (raw.startsWith(action.name())) {
+                return matcher.replaceFirst(java.util.regex.Matcher.quoteReplacement(
+                        "\"action\":\"" + action.name() + "\""));
+            }
+        }
+        return json;
+    }
+
+    /** 容错解析：剥离代码围栏、截取首尾大括号子串、解包 decision/result 嵌套对象。 */
+    static BookDirectorDecision parseDecisionLenient(String text) {
+        if (text == null || text.isBlank()) {
+            return null;
+        }
+        String cleaned = text.replaceAll("(?s)```(?:json)?\\s*(.*?)\\s*```", "$1").strip();
+        var decision = parseDecision(cleaned);
+        if (decision != null) {
+            return decision;
+        }
+        int start = cleaned.indexOf('{');
+        int end = cleaned.lastIndexOf('}');
+        if (start < 0 || end <= start) {
+            return null;
+        }
+        String slice = normalizeActionValue(cleaned.substring(start, end + 1));
+        decision = parseDecision(slice);
+        if (decision != null) {
+            return decision;
+        }
+        try {
+            var root = com.google.gson.JsonParser.parseString(slice).getAsJsonObject();
+            for (String key : List.of("decision", "result", "deliverable")) {
+                if (root.has(key) && root.get(key).isJsonObject()) {
+                    var nested = parseDecision(root.getAsJsonObject(key).toString());
+                    if (nested != null) {
+                        return nested;
+                    }
+                }
+            }
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+        return null;
     }
 
     static Map<String, Object> toolContext(BookCreationDecisionContext context) {
@@ -134,7 +256,8 @@ public class BookDirectorAgent {
         prompt.append("【当前进度】phase=").append(progress.phase());
         if (context.nextChapter() != null) {
             prompt.append("，最早待写章=第").append(context.nextChapter().ordinal())
-                    .append("章（下次尝试 ").append(context.nextChapter().nextAttempt()).append("）");
+                    .append("章（章键=").append(context.nextChapter().chapterKey())
+                    .append("，下次尝试 ").append(context.nextChapter().nextAttempt()).append("）");
         } else {
             prompt.append("，最早待写章=无");
         }

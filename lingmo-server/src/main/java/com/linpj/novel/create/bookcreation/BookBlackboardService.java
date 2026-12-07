@@ -37,9 +37,9 @@ public class BookBlackboardService {
 
     public enum ViewerRole { DIRECTOR, PLANNER, WRITER, CRITIC, AUTHOR }
 
-    /** 黑板章节条目：候选层信息（未采用内容不透出全文，仅摘要） */
+    /** 黑板章节条目：候选层信息（未采用内容不透出全文，仅摘要）。chapterKey 供导演决策的目标章引用。 */
     public record BoardChapter(int ordinal, String status, boolean adopted, int attempt, boolean continuityReady,
-                               Integer actualWords, String summaryExcerpt, String failure) {}
+                               Integer actualWords, String summaryExcerpt, String failure, String chapterKey) {}
 
     /** 黑板快照：版本 + 分层内容；未采用候选只进候选层 */
     public record Blackboard(long blackboardRevision, long runVersion, String runStatus, int startOrdinal,
@@ -65,7 +65,7 @@ public class BookBlackboardService {
             int words = chapter.candidateId() == null || chapter.content() == null
                     ? 0 : ChapterText.countWords(chapter.content());
             chapters.add(new BoardChapter(chapter.ordinal(), chapter.status(), adopted, chapter.attempt(),
-                    chapter.continuityReady(), words, excerpt(chapter), chapter.taskError()));
+                    chapter.continuityReady(), words, excerpt(chapter), chapter.taskError(), chapter.chapterKey()));
         }
         return new Blackboard(run.blackboardRevision(), run.version(), run.status(), run.startOrdinal(),
                 run.endOrdinal(), List.copyOf(chapters));
