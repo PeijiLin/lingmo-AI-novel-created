@@ -2,7 +2,6 @@ package com.linpj.novel.create.mapper.novel;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
-import com.baomidou.mybatisplus.extension.toolkit.Db;
 import com.baomidou.mybatisplus.extension.toolkit.SqlHelper;
 import com.linpj.novel.create.pojo.entity.BookCreationRun;
 import com.linpj.novel.create.pojo.entity.BookCreationRunItem;
@@ -28,11 +27,12 @@ public interface BookRunRevisionMapper {
     boolean hasLiveWork(long runId);
 
     default boolean hasOtherActiveRun(long bookId, long runId) {
-        return Db.count(new LambdaQueryWrapper<BookCreationRun>()
+        var wrapper = new LambdaQueryWrapper<BookCreationRun>()
                 .eq(BookCreationRun::getBookId, bookId)
                 .ne(BookCreationRun::getId, runId)
                 .in(BookCreationRun::getStatus, "QUEUED", "RUNNING", "WAITING_CONFIRMATION",
-                        "PAUSING", "PAUSED", "NEEDS_ATTENTION")) > 0;
+                        "PAUSING", "PAUSED", "NEEDS_ATTENTION");
+        return SqlHelper.execute(BookCreationRun.class, m -> m.selectCount(wrapper)) > 0;
     }
 
     int cancelSuffix(@Param("runId") long runId, @Param("from") int from);

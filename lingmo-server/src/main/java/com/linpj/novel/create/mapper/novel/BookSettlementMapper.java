@@ -3,7 +3,6 @@ package com.linpj.novel.create.mapper.novel;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
-import com.baomidou.mybatisplus.extension.toolkit.Db;
 import com.baomidou.mybatisplus.extension.toolkit.SqlHelper;
 import com.linpj.novel.create.pojo.entity.ChapterSettlement;
 import org.apache.ibatis.annotations.Mapper;
@@ -35,17 +34,19 @@ public interface BookSettlementMapper {
 
     /** 同章是否存在更新的采用版本（旧版本晚到一律让位，不覆盖新版本） */
     default boolean hasNewerRevision(long chapterId, long revision) {
-        return Db.count(new LambdaQueryWrapper<ChapterSettlement>()
+        var wrapper = new LambdaQueryWrapper<ChapterSettlement>()
                 .eq(ChapterSettlement::getChapterId, chapterId)
-                .gt(ChapterSettlement::getContentRevision, revision)) > 0;
+                .gt(ChapterSettlement::getContentRevision, revision);
+        return SqlHelper.execute(ChapterSettlement.class, m -> m.selectCount(wrapper)) > 0;
     }
 
     /** 同书是否存在尚未完成核心结算的前序章（按章序推进正式状态） */
     default boolean hasPendingPredecessor(long bookId, int ordinal) {
-        return Db.count(new LambdaQueryWrapper<ChapterSettlement>()
+        var wrapper = new LambdaQueryWrapper<ChapterSettlement>()
                 .eq(ChapterSettlement::getBookId, bookId)
                 .lt(ChapterSettlement::getOrdinal, ordinal)
-                .in(ChapterSettlement::getCoreStatus, "PENDING", "FAILED")) > 0;
+                .in(ChapterSettlement::getCoreStatus, "PENDING", "FAILED");
+        return SqlHelper.execute(ChapterSettlement.class, m -> m.selectCount(wrapper)) > 0;
     }
 
     /** 同章已核心结算过的最新版本（改稿重结算与后缀重建判定） */

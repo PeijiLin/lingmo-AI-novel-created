@@ -62,7 +62,7 @@
         LEFT JOIN creation_outbox o ON o.business_key='book-run:' || r.id || ':version:' || r.version
         WHERE (o.id IS NULL OR o.delivered_at &lt;= clock_timestamp() - INTERVAL '10 seconds')
           AND ((r.status='QUEUED' AND (r.waiting_reason IS DISTINCT FROM 'CONTINUITY' OR NOT EXISTS (
-              SELECT 1 FROM book_creation_run_item fi
+              SELECT 1 FROM book_creation_run_item i
               LEFT JOIN book_creation_candidate ca ON ca.id=i.current_candidate_id
               JOIN creation_task e ON e.id=ca.continuity_task_id AND e.book_run_id=r.id
                 AND e.task_kind='BOOK_EXTRACTION' AND e.status IN ('PENDING','RUNNING')

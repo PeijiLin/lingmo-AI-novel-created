@@ -18,7 +18,7 @@ public interface BookDependencyMapper {
         public Dependency {}
     }
 
-    Long insert(NewDependency dependency);
+    Long insert(@Param("dependency") NewDependency dependency);
 
     List<Dependency> byRun(@Param("runId") long runId);
 

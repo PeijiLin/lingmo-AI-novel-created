@@ -3,7 +3,6 @@ package com.linpj.novel.create.mapper.novel;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
-import com.baomidou.mybatisplus.extension.toolkit.Db;
 import com.baomidou.mybatisplus.extension.toolkit.SqlHelper;
 import com.linpj.novel.create.pojo.entity.BookCreationContextSnapshot;
 import com.linpj.novel.create.pojo.entity.BookCreationRunItem;
@@ -47,7 +46,7 @@ public interface BookChapterExecutionMapper {
                 .eq(BookCreationContextSnapshot::getRunId, runId)
                 .eq(BookCreationContextSnapshot::getChapterKey, UUID.fromString(chapterKey))
                 .eq(BookCreationContextSnapshot::getFingerprint, fingerprint);
-        BookCreationContextSnapshot row = Db.getOne(wrapper, false);
+        BookCreationContextSnapshot row = SqlHelper.execute(BookCreationContextSnapshot.class, m -> m.selectOne(wrapper, false));
         return row == null ? null : row.getId();
     }
 
@@ -73,10 +72,11 @@ public interface BookChapterExecutionMapper {
     String chapterParams(long id);
 
     default boolean unfinished(long id) {
-        return Db.count(new LambdaQueryWrapper<CreationTask>()
+        var wrapper = new LambdaQueryWrapper<CreationTask>()
                 .eq(CreationTask::getId, id)
                 .eq(CreationTask::getTaskKind, CreationTaskKind.BOOK_CHAPTER)
-                .in(CreationTask::getStatus, "PENDING", "RUNNING")) > 0;
+                .in(CreationTask::getStatus, "PENDING", "RUNNING");
+        return SqlHelper.execute(CreationTask.class, m -> m.selectCount(wrapper)) > 0;
     }
 
     Long lockLease(@Param("taskId") long taskId, @Param("generation") long generation,

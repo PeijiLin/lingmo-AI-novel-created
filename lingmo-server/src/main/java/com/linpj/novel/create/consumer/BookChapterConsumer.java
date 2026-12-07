@@ -40,8 +40,7 @@ public class BookChapterConsumer {
             try {
                 worker.process(message.payload().taskId());
             } catch (RuntimeException e) {
-                LOG.warn("整书候选消息待重投 taskId={}, cause={}", message.payload().taskId(),
-                        e.getClass().getSimpleName());
+                LOG.warn("整书候选消息待重投 taskId={}", message.payload().taskId(), e);
                 acknowledgment.nack(RETRY_DELAY);
                 return;
             }

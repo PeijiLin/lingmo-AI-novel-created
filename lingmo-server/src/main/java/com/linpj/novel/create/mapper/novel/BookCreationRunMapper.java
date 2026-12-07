@@ -3,7 +3,6 @@ package com.linpj.novel.create.mapper.novel;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
-import com.baomidou.mybatisplus.extension.toolkit.Db;
 import com.baomidou.mybatisplus.extension.toolkit.SqlHelper;
 import com.linpj.novel.create.pojo.entity.BookCreationPlanChapter;
 import com.linpj.novel.create.pojo.entity.BookCreationRun;
@@ -65,10 +64,12 @@ public interface BookCreationRunMapper {
     Run findByKey(@Param("bookId") long bookId, @Param("key") String key);
 
     default boolean hasActiveRun(long bookId) {
-        return Db.count(new LambdaQueryWrapper<BookCreationRun>()
+        // Db.count(wrapper) 无法从无实体类的 LambdaQueryWrapper 推断实体（运行期抛错），走 SqlHelper 显式指定。
+        var wrapper = new LambdaQueryWrapper<BookCreationRun>()
                 .eq(BookCreationRun::getBookId, bookId)
                 .in(BookCreationRun::getStatus, "QUEUED", "RUNNING", "WAITING_CONFIRMATION",
-                        "PAUSING", "PAUSED", "NEEDS_ATTENTION")) > 0;
+                        "PAUSING", "PAUSED", "NEEDS_ATTENTION");
+        return SqlHelper.execute(BookCreationRun.class, m -> m.selectCount(wrapper)) > 0;
     }
 
     /** A2：该任务是否仍有在途导演执行（PENDING 或持有效租约的 RUNNING）。 */
@@ -107,7 +108,7 @@ public interface BookCreationRunMapper {
                 .select(BookCreationRunCommand::getCommandFingerprint)
                 .eq(BookCreationRunCommand::getRunId, id)
                 .eq(BookCreationRunCommand::getExpectedVersion, version);
-        BookCreationRunCommand row = Db.getOne(wrapper, false);
+        BookCreationRunCommand row = SqlHelper.execute(BookCreationRunCommand.class, m -> m.selectOne(wrapper, false));
         return row == null ? null : row.getCommandFingerprint();
     }
 
