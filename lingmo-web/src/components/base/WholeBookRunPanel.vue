@@ -6,18 +6,22 @@
  * → 连续范围批量采用 → 失败章重试（提取/重跑/带反馈换版重写 + 影响确认）。
  * 与 WholeBookPanel（规划职责）分离：本组件挂在其 CONFIRMED 分支下方。
  */
-import { computed, onMounted, reactive, ref } from 'vue'
-import { Ban, BookOpen, Check, ChevronDown, ChevronUp, Pause, Play, RefreshCw, RotateCcw } from 'lucide-vue-next'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { Ban, BookOpen, Check, ChevronDown, ChevronUp, ClipboardCheck, Pause, Play, RefreshCw, RotateCcw } from 'lucide-vue-next'
 import { Badge, Button, Input, Textarea } from '@/components/ui'
 import { useBookRun } from '@/composables/useBookRun'
 import {
   adoptionConflicts,
+  createBookReview,
+  getBookReview,
   getRewriteImpact,
   getRunChapterCandidate,
   type AdoptionSelection,
   type BookExecutionMode,
+  type BookReviewIssue,
   type BookRunCandidate,
   type BookRunChapter,
+  type BookVolumeReview,
   type CreationMode,
 } from '@/api/wholeBook'
 
@@ -42,6 +46,7 @@ onMounted(async () => {
   } catch (err) {
     emit('error', err)
   }
+  void loadReview()
 })
 
 /* ---------------- 无任务：创建表单 ---------------- */
@@ -99,7 +104,7 @@ const waitingLabel: Record<string, string> = {
   AUTHOR_QUESTION: '等待作者答复',
   REWRITE_AUTHORIZATION: '等待重写授权',
   PLAN_CHANGE: '等待规划裁定',
-  REVIEW_PENDING: '等待审查接入',
+  REVIEW_PENDING: '等待卷末审查',
   CONTINUITY: '等待连续性',
 }
 
@@ -310,6 +315,62 @@ async function retryExtraction(chapter: BookRunChapter) {
   }
 }
 
+/* ---------------- 卷末审查（L5） ---------------- */
+
+const volumeReview = ref<BookVolumeReview | null>(null)
+const reviewBusy = ref(false)
+
+const reviewStatusLabel: Record<string, string> = { GENERATING: '审查中', DONE: '已完成', FAILED: '失败' }
+const reviewKindLabel: Record<string, string> = {
+  CONFLICT: '跨章冲突',
+  FORESHADOW: '伏笔',
+  CHARACTER_ARC: '人物弧光',
+  TIMELINE: '时间线',
+  PLAN_DEVIATION: '计划偏差',
+  CONTINUITY_MISSING: '连续性缺失',
+  OTHER: '其他',
+}
+
+const reviewIssues = computed<BookReviewIssue[]>(() => {
+  const report = volumeReview.value?.report
+  if (!report) return []
+  return [...(report.deterministicIssues ?? []), ...(report.modelIssues ?? [])]
+})
+
+async function loadReview() {
+  if (!detail.value) return
+  try {
+    volumeReview.value = await getBookReview(props.bookId, detail.value.run.id)
+  } catch {
+    // 审查拉取失败不打断主面板（报告仍可经创建响应或下次刷新获得）
+  }
+}
+
+/** 任务恢复/状态推进时同步最新审查（导演发起的审查在状态离开等待后可见） */
+watch(
+  () => [detail.value?.run.id, detail.value?.run.status, detail.value?.run.version] as const,
+  () => {
+    if (detail.value?.run.id) void loadReview()
+  },
+)
+
+async function handleCreateReview() {
+  if (!detail.value) return
+  reviewBusy.value = true
+  try {
+    volumeReview.value = await createBookReview(props.bookId, detail.value.run.id)
+  } catch (err) {
+    emit('error', err)
+  } finally {
+    reviewBusy.value = false
+  }
+}
+
+function jumpToChapter(ordinal: number) {
+  const chapter = detail.value?.chapters.find((c) => c.ordinal === ordinal)
+  if (chapter && openOrdinal.value !== ordinal) void openChapter(chapter)
+}
+
 /** 面板主操作（按钮显隐由后端 actions 驱动） */
 function can(action: string): boolean {
   return detail.value?.run.actions.includes(action) ?? false
@@ -467,6 +528,82 @@ function can(action: string): boolean {
           取消任务
         </Button>
       </div>
+
+      <!-- 卷末审查（L5） -->
+      <section
+        v-if="can('review') || volumeReview"
+        class="rounded border border-mist-line bg-paper/60 p-3"
+        aria-label="卷末审查"
+        data-volume-review
+      >
+        <div class="flex flex-wrap items-center gap-2">
+          <h4 class="text-xs font-semibold text-ink">卷末审查</h4>
+          <Badge v-if="volumeReview" variant="outline" data-review-status>
+            第 {{ volumeReview.version }} 版 · {{ reviewStatusLabel[volumeReview.status] ?? volumeReview.status }}
+          </Badge>
+          <span v-if="volumeReview && !volumeReview.scopeComplete" class="text-[10px] text-mist">
+            仅覆盖本卷一部分（第 {{ volumeReview.startOrdinal }}–{{ volumeReview.endOrdinal }} 章）
+          </span>
+          <Button
+            v-if="can('review') && volumeReview?.status !== 'GENERATING'"
+            class="ml-auto"
+            variant="outline"
+            size="sm"
+            :loading="reviewBusy"
+            data-review-create
+            @click="handleCreateReview"
+          >
+            <ClipboardCheck class="size-3.5" />
+            发起卷末审查
+          </Button>
+        </div>
+        <p v-if="volumeReview?.status === 'GENERATING'" class="mt-2 text-xs text-ink-secondary">审查进行中，完成后自动刷新…</p>
+        <p v-else-if="volumeReview?.status === 'FAILED'" class="mt-2 text-xs text-cinnabar" data-review-failed>
+          审查失败：{{ volumeReview.failureReason }}
+        </p>
+        <template v-else-if="volumeReview?.report">
+          <p v-if="volumeReview.report.summary" class="mt-2 text-xs leading-5 text-ink-secondary" data-review-summary>
+            {{ volumeReview.report.summary }}
+          </p>
+          <p class="mt-1 text-[10px] text-mist">
+            阻断 {{ volumeReview.report.blockingCount }} · 警告 {{ volumeReview.report.warningCount }} · 提示 {{ volumeReview.report.infoCount }}
+          </p>
+          <ul v-if="reviewIssues.length" class="mt-2 space-y-1.5" data-review-issues>
+            <li
+              v-for="(issue, index) in reviewIssues"
+              :key="index"
+              class="rounded border border-mist-line bg-paper px-2 py-1.5"
+            >
+              <div class="flex flex-wrap items-center gap-1.5">
+                <Badge variant="outline" :class="issue.severity === 'BLOCKING' ? 'text-cinnabar' : ''">
+                  {{ issue.severity === 'BLOCKING' ? '阻断' : issue.severity === 'WARNING' ? '警告' : '提示' }}
+                </Badge>
+                <button
+                  type="button"
+                  class="text-xs font-semibold text-cinnabar underline-offset-2 hover:underline"
+                  :data-review-jump="issue.chapterOrdinal"
+                  @click="jumpToChapter(issue.chapterOrdinal)"
+                >
+                  第 {{ issue.chapterOrdinal }} 章
+                </button>
+                <span class="text-[10px] text-ink-secondary">
+                  {{ reviewKindLabel[issue.kind] ?? issue.kind }}
+                  <template v-if="issue.relatedOrdinals?.length"> · 关联第 {{ issue.relatedOrdinals.join('、') }} 章</template>
+                </span>
+                <span class="text-[10px] text-mist">{{ issue.source === 'DETERMINISTIC' ? '确定性预检' : '模型审查' }}</span>
+              </div>
+              <p class="mt-0.5 text-xs leading-5 text-ink-secondary">{{ issue.description }}</p>
+              <blockquote v-if="issue.quote" class="mt-1 border-l-2 border-mist-line pl-2 text-xs leading-5 text-ink-secondary">
+                「{{ issue.quote }}」<span v-if="!issue.quoteVerified" class="text-mist">（引文未核实）</span>
+              </blockquote>
+            </li>
+          </ul>
+          <p v-else class="mt-2 text-xs text-ink-secondary">未发现问题。</p>
+        </template>
+        <p v-else class="mt-2 text-xs text-ink-secondary">
+          章节就绪后可发起卷末审查：检查跨章冲突、伏笔回收、时间线与计划偏差。
+        </p>
+      </section>
 
       <!-- 章节进度列表 -->
       <section class="mt-2" aria-label="章节进度">

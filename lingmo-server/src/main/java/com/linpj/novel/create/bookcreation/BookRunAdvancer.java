@@ -48,13 +48,14 @@ public class BookRunAdvancer {
     private final BookDirectorProperties directorProperties;
     private final BookDirectorProgressService directorProgress;
     private final BookSettlementMapper settlements;
+    private final BookVolumeReviewService reviews;
 
     public BookRunAdvancer(BookCreationRunMapper runs, WorkflowStrategy workflow, BookCreationActionValidator validator,
                            BookCreationActionExecutor executor, BookCreationPolicyResolver policies, BookRunWakeup wakeup,
                            BookCreationContextService inputs, BookContinuityService continuity,
                            BookCreationExecution executions, BookDirectorContextService directorContexts,
                            BookDirectorProperties directorProperties, BookDirectorProgressService directorProgress,
-                           BookSettlementMapper settlements) {
+                           BookSettlementMapper settlements, BookVolumeReviewService reviews) {
         this.runs = runs;
         this.workflow = workflow;
         this.validator = validator;
@@ -68,6 +69,7 @@ public class BookRunAdvancer {
         this.directorProperties = directorProperties;
         this.directorProgress = directorProgress;
         this.settlements = settlements;
+        this.reviews = reviews;
     }
 
     /** One transition per delivery. New work is published only after the dispatch transaction commits. */
@@ -228,7 +230,26 @@ public class BookRunAdvancer {
             }
             return;
         }
-        var active = runs.chapters(run.id()).stream().filter(chapter -> "RUNNING".equals(chapter.status())).toList();
+        // L5：等待导演发起的卷末审查时，先等审查终结（DONE/FAILED 均唤醒续回合），不按章节子任务结算。
+        List<Chapter> chapters = null;
+        if ("WAITING_CHILD".equals(run.waitingReason())) {
+            if (reviews.hasLiveReview(run.id())) {
+                return;
+            }
+            chapters = runs.chapters(run.id());
+            boolean chapterRunning = chapters.stream().anyMatch(chapter -> "RUNNING".equals(chapter.status()));
+            if (!chapterRunning && reviews.directorReviewSettled(run.id())) {
+                if ("PAUSING".equals(run.status())) {
+                    transition(run, "PAUSED", null, null);
+                } else {
+                    transition(run, "QUEUED", null, null);
+                    wakeup.afterTransition(run.id(), run.version() + 1);
+                }
+                return;
+            }
+        }
+        var active = (chapters != null ? chapters : runs.chapters(run.id())).stream()
+                .filter(chapter -> "RUNNING".equals(chapter.status())).toList();
         if (active.size() != 1 || active.get(0).taskId() == null || active.get(0).taskStatus() == null) {
             transition(run, "NEEDS_ATTENTION", null, "缺少当前章节执行记录");
             return;

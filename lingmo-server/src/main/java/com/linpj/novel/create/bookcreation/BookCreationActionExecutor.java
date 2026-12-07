@@ -22,13 +22,16 @@ public class BookCreationActionExecutor {
     private final BookRunRevisionService revisions;
     private final AuthorRequestService authorRequests;
     private final BookCreationRunMapper runs;
+    private final BookVolumeReviewService reviews;
 
     public BookCreationActionExecutor(BookChapterExecutionService chapters, BookRunRevisionService revisions,
-                                      AuthorRequestService authorRequests, BookCreationRunMapper runs) {
+                                      AuthorRequestService authorRequests, BookCreationRunMapper runs,
+                                      BookVolumeReviewService reviews) {
         this.chapters = chapters;
         this.revisions = revisions;
         this.authorRequests = authorRequests;
         this.runs = runs;
+        this.reviews = reviews;
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
@@ -45,9 +48,26 @@ public class BookCreationActionExecutor {
                 yield new ActionReceipt(action.actionId(), action.bookRunId(), null, Status.APPLIED);
             }
             case REWRITE_CHAPTER -> rewrite(action);
-            case REVIEW_RANGE, PROPOSE_PLAN_CHANGE, ASK_AUTHOR ->
+            case REVIEW_RANGE -> review(action);
+            case PROPOSE_PLAN_CHANGE, ASK_AUTHOR ->
                     new ActionReceipt(action.actionId(), action.bookRunId(), null, Status.WAITING_CONFIRMATION);
         };
+    }
+
+    /**
+     * L5 卷末审查：建版本化审查任务并异步执行（指纹未变时复用既有报告直接回 APPLIED）；
+     * 父任务经 WAITING_CHILD 等待，审查完成后由推进器唤醒导演续回合。
+     */
+    private ActionReceipt review(ValidatedCreationAction action) {
+        var run = runs.lock(action.bookRunId());
+        if (run == null) {
+            throw new com.linpj.novel.create.exception.BusinessException(
+                    com.linpj.novel.create.exception.ErrorCode.CONFLICT_ERROR, "整书任务不存在");
+        }
+        var created = reviews.createForDirector(run, action.targetRange(), action.actionId().toString());
+        return created.reused()
+                ? new ActionReceipt(action.actionId(), action.bookRunId(), null, Status.APPLIED)
+                : new ActionReceipt(action.actionId(), action.bookRunId(), created.executionTaskId(), Status.DISPATCHED);
     }
 
     /**

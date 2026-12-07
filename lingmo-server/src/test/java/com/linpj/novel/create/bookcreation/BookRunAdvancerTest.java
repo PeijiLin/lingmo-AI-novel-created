@@ -34,9 +34,10 @@ class BookRunAdvancerTest {
     private final BookDirectorProgressService directorProgress = mock(BookDirectorProgressService.class);
     private final com.linpj.novel.create.mapper.novel.BookSettlementMapper settlements =
             mock(com.linpj.novel.create.mapper.novel.BookSettlementMapper.class);
+    private final BookVolumeReviewService reviews = mock(BookVolumeReviewService.class);
     private final BookRunAdvancer advancer = new BookRunAdvancer(runs, new WorkflowStrategy(),
-            new BookCreationActionValidator(policies), executor, policies, wakeup, inputs, continuity,
-            executions, directorContexts, directorProperties, directorProgress, settlements);
+            new BookCreationActionValidator(policies, runs), executor, policies, wakeup, inputs, continuity,
+            executions, directorContexts, directorProperties, directorProgress, settlements, reviews);
 
     @Test
     void dispatchesOnlyTheRangeStartAsTrialThroughTheSharedExecutor() {
@@ -231,9 +232,9 @@ class BookRunAdvancerTest {
 
     private BookRunAdvancer autonomousAdvancer() {
         var enabled = new BookCreationPolicyResolver(true);
-        return new BookRunAdvancer(runs, new WorkflowStrategy(), new BookCreationActionValidator(enabled), executor,
+        return new BookRunAdvancer(runs, new WorkflowStrategy(), new BookCreationActionValidator(enabled, runs), executor,
                 enabled, wakeup, inputs, continuity, executions, directorContexts, directorProperties, directorProgress,
-                settlements);
+                settlements, reviews);
     }
 
     @Test

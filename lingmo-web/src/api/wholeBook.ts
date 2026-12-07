@@ -511,3 +511,58 @@ export function resolvePlanProposal(
 export function listExecutionCards(bookId: number, runId: number, chapterKey: string): Promise<ExecutionCard[]> {
   return http.get<ExecutionCard[]>(`/books/${bookId}/creation/runs/${runId}/chapters/${chapterKey}/cards`)
 }
+
+/** 卷末审查问题（确定性预检与模型审查两路，服务端已校验引文） */
+export interface BookReviewIssue {
+  source: string
+  kind: string
+  severity: string
+  chapterOrdinal: number
+  relatedOrdinals?: number[] | null
+  candidateId?: number | null
+  candidateRevision?: number | null
+  quote?: string | null
+  quoteVerified: boolean
+  description: string
+}
+
+/** 卷末审查报告（版本化；生成中 report 为 null） */
+export interface BookVolumeReview {
+  id: number
+  bookId: number
+  runId: number
+  planId: number
+  volumeKey?: string | null
+  startOrdinal: number
+  endOrdinal: number
+  scopeComplete: boolean
+  initiator: string
+  status: string
+  version: number
+  failureCode?: string | null
+  failureReason?: string | null
+  report?: {
+    summary?: string | null
+    deterministicIssues: BookReviewIssue[]
+    modelIssues: BookReviewIssue[]
+    blockingCount: number
+    warningCount: number
+    infoCount: number
+  } | null
+  createdAt?: string | null
+  updatedAt?: string | null
+}
+
+/** 手动发起卷末审查（缺省覆盖本次任务全范围） */
+export function createBookReview(
+  bookId: number,
+  runId: number,
+  payload: { volumeKey?: string | null; startOrdinal?: number | null; endOrdinal?: number | null } = {},
+): Promise<BookVolumeReview> {
+  return http.post<BookVolumeReview>(`/books/${bookId}/creation/runs/${runId}/review`, payload)
+}
+
+/** 查询最近一版卷末审查（无则 null） */
+export function getBookReview(bookId: number, runId: number): Promise<BookVolumeReview | null> {
+  return http.get<BookVolumeReview | null>(`/books/${bookId}/creation/runs/${runId}/review`)
+}

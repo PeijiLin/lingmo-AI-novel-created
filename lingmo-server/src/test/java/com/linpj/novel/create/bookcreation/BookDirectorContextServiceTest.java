@@ -30,7 +30,7 @@ class BookDirectorContextServiceTest {
     private final BookDirectorDecisionMapper decisions = mock(BookDirectorDecisionMapper.class);
     private final PipelineBudgetProperties budget = new PipelineBudgetProperties();
     private final BookDirectorContextService contexts = new BookDirectorContextService(runs,
-            new BookCreationPolicyResolver(true), calls, budget, decisions);
+            new BookCreationPolicyResolver(true), calls, budget, decisions, mock(BookVolumeReviewService.class));
 
     private final BookExecutionClaim claim = new BookExecutionClaim(71, 5, 12, 3, "{}", 31L);
 

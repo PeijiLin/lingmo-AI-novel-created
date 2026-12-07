@@ -55,10 +55,12 @@ class BookCreationActionExecutorTest {
 
     private final BookChapterExecutionService chapters = mock(BookChapterExecutionService.class);
     private final BookCreationPolicyResolver policies = new BookCreationPolicyResolver(false);
-    private final BookCreationActionValidator validator = new BookCreationActionValidator(policies);
+    private final BookCreationActionValidator validator = new BookCreationActionValidator(policies,
+            mock(com.linpj.novel.create.mapper.novel.BookCreationRunMapper.class));
     private final BookCreationActionExecutor executor = new BookCreationActionExecutor(chapters,
             mock(BookRunRevisionService.class), mock(AuthorRequestService.class),
-            mock(com.linpj.novel.create.mapper.novel.BookCreationRunMapper.class));
+            mock(com.linpj.novel.create.mapper.novel.BookCreationRunMapper.class),
+            mock(BookVolumeReviewService.class));
 
     @Test
     void dispatchesTrustedAttemptAndPreservesBothIdsOnReplays() {
@@ -121,7 +123,8 @@ class BookCreationActionExecutorTest {
         var director = new ExecutionIdentity(RUN_ID, RUN_ID, CreationTaskKind.BOOK_DIRECTOR, 1);
         var current = new BookCreationDecisionContext(8, RUN_ID, director, DecisionRole.DIRECTOR, policy, 2, null, 7,
                 FINGERPRINT, RANGE, NEXT, FIRST_TRIAL, 5_000L, null, null);
-        var enabledValidator = new BookCreationActionValidator(new BookCreationPolicyResolver(true));
+        var enabledValidator = new BookCreationActionValidator(new BookCreationPolicyResolver(true),
+                mock(com.linpj.novel.create.mapper.novel.BookCreationRunMapper.class));
         var proposal = generate(CHAPTER, 7, FINGERPRINT, null);
 
         assertThrows(BusinessException.class, () -> validator.validate(current, proposal, ACTION));

@@ -151,6 +151,14 @@ public class BookDirectorAgent {
         } else {
             prompt.append("【上次动作】无。\n");
         }
+        if (context.latestReview() != null) {
+            var review = context.latestReview();
+            prompt.append("【最近卷末审查】第 ").append(review.startOrdinal()).append("-").append(review.endOrdinal())
+                    .append(" 章，状态 ").append(review.status())
+                    .append("，阻断级问题 ").append(review.blockingCount())
+                    .append("，警告 ").append(review.warningCount())
+                    .append("，提示 ").append(review.infoCount()).append("。\n");
+        }
         prompt.append("【剩余预算】").append(context.remainingTokens() == null
                 ? "未设置硬上限" : context.remainingTokens() + " tokens").append("。\n");
         prompt.append("【决策依据】expectedBlackboardRevision=").append(context.blackboardRevision())

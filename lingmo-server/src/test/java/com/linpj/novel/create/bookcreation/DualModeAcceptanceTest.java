@@ -25,6 +25,7 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 import java.util.UUID;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -83,13 +84,14 @@ class DualModeAcceptanceTest {
             mock(com.linpj.novel.create.mapper.novel.BookSettlementMapper.class);
     private final BookDirectorProperties properties = new BookDirectorProperties();
     private final BookCreationPolicyResolver enabled = new BookCreationPolicyResolver(true);
-    private final BookCreationActionValidator validator = new BookCreationActionValidator(enabled);
+    private final BookVolumeReviewService reviews = mock(BookVolumeReviewService.class);
+    private final BookCreationActionValidator validator = new BookCreationActionValidator(enabled, runs);
     private final BookCreationActionExecutor executor =
-            new BookCreationActionExecutor(chapterExecution, revisions, authorRequests, runs);
+            new BookCreationActionExecutor(chapterExecution, revisions, authorRequests, runs, reviews);
     private final BookDirectorRoundService rounds = new BookDirectorRoundService(runs, decisions, contexts,
             validator, executor, executions, wakeup, authorRequests, planProposals, progress);
     private final BookRunAdvancer advancer = new BookRunAdvancer(runs, new WorkflowStrategy(), validator, executor,
-            enabled, wakeup, inputs, continuity, executions, contexts, properties, progress, settlements);
+            enabled, wakeup, inputs, continuity, executions, contexts, properties, progress, settlements, reviews);
 
     private final BookExecutionClaim firstClaim = new BookExecutionClaim(DIRECTOR_TASK_1, 5, 12, 1,
             JsonUtil.toJson(new BookDirectorTaskParams(1, 7)), RUN_ID);
@@ -153,6 +155,37 @@ class DualModeAcceptanceTest {
         verify(executions, times(2)).enqueue(anyLong(), any(), eq(CreationTaskKind.BOOK_DIRECTOR), eq(CreationMode.STANDARD), anyString(), any());
         verify(chapterExecution).dispatch(RUN_ID, CHAPTER, 1);
         verify(runs).transition(RUN_ID, 8L, "READY", null, null);
+    }
+
+    @Test
+    void directorReviewRangeWaitsForTheReviewThenResumes() {
+        Run deciding = run("RUNNING", 5, "DECIDING");
+        Run waitingChild = run("RUNNING", 6, "WAITING_CHILD");
+        when(runs.lock(RUN_ID)).thenReturn(deciding, deciding, waitingChild);
+        when(contexts.assemble(eq(deciding), eq(firstClaim), isNull())).thenReturn(context(DIRECTOR_TASK_1, 1, false));
+        Chapter ready = new Chapter(CHAPTER.toString(), 1, "READY", 1, CHAPTER_TASK, "COMPLETED", null,
+                19L, 17L, "候选正文", true, 1600);
+        when(runs.chapters(RUN_ID)).thenReturn(List.of(ready));
+        when(decisions.findByRound(RUN_ID, 1)).thenReturn(null);
+        when(decisions.insert(any())).thenReturn(101L);
+        when(reviews.createForDirector(any(), eq(new OrdinalRange(1, 1)), anyString()))
+                .thenReturn(new BookVolumeReviewService.CreateResult(null, 88L, false));
+        when(runs.transition(RUN_ID, 5L, "RUNNING", "WAITING_CHILD", null)).thenReturn(1);
+
+        var outcome = rounds.commit(firstClaim,
+                proposal(BookCreationAction.REVIEW_RANGE, null, new OrdinalRange(1, 1), null));
+
+        assertEquals("DISPATCHED", outcome.status());
+        assertEquals(88L, outcome.childTaskId());
+
+        // 审查任务终结后唤醒：推进器把父任务放回 QUEUED，导演下一回合续行（不按章节结算）。
+        when(reviews.hasLiveReview(RUN_ID)).thenReturn(false);
+        when(reviews.directorReviewSettled(RUN_ID)).thenReturn(true);
+        when(runs.transition(RUN_ID, 6L, "QUEUED", null, null)).thenReturn(1);
+        advancer.advance(new BookRunWakeup.Event(RUN_ID, 6L));
+
+        verify(runs).transition(RUN_ID, 6L, "QUEUED", null, null);
+        verify(wakeup).afterTransition(RUN_ID, 7L);
     }
 
     private static BookCreationDecisionContext context(long taskId, int round, boolean hasNext) {

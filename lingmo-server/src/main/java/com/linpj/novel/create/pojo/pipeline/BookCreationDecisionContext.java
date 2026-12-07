@@ -8,7 +8,17 @@ public record BookCreationDecisionContext(long bookId, long bookRunId, Execution
                                           DecisionRole role, BookRunPolicy policy, long planRevision, Long snapshotId,
                                           long blackboardRevision, String inputFingerprint, OrdinalRange targetRange,
                                           ChapterSlot nextChapter, Progress progress, Long remainingTokens,
-                                          ActionReceipt lastAction, AuthorReply authorReply) {
+                                          ActionReceipt lastAction, AuthorReply authorReply, ReviewDigest latestReview) {
+
+    /** 旧构造器兼容：未接入卷末审查的装配路径 ReviewDigest 为 null。 */
+    public BookCreationDecisionContext(long bookId, long bookRunId, ExecutionIdentity executionIdentity,
+                                       DecisionRole role, BookRunPolicy policy, long planRevision, Long snapshotId,
+                                       long blackboardRevision, String inputFingerprint, OrdinalRange targetRange,
+                                       ChapterSlot nextChapter, Progress progress, Long remainingTokens,
+                                       ActionReceipt lastAction, AuthorReply authorReply) {
+        this(bookId, bookRunId, executionIdentity, role, policy, planRevision, snapshotId, blackboardRevision,
+                inputFingerprint, targetRange, nextChapter, progress, remainingTokens, lastAction, authorReply, null);
+    }
     public BookCreationDecisionContext {
         Objects.requireNonNull(policy, "policy");
         Objects.requireNonNull(role, "role");
@@ -106,4 +116,15 @@ public record BookCreationDecisionContext(long bookId, long bookRunId, Execution
     }
 
     public enum ReplyType { ANSWER, APPROVE, REJECT }
+
+    /** L5：最近一次卷末审查的摘要（服务端装配；无审查时为 null）。 */
+    public record ReviewDigest(String status, int startOrdinal, int endOrdinal,
+                               int blockingCount, int warningCount, int infoCount, String inputFingerprint) {
+        public ReviewDigest {
+            if (status == null || startOrdinal <= 0 || endOrdinal < startOrdinal
+                    || blockingCount < 0 || warningCount < 0 || infoCount < 0) {
+                throw new IllegalArgumentException("卷末审查摘要无效");
+            }
+        }
+    }
 }

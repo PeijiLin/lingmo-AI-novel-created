@@ -532,8 +532,8 @@ public class BookCreationRunService {
                 case "PLAN_CHANGE" -> List.of("resolve-proposal", "pause", "cancel");
                 default -> List.of("cancel");
             };
-            case "PAUSED" -> List.of("resume", "cancel", "rewrite", "switch");
-            case "READY" -> List.of("rewrite", "switch");
+            case "PAUSED" -> List.of("resume", "cancel", "rewrite", "switch", "review");
+            case "READY" -> List.of("rewrite", "switch", "review");
             case "NEEDS_ATTENTION" -> attentionActions(run);
             case "PAUSING" -> List.of("cancel");
             case "QUEUED", "RUNNING" -> List.of("pause", "cancel");
@@ -559,6 +559,7 @@ public class BookCreationRunService {
                 actions.add("resume");
             }
         }
+        actions.add("review");
         return List.copyOf(actions);
     }
 

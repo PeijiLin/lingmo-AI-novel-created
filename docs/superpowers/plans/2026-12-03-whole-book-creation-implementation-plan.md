@@ -280,7 +280,7 @@
 - [x] A1 模式与策略契约
 
 A1 的代码边界、接入契约与验收步骤见本文末尾的 [A1 模式与策略契约实施细案](#a1-模式与策略契约实施细案)。
-- [x] A2 导演决策与调度（首版；缺口：REVIEW_RANGE 只置 REVIEW_PENDING 等待，无审查产物与作者动作，allowedActions 仅 cancel，需先 pause→resume 才能脱离，审查能力随 L5 完成）
+- [x] A2 导演决策与调度（首版；REVIEW_RANGE 缺口已随 L5 关闭：建审查任务经 WAITING_CHILD 等待，完成后唤醒导演续回合）
 - [x] A3 复用工具与任务黑板适配（A3.1–A3.4 首版）
 - [x] A4 自适应章卡与作者处理（首版）
 - [x] A5 自主预算与无进展控制（首版；缺口：导演累计 token 上限默认 0=不设，回合上限 8/章、40/任务已强制）
@@ -319,7 +319,7 @@ A3 的实施与独立验证分解：
 - [x] L2 跨卷接续（首版：已采用前缀基线 + 正式结算水位门禁与唤醒）
 - [x] L3 依赖与影响分析（首版：依赖账本 + 影响传播）
 - [x] L4 局部修复与复用（阶段一完成：影响预览、选择性失效与纯润色等价复用已落地；同运行内重写保留后继章、已采用正文润色复用留作后续项）
-- [ ] L5 卷末审查
+- [x] L5 卷末审查（首版：版本化范围审查已落地；跨多 run 整卷聚合与报告阻断语义留后续）
 - [ ] L6 重点章提档
 - [ ] L7 长篇前端与容量（分卷摘要与细化入口已接入；分页及 200/500 章上限改造未做）
 - [ ] L8 长篇验收
@@ -475,6 +475,8 @@ A3 的实施与独立验证分解：
 
 - L4 阶段一完成（2026-12-07）：后继任务复用路径支持纯润色等价——`sameInputs` 对已链接前序候选比较规范化 State（storyTime + 摘要空白归一 + 事实三元组排序集合，去除证据引用与 excerpt），等价才忽略尾段/引文差异继续复用；无 State 或任一不一致回退严格指纹（重新生成）。"复核通过"锚点为 `continuityReady`：State 仅在 `report.passed()` 时落库（`BookContinuityService.finish`），故 `schemaVersion=1` 存在即复核通过。新增 4 项测试（等价复用、summary/detail/storyTime 分歧、无 State 严格、复用前缀延伸），后端全量 891 项 0 失败。同运行内重写保留后继章与已采用正文润色复用明确列后续项（见核实表 L4 行）。
 
+- L5 卷末审查首版完成（2026-12-07）：导演 `REVIEW_RANGE` 从占位（REVIEW_PENDING 死胡同）接通真实审查链——执行器建版本化审查任务（`WAITING_CHILD`），`BookReviewWorker` 以冻结 digest 组装确定性预检（字数偏差/未回收伏笔/时间线倒挂/连续性缺失）+ 模型审查（引文逐字校验，未核实问题封顶 WARNING），报告落 `book_creation_volume_review`（同 run 单在途、输入指纹未变复用既有 DONE 报告）；推进器新增审查终结分支唤醒导演续回合，导演上下文增加最近审查摘要；手动 `POST/GET /runs/{id}/review` 限稳定态发起。验证：后端 902 项、前端 389 项 + type-check/build 全绿，`mvn -Pwhole-book-integration verify` 通过（顺带修复该 IT 两处预存缺陷：GBK 脚本解码回退、部署顺序缺 `character_cards/wiki_rag`；A2 注记的 REVIEW_RANGE 缺口已关闭）。真实模型审查待上游额度恢复后随 A7 复跑。
+
 #### 二期首版实现程度核实（2026-12-07 按代码逐项复核）
 
 | 条目 | 实现 | 证据 | 缺口 |
@@ -492,7 +494,7 @@ A3 的实施与独立验证分解：
 | L2 跨卷接续 | 基本完整 | `BookRunAdvancer.settled()`：新建任务基线的前缀须被结算水位覆盖，否则 QUEUED+SETTLEMENT 等待；`ChapterSettlementCore` 水位推进唤醒等待任务；快照冻结已采用正文前缀（RAG/Wiki 落后时读匹配版本正文） | 水位未覆盖时重建标记（rebuildFrom）不参与门禁，按设计留待读取侧版本核验 |
 | L3 依赖影响 | 首版 | `book_creation_dependency` 账本；派发成功时落账（CHAPTER/WIKI/EVIDENCE/PLAN 边，`BookChapterExecutionService.recordDependencies`）；`BookRunRevisionService.impact` 沿账本传播 | 传播只跟 CHAPTER 边；当前每章仅记最邻近前序一条 CHAPTER 边，实际可达集≈后缀，选择性失效收益有限；WIKI/EVIDENCE 边只存不传播 |
 | L4 局部修复与复用 | 阶段一完成（2026-12-07） | 影响预览接口+证据回显（`rewrite-impact`）、无账本时保守失效整后缀、账本完整时只作废受影响章（`invalidateRewriteOrdinals`）；后继复用已支持纯润色等价：`BookCandidateReuse.sameInputs` 对已链接前序候选在连续性 State 等价（storyTime/摘要归一/事实三元组集合一致，`continuityReady` 即 State 落库、仅 `report.passed()` 时写入）时忽略 excerpt 与证据引用差异 | 同运行内润色重写仍作废后继章（保留需延迟作废+重冻结快照，列后续项）；已采用正文（priorDrafts）润色无 State 锚点，保持严格比较 |
-| L5 卷末审查 | 未开始 | — | 无 `/review` 接口、无版本化卷末报告、无 BOOK_REVIEW 消费链路（`ReviewRange` 仅占位） |
+| L5 卷末审查 | 首版完成（2026-12-07） | `book_volume_review.sql` 版本化报告行（同 run 至多一条 GENERATING 的部分唯一索引）+ `BookVolumeReviewService`（范围解析/输入冻结/指纹复用）+ 确定性预检（字数偏差、未回收伏笔、时间线倒挂、连续性缺失）+ `BookReviewAgent/Worker/Consumer`（BOOK_REVIEW 消费链）+ 导演 `REVIEW_RANGE` 接线（WAITING_CHILD、推进器审查分支、上下文 ReviewDigest）+ 手动 `POST/GET /runs/{id}/review` + 前端发起按钮与报告渲染（问题可定位章节）；REVIEW_PENDING 死胡同消除 | 范围限当前 run 候选 + 已采用草稿（`scopeComplete=false` 标注部分卷，跨 run 整卷聚合后续）；报告仅咨询性不阻断 FINISH/采用；真实模型端到端审查待上游额度恢复（A7 复跑时一并验证） |
 | L6 重点章提档 | 未开始 | — | 章卡无质量档字段，整书任务质量档为任务级单一 `qualityMode` |
 | L7 长篇前端与容量 | 部分 | `WholeBookPanel` 分卷概要展示+当前卷细化入口 | 分卷导航不完整；固定读取上限仍在：创作侧 `useChapters.ts` pageSize=200、阅读侧 `ReaderView/BookDetailView/GraphView` pageSize=500，均未分页 |
 | L8 长篇验收 | 未开始 | — | 两卷接续、跨卷伏笔、改稿局部修复的端到端验收未做 |

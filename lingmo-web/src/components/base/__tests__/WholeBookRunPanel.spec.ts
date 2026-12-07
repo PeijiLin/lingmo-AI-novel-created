@@ -88,10 +88,12 @@ async function mountPanel(planId = 21) {
   return wrapper
 }
 
-/** api/wholeBook 的按需 mock：getRunChapterCandidate / getRewriteImpact 与冲突解包 */
+/** api/wholeBook 的按需 mock：getRunChapterCandidate / getRewriteImpact / 卷末审查与冲突解包 */
 const wb = vi.hoisted(() => ({
   getRunChapterCandidate: vi.fn(),
   getRewriteImpact: vi.fn(),
+  getBookReview: vi.fn(),
+  createBookReview: vi.fn(),
 }))
 vi.mock('@/api/wholeBook', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/api/wholeBook')>()
@@ -99,6 +101,8 @@ vi.mock('@/api/wholeBook', async (importOriginal) => {
     ...original,
     getRunChapterCandidate: wb.getRunChapterCandidate,
     getRewriteImpact: wb.getRewriteImpact,
+    getBookReview: wb.getBookReview,
+    createBookReview: wb.createBookReview,
     // 面板接收 http 层抛出的 ApiClientError（code/data）；这里按同构契约 stub
     adoptionConflicts: (err: { code?: number; data?: { conflicts?: unknown[] } }) =>
       err?.code === 40900 ? ((err.data?.conflicts as never[]) ?? null) : null,
@@ -118,6 +122,12 @@ describe('WholeBookRunPanel 整书任务面板 · M13', () => {
       { chapterKey: 'k1', ordinal: 1, candidateId: 801, candidateRevision: 1, draftId: 51, contentRevision: 2 },
     ], conflicts: [] }))
     runState.retry.mockImplementation(async () => {})
+    wb.getBookReview.mockResolvedValue(null)
+    wb.createBookReview.mockResolvedValue({
+      id: 55, bookId: 8, runId: 31, planId: 21, volumeKey: null, startOrdinal: 1, endOrdinal: 12,
+      scopeComplete: false, initiator: 'AUTHOR', status: 'GENERATING', version: 1,
+      failureCode: null, failureReason: null, report: null, createdAt: null, updatedAt: null,
+    })
     wb.getRunChapterCandidate.mockResolvedValue(null)
     wb.getRewriteImpact.mockResolvedValue({ expectedVersion: 5, candidateId: 801, fromOrdinal: 1, endOrdinal: 12, laterCandidates: [2, 3] })
   })
@@ -295,6 +305,39 @@ describe('WholeBookRunPanel 整书任务面板 · M13', () => {
 
     await wrapper.find('button[aria-label="重试提取第 2 章"]').trigger('click')
     expect(runState.retry).toHaveBeenCalledWith('k2', { mode: 'EXTRACTION', candidateId: 800 })
+    wrapper.unmount()
+  })
+
+  it('已完成任务可发起卷末审查并渲染报告问题', async () => {
+    runState.run = runDetail('READY', ['rewrite', 'switch', 'review'], [
+      chapter(1, 'READY'), chapter(2, 'READY'),
+    ])
+    wb.getBookReview.mockResolvedValue({
+      id: 54, bookId: 8, runId: 31, planId: 21, volumeKey: null, startOrdinal: 1, endOrdinal: 12,
+      scopeComplete: false, initiator: 'DIRECTOR', status: 'DONE', version: 1,
+      failureCode: null, failureReason: null,
+      report: {
+        summary: '整体连贯，伏笔待回收。',
+        deterministicIssues: [],
+        modelIssues: [{
+          source: 'MODEL', kind: 'FORESHADOW', severity: 'WARNING', chapterOrdinal: 2,
+          relatedOrdinals: [1], candidateId: 802, candidateRevision: 1,
+          quote: '关键引文', quoteVerified: true, description: '来信伏笔未回收',
+        }],
+        blockingCount: 0, warningCount: 1, infoCount: 0,
+      },
+      createdAt: null, updatedAt: null,
+    })
+    const wrapper = await mountPanel()
+
+    expect(wrapper.find('[data-volume-review]').exists()).toBe(true)
+    expect(wrapper.find('[data-review-issues]').text()).toContain('来信伏笔未回收')
+    expect(wrapper.find('[data-review-jump="2"]').exists()).toBe(true)
+
+    await wrapper.find('[data-review-create]').trigger('click')
+    await flushPromises()
+    expect(wb.createBookReview).toHaveBeenCalledWith(8, 31)
+    expect(wrapper.find('[data-review-status]').text()).toContain('审查中')
     wrapper.unmount()
   })
 })

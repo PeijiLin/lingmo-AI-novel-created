@@ -20,9 +20,12 @@ import java.util.UUID;
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class BookCreationActionValidator {
     private final BookCreationPolicyResolver policies;
+    private final com.linpj.novel.create.mapper.novel.BookCreationRunMapper runs;
 
-    public BookCreationActionValidator(BookCreationPolicyResolver policies) {
+    public BookCreationActionValidator(BookCreationPolicyResolver policies,
+                                       com.linpj.novel.create.mapper.novel.BookCreationRunMapper runs) {
         this.policies = policies;
+        this.runs = runs;
     }
 
     public ValidatedCreationAction validate(BookCreationDecisionContext current, BookDirectorDecision proposal,
@@ -109,12 +112,28 @@ public class BookCreationActionValidator {
         }
     }
 
-    private static void validateReview(BookCreationDecisionContext current, BookDirectorDecision proposal) {
+    private void validateReview(BookCreationDecisionContext current, BookDirectorDecision proposal) {
         requireDirector(current);
         OrdinalRange range = proposal.targetRange();
         if (proposal.targetChapterKey() != null || range == null || range.start() < current.targetRange().start()
                 || range.end() > current.targetRange().end() || proposal.hasPayload()) {
             throw new BusinessException(ErrorCode.CONFLICT_ERROR, "检查范围必须在本次任务范围内");
+        }
+        // L5：范围章节必须全部就绪（已采用或候选连续性复核通过），执行事务内不抛业务异常。
+        var byOrdinal = new java.util.HashMap<Integer, com.linpj.novel.create.mapper.novel.BookCreationRunMapper.Chapter>();
+        for (var chapter : runs.chapters(current.bookRunId())) {
+            byOrdinal.put(chapter.ordinal(), chapter);
+        }
+        for (int ordinal = range.start(); ordinal <= range.end(); ordinal++) {
+            var chapter = byOrdinal.get(ordinal);
+            boolean ready = chapter != null && ("ADOPTED".equals(chapter.status())
+                    || ("READY".equals(chapter.status()) && chapter.candidateId() != null
+                    && chapter.continuityReady()
+                    && !com.linpj.novel.create.utils.ChapterText.isEmpty(chapter.content())));
+            if (!ready) {
+                throw new BusinessException(ErrorCode.CONFLICT_ERROR,
+                        "审查范围包含尚未就绪的章节（第 " + ordinal + " 章）");
+            }
         }
     }
 

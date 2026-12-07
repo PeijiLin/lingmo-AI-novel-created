@@ -2,6 +2,7 @@ package com.linpj.novel.create.controller;
 
 import com.linpj.novel.create.bookcreation.AuthorRequestService;
 import com.linpj.novel.create.bookcreation.BookCreationRunService;
+import com.linpj.novel.create.bookcreation.BookVolumeReviewService;
 import com.linpj.novel.create.bookcreation.BookAdoptionService;
 import com.linpj.novel.create.bookcreation.BookCreationRunService.Operation;
 import com.linpj.novel.create.bookcreation.PlanProposalService;
@@ -10,6 +11,7 @@ import com.linpj.novel.create.constant.ResultUtils;
 import com.linpj.novel.create.exception.BusinessException;
 import com.linpj.novel.create.exception.ErrorCode;
 import com.linpj.novel.create.pojo.dto.BookCreationAuthorRequestReply;
+import com.linpj.novel.create.pojo.dto.BookVolumeReviewRequest;
 import com.linpj.novel.create.pojo.dto.BookCreationProposalResolveRequest;
 import com.linpj.novel.create.pojo.dto.BookCreationRunRequest;
 import com.linpj.novel.create.pojo.dto.BookAdoptionRequest;
@@ -19,6 +21,7 @@ import com.linpj.novel.create.pojo.vo.BookCreationAuthorRequestVo;
 import com.linpj.novel.create.pojo.vo.BookCreationDirectorDecisionVo;
 import com.linpj.novel.create.pojo.vo.BookCreationPlanProposalVo;
 import com.linpj.novel.create.pojo.vo.BookCreationRunVo;
+import com.linpj.novel.create.pojo.vo.BookVolumeReviewVo;
 import com.linpj.novel.create.pojo.vo.BookAdoptionVo;
 import com.linpj.novel.create.service.BookOwnershipService;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -43,15 +46,17 @@ public class BookCreationRunController {
     private final BookAdoptionService adoption;
     private final AuthorRequestService authorRequests;
     private final PlanProposalService planProposals;
+    private final BookVolumeReviewService reviews;
 
     public BookCreationRunController(BookCreationRunService runs, BookOwnershipService ownership,
                                      BookAdoptionService adoption, AuthorRequestService authorRequests,
-                                     PlanProposalService planProposals) {
+                                     PlanProposalService planProposals, BookVolumeReviewService reviews) {
         this.runs = runs;
         this.ownership = ownership;
         this.adoption = adoption;
         this.authorRequests = authorRequests;
         this.planProposals = planProposals;
+        this.reviews = reviews;
     }
 
     @PostMapping
@@ -176,6 +181,19 @@ public class BookCreationRunController {
                                                             @RequestBody BookCreationProposalResolveRequest request) {
         ownership.requireOwnedBook(bookId);
         return ResultUtils.success(planProposals.resolve(bookId, runId, proposalId, request));
+    }
+
+    @PostMapping("/{runId}/review")
+    public BaseResponse<BookVolumeReviewVo> createReview(@PathVariable long bookId, @PathVariable long runId,
+                                                         @RequestBody(required = false) BookVolumeReviewRequest request) {
+        ownership.requireOwnedBook(bookId);
+        return ResultUtils.success(reviews.createManual(bookId, runId, request).review());
+    }
+
+    @GetMapping("/{runId}/review")
+    public BaseResponse<BookVolumeReviewVo> review(@PathVariable long bookId, @PathVariable long runId) {
+        ownership.requireOwnedBook(bookId);
+        return ResultUtils.success(reviews.latest(runId));
     }
 
     @PostMapping("/{runId}/pause")

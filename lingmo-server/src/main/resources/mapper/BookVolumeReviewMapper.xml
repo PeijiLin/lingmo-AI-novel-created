@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.linpj.novel.create.mapper.novel.BookVolumeReviewMapper">
+
+    <sql id="COLUMNS">
+        id, book_id AS bookId, run_id AS runId, plan_id AS planId, volume_key AS volumeKey,
+        start_ordinal AS startOrdinal, end_ordinal AS endOrdinal, scope_complete AS scopeComplete,
+        initiator, action_id AS actionId, execution_task_id AS executionTaskId, status, version,
+        input_fingerprint AS inputFingerprint, input_digest::text AS inputDigest, report::text AS report,
+        failure_code AS failureCode, failure_reason AS failureReason,
+        created_at AS createdAt, updated_at AS updatedAt
+    </sql>
+
+    <select id="insert" resultType="java.lang.Long" flushCache="true" useCache="false">
+        INSERT INTO book_creation_volume_review
+            (book_id, run_id, plan_id, volume_key, start_ordinal, end_ordinal, scope_complete,
+             initiator, action_id, status, version, input_fingerprint, input_digest)
+        VALUES (#{review.bookId}, #{review.runId}, #{review.planId}, #{review.volumeKey},
+                #{review.startOrdinal}, #{review.endOrdinal}, #{review.scopeComplete},
+                #{review.initiator}, #{review.actionId}, 'GENERATING', #{review.version},
+                #{review.inputFingerprint}, CAST(#{review.inputDigest} AS jsonb))
+        RETURNING id
+    </select>
+
+    <update id="bindTask">
+        UPDATE book_creation_volume_review SET execution_task_id=#{taskId}, updated_at=CURRENT_TIMESTAMP
+        WHERE id=#{id} AND status='GENERATING'
+    </update>
+
+    <select id="findById" resultType="com.linpj.novel.create.mapper.novel.BookVolumeReviewMapper$Row">
+        SELECT <include refid="COLUMNS"/> FROM book_creation_volume_review WHERE id=#{id}
+    </select>
+
+    <select id="lockById" resultType="com.linpj.novel.create.mapper.novel.BookVolumeReviewMapper$Row">
+        SELECT <include refid="COLUMNS"/> FROM book_creation_volume_review WHERE id=#{id} FOR UPDATE
+    </select>
+
+    <select id="findLatest" resultType="com.linpj.novel.create.mapper.novel.BookVolumeReviewMapper$Row">
+        SELECT <include refid="COLUMNS"/> FROM book_creation_volume_review
+        WHERE run_id=#{runId} AND start_ordinal=#{start} AND end_ordinal=#{end}
+        ORDER BY version DESC LIMIT 1
+    </select>
+
+    <select id="findDoneByFingerprint" resultType="com.linpj.novel.create.mapper.novel.BookVolumeReviewMapper$Row">
+        SELECT <include refid="COLUMNS"/> FROM book_creation_volume_review
+        WHERE run_id=#{runId} AND start_ordinal=#{start} AND end_ordinal=#{end}
+          AND input_fingerprint=#{fingerprint} AND status='DONE'
+        ORDER BY version DESC LIMIT 1
+    </select>
+
+    <select id="findGenerating" resultType="com.linpj.novel.create.mapper.novel.BookVolumeReviewMapper$Row">
+        SELECT <include refid="COLUMNS"/> FROM book_creation_volume_review
+        WHERE run_id=#{runId} AND status='GENERATING' ORDER BY id DESC LIMIT 1
+    </select>
+
+    <select id="listByRun" resultType="com.linpj.novel.create.mapper.novel.BookVolumeReviewMapper$Row">
+        SELECT <include refid="COLUMNS"/> FROM book_creation_volume_review
+        WHERE run_id=#{runId} ORDER BY id DESC LIMIT #{limit}
+    </select>
+
+    <select id="maxVersion" resultType="java.lang.Integer">
+        SELECT MAX(version) FROM book_creation_volume_review
+        WHERE run_id=#{runId} AND start_ordinal=#{start} AND end_ordinal=#{end}
+    </select>
+
+    <update id="finish">
+        UPDATE book_creation_volume_review
+        SET status='DONE', report=CAST(#{report} AS jsonb), updated_at=CURRENT_TIMESTAMP
+        WHERE id=#{id} AND status='GENERATING'
+    </update>
+
+    <update id="failReview">
+        UPDATE book_creation_volume_review
+        SET status='FAILED', failure_code=#{code}, failure_reason=#{reason}, updated_at=CURRENT_TIMESTAMP
+        WHERE id=#{id} AND status='GENERATING'
+    </update>
+
+    <select id="countDirectorSettled" resultType="long">
+        SELECT COUNT(*) FROM book_creation_volume_review
+        WHERE run_id=#{runId} AND initiator='DIRECTOR' AND status IN ('DONE', 'FAILED')
+    </select>
+
+    <select id="continuityOf" resultType="com.linpj.novel.create.mapper.novel.BookVolumeReviewMapper$CandidateContinuity">
+        SELECT continuity::text AS state, continuity_report::text AS report
+        FROM book_creation_candidate WHERE id=#{candidateId}
+    </select>
+
+    <select id="cardJson" resultType="java.lang.String">
+        SELECT card::text FROM book_creation_plan_chapter
+        WHERE plan_id=#{planId} AND ordinal=#{ordinal}
+    </select>
+
+</mapper>

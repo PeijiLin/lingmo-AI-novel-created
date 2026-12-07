@@ -43,15 +43,17 @@ public class BookDirectorContextService {
     private final BookModelCallMapper calls;
     private final PipelineBudgetProperties budget;
     private final BookDirectorDecisionMapper decisions;
+    private final BookVolumeReviewService reviews;
 
     public BookDirectorContextService(BookCreationRunMapper runs, BookCreationPolicyResolver policies,
                                       BookModelCallMapper calls, PipelineBudgetProperties budget,
-                                      BookDirectorDecisionMapper decisions) {
+                                      BookDirectorDecisionMapper decisions, BookVolumeReviewService reviews) {
         this.runs = runs;
         this.policies = policies;
         this.calls = calls;
         this.budget = budget;
         this.decisions = decisions;
+        this.reviews = reviews;
     }
 
     public record ChapterInput(int ordinal, String status, int attempt, Long candidateId, boolean continuityReady) {}
@@ -87,7 +89,7 @@ public class BookDirectorContextService {
         return new BookCreationDecisionContext(run.bookId(), run.id(), identity, DecisionRole.DIRECTOR, policy,
                 run.planVersion(), null, run.blackboardRevision(), fingerprint,
                 new OrdinalRange(run.startOrdinal(), run.endOrdinal()), slot, progress, remainingTokens(run.bookId()),
-                receipt(last, run.id()), reply);
+                receipt(last, run.id()), reply, reviews.latestDigest(run.id()));
     }
 
     public String fingerprint(Run run, List<Chapter> chapters, BookRunPolicy policy, Row last, AuthorReply reply) {

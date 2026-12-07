@@ -58,13 +58,14 @@ class BookDirectorRoundServiceTest {
     private final BookCreationExecution executions = mock(BookCreationExecution.class);
     private final BookRunWakeup wakeup = mock(BookRunWakeup.class);
     private final BookCreationActionValidator validator =
-            new BookCreationActionValidator(new BookCreationPolicyResolver(true));
+            new BookCreationActionValidator(new BookCreationPolicyResolver(true), runs);
     private final BookRunRevisionService revisions = mock(BookRunRevisionService.class);
     private final AuthorRequestService authorRequests = mock(AuthorRequestService.class);
     private final PlanProposalService planProposals = mock(PlanProposalService.class);
     private final BookDirectorProgressService progress = mock(BookDirectorProgressService.class);
+    private final BookVolumeReviewService reviews = mock(BookVolumeReviewService.class);
     private final BookCreationActionExecutor executor =
-            new BookCreationActionExecutor(chapters, revisions, authorRequests, runs);
+            new BookCreationActionExecutor(chapters, revisions, authorRequests, runs, reviews);
     private final BookDirectorRoundService rounds = new BookDirectorRoundService(runs, decisions, contexts,
             validator, executor, executions, wakeup, authorRequests, planProposals, progress);
 
@@ -152,9 +153,22 @@ class BookDirectorRoundServiceTest {
     }
 
     @Test
-    void reviewParksUntilTheReviewWorkerExists() {
-        assertParked(BookCreationAction.REVIEW_RANGE, "REVIEW_PENDING",
+    void reviewRangeDispatchesTheReviewTaskAndWaitsForIt() {
+        var context = context(null, new Progress(Phase.RANGE_COMPLETE, true, true, false));
+        when(contexts.assemble(run, claim, null)).thenReturn(context);
+        when(runs.chapters(RUN_ID)).thenReturn(List.of(new BookCreationRunMapper.Chapter(CHAPTER.toString(), 1,
+                "READY", 1, 71L, "COMPLETED", null, 19L, 17L, "候选正文", true, 1600)));
+        when(reviews.createForDirector(eq(run), eq(new OrdinalRange(1, 1)), anyString()))
+                .thenReturn(new BookVolumeReviewService.CreateResult(null, 88L, false));
+        when(runs.transition(RUN_ID, 4L, "RUNNING", "WAITING_CHILD", null)).thenReturn(1);
+
+        var outcome = rounds.commit(claim,
                 decision(BookCreationAction.REVIEW_RANGE, null, new OrdinalRange(1, 1), null, null));
+
+        assertEquals("DISPATCHED", outcome.status());
+        assertEquals(88L, outcome.childTaskId());
+        verify(reviews).createForDirector(eq(run), eq(new OrdinalRange(1, 1)), anyString());
+        verify(runs).transition(RUN_ID, 4L, "RUNNING", "WAITING_CHILD", null);
     }
 
     @Test

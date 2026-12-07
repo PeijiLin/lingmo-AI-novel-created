@@ -31,7 +31,9 @@ class WholeBookMigrationIT {
 
     private static final List<String> DEPLOYMENT_ORDER = List.of(
             "sql/base_schema.sql",
+            "sql/character_cards.sql",
             "sql/multi_agent.sql",
+            "sql/wiki_rag.sql",
             "sql/chapter_content_revision.sql",
             "sql/chapter_publication_identity.sql",
             "sql/creation_task_result.sql",
@@ -39,7 +41,8 @@ class WholeBookMigrationIT {
             "sql/book_director.sql",
             "sql/book_author_requests.sql",
             "sql/book_volumes.sql",
-            "sql/book_dependencies.sql"
+            "sql/book_dependencies.sql",
+            "sql/book_volume_review.sql"
     );
 
     @Test
@@ -55,6 +58,7 @@ class WholeBookMigrationIT {
             apply(db, "sql/book_author_requests.sql");
             apply(db, "sql/book_volumes.sql");
             apply(db, "sql/book_dependencies.sql");
+            apply(db, "sql/book_volume_review.sql");
             apply(db, "sql/chapter_content_revision.sql");
 
             assertColumn(db, "chapter_settlement", "core_failure");
@@ -80,11 +84,26 @@ class WholeBookMigrationIT {
             assertColumn(db, "book_creation_plan_chapter", "volume_key");
             assertUniqueIndex(db, "book_creation_plan_volume", "plan_id", "volume_key");
             assertUniqueIndex(db, "book_creation_plan_volume", "plan_id", "volume_no");
+            // L5 卷末审查：版本化报告行、输入冻结与单在途部分唯一索引
+            assertColumn(db, "book_creation_volume_review", "input_fingerprint");
+            assertColumn(db, "book_creation_volume_review", "input_digest");
+            assertColumn(db, "book_creation_volume_review", "execution_task_id");
+            assertUniqueIndex(db, "book_creation_volume_review", "run_id", "start_ordinal", "end_ordinal", "version");
+            assertUniqueIndex(db, "book_creation_volume_review", "run_id");
         }
     }
 
     private static void apply(Connection db, String script) throws Exception {
-        String sql = Files.readString(Path.of(script), StandardCharsets.UTF_8);
+        // multi_agent.sql 是 GBK 编码（见 AGENTS.md），严格 UTF-8 失败时回退 GB18030 解码。
+        byte[] bytes = Files.readAllBytes(Path.of(script));
+        String sql;
+        try {
+            sql = StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                    .decode(java.nio.ByteBuffer.wrap(bytes)).toString();
+        } catch (java.nio.charset.CharacterCodingException e) {
+            sql = new String(bytes, java.nio.charset.Charset.forName("GB18030"));
+        }
         try (Statement statement = db.createStatement()) {
             statement.execute(sql);
         }
