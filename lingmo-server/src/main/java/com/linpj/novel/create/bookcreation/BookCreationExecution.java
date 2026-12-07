@@ -43,8 +43,21 @@ public class BookCreationExecution {
                 ErrorCode.PARAMS_ERROR, "整书执行参数无效");
         Long taskId = tasks.allocateBookExecution(planId, runId, kind.name(), quality.name(), executionKey,
                 JsonUtil.toJson(params == null ? Map.of() : params));
+        if (taskId == null) {
+            // A7 复跑：同执行键任务已存在（PENDING 或租约过期）时复用；同时重开 outbox，
+            // 否则已投递过的消息不会重发，消费者永远看不到该任务。
+            Long existing = tasks.findBookExecutionByKey(executionKey, kind.name());
+            if (existing != null) {
+                tasks.requeueBookExecution(existing);
+                publish(existing, kind);
+                outbox.reopen("book-execution:" + existing);
+                return existing;
+            }
+        }
         ThrowsUtils.throwIf(taskId == null, ErrorCode.CONFLICT_ERROR, "整书执行请求与现有任务或规划不匹配");
         publish(taskId, kind);
+        // 复用既有任务（allocate 的 DO UPDATE 分支）同样需要重开投递
+        outbox.reopen("book-execution:" + taskId);
         return taskId;
     }
 

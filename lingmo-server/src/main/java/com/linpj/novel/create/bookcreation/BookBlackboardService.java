@@ -3,7 +3,12 @@ package com.linpj.novel.create.bookcreation;
 import com.linpj.novel.create.mapper.novel.BookCreationRunMapper;
 import com.linpj.novel.create.mapper.novel.BookCreationRunMapper.Chapter;
 import com.linpj.novel.create.mapper.novel.BookCreationRunMapper.Run;
+import com.linpj.novel.create.mapper.novel.BookPlanMapper;
+import com.linpj.novel.create.pojo.entity.BookCreationPlanChapter;
+import com.linpj.novel.create.pojo.pipeline.BookPlanContent.ChapterCard;
 import com.linpj.novel.create.utils.ChapterText;
+import com.linpj.novel.create.utils.JsonUtil;
+import org.postgresql.util.PGobject;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 
@@ -15,14 +20,11 @@ import java.util.List;
  *
  * 数据分层（设计 4.4）：
  * - 正式层：已采用正文与 M11 结算后的正式状态（story_digest、事件时间线）——只在作者采用后变化；
- * - 候选层：当前任务内未采用的候选摘要、连续性状态与问题——随候选替换变化，不入正式账本。
+ * - 候选层：当前任务内未采用的候选摘要、连续性状态与问题——随候选替换变化，不入正式账本；
+ * - 计划层（2026-12-07 真实复跑补齐）：执行章卡（标题/目标/转折/故事时间）——导演/规划者可读完整规划，
+ *   Writer/Critic 仍按当前章截断；未来事件在提示词层面标注为意图。
  *
  * blackboardRevision：由 Mapper 在候选替换等有效变化事务内递增；心跳与页面轮询不递增。
- *
- * 角色可见裁剪（设计 4.4 角色可见范围）：
- * - WRITER：不透出后序章正文/标题（未写内容与未来剧情不可见），仅见当前章及前文候选摘要；
- * - CRITIC：可见当前章与禁揭/必写要求，未来章剧情意图不可见；
- * - DIRECTOR / PLANNER / AUTHOR：完整视图。
  */
 @Service
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
@@ -30,16 +32,26 @@ public class BookBlackboardService {
     private static final int SUMMARY_EXCERPT = 400;
 
     private final BookCreationRunMapper runs;
+    private final BookPlanMapper plans;
 
-    public BookBlackboardService(BookCreationRunMapper runs) {
+    @org.springframework.beans.factory.annotation.Autowired
+    public BookBlackboardService(BookCreationRunMapper runs, BookPlanMapper plans) {
         this.runs = runs;
+        this.plans = plans;
+    }
+
+    /** 兼容装配（单测/离线无规划卡依赖）：计划层为空 */
+    public BookBlackboardService(BookCreationRunMapper runs) {
+        this(runs, null);
     }
 
     public enum ViewerRole { DIRECTOR, PLANNER, WRITER, CRITIC, AUTHOR }
 
-    /** 黑板章节条目：候选层信息（未采用内容不透出全文，仅摘要）。chapterKey 供导演决策的目标章引用。 */
+    /** 黑板章节条目：候选层信息（未采用内容不透出全文，仅摘要）+ 计划层章卡摘要。chapterKey 供导演决策引用。 */
     public record BoardChapter(int ordinal, String status, boolean adopted, int attempt, boolean continuityReady,
-                               Integer actualWords, String summaryExcerpt, String failure, String chapterKey) {}
+                               Integer actualWords, String summaryExcerpt, String failure, String chapterKey,
+                               String title, String objective, String plotTurn, String storyTime,
+                               Integer targetWords) {}
 
     /** 黑板快照：版本 + 分层内容；未采用候选只进候选层 */
     public record Blackboard(long blackboardRevision, long runVersion, String runStatus, int startOrdinal,
@@ -64,11 +76,33 @@ public class BookBlackboardService {
             boolean adopted = "ADOPTED".equals(chapter.status());
             int words = chapter.candidateId() == null || chapter.content() == null
                     ? 0 : ChapterText.countWords(chapter.content());
+            ChapterCard card = planCard(run.planId(), chapter.ordinal());
             chapters.add(new BoardChapter(chapter.ordinal(), chapter.status(), adopted, chapter.attempt(),
-                    chapter.continuityReady(), words, excerpt(chapter), chapter.taskError(), chapter.chapterKey()));
+                    chapter.continuityReady(), words, excerpt(chapter), chapter.taskError(), chapter.chapterKey(),
+                    card == null ? null : card.title(), card == null ? null : card.objective(),
+                    card == null ? null : card.plotTurn(), card == null ? null : card.storyTime(),
+                    card == null ? null : card.targetWords()));
         }
         return new Blackboard(run.blackboardRevision(), run.version(), run.status(), run.startOrdinal(),
                 run.endOrdinal(), List.copyOf(chapters));
+    }
+
+    /** 计划层章卡（缺失/异常时降级为空，不阻塞黑板读取） */
+    private ChapterCard planCard(long planId, int ordinal) {
+        if (plans == null) {
+            return null;
+        }
+        try {
+            BookCreationPlanChapter row = plans.card(planId, ordinal);
+            if (row == null || row.getCard() == null) {
+                return null;
+            }
+            Object raw = row.getCard();
+            String json = raw instanceof PGobject pg ? pg.getValue() : String.valueOf(raw);
+            return JsonUtil.fromJson(json, ChapterCard.class);
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     private static String excerpt(Chapter chapter) {

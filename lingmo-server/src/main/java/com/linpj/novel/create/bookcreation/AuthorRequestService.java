@@ -135,7 +135,7 @@ public class AuthorRequestService {
         if (requests.answer(row.id(), row.version(), reply.replyType(), reply.text(), userId) != 1) {
             throw conflict("作者请求已被其他操作处理");
         }
-        if (row.executionTaskId() == null) {
+        if (row.executionTaskId() == null || "DIRECTOR".equals(row.originRole())) {
             requireWrite(runs.transition(run.id(), run.version(), "QUEUED", null, null));
             wakeup.afterTransition(run.id(), run.version() + 1);
         } else {
@@ -208,6 +208,24 @@ public class AuthorRequestService {
     }
 
     private void requireActive(Run run, Row row) {
+        // 导演回合停车（A7 真实复跑暴露）：请求虽带导演执行任务 ID，但运行态是 WAITING_CONFIRMATION；
+        // 按 originRole 区分校验，否则导演问询永远无法答复。
+        if ("DIRECTOR".equals(row.originRole())) {
+            if (!"WAITING_CONFIRMATION".equals(run.status())
+                    || !( "AUTHOR_QUESTION".equals(run.waitingReason())
+                    || "REWRITE_AUTHORIZATION".equals(run.waitingReason()))) {
+                requests.expire(run.id());
+                throw conflict("整书任务已不等待作者处理，请求已失效");
+            }
+            if (row.candidateId() != null) {
+                var chapter = chapter(run.id(), row.chapterKey());
+                if (chapter == null || !row.candidateId().equals(chapter.candidateId())) {
+                    requests.expire(run.id());
+                    throw conflict("绑定候选已变化，请等待导演重新请求");
+                }
+            }
+            return;
+        }
         if (row.executionTaskId() == null) {
             if (!"WAITING_CONFIRMATION".equals(run.status())) {
                 requests.expire(run.id());

@@ -152,6 +152,26 @@ class BookDirectorAgentTest {
         assertEquals(BookCreationAction.FINISH, decision.action());
     }
 
+    @Test
+    void parseDropsExtraneousPayloadOnNoPayloadActions() {
+        // 真实模型常给 GENERATE_NEXT 附带说明载荷与多余范围/候选字段（A7 复跑暴露）
+        String embellished = "{\"action\":\"GENERATE_NEXT\",\"targetChapterKey\":\"" + CHAPTER + "\","
+                + "\"targetRange\":{\"start\":1,\"end\":3},\"candidateRevision\":2,"
+                + "\"expectedBlackboardRevision\":7,\"inputFingerprint\":\"" + FP + "\","
+                + "\"payload\":{\"note\":\"从第1章开始\"},\"reason\":\"依据黑板\"}";
+        var decision = BookDirectorAgent.parseDecision(embellished);
+        assertEquals(BookCreationAction.GENERATE_NEXT, decision.action());
+        assertEquals(null, decision.payload(), "无载荷动作丢弃模型说明性载荷");
+        assertEquals(null, decision.targetRange(), "GENERATE_NEXT 丢弃多余范围");
+        assertEquals(null, decision.candidateRevision(), "GENERATE_NEXT 丢弃多余候选版本");
+
+        var finishDecision = BookDirectorAgent.parseDecision("{\"action\":\"FINISH\","
+                + "\"expectedBlackboardRevision\":7,\"inputFingerprint\":\"" + FP + "\","
+                + "\"payload\":{\"note\":\"完成\"},\"reason\":\"范围完成\"}");
+        assertEquals(null, finishDecision.payload());
+        assertEquals(null, finishDecision.targetChapterKey());
+    }
+
     private BookDirectorAgent agent() {
         return new BookDirectorAgent(chatClient, new AgentRuntime(stepService, receiptService, new ToolRegistry()),
                 6, 12_000, 120_000);
@@ -196,3 +216,4 @@ class BookDirectorAgentTest {
                 new Progress(Phase.FIRST_TRIAL, false, false, false), 5_000L, null, null);
     }
 }
+

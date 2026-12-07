@@ -87,6 +87,28 @@ class AuthorRequestServiceTest {
     }
 
     @Test
+    void directorRequestWithExecutionTaskStaysAnswerableWhileWaitingConfirmation() {
+        // A7 真实复跑暴露：导演问询带导演执行任务 ID，运行态却是 WAITING_CONFIRMATION；
+        // 若按章内问询要求 RUNNING/PAUSING 会永久无法答复。
+        UserStatusContext.set("userId", 9L);
+        Run run = run("WAITING_CONFIRMATION", "AUTHOR_QUESTION");
+        Row pending = new Row(1L, REQUEST_ID, RUN_ID, 12L, "DIRECTOR", 56L, null, null, null, null, null, null,
+                null, "QUESTION", "问题", "a".repeat(64), "PENDING", 1, null, null, null, null, null, Instant.now());
+        when(runs.lockOwned(8L, RUN_ID)).thenReturn(run);
+        when(requests.lockPending(8L, RUN_ID, REQUEST_ID)).thenReturn(pending);
+        when(requests.answer(pending.id(), 1L, "ANSWER", "直接推进", 9L)).thenReturn(1);
+        when(runs.transition(RUN_ID, 4L, "QUEUED", null, null)).thenReturn(1);
+        when(requests.findByRequestId(REQUEST_ID)).thenReturn(row("ANSWERED", 2, "QUESTION", "ANSWER", "直接推进"));
+
+        var result = service.respond(8L, RUN_ID, UUID.fromString(REQUEST_ID),
+                new BookCreationAuthorRequestReply(1, "ANSWER", "直接推进", null));
+
+        assertEquals("ANSWERED", result.status());
+        verify(runs).transition(RUN_ID, 4L, "QUEUED", null, null);
+        verify(executions, never()).resumeSuspended(anyLong());
+    }
+
+    @Test
     void staleVersionIsRejected() {
         when(runs.lockOwned(8L, RUN_ID)).thenReturn(run("WAITING_CONFIRMATION", "AUTHOR_QUESTION"));
         when(requests.lockPending(8L, RUN_ID, REQUEST_ID)).thenReturn(row("PENDING", 2, "QUESTION", null, null));

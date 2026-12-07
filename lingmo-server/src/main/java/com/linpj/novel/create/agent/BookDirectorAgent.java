@@ -88,6 +88,15 @@ public class BookDirectorAgent {
         AgentResult result = agentRuntime.run(task);
         BookDirectorDecision decision = result instanceof AgentResult.Success success
                 ? parseDecision(success.deliverableJson()) : null;
+        // A7 真实复跑：工具循环耗尽导演预算（FallbackL1）时无 L1 决策可交；用单轮直答兜底，
+        // 避免空决策提交导致消息重投死循环。直答同样遵守严格契约，失败仍抛出。
+        if (decision == null && result instanceof AgentResult.FallbackL1) {
+            var direct = decideDirect(context);
+            if (direct != null) {
+                log.info("导演预算耗尽，单轮直答兜底: run={}", context.bookRunId());
+                return direct;
+            }
+        }
         // A3.4 严格映射：契约失败/人工卡点抛出，不被安全网吞成工作流回退；预算型降级无 L1 回调。
         try {
             BookAgentStrictOutcomes.map(result, decision != null, "导演决策交付缺失或格式无效");
@@ -218,10 +227,30 @@ public class BookDirectorAgent {
         }
         try {
             BookDirectorDecision decision = JsonUtil.fromJson(deliverableJson, BookDirectorDecision.class);
-            return decision == null || decision.action() == null ? null : decision;
+            return decision == null || decision.action() == null ? null : canonicalize(decision);
         } catch (RuntimeException e) {
             return null;
         }
+    }
+
+    /**
+     * 真实模型常给无载荷动作附带说明性 payload / 多余范围或候选字段（A7 复跑暴露）。
+     * 在解析边界按动作契约归一化：无载荷动作丢弃 payload；GENERATE_NEXT/FINISH 丢弃范围与候选版本。
+     * 服务端校验仍按严格契约执行，不因归一化放宽权限或前置条件。
+     */
+    static BookDirectorDecision canonicalize(BookDirectorDecision decision) {
+        return switch (decision.action()) {
+            case GENERATE_NEXT -> new BookDirectorDecision(decision.action(), decision.targetChapterKey(), null, null,
+                    decision.expectedBlackboardRevision(), decision.inputFingerprint(), null, decision.reason(),
+                    decision.evidenceIds());
+            case FINISH -> new BookDirectorDecision(decision.action(), null, decision.targetRange(),
+                    decision.candidateRevision(), decision.expectedBlackboardRevision(), decision.inputFingerprint(),
+                    null, decision.reason(), decision.evidenceIds());
+            case REVIEW_RANGE -> new BookDirectorDecision(decision.action(), decision.targetChapterKey(),
+                    decision.targetRange(), decision.candidateRevision(), decision.expectedBlackboardRevision(),
+                    decision.inputFingerprint(), null, decision.reason(), decision.evidenceIds());
+            default -> decision;
+        };
     }
 
     // ------------------------------------------------------------------
