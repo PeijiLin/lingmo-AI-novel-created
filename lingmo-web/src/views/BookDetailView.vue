@@ -17,6 +17,7 @@ import {
   READ_PROGRESS_KEY,
   resolveChapterId,
 } from '@/utils/readingProgress'
+import { fetchAllPages } from '@/utils/pagination'
 
 const route = useRoute()
 const router = useRouter()
@@ -40,8 +41,7 @@ async function load() {
   loading.value = true
   try {
     book.value = await getBookInfo(bookId)
-    const page = await pageChapters({ pageNum: 1, pageSize: 500, bookInfoId: bookId })
-    chapters.value = page.records ?? []
+    chapters.value = await fetchAllPages((pageNum, pageSize) => pageChapters({ pageNum, pageSize, bookInfoId: bookId }))
     const ids = chapters.value.map((c) => c.id).filter((id): id is number => !!id)
     resumeChapterId.value = resolveChapterId(
       getLatestEntry(parseReadingProgress(readProgress()), bookId),

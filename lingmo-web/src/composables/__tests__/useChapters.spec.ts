@@ -53,6 +53,17 @@ describe('useChapters · S1 章节三要素', () => {
     expect(c.currentChapter.value?.synopsis).toBe('新章简介')
   })
 
+  it('loadAll 跨页拉满全部章节（不再受单页 200 上限）', async () => {
+    api.pageChapterDrafts.mockImplementation(async ({ pageNum }: { pageNum: number }) =>
+      pageNum === 1
+        ? { records: [{ id: 2, number: 2, title: '第二章' }, { id: 1, number: 1, title: '第一章' }], total: 3, size: 2, current: 1 }
+        : { records: [{ id: 3, number: 3, title: '第三章' }], total: 3, size: 2, current: 2 })
+    const c = useChapters(1)
+    await c.loadAll()
+    expect(c.chapters.value.map((ch) => ch.number)).toEqual([1, 2, 3])
+    expect(api.pageChapterDrafts).toHaveBeenCalledTimes(2)
+  })
+
   it('无章节时章号从一开始', async () => {
     api.pageChapterDrafts.mockResolvedValue({ records: [], total: 0, size: 200, current: 1 })
     const c = useChapters(1)

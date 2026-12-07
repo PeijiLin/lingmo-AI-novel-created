@@ -147,6 +147,12 @@ export type BookRunStatus =
   | 'READY'
   | 'CANCELLED'
 
+/** 任务冻结策略摘要（executionMode + 质量档，后端 Summary.policy） */
+export interface BookRunPolicySummary {
+  executionMode: string
+  mode: string
+}
+
 /** 任务摘要（列表/操作返回） */
 export interface BookRunSummary {
   id: number
@@ -162,6 +168,7 @@ export interface BookRunSummary {
   trialConfirmed: boolean
   waitingReason?: string | null
   detail?: string | null
+  policy?: BookRunPolicySummary | null
   actions: string[]
   successorRunId?: number | null
 }
@@ -319,6 +326,9 @@ export interface CreateRunRequest {
   expectedPlanVersion?: number
   executionMode: BookExecutionMode
   mode?: CreationMode
+  /** 可选范围：起点必须为正文前缀后的第一章（后端校验）；终点不填时按 12 章上限截断 */
+  startOrdinal?: number | null
+  endOrdinal?: number | null
   trialEnabled?: boolean
   idempotencyKey: string
   /** 模式切换：来源任务 + 期望版本（同书已采用前缀复用） */

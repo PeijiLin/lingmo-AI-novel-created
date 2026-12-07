@@ -94,6 +94,7 @@ const wb = vi.hoisted(() => ({
   getRewriteImpact: vi.fn(),
   getBookReview: vi.fn(),
   createBookReview: vi.fn(),
+  getBookPlan: vi.fn(),
 }))
 vi.mock('@/api/wholeBook', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/api/wholeBook')>()
@@ -103,6 +104,7 @@ vi.mock('@/api/wholeBook', async (importOriginal) => {
     getRewriteImpact: wb.getRewriteImpact,
     getBookReview: wb.getBookReview,
     createBookReview: wb.createBookReview,
+    getBookPlan: wb.getBookPlan,
     // 面板接收 http 层抛出的 ApiClientError（code/data）；这里按同构契约 stub
     adoptionConflicts: (err: { code?: number; data?: { conflicts?: unknown[] } }) =>
       err?.code === 40900 ? ((err.data?.conflicts as never[]) ?? null) : null,
@@ -123,6 +125,7 @@ describe('WholeBookRunPanel 整书任务面板 · M13', () => {
     ], conflicts: [] }))
     runState.retry.mockImplementation(async () => {})
     wb.getBookReview.mockResolvedValue(null)
+    wb.getBookPlan.mockResolvedValue({ content: { volumes: [] } })
     wb.createBookReview.mockResolvedValue({
       id: 55, bookId: 8, runId: 31, planId: 21, volumeKey: null, startOrdinal: 1, endOrdinal: 12,
       scopeComplete: false, initiator: 'AUTHOR', status: 'GENERATING', version: 1,
@@ -353,6 +356,45 @@ describe('WholeBookRunPanel 整书任务面板 · M13', () => {
     expect(text).toContain('精修提档')
     expect(text).toContain('12345 tokens')
     expect(text).toContain('678 tokens')
+    wrapper.unmount()
+  })
+
+  it('全卷采用完成后可启动下一卷任务', async () => {
+    runState.run = runDetail('READY', [], [chapter(1, 'ADOPTED'), chapter(2, 'ADOPTED')])
+    wb.getBookPlan.mockResolvedValue({
+      content: {
+        volumes: [
+          { volumeKey: 'v1', volumeNo: 1, startOrdinal: 1, endOrdinal: 12, status: 'REFINED' },
+          { volumeKey: 'v2', volumeNo: 2, startOrdinal: 13, endOrdinal: 24, status: 'SUMMARY' },
+        ],
+      },
+    })
+    const wrapper = await mountPanel()
+
+    expect(wrapper.find('[data-volume-nav]').exists()).toBe(true)
+    expect(wrapper.find('[data-volume-jump="2"]').exists()).toBe(true)
+    await wrapper.find('[data-next-volume]').trigger('click')
+    await flushPromises()
+    expect(runState.create).toHaveBeenCalledWith(
+      21,
+      expect.objectContaining({ endOrdinal: 24, trialEnabled: true, executionMode: 'WORKFLOW' }),
+    )
+    wrapper.unmount()
+  })
+
+  it('未全部采用时不展示下一卷入口', async () => {
+    runState.run = runDetail('READY', [], [chapter(1, 'ADOPTED'), chapter(2, 'READY')])
+    wb.getBookPlan.mockResolvedValue({
+      content: {
+        volumes: [
+          { volumeKey: 'v1', volumeNo: 1, startOrdinal: 1, endOrdinal: 12, status: 'REFINED' },
+          { volumeKey: 'v2', volumeNo: 2, startOrdinal: 13, endOrdinal: 24, status: 'SUMMARY' },
+        ],
+      },
+    })
+    const wrapper = await mountPanel()
+
+    expect(wrapper.find('[data-next-volume]').exists()).toBe(false)
     wrapper.unmount()
   })
 })

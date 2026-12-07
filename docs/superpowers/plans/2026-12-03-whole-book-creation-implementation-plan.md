@@ -321,7 +321,7 @@ A3 的实施与独立验证分解：
 - [x] L4 局部修复与复用（阶段一完成：影响预览、选择性失效与纯润色等价复用已落地；同运行内重写保留后继章、已采用正文润色复用留作后续项）
 - [x] L5 卷末审查（首版：版本化范围审查已落地；跨多 run 整卷聚合与报告阻断语义留后续）
 - [x] L6 重点章提档（首版：章节卡提档与候选路径拓扑已落地；Planner 仅补场景、费用按章展示）
-- [ ] L7 长篇前端与容量（分卷摘要与细化入口已接入；分页及 200/500 章上限改造未做）
+- [x] L7 长篇前端与容量（首版：固定上限分页改造、卷导航与下一卷入口已落地）
 - [ ] L8 长篇验收
 
 二期补充接口仍使用同一创作前缀：
@@ -479,6 +479,8 @@ A3 的实施与独立验证分解：
 
 - L6 重点章提档首版完成（2026-12-07）：`ChapterCard` 新增 `qualityMode`（null 跟随任务档，仅 REFINED/PRECISE 合法；模型生成经 `sanitizeQuality` 净化、作者编辑经 `BookPlanValidator` 校验）。快照 `effectiveMode()` 驱动 `PipelineRequest` 与派发登记质量；候选流水线对提档章增加 Planner 阶段（只采纳场景，标题/梗概与锁定约束以章卡/冻结快照为准，PLANNING 检查点恢复）、PRECISE 首轮顺序双变体 + 双 Critic 分数择优（预算 L1+ 关双稿、L3 跳过双评，与主流水线同语义；败稿/胜出者按主流水线轮次常量落 journal）、Polisher 润色 + 复核不过回退原稿（POLISHING 检查点）。运行详情新增按章 `qualityMode` 与 `tokensUsed`（`BookModelCallMapper.usageByTask` 已结算 token），规划面板卡编辑可提档。验证：后端 909、前端 391 + type-check/build 全绿（含新增流水线候选提档 3 项、快照 1 项、校验器/净化/派发各 1 项、前端 2 项）。注：Planner 仍走 L1（`ADAPTED_ROLES` 空集未变），提档收益为拓扑增益。
 
+- L7 长篇前端与容量首版完成（2026-12-07，纯前端）：新增 `fetchAllPages` 分页累计工具并接入创作侧章节树与阅读侧目录，消除 200/500 固定上限丢章；`GraphView` 改为探 total 后取末页定最大章号。运行面板新增分卷导航条（定位到卷首章行）与「启动下一卷」入口（任务 READY 且本卷全部采用后，按同确认规划以显式终点创建后继任务，基线由后端按正文前缀重算）；规划面板卷行新增定位按钮与细化草稿待确认提示。验证：前端 399 项单测 + type-check/build 全绿（新增分页工具 4 项、跨页加载 1 项、卷导航/下一卷 2 项、卷定位提示 1 项）；后端无改动。
+
 #### 二期首版实现程度核实（2026-12-07 按代码逐项复核）
 
 | 条目 | 实现 | 证据 | 缺口 |
@@ -498,7 +500,7 @@ A3 的实施与独立验证分解：
 | L4 局部修复与复用 | 阶段一完成（2026-12-07） | 影响预览接口+证据回显（`rewrite-impact`）、无账本时保守失效整后缀、账本完整时只作废受影响章（`invalidateRewriteOrdinals`）；后继复用已支持纯润色等价：`BookCandidateReuse.sameInputs` 对已链接前序候选在连续性 State 等价（storyTime/摘要归一/事实三元组集合一致，`continuityReady` 即 State 落库、仅 `report.passed()` 时写入）时忽略 excerpt 与证据引用差异 | 同运行内润色重写仍作废后继章（保留需延迟作废+重冻结快照，列后续项）；已采用正文（priorDrafts）润色无 State 锚点，保持严格比较 |
 | L5 卷末审查 | 首版完成（2026-12-07） | `book_volume_review.sql` 版本化报告行（同 run 至多一条 GENERATING 的部分唯一索引）+ `BookVolumeReviewService`（范围解析/输入冻结/指纹复用）+ 确定性预检（字数偏差、未回收伏笔、时间线倒挂、连续性缺失）+ `BookReviewAgent/Worker/Consumer`（BOOK_REVIEW 消费链）+ 导演 `REVIEW_RANGE` 接线（WAITING_CHILD、推进器审查分支、上下文 ReviewDigest）+ 手动 `POST/GET /runs/{id}/review` + 前端发起按钮与报告渲染（问题可定位章节）；REVIEW_PENDING 死胡同消除 | 范围限当前 run 候选 + 已采用草稿（`scopeComplete=false` 标注部分卷，跨 run 整卷聚合后续）；报告仅咨询性不阻断 FINISH/采用；真实模型端到端审查待上游额度恢复（A7 复跑时一并验证） |
 | L6 重点章提档 | 首版完成（2026-12-07） | `ChapterCard.qualityMode`（仅 REFINED/PRECISE，生成净化 + 确认校验）+ 快照 `effectiveMode` + 候选流水线 Planner 阶段（只采纳场景、标题/梗概以章卡为准、检查点恢复）/ PRECISE 双稿首轮顺序双变体双评择优 / Polisher 润色复核回退 + 派发按章模式登记 + 运行详情按章 qualityMode/tokensUsed 展示 + 规划面板卡编辑提档选择 | Planner/Polisher 当前走 L1（`ADAPTED_ROLES` 仍空，与 STANDARD 章一致，策略仍报实际 L1）；PRECISE 双稿为顺序执行非并行；导演 REFINE_CHAPTER 不能改质量档（仅作者在规划面板设置） |
-| L7 长篇前端与容量 | 部分 | `WholeBookPanel` 分卷概要展示+当前卷细化入口 | 分卷导航不完整；固定读取上限仍在：创作侧 `useChapters.ts` pageSize=200、阅读侧 `ReaderView/BookDetailView/GraphView` pageSize=500，均未分页 |
+| L7 长篇前端与容量 | 首版完成（2026-12-07） | 分页累计拉取消除固定上限：`utils/pagination.fetchAllPages` 接入创作侧 `useChapters`（原 200）与阅读侧 `ReaderView/BookDetailView`（原 500），`GraphView` 改两跳取末页最大章号；运行面板卷导航条（按卷定位章节行）+ 全采用完成后「启动下一卷」入口（同确认规划、显式终点截断至卷末/12 章上限）；规划面板卷行定位章节卡 + 细化草稿待确认提示；影响预览与报告定位（L4/L5 已有） | 无后端改动（分页接口与续写基线重算均已就绪）；下一卷入口依赖同规划未派生（派生后需用新确认版规划创建，面板已按 run.planId 装载卷表） |
 | L8 长篇验收 | 未开始 | — | 两卷接续、跨卷伏笔、改稿局部修复的端到端验收未做 |
 
 ## A1 模式与策略契约实施细案

@@ -13,12 +13,14 @@ import { useBookRun } from '@/composables/useBookRun'
 import {
   adoptionConflicts,
   createBookReview,
+  getBookPlan,
   getBookReview,
   getRewriteImpact,
   getRunChapterCandidate,
   type AdoptionSelection,
   type BookExecutionMode,
   type BookReviewIssue,
+  type BookVolumeSummary,
   type BookRunCandidate,
   type BookRunChapter,
   type BookVolumeReview,
@@ -47,6 +49,7 @@ onMounted(async () => {
     emit('error', err)
   }
   void loadReview()
+  void loadVolumes()
 })
 
 /* ---------------- 无任务：创建表单 ---------------- */
@@ -371,6 +374,62 @@ function jumpToChapter(ordinal: number) {
   if (chapter && openOrdinal.value !== ordinal) void openChapter(chapter)
 }
 
+/* ---------------- 分卷导航与下一卷入口（L7） ---------------- */
+
+const planVolumes = ref<BookVolumeSummary[]>([])
+
+async function loadVolumes() {
+  if (!detail.value) return
+  try {
+    const plan = await getBookPlan(props.bookId, detail.value.run.planId)
+    planVolumes.value = plan.content?.volumes ?? []
+  } catch {
+    planVolumes.value = []
+  }
+}
+
+/** 换任务时清掉上一任务的审查与卷信息，重新按新任务规划装载 */
+watch(
+  () => detail.value?.run.id,
+  (id) => {
+    volumeReview.value = null
+    planVolumes.value = []
+    if (id) void loadVolumes()
+  },
+)
+
+/** 本章全采用且任务完成时，下一卷入口指向本任务范围之后的第一个卷 */
+const nextVolume = computed(() => {
+  const current = detail.value
+  if (!current || current.run.status !== 'READY') return null
+  if (!current.chapters.length || !current.chapters.every((c) => c.status === 'ADOPTED')) return null
+  return planVolumes.value.find(
+    (v) => v.startOrdinal != null && v.startOrdinal > current.run.endOrdinal,
+  ) ?? null
+})
+
+async function handleStartNextVolume() {
+  const volume = nextVolume.value
+  if (!volume || !detail.value || volume.endOrdinal == null) return
+  const run = detail.value.run
+  try {
+    await create(run.planId, {
+      executionMode: (run.policy?.executionMode as BookExecutionMode | undefined) ?? 'WORKFLOW',
+      mode: (run.policy?.mode as CreationMode | undefined) ?? 'STANDARD',
+      trialEnabled: true,
+      endOrdinal: Math.min(volume.endOrdinal, run.endOrdinal + 12),
+    })
+  } catch (err) {
+    emit('error', err)
+  }
+}
+
+function jumpToVolume(volume: BookVolumeSummary) {
+  if (volume.startOrdinal == null) return
+  document.querySelector(`[data-run-chapter-ordinal="${volume.startOrdinal}"]`)
+    ?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
+}
+
 /** 面板主操作（按钮显隐由后端 actions 驱动） */
 function can(action: string): boolean {
   return detail.value?.run.actions.includes(action) ?? false
@@ -605,6 +664,32 @@ function can(action: string): boolean {
         </p>
       </section>
 
+      <!-- 分卷导航与下一卷入口（L7） -->
+      <section v-if="planVolumes.length" aria-label="分卷导航" data-volume-nav>
+        <div class="flex flex-wrap gap-1.5">
+          <button
+            v-for="volume in planVolumes"
+            :key="volume.volumeKey ?? String(volume.volumeNo)"
+            type="button"
+            class="rounded border border-mist-line bg-paper/60 px-2 py-1 text-xs text-ink-secondary transition-colors hover:border-ink-indigo/40 hover:text-ink"
+            :data-volume-jump="volume.volumeNo"
+            @click="jumpToVolume(volume)"
+          >
+            第 {{ volume.volumeNo }} 卷（{{ volume.startOrdinal }}–{{ volume.endOrdinal }} 章）
+          </button>
+        </div>
+        <Button
+          v-if="nextVolume"
+          class="mt-2 w-full"
+          variant="cinnabar"
+          :loading="creating"
+          data-next-volume
+          @click="handleStartNextVolume"
+        >
+          启动下一卷（第 {{ nextVolume.startOrdinal }}–{{ nextVolume.endOrdinal }} 章）
+        </Button>
+      </section>
+
       <!-- 章节进度列表 -->
       <section class="mt-2" aria-label="章节进度">
         <div class="flex items-center gap-2">
@@ -614,7 +699,7 @@ function can(action: string): boolean {
           </span>
         </div>
         <div class="mt-2 space-y-1.5">
-          <div v-for="chapter in detail.chapters" :key="chapter.chapterKey" class="rounded border border-mist-line bg-paper/60 px-3 py-2">
+          <div v-for="chapter in detail.chapters" :key="chapter.chapterKey" class="rounded border border-mist-line bg-paper/60 px-3 py-2" :data-run-chapter-ordinal="chapter.ordinal">
             <div class="flex flex-wrap items-center gap-2">
               <label v-if="adoptable(chapter) && (!firstAdoptableOrdinal || chapter.ordinal >= firstAdoptableOrdinal)" class="flex items-center gap-1.5">
                 <input

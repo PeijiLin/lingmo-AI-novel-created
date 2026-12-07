@@ -189,6 +189,24 @@ describe('WholeBookPanel 整书规划面板 · M12', () => {
     wrapper.unmount()
   })
 
+  it('分卷行可定位章节卡，细化草稿展示待确认提示', async () => {
+    const plan = vo('DRAFT', { validationIssues: [] }) as {
+      sourcePlanId?: number
+      content: { volumes?: unknown[] }
+    }
+    plan.sourcePlanId = 21
+    plan.content.volumes = [
+      { volumeKey: 'v1', volumeNo: 1, startOrdinal: 1, endOrdinal: 2, status: 'REFINED' },
+    ]
+    planState.plan = plan
+    const wrapper = await mountPanel()
+
+    expect(wrapper.find('[data-volume-locate="1"]').exists()).toBe(true)
+    expect(wrapper.find('[data-refined-hint]').exists()).toBe(true)
+    await wrapper.find('[data-volume-locate="1"]').trigger('click')
+    wrapper.unmount()
+  })
+
   it('保存冲突时向上广播 error，不触发确认', async () => {
     planState.plan = { ...vo('DRAFT', { validationIssues: [] }) }
     planState.saveEdits.mockRejectedValue(Object.assign(new Error('规划版本已变更'), { code: 40900 }))

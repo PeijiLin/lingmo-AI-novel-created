@@ -98,6 +98,7 @@ export function useBookRun(bookId: number) {
       idempotencyKey?: string
       executionMode?: BookExecutionMode
       mode?: CreationMode
+      endOrdinal?: number
     },
   ): Promise<BookRunSummary> {
     creating.value = true
@@ -107,6 +108,7 @@ export function useBookRun(bookId: number) {
         expectedPlanVersion: options?.planVersion ?? undefined,
         executionMode: options?.executionMode ?? 'WORKFLOW',
         mode: options?.mode,
+        ...(options?.endOrdinal != null ? { endOrdinal: options.endOrdinal } : {}),
         trialEnabled: options?.trialEnabled ?? true,
         idempotencyKey: options?.idempotencyKey ?? `web-run-${planId}-${Date.now()}`,
       })

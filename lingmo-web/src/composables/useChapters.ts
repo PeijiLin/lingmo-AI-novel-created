@@ -4,6 +4,7 @@
 import { ref } from 'vue'
 import type { ChapterDraft } from '@/api/types'
 import { addChapter, pageChapterDrafts, updateChapter, updateChapterMeta, type ChapterDraftInput } from '@/api/chapters'
+import { fetchAllPages } from '@/utils/pagination'
 
 export function useChapters(bookId: number) {
   const chapters = ref<ChapterDraft[]>([])
@@ -14,10 +15,10 @@ export function useChapters(bookId: number) {
   async function loadAll() {
     loading.value = true
     try {
-      // 拉全量章节（创作台场景章节数有限，pageSize 取大页）
-      const page = await pageChapterDrafts({ bookId, pageNum: 1, pageSize: 200 })
+      // 拉全量章节：分页累计拉满（不再以固定大页为上限，长篇跨页不丢章）
+      const records = await fetchAllPages((pageNum, pageSize) => pageChapterDrafts({ bookId, pageNum, pageSize }))
       // 后端已按 number 升序，这里再稳定排一次以防接口差异
-      chapters.value = [...(page.records ?? [])].sort((a, b) => (a.number ?? 0) - (b.number ?? 0))
+      chapters.value = [...records].sort((a, b) => (a.number ?? 0) - (b.number ?? 0))
       if (!currentChapter.value && chapters.value.length > 0) {
         currentChapter.value = chapters.value[0]
       }

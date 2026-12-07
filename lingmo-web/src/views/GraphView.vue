@@ -113,23 +113,34 @@ function rangeLabel(rel: CharacterRelationship): string {
   return `${from} — ${to}`
 }
 
+/** 只需最大章号：先探 total 再取末页（后端按 number 升序），避免为计数拉全量且无固定上限 */
+async function loadChapterMaxNumber(id: number): Promise<number> {
+  const first = await pageChapterDrafts({ bookId: id, pageNum: 1, pageSize: 1 })
+  const total = first.total ?? 0
+  if (total <= 0) return Math.max(0, ...(first.records ?? []).map((c) => c.number ?? 0))
+  const lastNum = Math.ceil(total / 200)
+  const last = lastNum === 1 ? first : await pageChapterDrafts({ bookId: id, pageNum: lastNum, pageSize: 200 })
+  return Math.max(
+    0,
+    ...(last.records ?? []).map((c) => c.number ?? 0),
+    ...(first.records ?? []).map((c) => c.number ?? 0),
+  )
+}
+
 async function load() {
   loading.value = true
   error.value = null
   try {
-    const [cardList, edgeList, pageList, chapterPage] = await Promise.all([
+    const [cardList, edgeList, pageList, chapterMax] = await Promise.all([
       listCharacterCards(bookId),
       listCharacterRelationships(bookId),
       listWikiPages(bookId, { entityType: 'CHARACTER' }),
-      pageChapterDrafts({ bookId, pageNum: 1, pageSize: 500 }),
+      loadChapterMaxNumber(bookId),
     ])
     cards.value = cardList ?? []
     relations.value = edgeList ?? []
     wikiPages.value = pageList ?? []
-    chapterCount.value = Math.max(
-      0,
-      ...(chapterPage.records ?? []).map((c) => c.number ?? 0),
-    )
+    chapterCount.value = chapterMax
     chapter.value = maxChapter.value
   } catch (err) {
     error.value = err instanceof Error ? err.message : String(err)

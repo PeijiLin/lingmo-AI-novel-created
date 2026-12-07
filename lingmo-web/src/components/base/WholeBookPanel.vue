@@ -184,6 +184,16 @@ function isCurrentVolume(volume: BookVolumeSummary): boolean {
     && nextOrdinal.value >= volume.startOrdinal && nextOrdinal.value <= volume.endOrdinal
 }
 
+/** L7 卷定位：滚动到该卷首章的章节卡（卡序自续写起点起） */
+function jumpToVolumeCards(volume: BookVolumeSummary) {
+  if (volume.startOrdinal == null) return
+  const start = plan.value?.continuation?.startOrdinal ?? 1
+  const index = volume.startOrdinal - start
+  if (index < 0) return
+  document.querySelector(`[data-chapter-card="${index}"]`)
+    ?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
+}
+
 async function handleRefineVolume(volumeKey?: string | null) {
   if (!volumeKey) return
   refining.value = true
@@ -422,6 +432,9 @@ const continuationHint = computed(() => {
           >
             <span class="font-book font-semibold text-cinnabar">第 {{ volume.volumeNo }} 卷</span>
             <span class="text-ink-secondary">第 {{ volume.startOrdinal }}–{{ volume.endOrdinal }} 章</span>
+            <Button variant="ghost" size="sm" :data-volume-locate="volume.volumeNo" @click="jumpToVolumeCards(volume)">
+              定位
+            </Button>
             <Badge variant="outline" :class="isCurrentVolume(volume) ? '' : 'ml-auto'">{{ volume.status ?? 'SUMMARY' }}</Badge>
             <Button
               v-if="isCurrentVolume(volume)"
@@ -436,6 +449,9 @@ const continuationHint = computed(() => {
             </Button>
           </li>
         </ol>
+        <p v-if="plan?.sourcePlanId" class="mt-2 text-[10px] text-mist" data-refined-hint>
+          细化草稿：下方章节卡已更新，保存并确认规划后生效。
+        </p>
       </section>
 
       <!-- 章节卡：顺序即章序 -->

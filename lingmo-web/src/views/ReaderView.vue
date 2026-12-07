@@ -26,6 +26,7 @@ import {
 } from '@/utils/readingFinish'
 import { cn } from '@/utils/cn'
 import { sanitizeDraftText } from '@/utils/draftText'
+import { fetchAllPages } from '@/utils/pagination'
 import { chapterLabel } from '@/utils/readerChapters'
 import AnnotationPopover from '@/components/base/AnnotationPopover.vue'
 import { addAnnotation, listAnnotations, renderAnnotatedText } from '@/utils/annotations'
@@ -286,8 +287,8 @@ async function load() {
   void loadAliases()
   try {
     book.value = await getBookInfo(bookId)
-    const page = await pageChapters({ pageNum: 1, pageSize: 500, bookInfoId: bookId })
-    chapters.value = (page.records ?? []).sort((a, b) => (a.chapterNum ?? 0) - (b.chapterNum ?? 0))
+    const records = await fetchAllPages((pageNum, pageSize) => pageChapters({ pageNum, pageSize, bookInfoId: bookId }))
+    chapters.value = records.sort((a, b) => (a.chapterNum ?? 0) - (b.chapterNum ?? 0))
     const chapterIds = chapters.value.map((c) => c.id).filter((id): id is number => !!id)
     const savedId = resolveChapterId(getLatestEntry(progressMap.value, bookId), chapterIds)
     const targetId = requestedChapterId ?? savedId
