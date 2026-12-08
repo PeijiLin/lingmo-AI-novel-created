@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.mvc.method.annotation.ExceptionHandlerExceptionResolver;
 
 import java.util.Map;
@@ -47,6 +48,11 @@ class ExceptionHandlerTest {
         @GetMapping("/probe/integrity")
         public BaseResponse<?> integrity() {
             throw new DataIntegrityViolationException("duplicate key value violates unique constraint \"uk_secret\"");
+        }
+
+        @GetMapping("/probe/upload")
+        public BaseResponse<?> upload() {
+            throw new MaxUploadSizeExceededException(10L * 1024 * 1024);
         }
     }
 
@@ -100,5 +106,13 @@ class ExceptionHandlerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("[\"array-instead-of-object\"]"))
                 .andExpect(jsonPath("$.code").value(ErrorCode.PARAMS_ERROR.getCode()));
+    }
+
+    @Test
+    void uploadTooLargeReturnsParameterErrorWithFriendlyMessage() throws Exception {
+        mvc.perform(get("/probe/upload"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(ErrorCode.PARAMS_ERROR.getCode()))
+                .andExpect(jsonPath("$.msg").value("上传文件过大，请压缩后重试"));
     }
 }

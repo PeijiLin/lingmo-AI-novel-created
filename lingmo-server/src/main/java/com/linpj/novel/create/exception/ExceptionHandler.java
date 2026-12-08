@@ -50,9 +50,13 @@ public class ExceptionHandler {
         return ResultUtils.error(ErrorCode.PARAMS_ERROR, "请求体格式错误");
     }
 
+    /**
+     * 上传超限：长度已知时由 {@code UploadSizeGuardFilter} 先行拒绝；分块传输无 Content-Length
+     * 时由此处兜底，统一返回参数错误（40000）而不是系统异常，前端才能稳定提示。
+     */
     @org.springframework.web.bind.annotation.ExceptionHandler(MaxUploadSizeExceededException.class)
     public BaseResponse<?> handleMaxSizeException(MaxUploadSizeExceededException exc) {
-        log.error("MaxUploadSizeExceededException ", exc);
-        return ResultUtils.error(ErrorCode.SYSTEM_ERROR, "上传文件过大，请压缩后重试！");
+        log.warn("上传请求超过 multipart 上限: {}", exc.getMessage());
+        return ResultUtils.error(ErrorCode.PARAMS_ERROR, "上传文件过大，请压缩后重试");
     }
 }

@@ -13,6 +13,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -53,6 +54,7 @@ public class WikiBootstrapServiceImpl implements WikiBootstrapService {
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public BootstrapResult bootstrap(Long bookId) {
         if (bookId == null || bookId <= 0) {
             return new BootstrapResult(0, 0, 0);

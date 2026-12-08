@@ -6,6 +6,8 @@ import io.minio.MakeBucketArgs;
 import io.minio.MinioClient;
 import io.minio.PutObjectArgs;
 import io.minio.RemoveObjectArgs;
+import com.linpj.novel.create.exception.BusinessException;
+import com.linpj.novel.create.exception.ErrorCode;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.multipart.MultipartFile;
@@ -50,7 +52,7 @@ public class FileUtil {
 
         String bucketName = determineSuffix(filename);
         if (bucketName == null || bucketName.isEmpty()) {
-            throw new IllegalArgumentException("存储桶名称不能为空");
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "存储桶名称不能为空");
         }
 
         try {
@@ -66,7 +68,7 @@ public class FileUtil {
 
             return generatePreviewUrl(bucketName, objectName);
         } catch (Exception e) {
-            throw new RuntimeException("文件上传失败");
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "文件上传失败");
         }
     }
 
@@ -102,7 +104,7 @@ public class FileUtil {
      */
     public void deleteByUrl(String fileUrl){
         if (fileUrl == null || fileUrl.isEmpty()) {
-            throw new RuntimeException("文件URL不能为空");
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "文件URL不能为空");
         }
 
         try {
@@ -117,7 +119,7 @@ public class FileUtil {
                             .build()
             );
         } catch (Exception e) {
-            throw new RuntimeException("文件删除失败");
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "文件删除失败");
         }
     }
 
@@ -139,7 +141,7 @@ public class FileUtil {
             );
             return inputStream.readAllBytes();
         } catch (Exception e) {
-            throw new RuntimeException("文件下载失败", e);
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "文件下载失败");
         }
     }
 
@@ -160,7 +162,7 @@ public class FileUtil {
                             .build()
             );
         } catch (Exception e) {
-            throw new RuntimeException("获取文件流失败", e);
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "获取文件流失败");
         }
     }
 
@@ -172,7 +174,7 @@ public class FileUtil {
      */
     public byte[] downloadByUrlAsBytes(String fileUrl) {
         if (fileUrl == null || fileUrl.isEmpty()) {
-            throw new RuntimeException("文件URL不能为空");
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "文件URL不能为空");
         }
 
         try {
@@ -189,7 +191,7 @@ public class FileUtil {
             );
             return inputStream.readAllBytes();
         } catch (Exception e) {
-            throw new RuntimeException("文件下载失败", e);
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "文件下载失败");
         }
     }
 
@@ -201,7 +203,7 @@ public class FileUtil {
  */
     public InputStream downloadByUrlAsStream(String fileUrl) {
         if (fileUrl == null || fileUrl.isEmpty()) {
-            throw new RuntimeException("文件URL不能为空");
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "文件URL不能为空");
         }
 
         try {
@@ -217,7 +219,7 @@ public class FileUtil {
                             .build()
             );
         } catch (Exception e) {
-            throw new RuntimeException("获取文件流失败", e);
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "获取文件流失败");
         }
     }
 
@@ -229,24 +231,24 @@ public class FileUtil {
             String path = uri.getPath();
 
             if (path == null || path.length() <= 1) {
-                throw new RuntimeException( "URL 路径无效");
+                throw new BusinessException(ErrorCode.PARAMS_ERROR, "URL 路径无效");
             }
 
             String pathWithoutSlash = path.substring(1);
 
             int firstSlash = pathWithoutSlash.indexOf('/');
             if (firstSlash == -1) {
-                throw new RuntimeException("URL 中未包含文件路径");
+                throw new BusinessException(ErrorCode.PARAMS_ERROR, "URL 中未包含文件路径");
             }
 
             bucketName = pathWithoutSlash.substring(0, firstSlash);
             objectName = pathWithoutSlash.substring(firstSlash + 1);
         } catch (URISyntaxException e) {
-            throw new RuntimeException(e);
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "文件URL格式错误");
         }
 
         if (bucketName.isEmpty() || objectName.isEmpty()) {
-            throw new RuntimeException("解析出的桶名或对象名为空");
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "解析出的桶名或对象名为空");
         }
         Map<String, String> map = new HashMap<>();
         map.put("bucketName", bucketName);
