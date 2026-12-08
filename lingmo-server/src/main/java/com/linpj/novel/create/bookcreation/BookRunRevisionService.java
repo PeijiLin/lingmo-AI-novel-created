@@ -9,7 +9,9 @@ import com.linpj.novel.create.pojo.entity.CreateBook;
 import com.linpj.novel.create.pojo.dto.AiChatRequest;
 import com.linpj.novel.create.pojo.vo.BookCreationRunVo;
 import com.linpj.novel.create.security.InputGuard;
+import com.linpj.novel.create.service.wiki.WikiPageService;
 import com.linpj.novel.create.utils.ChapterText;
+import com.linpj.novel.create.utils.JsonUtil;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -35,11 +37,13 @@ public class BookRunRevisionService {
     private final BookCreationContextService inputs;
     private final InputGuard inputGuard;
     private final com.linpj.novel.create.mapper.novel.BookDependencyMapper bookDependencies;
+    private final WikiPageService wikiPages;
 
     public BookRunRevisionService(BookCreationRunMapper runs, BookRunRevisionMapper revisions, CreateBookMapper drafts,
                                   BookCreationExecution executions, BookRunWakeup wakeup, BookCandidateReuse reuse,
                                   BookCreationContextService inputs, InputGuard inputGuard,
-                                  com.linpj.novel.create.mapper.novel.BookDependencyMapper bookDependencies) {
+                                  com.linpj.novel.create.mapper.novel.BookDependencyMapper bookDependencies,
+                                  WikiPageService wikiPages) {
         this.runs = runs;
         this.revisions = revisions;
         this.drafts = drafts;
@@ -49,6 +53,7 @@ public class BookRunRevisionService {
         this.inputs = inputs;
         this.inputGuard = inputGuard;
         this.bookDependencies = bookDependencies;
+        this.wikiPages = wikiPages;
     }
 
     BookCreationRunVo.RewriteImpact impact(Run run, String chapterKey) {
@@ -72,10 +77,12 @@ public class BookRunRevisionService {
                 .stream().anyMatch(row -> !ChapterText.isEmpty(ChapterText.plainText(row.getContent())))) {
             throw conflict("重写范围内已有正式正文，请通过章节编辑器修改");
         }
-        // L3：沿依赖账本传播影响；任一后序候选缺账本即退回保守后缀（绝不静默缩小范围）。
+        // L3：沿依赖账本传播影响——CHAPTER 前序链、引用被改写章证据的 EVIDENCE 边，
+        // 以及引用页版本已变化的 WIKI 边；任一后序候选缺账本即退回保守后缀（绝不静默缩小范围）。
         var byDependent = bookDependencies.byRun(run.id()).stream()
                 .collect(Collectors.groupingBy(
                         com.linpj.novel.create.mapper.novel.BookDependencyMapper.Dependency::dependentOrdinal));
+        var wikiVersions = loadWikiVersions(run.bookId(), byDependent);
         java.util.Set<Integer> reachable = new java.util.HashSet<>();
         reachable.add(target.ordinal());
         boolean changed = true;
@@ -86,8 +93,10 @@ public class BookRunRevisionService {
                     continue;
                 }
                 boolean hit = entry.getValue().stream().anyMatch(dependency ->
-                        "CHAPTER".equals(dependency.sourceKind()) && dependency.sourceOrdinal() != null
-                                && reachable.contains(dependency.sourceOrdinal()));
+                        (dependency.sourceOrdinal() != null && reachable.contains(dependency.sourceOrdinal())
+                                && ("CHAPTER".equals(dependency.sourceKind())
+                                || "EVIDENCE".equals(dependency.sourceKind())))
+                        || wikiChanged(dependency, wikiVersions));
                 if (hit) {
                     reachable.add(entry.getKey());
                     changed = true;
@@ -113,6 +122,70 @@ public class BookRunRevisionService {
         }
         return new BookCreationRunVo.RewriteImpact(run.version(), target.candidateId(), target.ordinal(),
                 run.endOrdinal(), List.copyOf(affected), List.copyOf(evidence), conservative);
+    }
+
+    /**
+     * WIKI 依赖按引用时记录的页版本判定：页版本变化或页已不存在 ⇒ 该后章候选受影响。
+     * 旧账本没有版本信息时保持原行为（不额外扩大失效范围）。
+     */
+    private static boolean wikiChanged(com.linpj.novel.create.mapper.novel.BookDependencyMapper.Dependency dependency,
+                                       java.util.Map<Long, Integer> currentVersions) {
+        if (!"WIKI".equals(dependency.sourceKind()) || dependency.sourceId() == null
+                || !dependency.sourceId().startsWith("wiki:")) {
+            return false;
+        }
+        String expected = recordedSourceVersion(dependency.detail());
+        if (expected == null) {
+            return false;
+        }
+        Long pageId = parsePageId(dependency.sourceId());
+        if (pageId == null) {
+            return true;
+        }
+        Integer current = currentVersions.get(pageId);
+        return current == null || !expected.equals(String.valueOf(current));
+    }
+
+    private java.util.Map<Long, Integer> loadWikiVersions(long bookId,
+            java.util.Map<Integer, List<com.linpj.novel.create.mapper.novel.BookDependencyMapper.Dependency>> byDependent) {
+        boolean hasWiki = byDependent.values().stream().flatMap(List::stream)
+                .anyMatch(dependency -> "WIKI".equals(dependency.sourceKind()));
+        if (!hasWiki) {
+            return java.util.Map.of();
+        }
+        try {
+            java.util.Map<Long, Integer> versions = new java.util.HashMap<>();
+            for (var page : wikiPages.listPages(bookId, null, "ALL")) {
+                if (page.getId() != null && page.getVersion() != null) {
+                    versions.put(page.getId(), page.getVersion());
+                }
+            }
+            return versions;
+        } catch (RuntimeException e) {
+            // 查询失败按全部失效处理（宁可多失效，不静默留下陈旧候选）
+            return java.util.Map.of();
+        }
+    }
+
+    private static String recordedSourceVersion(String detail) {
+        if (detail == null || detail.isBlank()) {
+            return null;
+        }
+        try {
+            java.util.Map<?, ?> parsed = JsonUtil.fromJson(detail, java.util.Map.class);
+            Object value = parsed == null ? null : parsed.get("sourceVersion");
+            return value == null ? null : String.valueOf(value);
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    private static Long parsePageId(String sourceId) {
+        try {
+            return Long.parseLong(sourceId.substring("wiki:".length()));
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     @Transactional(propagation = Propagation.MANDATORY)

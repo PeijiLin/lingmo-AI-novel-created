@@ -186,20 +186,26 @@ public class BookChapterExecutionService {
                 : snapshot.priorCandidates();
         int previous = prior.stream().mapToInt(BookCreationSnapshot.PriorCandidate::ordinal).max().orElse(0);
         if (previous > 0) {
-            insertDependency(runId, ordinal, "CHAPTER", "chapter:" + previous, previous);
+            insertDependency(runId, ordinal, "CHAPTER", "chapter:" + previous, previous, null);
         }
         var evidence = snapshot.evidence() == null ? List.<BookCreationSnapshot.Evidence>of() : snapshot.evidence();
-        evidence.stream().map(BookCreationSnapshot.Evidence::pageId).filter(java.util.Objects::nonNull).distinct()
-                .forEach(pageId -> insertDependency(runId, ordinal, "WIKI", "wiki:" + pageId, null));
+        // WIKI 边记录引用时的页版本（L3）：页版本变化 ⇒ 依赖该页的后章候选可能已过时。
+        evidence.stream().filter(item -> item.pageId() != null)
+                .collect(java.util.stream.Collectors.toMap(
+                        BookCreationSnapshot.Evidence::pageId,
+                        item -> item.sourceVersion() == null ? "" : item.sourceVersion(),
+                        (first, ignored) -> first))
+                .forEach((pageId, version) -> insertDependency(runId, ordinal, "WIKI", "wiki:" + pageId, null,
+                        version.isBlank() ? null : JsonUtil.toJson(java.util.Map.of("sourceVersion", version))));
         evidence.forEach(item -> insertDependency(runId, ordinal, "EVIDENCE",
-                item.kind() + ":" + item.id(), item.chapterOrdinal()));
-        insertDependency(runId, ordinal, "PLAN", "plan:" + snapshot.planId() + ":" + snapshot.planVersion(), null);
+                item.kind() + ":" + item.id(), item.chapterOrdinal(), null));
+        insertDependency(runId, ordinal, "PLAN", "plan:" + snapshot.planId() + ":" + snapshot.planVersion(), null, null);
     }
 
     private void insertDependency(long runId, int ordinal, String sourceKind, String sourceId,
-                                  Integer sourceOrdinal) {
+                                  Integer sourceOrdinal, String detail) {
         dependencies.insert(new com.linpj.novel.create.mapper.novel.BookDependencyMapper.NewDependency(
-                runId, "CHAPTER", ordinal, sourceKind, sourceId, sourceOrdinal, null));
+                runId, "CHAPTER", ordinal, sourceKind, sourceId, sourceOrdinal, detail));
     }
 
     /** A4：章内 ask_human 停车——持久化作者请求并主动过期租约（恢复走答复接口重开）。 */

@@ -460,6 +460,40 @@ function jumpToVolume(volume: BookVolumeSummary) {
 function can(action: string): boolean {
   return detail.value?.run.actions.includes(action) ?? false
 }
+
+/* ---------------- A6 章末模式切换 ---------------- */
+
+/** 来源任务须已结束（READY/PAUSED）且未派生后继；后端按已采用正文前缀重算起点 */
+const switchOpen = ref(false)
+const switchMode = ref<BookExecutionMode>('AUTONOMOUS')
+const canSwitchRun = computed(() => {
+  const current = detail.value?.run
+  return !!current && (current.status === 'READY' || current.status === 'PAUSED') && !current.successorRunId
+})
+
+function openSwitchRun() {
+  const currentMode = detail.value?.run.policy?.executionMode as BookExecutionMode | undefined
+  switchMode.value = currentMode === 'AUTONOMOUS' ? 'WORKFLOW' : 'AUTONOMOUS'
+  switchOpen.value = true
+}
+
+async function confirmSwitchRun() {
+  const current = detail.value?.run
+  if (!current) return
+  try {
+    await create(current.planId, {
+      planVersion: current.planVersion,
+      executionMode: switchMode.value,
+      mode: 'STANDARD',
+      trialEnabled: false,
+      sourceRunId: current.id,
+      expectedSourceVersion: current.version,
+    })
+    switchOpen.value = false
+  } catch (err) {
+    emit('error', err)
+  }
+}
 </script>
 
 <template>
@@ -613,6 +647,38 @@ function can(action: string): boolean {
           取消任务
         </Button>
       </div>
+
+      <!-- A6 章末切换模式：来源任务已结束，创建后继并复用已采用前缀 -->
+      <section v-if="canSwitchRun" class="rounded border border-mist-line bg-paper/60 p-3" data-switch-run>
+        <div v-if="!switchOpen" class="flex flex-wrap items-center gap-2">
+          <Button variant="outline" size="sm" data-switch-open @click="openSwitchRun">
+            <RefreshCw class="size-3.5" />
+            切换模式继续
+          </Button>
+          <span class="text-[10px] text-mist">已采用章节会复用，新任务从正文前缀之后继续</span>
+        </div>
+        <div v-else class="space-y-2">
+          <p class="text-xs leading-5 text-ink-secondary">
+            为剩余章节创建后继任务：已采用章节复用，新起点由后端按正文前缀重算；来源任务将归档为已取代。
+          </p>
+          <div class="flex flex-wrap gap-3">
+            <label class="flex items-center gap-1.5 text-xs text-ink-secondary">
+              <input v-model="switchMode" type="radio" value="WORKFLOW" data-switch-mode-workflow />
+              工作流
+            </label>
+            <label class="flex items-center gap-1.5 text-xs text-ink-secondary">
+              <input v-model="switchMode" type="radio" value="AUTONOMOUS" data-switch-mode-autonomous />
+              自主导演
+            </label>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <Button size="sm" variant="cinnabar" :loading="creating" data-switch-confirm @click="confirmSwitchRun">
+              确认切换
+            </Button>
+            <Button size="sm" variant="ghost" @click="switchOpen = false">取消</Button>
+          </div>
+        </div>
+      </section>
 
       <!-- 卷末审查（L5） -->
       <section

@@ -4,6 +4,8 @@ import com.linpj.novel.create.exception.BusinessException;
 import com.linpj.novel.create.mapper.novel.BookCreationRunMapper;
 import com.linpj.novel.create.mapper.novel.BookRunRevisionMapper;
 import com.linpj.novel.create.mapper.novel.CreateBookMapper;
+import com.linpj.novel.create.pojo.entity.NovelWikiPage;
+import com.linpj.novel.create.service.wiki.WikiPageService;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -20,9 +22,10 @@ class BookRunRevisionServiceTest {
     private final BookCreationContextService inputs = mock(BookCreationContextService.class);
     private final com.linpj.novel.create.mapper.novel.BookDependencyMapper dependencies =
             mock(com.linpj.novel.create.mapper.novel.BookDependencyMapper.class);
+    private final WikiPageService wikiPages = mock(WikiPageService.class);
     private final BookRunRevisionService service = new BookRunRevisionService(runs, revisions, mock(CreateBookMapper.class),
             executions, wakeup, mock(BookCandidateReuse.class), inputs,
-            new com.linpj.novel.create.security.InputGuard(), dependencies);
+            new com.linpj.novel.create.security.InputGuard(), dependencies, wikiPages);
 
     @Test
     void authorMustConfirmInvalidatingLaterCandidatesBeforeTheRewriteIsQueued() {
@@ -68,6 +71,66 @@ class BookRunRevisionServiceTest {
         assertEquals(List.of(6), fallback.laterCandidates());
         assertTrue(fallback.conservative());
         assertEquals("无依赖记录：保守失效", fallback.evidence().get(0).reason());
+    }
+
+    @Test
+    void evidenceDrawnFromARewrittenChapterPropagatesTheImpact() {
+        var run = BookRunAdvancerTest.run("READY", true, null);
+        String second = "9017eb32-dfd4-45c3-943e-7340afe46839";
+        when(runs.chapters(31L)).thenReturn(List.of(
+                new BookCreationRunMapper.Chapter(KEY, 5, "READY", 1, 70L, "COMPLETED", null, 19L, 17L, "旧稿", true, 1600),
+                new BookCreationRunMapper.Chapter(second, 6, "READY", 1, 71L, "COMPLETED", null, 20L, 18L, "后章", true, 1600)));
+        // 第 6 章引用了来自第 5 章的 EVIDENCE：改写第 5 章同样会影响第 6 章
+        when(dependencies.byRun(31L)).thenReturn(List.of(
+                new com.linpj.novel.create.mapper.novel.BookDependencyMapper.Dependency(1, 31, "CHAPTER", 6,
+                        "EVIDENCE", "CHAPTER:100", 5, null)));
+
+        var impact = service.impact(run, KEY);
+
+        assertEquals(List.of(6), impact.laterCandidates());
+        assertFalse(impact.conservative());
+    }
+
+    @Test
+    void wikiPageVersionChangePropagatesToDependentCandidates() {
+        var run = BookRunAdvancerTest.run("READY", true, null);
+        String second = "9017eb32-dfd4-45c3-943e-7340afe46839";
+        when(runs.chapters(31L)).thenReturn(List.of(
+                new BookCreationRunMapper.Chapter(KEY, 5, "READY", 1, 70L, "COMPLETED", null, 19L, 17L, "旧稿", true, 1600),
+                new BookCreationRunMapper.Chapter(second, 6, "READY", 1, 71L, "COMPLETED", null, 20L, 18L, "后章", true, 1600)));
+        when(dependencies.byRun(31L)).thenReturn(List.of(
+                new com.linpj.novel.create.mapper.novel.BookDependencyMapper.Dependency(1, 31, "CHAPTER", 6,
+                        "WIKI", "wiki:77", null, "{\"sourceVersion\":\"1\"}")));
+        NovelWikiPage page = new NovelWikiPage();
+        page.setId(77L);
+        page.setVersion(2);
+        when(wikiPages.listPages(8L, null, "ALL")).thenReturn(List.of(page));
+
+        var impact = service.impact(run, KEY);
+
+        assertEquals(List.of(6), impact.laterCandidates());
+        assertFalse(impact.conservative());
+    }
+
+    @Test
+    void unchangedWikiPageKeepsTheDependentCandidateValid() {
+        var run = BookRunAdvancerTest.run("READY", true, null);
+        String second = "9017eb32-dfd4-45c3-943e-7340afe46839";
+        when(runs.chapters(31L)).thenReturn(List.of(
+                new BookCreationRunMapper.Chapter(KEY, 5, "READY", 1, 70L, "COMPLETED", null, 19L, 17L, "旧稿", true, 1600),
+                new BookCreationRunMapper.Chapter(second, 6, "READY", 1, 71L, "COMPLETED", null, 20L, 18L, "后章", true, 1600)));
+        when(dependencies.byRun(31L)).thenReturn(List.of(
+                new com.linpj.novel.create.mapper.novel.BookDependencyMapper.Dependency(1, 31, "CHAPTER", 6,
+                        "WIKI", "wiki:77", null, "{\"sourceVersion\":\"1\"}")));
+        NovelWikiPage page = new NovelWikiPage();
+        page.setId(77L);
+        page.setVersion(1);
+        when(wikiPages.listPages(8L, null, "ALL")).thenReturn(List.of(page));
+
+        var impact = service.impact(run, KEY);
+
+        assertTrue(impact.laterCandidates().isEmpty());
+        assertFalse(impact.conservative());
     }
 
     @Test

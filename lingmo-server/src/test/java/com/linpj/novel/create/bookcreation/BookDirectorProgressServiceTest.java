@@ -83,6 +83,11 @@ class BookDirectorProgressServiceTest {
         when(decisions.listByRun(RUN_ID, 7)).thenReturn(List.of());
         when(calls.directorUsage(RUN_ID)).thenReturn(5_000L);
 
+        // 默认 480k：小额用量不触发
+        assertNull(progress.violation(RUN_ID));
+
+        // 0 = 不设独立上限（沿用整书预算）
+        properties.setMaxTokensPerRun(0);
         assertNull(progress.violation(RUN_ID));
 
         properties.setMaxTokensPerRun(5_000);

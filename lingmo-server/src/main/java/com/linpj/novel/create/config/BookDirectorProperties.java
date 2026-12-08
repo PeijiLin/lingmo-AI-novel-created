@@ -22,8 +22,12 @@ public class BookDirectorProperties {
 
     private long wallClockMs = 120_000;
 
-    /** 单任务导演累计 token 上限；0 = 不设独立上限（沿用整书预算）。 */
-    private long maxTokensPerRun = 0;
+    /**
+     * 单任务导演累计 token 上限；0 = 不设独立上限（沿用整书预算）。
+     * 默认 480k ≈ 40 回合 × 12k 单回合围栏：回合上限之外再加一层预算兜底，
+     * 避免长跑任务在模型异常循环中耗尽整书额度。
+     */
+    private long maxTokensPerRun = 480_000;
 
     public int getMaxRoundsPerChapter() {
         return maxRoundsPerChapter;

@@ -176,6 +176,26 @@ describe('WholeBookRunPanel 整书任务面板 · M13', () => {
     wrapper.unmount()
   })
 
+  it('A6 章末切换：READY 任务选目标模式后携带来源版本创建后继', async () => {
+    runState.run = runDetail('READY', ['cancel'], [chapter(1, 'ADOPTED')])
+    const wrapper = await mountPanel()
+
+    expect(wrapper.find('[data-switch-open]').exists()).toBe(true)
+    await wrapper.find('[data-switch-open]').trigger('click')
+    await wrapper.find('[data-switch-mode-autonomous]').setValue()
+    await wrapper.find('[data-switch-confirm]').trigger('click')
+    await flushPromises()
+
+    expect(runState.create).toHaveBeenCalledWith(21, expect.objectContaining({
+      executionMode: 'AUTONOMOUS',
+      mode: 'STANDARD',
+      trialEnabled: false,
+      sourceRunId: 31,
+      expectedSourceVersion: 5,
+    }))
+    wrapper.unmount()
+  })
+
   it('试写确认：续到指定末章/全范围/暂停均透传', async () => {
     runState.run = runDetail('WAITING_CONFIRMATION', ['pause', 'resume', 'cancel', 'rewrite'], [chapter(1, 'READY')])
     const wrapper = await mountPanel()

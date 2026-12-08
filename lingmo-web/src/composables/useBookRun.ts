@@ -99,6 +99,9 @@ export function useBookRun(bookId: number) {
       executionMode?: BookExecutionMode
       mode?: CreationMode
       endOrdinal?: number
+      /** A6 模式切换：来源任务 + 期望版本（后端 seal 来源并复用已采用前缀） */
+      sourceRunId?: number
+      expectedSourceVersion?: number
     },
   ): Promise<BookRunSummary> {
     creating.value = true
@@ -109,6 +112,9 @@ export function useBookRun(bookId: number) {
         executionMode: options?.executionMode ?? 'WORKFLOW',
         mode: options?.mode,
         ...(options?.endOrdinal != null ? { endOrdinal: options.endOrdinal } : {}),
+        ...(options?.sourceRunId != null
+          ? { sourceRunId: options.sourceRunId, expectedSourceVersion: options.expectedSourceVersion }
+          : {}),
         trialEnabled: options?.trialEnabled ?? true,
         idempotencyKey: options?.idempotencyKey ?? `web-run-${planId}-${Date.now()}`,
       })
