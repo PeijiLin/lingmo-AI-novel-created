@@ -137,7 +137,9 @@ async function load() {
       listWikiPages(bookId, { entityType: 'CHARACTER' }),
       loadChapterMaxNumber(bookId),
     ])
-    cards.value = cardList ?? []
+    // 角色卡 id 是雪花 id，HTTP 层以字符串返回以免丢精度；关系边的角色 id 是数值，
+    // 图谱内部按数值聚合，这里统一归一化（两侧都按同一规则取整，节点与边才能对上）。
+    cards.value = (cardList ?? []).map((card) => ({ ...card, id: Number(card.id) }))
     relations.value = edgeList ?? []
     wikiPages.value = pageList ?? []
     chapterCount.value = chapterMax

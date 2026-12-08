@@ -17,12 +17,23 @@ import java.util.List;
 @Configuration
 public class CrossOrigin implements WebMvcConfigurer {
 
+    private final String allowedOriginPatterns;
+
+    public CrossOrigin(@org.springframework.beans.factory.annotation.Value(
+            "${novel.cors.allowed-origin-patterns:http://localhost:5173}") String allowedOriginPatterns) {
+        this.allowedOriginPatterns = allowedOriginPatterns;
+    }
+
     public void addCorsMappings(CorsRegistry registry) {
 
+        String[] origins = Arrays.stream(allowedOriginPatterns.split(","))
+                .map(String::trim)
+                .filter(origin -> !origin.isEmpty())
+                .toArray(String[]::new);
         registry.addMapping("/**")
-                //放行哪些域名
-                .allowedOriginPatterns("*")
-                //允许发送cookie
+                //只放行配置中列出的来源（默认本机前端），不做任意 Origin 反射
+                .allowedOriginPatterns(origins)
+                //允许发送cookie（仅在白名单来源下）
                 .allowCredentials(true)
                 .maxAge(3600)
                 .allowedHeaders("*")

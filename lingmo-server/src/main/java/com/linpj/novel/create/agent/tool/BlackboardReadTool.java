@@ -3,6 +3,7 @@ package com.linpj.novel.create.agent.tool;
 import com.linpj.novel.create.bookcreation.BookBlackboardService;
 import com.linpj.novel.create.exception.BusinessException;
 import com.linpj.novel.create.utils.JsonUtil;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 import java.util.Map;
@@ -14,6 +15,7 @@ import java.util.Map;
  * 不能改写作品/任务身份。角色裁剪由 {@link BookBlackboardService} 按 role 执行。
  */
 @Component
+@ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class BlackboardReadTool implements AgentTool {
 
     public static final String NAME = "blackboard.read";

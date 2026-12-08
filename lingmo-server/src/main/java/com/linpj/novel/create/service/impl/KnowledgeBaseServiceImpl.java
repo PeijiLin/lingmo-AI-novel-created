@@ -216,8 +216,12 @@ public class KnowledgeBaseServiceImpl extends ServiceImpl<KnowledgeBaseMapper, K
     public void removeKnowledgeBaseCascade(Long knowledgeBaseId) {
         ThrowsUtils.throwIf(knowledgeBaseId == null || knowledgeBaseId <= 0,
                 ErrorCode.PARAMS_ERROR, "无效的知识库ID");
+        Long currentUserId = UserStatusContext.getCurrentUserId();
+        ThrowsUtils.throwIf(currentUserId == null, ErrorCode.NOT_LOGIN_ERROR, "请先登录");
         KnowledgeBase knowledgeBase = this.getById(knowledgeBaseId);
         ThrowsUtils.throwIf(knowledgeBase == null, ErrorCode.NOT_FOUND_ERROR, "知识库不存在");
+        ThrowsUtils.throwIf(!currentUserId.equals(knowledgeBase.getUserId()),
+                ErrorCode.FORBIDDEN_ERROR, "无权删除该知识库");
         // 素材、块与向量以 bookId 为主域：知识库删除时同步清书，避免残留孤儿向量
         for (NovelKbSource source : kbSourceService.listByBook(knowledgeBase.getBookId())) {
             kbSourceService.deleteSource(source.getId());

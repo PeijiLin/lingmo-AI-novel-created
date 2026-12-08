@@ -8,7 +8,7 @@ import type { SseEvent } from '@/utils/sse'
  * 事件脚本由 mock 的 runPipeline 依序回放，直接驱动 useAiCreation 的真实状态机。
  * 这里锁定的核心契约：REVISION 之后的 content 是整稿替换，不是追加。
  */
-const script = vi.hoisted(() => ({ events: [] as SseEvent[] }))
+const script = vi.hoisted(() => ({ events: [] as SseEvent[], options: undefined as { idleTimeoutMs?: number } | undefined }))
 const api = vi.hoisted(() => ({
   submitAsyncPipeline: vi.fn(),
   queryCreationTask: vi.fn(),
@@ -16,7 +16,12 @@ const api = vi.hoisted(() => ({
 }))
 
 vi.mock('@/api/pipeline', () => ({
-  runPipeline: async (_request: unknown, onEvent: (event: SseEvent) => void) => {
+  runPipeline: async (
+    _request: unknown,
+    onEvent: (event: SseEvent) => void,
+    options?: { idleTimeoutMs?: number },
+  ) => {
+    script.options = options
     for (const event of script.events) onEvent(event)
   },
   ...api,
@@ -42,6 +47,15 @@ function playback(events: SseEvent[]) {
 describe('useAiCreation · SSE 缓冲语义', () => {
   beforeEach(() => {
     script.events = []
+    script.options = undefined
+  })
+
+  it('流式请求携带足够长的空闲超时，正常长生成不会被 90 秒误杀', async () => {
+    const { run } = playback([])
+
+    await run()
+
+    expect(script.options?.idleTimeoutMs).toBeGreaterThanOrEqual(300_000)
   })
 
   it('REVIEW 事件填充六维墨评摘要，不改变正文缓冲', async () => {

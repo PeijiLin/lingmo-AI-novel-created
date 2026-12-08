@@ -34,6 +34,10 @@ public class AuthInterceptor implements HandlerInterceptor {
         String requestURI = request.getRequestURI(); // 获取真实请求路径
         String method = request.getMethod();
         log.info("=== AuthInterceptor 访问路径: {} {}", method, requestURI);
+        // CORS 预检请求不带 Authorization，交给 CORS 处理器响应，不能在此拒绝
+        if ("OPTIONS".equalsIgnoreCase(method)) {
+            return true;
+        }
         // 必须携带合法的 Bearer 前缀（原先 substring(7) 会把非 Bearer 头也当作 token 解析）
         if (StringUtils.isBlank(authHeader) || !authHeader.startsWith(BEARER_PREFIX)) {
             throw new BusinessException(ErrorCode.NOT_LOGIN_ERROR);

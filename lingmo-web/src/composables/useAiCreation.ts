@@ -14,6 +14,12 @@ import { ENCODING_ERROR_MESSAGE, isMojibakeText } from '@/utils/textEncoding'
 export type AiAction = '续写' | '润色' | '审校'
 export type RunChannel = 'sync' | 'async'
 
+/**
+ * 单次 LLM 调用期间后端不发送任何字节，90 秒默认空闲熔断会把正常的长生成误判为超时。
+ * 一次整章生成实测可达 2 分钟以上，这里留足 5 分钟。
+ */
+const PIPELINE_IDLE_TIMEOUT_MS = 5 * 60_000
+
 export type StageProgress = StreamStage
 
 /** 朱批卡数据（稿纸边际旁注，规范签名元素） */
@@ -164,7 +170,7 @@ export function useAiCreation() {
       await runPipeline(
         { ...request, mode },
         (event) => handleSseEvent(event, noteId),
-        { signal: abortController.signal },
+        { signal: abortController.signal, idleTimeoutMs: PIPELINE_IDLE_TIMEOUT_MS },
       )
       // 上游偶发以错误字符集返回正文：宁可报错也不让作者采纳一串替换符
       const finalText = notes.find((n) => n.id === noteId)?.text ?? state.streamText

@@ -85,7 +85,7 @@ export function searchCharacterCards(bookId: number, keyword: string): Promise<C
 }
 
 /** 角色卡详情 */
-export function getCharacterCard(id: number): Promise<CharacterCardVo> {
+export function getCharacterCard(id: number | string): Promise<CharacterCardVo> {
   return http.get<CharacterCardVo>(`/api/character-card/${id}`)
 }
 
@@ -95,12 +95,12 @@ export function createCharacterCard(card: Partial<CharacterCardVo> & { bookId: n
 }
 
 /** 更新角色卡 */
-export function updateCharacterCard(card: Partial<CharacterCardVo> & { id: number }): Promise<unknown> {
+export function updateCharacterCard(card: Partial<CharacterCardVo> & { id: number | string }): Promise<unknown> {
   return http.put<unknown>('/api/character-card/modify', card)
 }
 
 /** 删除角色卡 */
-export function deleteCharacterCard(id: number): Promise<boolean> {
+export function deleteCharacterCard(id: number | string): Promise<boolean> {
   return http.delete<boolean>(`/api/character-card/${id}`)
 }
 

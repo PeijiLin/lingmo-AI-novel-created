@@ -173,6 +173,10 @@ export interface CharacterRelationship {
 }
 
 export interface CharacterCardVo {
+  /**
+   * 雪花 id。运行时后端以十进制字符串返回（避免超过 JS 安全整数后丢精度），
+   * 因此调用接口时请原样透传，不要做数值运算；图谱等按数值聚合的场景需显式归一化。
+   */
   id?: number
   bookId?: number
   name?: string

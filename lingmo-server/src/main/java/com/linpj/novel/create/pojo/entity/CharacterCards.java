@@ -3,6 +3,8 @@ package com.linpj.novel.create.pojo.entity;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
 import com.linpj.novel.create.utils.JsonbTypeHandler;
 import lombok.Data;
 import org.apache.ibatis.type.JdbcType;
@@ -22,6 +24,7 @@ public class CharacterCards implements Serializable {
      * 角色卡片唯一标识符
      */
     @TableId
+    @JsonSerialize(using = ToStringSerializer.class)
     private Long id;
 
     /**

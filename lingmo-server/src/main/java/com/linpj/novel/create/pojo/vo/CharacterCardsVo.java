@@ -1,6 +1,8 @@
 package com.linpj.novel.create.pojo.vo;
 
 import com.baomidou.mybatisplus.annotation.TableId;
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
 import com.linpj.novel.create.pojo.entity.CharacterRelationships;
 import lombok.Data;
 
@@ -17,6 +19,7 @@ public class CharacterCardsVo implements Serializable {
      * 角色卡片唯一标识符
      */
     @TableId
+    @JsonSerialize(using = ToStringSerializer.class)
     private Long id;
 
     /**

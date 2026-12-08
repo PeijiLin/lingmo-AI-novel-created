@@ -106,6 +106,12 @@ const router = createRouter({
       name: 'knowledgeBaseList',
       component: () => import('@/views/KnowledgeBaseListView.vue'),
     },
+    {
+      path: '/:pathMatch(.*)*',
+      name: 'notFound',
+      component: () => import('@/views/NotFoundView.vue'),
+      meta: { public: true },
+    },
   ],
 })
 

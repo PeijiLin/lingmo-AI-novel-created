@@ -62,12 +62,11 @@ public class UserInfoServiceImpl extends ServiceImpl<UserInfoMapper, UserInfo>
         LambdaQueryWrapper<UserInfo> userLambdaQueryWrapper = new LambdaQueryWrapper<>();
         userLambdaQueryWrapper.eq(UserInfo::getUsername, account);
         UserInfo user = this.getOne(userLambdaQueryWrapper);
-        if (user == null) {
-            throw new BusinessException(ErrorCode.NOT_FOUND_ERROR,"用户不存在");
-        }
+        // 账号不存在与密码错误使用同一提示，避免账号枚举
+        ThrowsUtils.throwIf(user == null, ErrorCode.PASSWORD_ERROR, "账号或密码错误");
 //        如果用户存在，验证密码
         boolean b = PasswordUtil.verifyPassword(password, user.getPassword());
-        ThrowsUtils.throwIf(!b, ErrorCode.PASSWORD_ERROR);
+        ThrowsUtils.throwIf(!b, ErrorCode.PASSWORD_ERROR, "账号或密码错误");
         HashMap<String, Object> claims = new HashMap<>();
         claims.put("userId", user.getId());
         // 生成短期access_token
@@ -114,6 +113,10 @@ public class UserInfoServiceImpl extends ServiceImpl<UserInfoMapper, UserInfo>
         String password = userRegisterRequest.getPassword();
         verify(account,password);
 
+        UserInfo existing = this.getOne(new LambdaQueryWrapper<UserInfo>()
+                .eq(UserInfo::getUsername, account));
+        ThrowsUtils.throwIf(existing != null, ErrorCode.PARAMS_ERROR, "账号已存在");
+
         // 密码加密
         String safePassword = PasswordUtil.encryptPassword(password);
 
@@ -124,7 +127,12 @@ public class UserInfoServiceImpl extends ServiceImpl<UserInfoMapper, UserInfo>
         java.time.LocalDateTime now = java.time.LocalDateTime.now();
         user.setCreateTime(now);
         user.setUpdateTime(now);
-        this.save(user);
+        try {
+            this.save(user);
+        } catch (org.springframework.dao.DuplicateKeyException e) {
+            // 并发注册时唯一约束兜底：不把数据库异常细节抛给前端
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "账号已存在");
+        }
         return user.getId();
     }
 
@@ -156,7 +164,7 @@ public class UserInfoServiceImpl extends ServiceImpl<UserInfoMapper, UserInfo>
         redisTemplate.delete(refreshTokenKey);
         HashMap<String, String> map = new HashMap<>();
         map.put("access_token", newAccessToken);
-        map.put("refresh_token", newRefreshTokenKey);
+        map.put("refresh_token", newRefreshToken);
         map.put("userId", String.valueOf(userId));
         return map;
     }

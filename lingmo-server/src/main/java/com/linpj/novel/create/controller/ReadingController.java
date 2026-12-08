@@ -90,6 +90,9 @@ public class ReadingController {
     @PostMapping("/create")
     public BaseResponse<BookInfoListVo> createBook(@RequestBody BookCreateRequest request) {
         ThrowsUtils.throwIf(request == null, ErrorCode.PARAMS_ERROR);
+        String bookName = request.getBookName();
+        ThrowsUtils.throwIf(bookName == null || bookName.isBlank(), ErrorCode.PARAMS_ERROR, "书名不能为空");
+        ThrowsUtils.throwIf(bookName.length() > 100, ErrorCode.PARAMS_ERROR, "书名不能超过 100 字");
         return ResultUtils.success(bookInfoService.createBook(request));
     }
 

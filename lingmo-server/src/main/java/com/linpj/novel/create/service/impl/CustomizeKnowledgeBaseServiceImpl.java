@@ -5,6 +5,7 @@ import com.linpj.novel.create.exception.BusinessException;
 import com.linpj.novel.create.exception.ErrorCode;
 import com.linpj.novel.create.pojo.entity.KnowledgeBase;
 import com.linpj.novel.create.pojo.entity.NovelKbSource;
+import com.linpj.novel.create.service.BookOwnershipService;
 import com.linpj.novel.create.service.CustomizeKnowledgeBaseService;
 import com.linpj.novel.create.service.KnowledgeBaseService;
 import com.linpj.novel.create.service.ingest.EmbeddingIndexService;
@@ -40,13 +41,16 @@ public class CustomizeKnowledgeBaseServiceImpl implements CustomizeKnowledgeBase
     private final KnowledgeBaseService knowledgeBaseService;
     private final KbSourceService kbSourceService;
     private final EmbeddingIndexService embeddingIndexService;
+    private final BookOwnershipService ownership;
 
     public CustomizeKnowledgeBaseServiceImpl(KnowledgeBaseService knowledgeBaseService,
                                               KbSourceService kbSourceService,
-                                              EmbeddingIndexService embeddingIndexService) {
+                                              EmbeddingIndexService embeddingIndexService,
+                                              BookOwnershipService ownership) {
         this.knowledgeBaseService = knowledgeBaseService;
         this.kbSourceService = kbSourceService;
         this.embeddingIndexService = embeddingIndexService;
+        this.ownership = ownership;
     }
 
     @Override
@@ -55,11 +59,13 @@ public class CustomizeKnowledgeBaseServiceImpl implements CustomizeKnowledgeBase
         if (byId == null) {
             throw new BusinessException(ErrorCode.OPERATION_ERROR, "知识库不存在");
         }
+        ownership.requireOwnedBook(byId.getBookId());
+        String fileName = safeFileName(file.getOriginalFilename());
         File tempFile = null;
         try {
-            tempFile = File.createTempFile("upload_", "_" + file.getOriginalFilename());
+            tempFile = File.createTempFile("upload_", "_" + fileName);
             String content = extractText(file, tempFile);
-            ingestUpload(byId, file.getOriginalFilename(), content);
+            ingestUpload(byId, fileName, content);
         } catch (IOException e) {
             throw new RuntimeException(e);
         } finally {
@@ -75,6 +81,7 @@ public class CustomizeKnowledgeBaseServiceImpl implements CustomizeKnowledgeBase
         if (byId == null) {
             throw new BusinessException(ErrorCode.OPERATION_ERROR, "知识库不存在");
         }
+        ownership.requireOwnedBook(byId.getBookId());
         if (content == null || content.isBlank()) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "内容不能为空");
         }
@@ -101,6 +108,20 @@ public class CustomizeKnowledgeBaseServiceImpl implements CustomizeKnowledgeBase
         if (chunks == 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "文件内容为空或无法切分");
         }
+    }
+
+    /** 只保留文件名本身：上传名可能含 ../ 或绝对路径，绝不能拼进本地临时文件路径。 */
+    static String safeFileName(String original) {
+        if (original == null || original.isBlank()) {
+            return "upload";
+        }
+        String normalized = original.replace('\\', '/');
+        String base = normalized.substring(normalized.lastIndexOf('/') + 1).trim()
+                .replaceAll("\\p{Cntrl}", "");
+        if (base.isEmpty() || ".".equals(base) || "..".equals(base)) {
+            return "upload";
+        }
+        return base.length() > 120 ? base.substring(base.length() - 120) : base;
     }
 
     private String extractText(MultipartFile file, File tempFile) throws IOException {
