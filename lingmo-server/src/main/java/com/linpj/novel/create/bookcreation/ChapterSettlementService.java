@@ -32,13 +32,16 @@ public class ChapterSettlementService {
     private final ChapterSettlementCore core;
     private final EmbeddingIndexService embeddings;
     private final WikiCuratorService wiki;
+    private final ChapterSettlementRebuildGate rebuildGate;
 
     public ChapterSettlementService(BookSettlementMapper storage, ChapterSettlementCore core,
-                                    EmbeddingIndexService embeddings, WikiCuratorService wiki) {
+                                    EmbeddingIndexService embeddings, WikiCuratorService wiki,
+                                    ChapterSettlementRebuildGate rebuildGate) {
         this.storage = storage;
         this.core = core;
         this.embeddings = embeddings;
         this.wiki = wiki;
+        this.rebuildGate = rebuildGate;
     }
 
     public void process(long settlementId) {
@@ -90,6 +93,8 @@ public class ChapterSettlementService {
                 failProjection(row.id(), row.wikiAttempts(), "Wiki", e);
             }
         }
+        // L2：投影推进后评估重建门禁（三阶段全 DONE 时清除 rebuild 标记并唤醒等待任务）
+        rebuildGate.onProjectionComplete(settlementId);
     }
 
     private void failProjection(long id, int attempts, String phase, RuntimeException cause) {

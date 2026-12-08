@@ -308,8 +308,10 @@ public class BookRunAdvancer {
     /**
      * 已采用正文前缀是否已完成正式结算（未启用整书结算的书保持旧行为）。
      *
-     * <p>水位是单调下界：只要求覆盖前缀；重建标记不参与门禁（避免重建未清时永久阻塞），
-     * 投影落后由读取侧的版本核验处理。
+     * <p>水位是单调下界：只要求覆盖前缀；投影落后由读取侧的版本核验处理。
+     * L2 重建门禁：前缀内仍有未清除的重建标记（改稿后投影未重投完成）时等待，
+     * 由 {@code ChapterSettlementRebuildGate} 在三阶段全部 DONE 后清除并唤醒；
+     * 标记章位于前缀之后时不影响本基线的读取，直接放行。
      */
     private boolean settled(Run run) {
         var baseline = JsonUtil.fromJson(run.baseline(), BookContinuationBaseline.class);
@@ -318,7 +320,13 @@ public class BookRunAdvancer {
             return true;
         }
         var state = settlements.state(run.bookId());
-        return state == null || state.settledThroughOrdinal() >= prefix;
+        if (state == null) {
+            return true;
+        }
+        if (state.settledThroughOrdinal() < prefix) {
+            return false;
+        }
+        return state.rebuildFromOrdinal() == null || state.rebuildFromOrdinal() > prefix;
     }
 
     private static boolean ready(Chapter chapter) {

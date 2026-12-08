@@ -54,6 +54,12 @@
         WHERE book_id=#{bookId}
     </update>
 
+    <update id="clearRebuildFrom">
+        UPDATE book_creation_book_state
+        SET rebuild_from_ordinal=NULL
+        WHERE book_id=#{bookId} AND rebuild_from_ordinal=#{ordinal}
+    </update>
+
     <update id="supersedeStages">
         UPDATE chapter_settlement
         SET core_status=CASE WHEN core_status IN ('PENDING','FAILED') THEN 'SUPERSEDED' ELSE core_status END,

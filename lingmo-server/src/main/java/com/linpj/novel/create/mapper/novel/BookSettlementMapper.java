@@ -79,6 +79,9 @@ public interface BookSettlementMapper {
 
     int markRebuildFrom(@Param("bookId") long bookId, @Param("ordinal") int ordinal);
 
+    /** L2：重建完成清除标记（CAS：仅当标记仍指向该章时置空，幂等） */
+    int clearRebuildFrom(@Param("bookId") long bookId, @Param("ordinal") int ordinal);
+
     default int markCoreDone(long id) {
         LambdaUpdateWrapper<ChapterSettlement> wrapper = new LambdaUpdateWrapper<ChapterSettlement>()
                 .set(ChapterSettlement::getCoreStatus, "DONE")

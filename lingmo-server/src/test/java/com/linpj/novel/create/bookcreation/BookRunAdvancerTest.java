@@ -284,6 +284,41 @@ class BookRunAdvancerTest {
     }
 
     @Test
+    void anUnclearedRebuildMarkerInsideThePrefixKeepsTheRunWaiting() {
+        String baseline = com.linpj.novel.create.utils.JsonUtil.toJson(
+                new com.linpj.novel.create.pojo.pipeline.BookContinuationBaseline(2,
+                        List.of(new com.linpj.novel.create.pojo.pipeline.BookContinuationBaseline.DraftRef(55L, 1, 3L)),
+                        List.of()));
+        when(runs.lock(31L)).thenReturn(runWithBaseline("QUEUED", null, baseline));
+        // 水位已覆盖前缀（1/1），但第 1 章的改稿重建标记未清：继续等待
+        when(settlements.state(8L)).thenReturn(
+                new com.linpj.novel.create.mapper.novel.BookSettlementMapper.BookState(8L, 1L, 1, 1));
+        when(runs.transition(31L, 4L, "QUEUED", "SETTLEMENT", "等待前文章节正式结算")).thenReturn(1);
+
+        advancer.advance(new BookRunWakeup.Event(31L, 4L));
+
+        verifyNoInteractions(executor, wakeup);
+    }
+
+    @Test
+    void aRebuildMarkerBeyondThePrefixDoesNotBlockTheBaseline() {
+        String baseline = com.linpj.novel.create.utils.JsonUtil.toJson(
+                new com.linpj.novel.create.pojo.pipeline.BookContinuationBaseline(2,
+                        List.of(new com.linpj.novel.create.pojo.pipeline.BookContinuationBaseline.DraftRef(55L, 1, 3L)),
+                        List.of()));
+        when(runs.lock(31L)).thenReturn(runWithBaseline("QUEUED", "SETTLEMENT", baseline));
+        // 标记章序 2 在前缀（1 章）之后：不影响本基线读取，放行
+        when(settlements.state(8L)).thenReturn(
+                new com.linpj.novel.create.mapper.novel.BookSettlementMapper.BookState(8L, 1L, 1, 2));
+        when(runs.transition(31L, 4L, "QUEUED", null, null)).thenReturn(1);
+
+        advancer.advance(new BookRunWakeup.Event(31L, 4L));
+
+        verify(wakeup).afterTransition(31L, 5L);
+        verifyNoInteractions(executor);
+    }
+
+    @Test
     void settlementCompletionClearsTheWaitAndWakesTheNextRound() {
         String baseline = com.linpj.novel.create.utils.JsonUtil.toJson(
                 new com.linpj.novel.create.pojo.pipeline.BookContinuationBaseline(2,

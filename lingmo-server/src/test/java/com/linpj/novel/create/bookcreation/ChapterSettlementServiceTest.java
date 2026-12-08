@@ -29,7 +29,9 @@ class ChapterSettlementServiceTest {
     private final ChapterSettlementCore core = mock(ChapterSettlementCore.class);
     private final EmbeddingIndexService embeddings = mock(EmbeddingIndexService.class);
     private final WikiCuratorService wiki = mock(WikiCuratorService.class);
-    private final ChapterSettlementService service = new ChapterSettlementService(storage, core, embeddings, wiki);
+    private final ChapterSettlementRebuildGate rebuildGate = mock(ChapterSettlementRebuildGate.class);
+    private final ChapterSettlementService service =
+            new ChapterSettlementService(storage, core, embeddings, wiki, rebuildGate);
 
     @Test
     void 核心完成后回灌RAG并策展Wiki() {
@@ -43,6 +45,8 @@ class ChapterSettlementServiceTest {
         verify(storage).markRagDone(55);
         verify(wiki).curate(8L, 51L, 7, "雾港", "雨夜，他推开了旧宅的门。");
         verify(storage).markWikiDone(55);
+        // L2：投影推进后交由重建门禁评估（清除标记 / 唤醒等待任务由 Gate 内部决定）
+        verify(rebuildGate).onProjectionComplete(55);
     }
 
     @Test
