@@ -252,3 +252,13 @@ A 以 `{bookId, userId:13}` 调用加入书架，返回新行且 B 的书架确�
   - 未处理项：Token 存 localStorage 的形态（需整站迁移 HttpOnly Cookie，超出本批范围，风险记录在 BUG-17）、前端单测 `onBeforeUnmount` 警告（仅测试卫生问题）。
 
 ---
+
+## 10. 复测（2026-12-08 晚，embedding key 重置后真实链路验收）
+
+- 环境：基础设施直连虚拟机 192.168.220.138（PG/Redis/Kafka/MinIO）；后端以含当日修复的新 jar 重启并开启整书与自主创作开关（本机 4397 端口被 TeleAgent 占用，改用 8088）；前端 Vite 5173。
+- ENV-1（embedding 401）解除：\/knowledgeBase/capability\ 返回 \embeddingConfigured:true\。
+- 知识库：文本入库与文件上传（BUG-01 修复后的前端 \ile\ 字段契约）均 READY；后端日志 \RAG 入库: bookId=21, kind=REFERENCE, chunks=1\（文件）与来源 READY；无 PARSING 孤儿行。
+- Wiki：bootstrap 真实生成世界观页 1 + SETTING 分块 1（\kind=SETTING chunks=1\）；正典页清单 1。
+- 整书真实链路（工作流模式）：规划真实生成 3 章（封港夜哨/门铃锈痕/第七级台阶）→ 确认 → 任务 12：试写首章 2078 字 → 续写第 2–3 章（2199/1713 字）→ READY，累计 52909 tokens；批量采用 3 章成功（draftId 50–52，run version 14）。章卡 qualityMode 含 REFINED×2+PRECISE×1，L6 提档真实路径随主线跑通。
+- 检索：\/wiki/21/retrieve\ 200（本书无角色卡，无别名命中，符合预期）。
+- 未覆盖：结算水位与 L2 重建门禁的真实链路（需改稿重结算或 whole-book IT）；A6 章末切换入口（已实现+单测，本轮未真实触发）；Access Token 30 分钟过期后旧 Refresh Token 返回空（轮换语义，前端持有新对）。

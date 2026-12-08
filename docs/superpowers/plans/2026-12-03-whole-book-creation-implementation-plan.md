@@ -1,7 +1,8 @@
 # 灵墨整书创作完整开发计划（双模式）
 
 日期：2026-12-03  
-状态：已进入前置任务；2026-12-03 按用户要求调整为双模式，业务实现暂停于架构核对点。
+状态：已进入前置任务；2026-12-03 按用户要求调整为双模式，业务实现暂停于架构核对点。  
+状态更新（2026-12-08）：二期 A7/L8 已验收，全系统 QA 与 P1–P3 缺陷收口；同日第二轮收口 A5 默认预算、A6 章末切换与 L3 依赖传播，第三轮收口 L2 重建门禁，剩余待办见 §5.4。
 设计依据：[整书创作设计方案](../specs/2026-12-02-whole-book-creation-design.md)
 
 > **执行说明：** 使用 `superpowers:subagent-driven-development` 或 `superpowers:executing-plans` 按任务实施与验收。任务进度使用复选框追踪。只有用户明确要求“提交”时才执行 `git commit`。
@@ -485,6 +486,14 @@ A3 的实施与独立验证分解：
 
 - 真实模型复跑记录（2026-12-07 晚，SenseNova `sensenova-6.8-flash`，本地 Docker PG16-pgvector/Redis/Kafka）：① 工作流双卷完成：规划（[3,3] 分卷）一次通过→卷一 3 章（7530 字）采用、结算水位 3/3 核心 DONE→卷二 3 章（6334 字）采用、水位 6/6 核心 DONE×6→卷末审查 DONE（阻断 0/警告 4/提示 1，确定性 3 + 模型 2）。② 自主双卷完成：卷一导演 GENERATE_NEXT×3→FINISH_VERIFIED 完整闭环；卷二导演 REFINE_CHAPTER 两次被校验拒绝（细化载荷缺必填字段）触发无进展熔断，按设计路径暂停并切换 WORKFLOW 后继（模式切换+候选复用）完成剩余章节，两卷均采用且结算水位 6/6，卷末审查 DONE（阻断 0/警告 5）。③ 对照量化（⑩）：工作流 44552 tokens / 13864 字 / 裁定 6 章；自主 25262 tokens / 16698 字 / 裁定 5 章（自主卷二三章实际由切换后的工作流后继生成，tokens 含导演回合；未做文学质量评分，仅作链路与量化对照）。④ 复跑暴露并修复三处真实缺口：连续性语义误报裁定接口缺失（补 `POST .../issues/{issueId}/resolve` + `Finding.adjudicated` + 前端裁定按钮；SenseNova 抽取判定全 UNKNOWN 时靠此放行，两模式每章均经裁定）、导演黑板/提示词不暴露章节 UUID（`BoardChapter.chapterKey` + 任务提示章键）、兼容端点工具循环交付无效时单轮直答回退 + 动作名归一化（模型自造 `GENERATE_NEXT_EARLIEST_...`）+ 指纹抄写纠正（黑板版本与指纹其一匹配时以服务端上下文为准）。⑤ 环境噪声：SenseNova TPM 多次耗尽（429，后自行恢复）、访问令牌 30 分钟过期（脚本已加重登录）。⑥ 验证：后端 917、前端面板 15 + type-check 全绿。A7/L8 已勾选（12 章中篇口径以双卷 6 章替代执行，特此记录）。
 
+- 全系统 QA 与 P1–P3 缺陷收口（2026-12-08）：按 AGENTS 门禁在本机执行全量验证——后端 `mvn test` 1032 项 0 失败 3 跳过，前端 `type-check` + 410 项单测全过；UI 全路由与 API 边界/红队探针由 ego-browser 做运行时回归（报告 `QA_FULL_SYSTEM_2026-12-08.md`，修复由提交 `c59159a`、`0a02e74` 收口）。① 缺陷修复（BUG-01~21）：知识库上传字段绑定 `file`/`multipartFile` 双兼容；成本、豁免、人审、知识库来源补归属校验（越权读/改/删 403、幽灵书 40400）；全局异常脱敏（上游/Tika/SQL 原文只进日志）；入库失败回写 FAILED、embedding 未配置入口直接拒绝、`indexSourceContent` 事务化；Refresh Token 原子轮换（Redis `GETDEL`）+ 登出 Access 黑名单 + 前端 Web Locks 跨标签刷新；带正文更新强制 `expectedContentRevision`；负章号/空标题/空正文拦截；旧 SSE 缺省 chapterId 回落且无 RAG 降级；书架只认登录态；关系两端/强度/邮箱/年龄前置校验；Bootstrap 与 capability 同口径（`settingChunks=0`）；`UploadSizeGuardFilter` 超限回结构化 40000；不存在资源统一 40400 与分页归一；角色搜索 LIKE 转义；草稿书仅作者可见；CSP 与文档路径仅非 prod 暴露；整书关闭时前端显式提示；阅读计数同用户同书 10 分钟去重。② 环境交付：根目录新增 `docker-compose.yml`（PG/pgvector、Redis、Kafka、MinIO + 健康检查）与 README 启动说明，含 9000 端口被占时改用 9001 的注入方式。③ 回归证据：P1 16/16、P2 16/16、P3 15/15 + 2/2（脚本 round-13/15-17/19-20）。④ 未覆盖：本机 embedding 密钥仍 401，知识库真实入库、Wiki 相似度兜底与 Bootstrap 分块未做真实链路验证；真实模型仅 FAST 异步完成，STANDARD/REFINED/PRECISE 与同步 SSE 未耗额度复跑。
+
+- 质量遗留与二期缺口收口（2026-12-08 第二轮）：① QA 遗留——`WikiBootstrapServiceImpl.bootstrap` 加 `@Transactional(rollbackFor=Exception.class)`（embedding 失败时页面与 SETTING 分块同事务回滚，关闭 BUG-12 的"报失败已部分落页"）；`MaxUploadSizeExceededException` 统一按 40000 脱敏文案返回（覆盖无 Content-Length 的分块上传兜底，BUG-13）；`FileUtil` 用户可见失败文案改 `BusinessException`（参数/操作错误码，避免被全局脱敏吞成"系统异常"）。② A5——导演单任务累计上限默认 480k（≈40 回合 × 12k），`0` 仍表示不设独立上限；`BookDirectorProgressServiceTest` 覆盖默认值与 0 语义。③ A6——`WholeBookRunPanel` 新增「切换模式继续」入口（READY/PAUSED 且未派生后继）：携带 `sourceRunId + expectedSourceVersion` 创建后继并复用已采用前缀；`allowedActions` 已由 `can()` 消费，核实表缺口关闭。④ L3——依赖传播在 CHAPTER 外接入 EVIDENCE（引用被改写章的证据）与 WIKI（引用页版本与当前版本不一致或页已删除）；WIKI 边落账时写入 `sourceVersion`；新增 3 项单测。⑤ 验证：后端 1029 项 0 失败 3 跳过；前端 type-check 通过、408 项单测全过；`vite build` 因本机 esbuild 临时文件 `Access is denied`（Defender/文件锁）未完成，非代码错误。
+
+- L2 重建门禁收口（2026-12-08 第三轮）：改稿重结算登记的 `rebuild_from_ordinal` 此前只写不清、不参与门禁。现新增 `ChapterSettlementRebuildGate`：投影三阶段（核心/RAG/Wiki）全部 DONE 且行未被作废时，以 CAS 清除标记（`clearRebuildFrom`，仅当标记仍指向该章）并在同事务内唤醒 `waitingRuns`；`BookRunAdvancer.settled()` 把「前缀内未清除的重建标记」纳入等待（标记章在前缀之后则放行）。语义：标记章 N 表示第 N 章起投影需重建，其新版结算完成即清除；RAG/Wiki 失败退避期间持续等待，与 FAILED 终态一致由换版采用或人工处理解锁。验证：新增 6 项单测（Gate 4 + Advancer 2，另 Service 断言 gate 接线），后端全量 1035 项 0 失败 3 跳过。无 DDL 变化（仅新增 update 语句）；真实改稿重结算链路（重结算消息驱动 Gate 清除并放行等待任务）待 whole-book IT 或真实环境验证。
+
+- 真实验收（2026-12-08 晚，embedding key 重置后）：基础设施直连虚拟机 192.168.220.138，新 jar 开启整书+自主开关。① embedding 链路全通：知识库文本/文件入库 READY（文件上传走修复后的 `file` 字段契约，后端日志 `RAG 入库 kind=REFERENCE chunks=1`），Wiki Bootstrap 真实生成世界观页 + SETTING 分块（`kind=SETTING chunks=1`），无 PARSING 孤儿。② 整书真实链路：规划真实生成 3 章 → 确认 → 任务 12 试写首章 2078 字 → 续写 2199/1713 字 → READY（累计 52909 tokens）；批量采用 3 章成功（draftId 50–52，run version 14）。章卡 qualityMode 含 REFINED×2+PRECISE×1，L6 提档真实路径随主线跑通。③ 检索端点 200。④ 仍未覆盖：结算水位与 L2 重建门禁真实链路（需改稿重结算或 whole-book IT）、A6 切换入口真实触发（已实现+单测）。复测记录同步写入 `QA_FULL_SYSTEM_2026-12-08.md` §10。
+
 #### 二期首版实现程度核实（2026-12-07 按代码逐项复核）
 
 | 条目 | 实现 | 证据 | 缺口 |
@@ -495,17 +504,28 @@ A3 的实施与独立验证分解：
 | A3.3 主动 RAG | 基本完整 | `EvidenceSearchTool`/`SnapshotEvidenceSearcher` 快照内检索、`EvidenceSearchToolTest`、`SnapshotEvidenceSearcherTest` | — |
 | A3.4 严格结果 | 基本完整 | `BookAgentStrictOutcomes`（WaitingHuman→WaitingAuthorException 不吞）、`WriterL2Gateway` 整书绑定时追加 evidence.search | — |
 | A4 作者处理 | 基本完整 | `AuthorRequestService`（QUESTION/REWRITE_AUTHORIZATION、答复幂等消费、过期拒绝）、`PlanProposalService`（接受→派生确认版+后继任务）、执行章卡版本化（`book_creation_execution_card`）、章内 ask_human 持久化（`suspend`） | — |
-| A5 无进展控制 | 部分 | `BookDirectorProgressService`（连续失败 2 次/相同签名 3 次/累计 token 熔断，从账本推导不重置）、`BookRunAdvancer` 回合上限 8/章、40/任务强制、`BookPendingService.pending` 卡点可见 | `maxTokensPerRun` 默认 0（不设独立上限），靠整书预算兜底 |
-| A6 前端双模式 | 部分 | `BookCreationView`、`DirectorConsole.vue`（问询答复/重写授权/提案裁定/决策记录）、`WholeBookRunPanel` 模式+质量档双选 | 章末切换模式接续无前端入口（后端 `sourceRunId` 后继已就绪）；前端未消费 `allowedActions` |
+| A5 无进展控制 | 基本完整 | `BookDirectorProgressService`（连续失败 2 次/相同签名 3 次/累计 token 熔断，从账本推导不重置）、`BookRunAdvancer` 回合上限 8/章、40/任务强制、`BookPendingService.pending` 卡点可见 | 已补：默认 480k（0 = 不设独立上限）；回合上限 8/章、40/任务仍强制（2026-12-08） |
+| A6 前端双模式 | 首版完整 | `BookCreationView`、`DirectorConsole.vue`（问询答复/重写授权/提案裁定/决策记录）、`WholeBookRunPanel` 模式+质量档双选 | 已补章末切换入口（READY/PAUSED → 后继复用已采用前缀，2026-12-08）；`allowedActions` 已由 `can()` 消费；质量档仍仅作者在规划面板设置 |
 | A7 验收 | 完成（2026-12-07 晚真实复跑） | 自动化矩阵全过；真实模型双模式双卷闭环：工作流两卷采用+结算+审查 DONE；自主卷一 GENERATE_NEXT×3→FINISH_VERIFIED、卷二 REFINE 被拒触发熔断后经模式切换后继完成；双模式量化对照已记录（tokens/字数/裁定章数） | §4.2 的 12 章中篇口径以双卷 6 章替代执行；对照为量化记录，未做文学质量评分 |
 | L1 分卷规划 | 基本完整 | `book_creation_plan_volume`（稳定卷键/区间/承接条件）、意图 `volumeChapterCounts` 校验（`BookPlanValidator.normalizeVolumes`）、`refineVolume` 只准细化当前卷且派生新修订、`BookVolumeWorker`+`BookVolumePlannerAgent` 异步细化、章卡保留稳定键 | — |
-| L2 跨卷接续 | 基本完整 | `BookRunAdvancer.settled()`：新建任务基线的前缀须被结算水位覆盖，否则 QUEUED+SETTLEMENT 等待；`ChapterSettlementCore` 水位推进唤醒等待任务；快照冻结已采用正文前缀（RAG/Wiki 落后时读匹配版本正文） | 水位未覆盖时重建标记（rebuildFrom）不参与门禁，按设计留待读取侧版本核验 |
-| L3 依赖影响 | 首版 | `book_creation_dependency` 账本；派发成功时落账（CHAPTER/WIKI/EVIDENCE/PLAN 边，`BookChapterExecutionService.recordDependencies`）；`BookRunRevisionService.impact` 沿账本传播 | 传播只跟 CHAPTER 边；当前每章仅记最邻近前序一条 CHAPTER 边，实际可达集≈后缀，选择性失效收益有限；WIKI/EVIDENCE 边只存不传播 |
+| L2 跨卷接续 | 基本完整 | `BookRunAdvancer.settled()`：新建任务基线的前缀须被结算水位覆盖，否则 QUEUED+SETTLEMENT 等待；`ChapterSettlementCore` 水位推进唤醒等待任务；快照冻结已采用正文前缀（RAG/Wiki 落后时读匹配版本正文） | 已补重建门禁（2026-12-08）：三阶段 DONE 由 `ChapterSettlementRebuildGate` CAS 清除标记并唤醒等待任务；标记章在前缀之后则放行 | 标记为 LEAST 语义的最早章，多章后缀重建需逐章重结算清除；真实改稿重结算链路待 IT/真实环境验证 |
+| L3 依赖影响 | 首版+ | `book_creation_dependency` 账本；派发成功时落账（CHAPTER/WIKI/EVIDENCE/PLAN 边，`BookChapterExecutionService.recordDependencies`）；`BookRunRevisionService.impact` 沿账本传播 | 已补 CHAPTER/EVIDENCE 传播与 WIKI 版本比对（2026-12-08）；WIKI 无页写者溯源，页被任何来源更新都会保守失效；每章仍只记最邻近前序一条 CHAPTER 边 |
 | L4 局部修复与复用 | 阶段一完成（2026-12-07） | 影响预览接口+证据回显（`rewrite-impact`）、无账本时保守失效整后缀、账本完整时只作废受影响章（`invalidateRewriteOrdinals`）；后继复用已支持纯润色等价：`BookCandidateReuse.sameInputs` 对已链接前序候选在连续性 State 等价（storyTime/摘要归一/事实三元组集合一致，`continuityReady` 即 State 落库、仅 `report.passed()` 时写入）时忽略 excerpt 与证据引用差异 | 同运行内润色重写仍作废后继章（保留需延迟作废+重冻结快照，列后续项）；已采用正文（priorDrafts）润色无 State 锚点，保持严格比较 |
 | L5 卷末审查 | 首版完成（2026-12-07） | `book_volume_review.sql` 版本化报告行（同 run 至多一条 GENERATING 的部分唯一索引）+ `BookVolumeReviewService`（范围解析/输入冻结/指纹复用）+ 确定性预检（字数偏差、未回收伏笔、时间线倒挂、连续性缺失）+ `BookReviewAgent/Worker/Consumer`（BOOK_REVIEW 消费链）+ 导演 `REVIEW_RANGE` 接线（WAITING_CHILD、推进器审查分支、上下文 ReviewDigest）+ 手动 `POST/GET /runs/{id}/review` + 前端发起按钮与报告渲染（问题可定位章节）；REVIEW_PENDING 死胡同消除 | 范围限当前 run 候选 + 已采用草稿（`scopeComplete=false` 标注部分卷，跨 run 整卷聚合后续）；报告仅咨询性不阻断 FINISH/采用；真实模型端到端审查待上游额度恢复（A7 复跑时一并验证） |
 | L6 重点章提档 | 首版完成（2026-12-07） | `ChapterCard.qualityMode`（仅 REFINED/PRECISE，生成净化 + 确认校验）+ 快照 `effectiveMode` + 候选流水线 Planner 阶段（只采纳场景、标题/梗概以章卡为准、检查点恢复）/ PRECISE 双稿首轮顺序双变体双评择优 / Polisher 润色复核回退 + 派发按章模式登记 + 运行详情按章 qualityMode/tokensUsed 展示 + 规划面板卡编辑提档选择 | Planner/Polisher 当前走 L1（`ADAPTED_ROLES` 仍空，与 STANDARD 章一致，策略仍报实际 L1）；PRECISE 双稿为顺序执行非并行；导演 REFINE_CHAPTER 不能改质量档（仅作者在规划面板设置） |
 | L7 长篇前端与容量 | 首版完成（2026-12-07） | 分页累计拉取消除固定上限：`utils/pagination.fetchAllPages` 接入创作侧 `useChapters`（原 200）与阅读侧 `ReaderView/BookDetailView`（原 500），`GraphView` 改两跳取末页最大章号；运行面板卷导航条（按卷定位章节行）+ 全采用完成后「启动下一卷」入口（同确认规划、显式终点截断至卷末/12 章上限）；规划面板卷行定位章节卡 + 细化草稿待确认提示；影响预览与报告定位（L4/L5 已有） | 无后端改动（分页接口与续写基线重算均已就绪）；下一卷入口依赖同规划未派生（派生后需用新确认版规划创建，面板已按 run.planId 装载卷表） |
 | L8 长篇验收 | 完成（2026-12-07） | 自动化矩阵（`LongVolumeAcceptanceTest` 3 项 + 既有结算/采用/改稿/迁移/前端定位套件）+ 真实模型双模式两卷闭环（SenseNova，本地 Docker infra）：两卷连续创作→采用→结算（水位 6/6）→卷末审查 DONE（双模式各一轮）；自主卷二经熔断→模式切换后继完成，验证切换逃生路径 | 真实伏笔回收为模型事实级证据（FORESHADOW_OPEN/ADVANCE 已记录，卷末审查问题清单佐证；无 RESOLVED 标记回收） |
+| 全系统 QA（P1–P3） | 完成（2026-12-08） | 后端 1032 项、前端 410 项全绿；BUG-01~21 修复并完成运行时回归（`QA_FULL_SYSTEM_2026-12-08.md` §7–9，提交 `0a02e74`） | embedding 密钥仍 401，知识库真实链路待验；STANDARD/REFINED/PRECISE 与同步 SSE 未复跑 |
+
+#### 剩余待办（2026-12-08 第三轮刷新）
+
+1. **真实验收（大部分完成，2026-12-08 晚）**：embedding key 重置后已验证——知识库文本/文件入库 READY、Wiki Bootstrap 分块真实生成、整书工作流模式真实闭环（规划→试写→续写→采用 3 章，52909 tokens）。剩余：结算水位与 L2 重建门禁的真实链路（需改稿重结算或 `mvn -Pwhole-book-integration verify`）、A6 章末切换入口真实触发、STANDARD/REFINED/PRECISE 与同步 SSE 的分档对照（本轮章卡已含 REFINED/PRECISE 并跑通，但未做分档量化对照）。
+2. **QA 遗留**：Token 由 localStorage 迁移到 HttpOnly Cookie（BUG-17 已记录风险，需整站迁移 + CSRF）；向量侧写入原子性待真实 embedding 复验；登出仍撤销该用户全部 Refresh Token（既有语义）。
+3. **L4**：同运行内润色重写保留后继章（延迟作废 + 重冻结快照）；已采用正文（priorDrafts）润色复用需要 State 锚点。
+4. **L5**：跨 run 整卷聚合（按卷范围汇总所有 run 候选 + 已采用稿）与报告阻断语义（当前仅咨询）。
+5. **L6**：Planner/Polisher 接入 L2（`ADAPTED_ROLES` 仍空）；PRECISE 双稿由顺序改并行。
+6. **L3 精化**：WIKI 依赖要精确到“哪一章写入该页”，需在 wiki 页/锚点补 provenance（写者章序）；当前按页版本差异保守传播。
+7. **验收口径**：A7/L8 仅完成链路与量化对照，未做文学质量评分；§4.2 的 12 章中篇口径以双卷 6 章替代执行（已记录）。
 
 ## A1 模式与策略契约实施细案
 
