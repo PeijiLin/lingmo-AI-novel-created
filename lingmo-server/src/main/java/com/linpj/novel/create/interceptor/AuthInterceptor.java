@@ -8,11 +8,12 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.HandlerInterceptor;
 
 /**
- * 认证拦截器：校验 Bearer 前缀 + 请求结束后清理 ThreadLocal，防止线程池复用导致的用户信息串号
+ * 认证拦截器：校验 Bearer 前缀 + 登出黑名单 + 请求结束后清理 ThreadLocal，防止线程池复用导致的用户信息串号
  *
  * @author HL
  */
@@ -23,9 +24,11 @@ public class AuthInterceptor implements HandlerInterceptor {
     private static final String BEARER_PREFIX = "Bearer ";
 
     private final JwtUtils jwtUtils;
+    private final StringRedisTemplate stringRedisTemplate;
 
-    public AuthInterceptor(JwtUtils jwtUtils) {
+    public AuthInterceptor(JwtUtils jwtUtils, StringRedisTemplate stringRedisTemplate) {
         this.jwtUtils = jwtUtils;
+        this.stringRedisTemplate = stringRedisTemplate;
     }
 
     @Override
@@ -45,6 +48,17 @@ public class AuthInterceptor implements HandlerInterceptor {
         String accessToken = authHeader.substring(BEARER_PREFIX.length()).trim();
         if (accessToken.isEmpty()) {
             throw new BusinessException(ErrorCode.NOT_LOGIN_ERROR);
+        }
+        // 登出黑名单（logout 写入）：命中即拒绝。Redis 故障时 fail-open 放行——
+        // 否则 Redis 抖动会把全站锁死，且其本就是刷新/记忆链路的既有依赖。
+        try {
+            if (Boolean.TRUE.equals(stringRedisTemplate.hasKey("blacklist:access_token:" + accessToken))) {
+                throw new BusinessException(ErrorCode.NO_AUTH_ERROR);
+            }
+        } catch (BusinessException e) {
+            throw e;
+        } catch (Exception e) {
+            log.warn("黑名单校验失败，放行本次请求: {}", e.getMessage());
         }
         try {
             String userId = jwtUtils.getUserIdFromToken(accessToken);

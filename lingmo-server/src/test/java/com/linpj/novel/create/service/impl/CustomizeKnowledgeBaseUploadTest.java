@@ -10,13 +10,16 @@ import com.linpj.novel.create.service.ingest.EmbeddingIndexService;
 import com.linpj.novel.create.service.ingest.KbSourceService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.ByteArrayInputStream;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
@@ -46,6 +49,7 @@ class CustomizeKnowledgeBaseUploadTest {
         embeddings = mock(EmbeddingIndexService.class);
         ownership = mock(BookOwnershipService.class);
         service = new CustomizeKnowledgeBaseServiceImpl(knowledgeBases, sources, embeddings, ownership);
+        ReflectionTestUtils.setField(service, "embeddingApiKey", "sk-real-key-123");
         kb = new KnowledgeBase();
         kb.setId(KB_ID);
         kb.setBookId(BOOK_ID);
@@ -75,6 +79,60 @@ class CustomizeKnowledgeBaseUploadTest {
 
         assertThrows(BusinessException.class, () -> service.uploadFile(file, KB_ID));
         verify(sources).upsertUpload(eq(BOOK_ID), eq(OWNER), eq("evil.txt"), any());
+    }
+
+    @Test
+    void uploadContentMarksFailedWhenEmbeddingThrows() {
+        when(ownership.requireOwnedBook(BOOK_ID)).thenReturn(new com.linpj.novel.create.pojo.entity.BookInfo());
+        NovelKbSource source = new NovelKbSource();
+        source.setId(9L);
+        when(sources.createManual(eq(BOOK_ID), eq(OWNER), anyString())).thenReturn(source);
+        when(embeddings.indexSourceContent(eq(BOOK_ID), eq(9L), anyString()))
+                .thenThrow(new RuntimeException("HTTP 401 - Incorrect API key provided upstream-secret"));
+
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.uploadContent("hello world content", KB_ID));
+
+        assertFalse(ex.getMessage().contains("401"), "上游错误细节不得回显: " + ex.getMessage());
+        assertFalse(ex.getMessage().contains("Incorrect"), "上游错误细节不得回显: " + ex.getMessage());
+        verify(sources).markFailed(source);
+    }
+
+    @Test
+    void uploadContentRejectsWhenEmbeddingNotConfigured() {
+        ReflectionTestUtils.setField(service, "embeddingApiKey", "sk-xxxx");
+        when(ownership.requireOwnedBook(BOOK_ID)).thenReturn(new com.linpj.novel.create.pojo.entity.BookInfo());
+
+        assertThrows(BusinessException.class, () -> service.uploadContent("hello", KB_ID));
+        verify(sources, never()).createManual(anyLong(), anyLong(), anyString());
+    }
+
+    @Test
+    void uploadFileRejectsEmptyFileWithoutCreatingSource() throws Exception {
+        when(ownership.requireOwnedBook(BOOK_ID)).thenReturn(new com.linpj.novel.create.pojo.entity.BookInfo());
+        MultipartFile file = mock(MultipartFile.class);
+        when(file.isEmpty()).thenReturn(true);
+        when(file.getOriginalFilename()).thenReturn("empty.txt");
+
+        assertThrows(BusinessException.class, () -> service.uploadFile(file, KB_ID));
+        verify(sources, never()).upsertUpload(anyLong(), anyLong(), anyString(), any());
+    }
+
+    @Test
+    void uploadFileMarksFailedWhenEmbeddingThrows() throws Exception {
+        when(ownership.requireOwnedBook(BOOK_ID)).thenReturn(new com.linpj.novel.create.pojo.entity.BookInfo());
+        MultipartFile file = mock(MultipartFile.class);
+        when(file.getOriginalFilename()).thenReturn("ok.txt");
+        when(file.getInputStream()).thenReturn(new ByteArrayInputStream("hello world content for chunking".getBytes()));
+        NovelKbSource source = new NovelKbSource();
+        source.setId(9L);
+        when(sources.upsertUpload(eq(BOOK_ID), eq(OWNER), eq("ok.txt"), any())).thenReturn(source);
+        when(embeddings.indexSourceContent(eq(BOOK_ID), eq(9L), anyString()))
+                .thenThrow(new RuntimeException("HTTP 401 - Incorrect API key provided upstream-secret"));
+
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.uploadFile(file, KB_ID));
+
+        assertFalse(ex.getMessage().contains("Incorrect"), "上游错误细节不得回显: " + ex.getMessage());
+        verify(sources).markFailed(source);
     }
 
     @Test

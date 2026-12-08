@@ -191,8 +191,20 @@ public class CreationPipelineController {
 
         java.util.Map<String, Object> run = new java.util.LinkedHashMap<>();
         run.put("task", task);
-        run.put("succeededNodes", checkpointService.succeededNodes(runId));
-        run.put("artifacts", listRunArtifacts(runId));
+        java.util.List<java.util.Map<String, Object>> artifacts = listRunArtifacts(runId);
+        java.util.Set<String> succeeded = checkpointService.succeededNodes(runId);
+        if (succeeded == null || succeeded.isEmpty()) {
+            // 无 checkpoint 记录时（如 FAST 异步任务）以产物阶段回落展示已完成节点，避免空集误读
+            succeeded = new java.util.LinkedHashSet<>();
+            for (java.util.Map<String, Object> artifact : artifacts) {
+                Object stage = artifact.get("stage");
+                if (stage != null) {
+                    succeeded.add(String.valueOf(stage));
+                }
+            }
+        }
+        run.put("succeededNodes", succeeded);
+        run.put("artifacts", artifacts);
         return ResultUtils.success(run);
     }
 

@@ -151,6 +151,52 @@ describe('单飞刷新队列（规范 5.2 核心验收）', () => {
   })
 })
 
+describe('刷新稳定性（瞬时重试 / 跨标签短路 / 清令牌守卫）', () => {
+  it('刷新遇网络瞬时失败重试一次后成功，不登出', async () => {
+    const kit = makeDeps({ access: 'old', refresh: 'r1' }, [])
+    kit.setHandlers([
+      () => envelope(40100, undefined, '未登录', 401),
+      () => {
+        throw new TypeError('Failed to fetch')
+      },
+      () => envelope(200, { access_token: 'new', refresh_token: 'r2', userId: 1 }),
+      () => envelope(200, { ok: true }),
+    ])
+    const client = createHttpClient(kit.deps)
+
+    await expect(client.get('/data')).resolves.toEqual({ ok: true })
+    expect(kit.calls.filter((c) => c.url.endsWith('/user/refresh-token'))).toHaveLength(2)
+    expect(kit.clearTokens).not.toHaveBeenCalled()
+  })
+
+  it('令牌已被其他标签刷新时短路返回成功，不再发刷新请求', async () => {
+    const kit = makeDeps({ access: 'newer-token', refresh: 'r2' }, [])
+    kit.setHandlers([])
+    const client = createHttpClient(kit.deps)
+
+    await expect(client.refreshOnce('old-token')).resolves.toBe(true)
+    expect(kit.calls).toHaveLength(0)
+  })
+
+  it('刷新确定性失败但令牌已被他人更新时不清新令牌', async () => {
+    const state = { access: 'old', refresh: 'r1' }
+    const kit = makeDeps(state, [])
+    kit.setHandlers([
+      () => envelope(40100, undefined, '未登录', 401),
+      () => {
+        // 模拟另一标签在此期间完成刷新并写入新令牌
+        state.access = 'newer'
+        state.refresh = 'r-newer'
+        return envelope(40100, undefined, '未登录')
+      },
+    ])
+    const client = createHttpClient(kit.deps)
+
+    await expect(client.get('/data')).rejects.toThrow('登录已过期')
+    expect(kit.clearTokens).not.toHaveBeenCalled()
+  })
+})
+
 describe('请求构造', () => {
   it('查询参数拼装 + Bearer 注入', async () => {
     const kit = makeDeps({ access: 't0', refresh: 'r0' }, [])

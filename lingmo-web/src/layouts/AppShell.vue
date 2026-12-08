@@ -3,17 +3,33 @@
  * 门户壳（AppShell）：主导航「创作第一」（规范 4.1）
  * 创作工作台为主入口；书架/发现/知识库为创作成果的展示与辅助入口。
  */
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { BookOpen, CircleUserRound, Feather, Library, Search, LogOut } from 'lucide-vue-next'
 import { DropdownMenu, DropdownItem, Button } from '@/components/ui'
 import { useAuth } from '@/composables/useAuth'
+import { getMyProfile } from '@/api/user'
 import { cn } from '@/utils/cn'
 
 const route = useRoute()
 const router = useRouter()
 const { store, logout } = useAuth()
 const userMenuOpen = ref(false)
+const profileName = ref('')
+
+onMounted(async () => {
+  if (!store.isLoggedIn) return
+  try {
+    const profile = await getMyProfile()
+    profileName.value = profile.nickName || profile.username || ''
+  } catch {
+    // 资料加载失败时头像回落为用户 ID 尾号，不打扰主流程
+  }
+})
+
+const avatarLetter = computed(() =>
+  profileName.value ? profileName.value.slice(0, 1) : store.userId ? String(store.userId).slice(-2) : '客',
+)
 
 const navItems = [
   { label: '创作工作台', to: '/workbench', icon: Feather, match: /^\/workbench/ },
@@ -68,11 +84,11 @@ const activeItem = computed(() => navItems.find((item) => item.match.test(route.
                 class="flex size-8 items-center justify-center rounded-full border border-mist-line bg-paper-surface font-book text-xs text-ink transition-colors hover:border-ink-indigo/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
                 aria-label="用户菜单"
               >
-                {{ store.userId ? String(store.userId).slice(-2) : '客' }}
+                {{ avatarLetter }}
               </button>
             </template>
             <div class="px-2.5 py-1.5 text-xs text-ink-secondary">
-              用户 {{ store.userId ?? '—' }}
+              {{ profileName || (store.userId ? `用户 ${store.userId}` : '—') }}
             </div>
             <DropdownItem @select="router.push('/profile')">
               <CircleUserRound class="size-3.5" />

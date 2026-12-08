@@ -127,6 +127,15 @@ class WikiPageControllerS3Test {
     }
 
     @Test
+    void 定位不存在实体返回404语义() {
+        when(wikiPageService.locateByAlias(1L, "不存在的实体")).thenReturn(null);
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> controller.locate(1L, "不存在的实体"));
+        assertEquals(com.linpj.novel.create.exception.ErrorCode.NOT_FOUND_ERROR.getCode(), ex.getCode());
+    }
+
+    @Test
     void 读接口不要求作者归属() {
         when(wikiPageService.listPages(1L, null, "CANON")).thenReturn(List.of(page()));
         when(wikiGraphService.graph(1L, null, false)).thenReturn(Map.of("nodes", List.of(), "edges", List.of()));

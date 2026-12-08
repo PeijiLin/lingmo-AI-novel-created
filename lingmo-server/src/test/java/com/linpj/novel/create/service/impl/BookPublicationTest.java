@@ -48,6 +48,7 @@ class BookPublicationTest {
     void 旧发布入口拒绝全是空白的草稿() {
         CreateBook draft = new CreateBook();
         draft.setId(61L);
+        draft.setTitle("第1章");
         draft.setNumber(1);
         draft.setContent(" {\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\"}]}");
         when(drafts.selectList(any())).thenReturn(List.of(draft));
@@ -108,6 +109,7 @@ class BookPublicationTest {
         CreateBook draft = new CreateBook();
         draft.setId(id);
         draft.setBookId(5L);
+        draft.setTitle("第" + number + "章");
         draft.setNumber(number);
         draft.setContent("你好 AI42");
         draft.setContentRevision(2L);

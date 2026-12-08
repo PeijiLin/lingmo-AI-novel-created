@@ -4,6 +4,7 @@ import com.linpj.novel.create.constant.BaseResponse;
 import com.linpj.novel.create.constant.ResultUtils;
 import com.linpj.novel.create.exception.ErrorCode;
 import com.linpj.novel.create.exception.ThrowsUtils;
+import com.linpj.novel.create.service.BookOwnershipService;
 import com.linpj.novel.create.worldstate.CostLedgerService;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -32,15 +33,18 @@ import java.util.List;
 public class CostLedgerController {
 
     private final CostLedgerService costLedgerService;
+    private final BookOwnershipService ownership;
 
-    public CostLedgerController(CostLedgerService costLedgerService) {
+    public CostLedgerController(CostLedgerService costLedgerService, BookOwnershipService ownership) {
         this.costLedgerService = costLedgerService;
+        this.ownership = ownership;
     }
 
-    /** JSON 汇总（前端成本面板 / 快速核对） */
+    /** JSON 汇总（前端成本面板 / 快速核对）；成本账本为作者私有数据，非作者禁止访问 */
     @GetMapping("/{bookId}/summary")
     public BaseResponse<List<CostLedgerService.CostRow>> summary(@PathVariable("bookId") Long bookId) {
         ThrowsUtils.throwIf(bookId == null || bookId <= 0, ErrorCode.PARAMS_ERROR);
+        ownership.requireOwnedBook(bookId);
         return ResultUtils.success(costLedgerService.summarizeByBook(bookId));
     }
 
@@ -48,6 +52,7 @@ public class CostLedgerController {
     @GetMapping("/{bookId}/export")
     public ResponseEntity<byte[]> export(@PathVariable("bookId") Long bookId) {
         ThrowsUtils.throwIf(bookId == null || bookId <= 0, ErrorCode.PARAMS_ERROR);
+        ownership.requireOwnedBook(bookId);
         List<CostLedgerService.CostRow> rows = costLedgerService.summarizeByBook(bookId);
         StringBuilder csv = new StringBuilder();
         csv.append("模式,节点,模型,运行次数,tokens,成本(元),已计价\n");

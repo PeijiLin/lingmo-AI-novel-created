@@ -3,8 +3,10 @@ package com.linpj.novel.create.exception;
 import com.linpj.novel.create.constant.BaseResponse;
 import com.linpj.novel.create.constant.ResultUtils;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 /**
@@ -22,8 +24,23 @@ public class ExceptionHandler {
 
     @org.springframework.web.bind.annotation.ExceptionHandler(RuntimeException.class)
     public BaseResponse<?> BusinessExceptionHandler(RuntimeException e) {
+        // 未知异常一律脱敏：上游/DB/框架原文（SQL、约束名、堆栈语义）只进日志，绝不回给客户端
         log.error("RuntimeException", e);
-        return ResultUtils.error(ErrorCode.SYSTEM_ERROR,e.getMessage());
+        return ResultUtils.error(ErrorCode.SYSTEM_ERROR, "系统异常，请稍后重试");
+    }
+
+    /** 参数类型不匹配（如 path/query 传非数字 id）：参数错误，且不回显转换内部细节 */
+    @org.springframework.web.bind.annotation.ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public BaseResponse<?> handleTypeMismatch(MethodArgumentTypeMismatchException e) {
+        log.warn("参数类型不匹配: {}", e.getMessage());
+        return ResultUtils.error(ErrorCode.PARAMS_ERROR, "请求参数类型错误");
+    }
+
+    /** 数据完整性冲突（唯一/检查约束等）：参数错误，且不回显 SQL 细节 */
+    @org.springframework.web.bind.annotation.ExceptionHandler(DataIntegrityViolationException.class)
+    public BaseResponse<?> handleDataIntegrity(DataIntegrityViolationException e) {
+        log.warn("数据完整性冲突: {}", e.getMessage());
+        return ResultUtils.error(ErrorCode.PARAMS_ERROR, "请求参数不合法");
     }
 
     /** 请求体 JSON 语法/类型错误：参数错误，且不回显反序列化内部细节 */

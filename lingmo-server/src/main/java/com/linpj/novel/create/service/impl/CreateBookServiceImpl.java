@@ -96,7 +96,12 @@ public class CreateBookServiceImpl extends ServiceImpl<CreateBookMapper, CreateB
         }
 
         Integer number = createBookAddRequest.getNumber();
-        if (number == null || number <= 0) {
+        // 显式负章号直接拒绝（静默改号会让用户与落库章号不一致）；
+        // null/0 是既有协议的"自动编号"占位（前端新建章节依赖），保持自动取下一个
+        if (number != null && number < 0) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "章号必须为正整数");
+        }
+        if (number == null || number == 0) {
             number = nextChapterNumber(createBookAddRequest.getBookId());
         }
         String title = createBookAddRequest.getTitle();
@@ -145,6 +150,7 @@ public class CreateBookServiceImpl extends ServiceImpl<CreateBookMapper, CreateB
     @Override
     public void updateCreateBook(CreateBook createBook) {
         if (createBook.getTitle() != null) {
+            ThrowsUtils.throwIf(createBook.getTitle().isBlank(), ErrorCode.PARAMS_ERROR, "章节标题不能为空");
             ThrowsUtils.throwIf(createBook.getTitle().length() > 50, ErrorCode.PARAMS_ERROR, "章节标题不能超过50字");
         }
         if (createBook.getSynopsis() != null) {

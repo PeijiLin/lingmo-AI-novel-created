@@ -60,9 +60,11 @@ public class WikiConflictServiceImpl extends ServiceImpl<NovelWikiConflictMapper
     }
 
     @Override
-    public void resolve(Long conflictId, boolean accept, String note) {
-        if (conflictId == null) {
-            return;
+    public void resolve(Long bookId, Long conflictId, boolean accept, String note) {
+        NovelWikiConflict existing = conflictId == null ? null : this.getById(conflictId);
+        if (existing == null || bookId == null || !bookId.equals(existing.getBookId())) {
+            throw new com.linpj.novel.create.exception.BusinessException(
+                    com.linpj.novel.create.exception.ErrorCode.NOT_FOUND_ERROR, "冲突记录不存在");
         }
         NovelWikiConflict update = new NovelWikiConflict();
         update.setId(conflictId);

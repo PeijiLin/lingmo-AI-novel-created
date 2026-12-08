@@ -2,6 +2,8 @@ package com.linpj.novel.create.worldstate;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.linpj.novel.create.exception.BusinessException;
+import com.linpj.novel.create.exception.ErrorCode;
 import com.linpj.novel.create.mapper.novel.NovelPendingAssertionMapper;
 import com.linpj.novel.create.pojo.entity.NovelPendingAssertion;
 import org.slf4j.Logger;
@@ -96,9 +98,10 @@ public class PendingAssertionService extends ServiceImpl<NovelPendingAssertionMa
     }
 
     /** 作者仲裁：accept=确认（CONFIRMED）/ 驳回（REJECTED） */
-    public void resolve(Long assertionId, boolean accept) {
-        if (assertionId == null) {
-            return;
+    public void resolve(Long bookId, Long assertionId, boolean accept) {
+        NovelPendingAssertion existing = assertionId == null ? null : this.getById(assertionId);
+        if (existing == null || bookId == null || !bookId.equals(existing.getBookId())) {
+            throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "断言记录不存在");
         }
         NovelPendingAssertion update = new NovelPendingAssertion();
         update.setId(assertionId);

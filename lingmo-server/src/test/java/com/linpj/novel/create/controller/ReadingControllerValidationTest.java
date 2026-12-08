@@ -7,6 +7,7 @@ import com.linpj.novel.create.service.BookChapterService;
 import com.linpj.novel.create.service.BookContentService;
 import com.linpj.novel.create.service.BookInfoService;
 import com.linpj.novel.create.service.BookOwnershipService;
+import com.linpj.novel.create.utils.JwtUtils;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -26,7 +27,8 @@ class ReadingControllerValidationTest {
     void setUp() {
         books = mock(BookInfoService.class);
         controller = new ReadingController(mock(BookCategoryService.class), books,
-                mock(BookContentService.class), mock(BookChapterService.class), mock(BookOwnershipService.class));
+                mock(BookContentService.class), mock(BookChapterService.class), mock(BookOwnershipService.class),
+                mock(JwtUtils.class));
     }
 
     @Test

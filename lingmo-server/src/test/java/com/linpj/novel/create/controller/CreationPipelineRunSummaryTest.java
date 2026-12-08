@@ -100,6 +100,21 @@ class CreationPipelineRunSummaryTest {
     }
 
     @Test
+    void 无checkpoint时成功节点由产物阶段回落() {
+        when(creationTaskService.getById(9L)).thenReturn(task(9L, "COMPLETED", "WRITING"));
+        when(checkpointService.succeededNodes(9L)).thenReturn(Set.of());
+        CreationStageArtifact artifact = new CreationStageArtifact();
+        artifact.setStage("WRITING");
+        artifact.setRound(1);
+        artifact.setTokens(1062);
+        when(artifactMapper.selectList(any())).thenReturn(List.of(artifact));
+
+        BaseResponse<Map<String, Object>> response = controller.queryRun(9L);
+
+        assertEquals(Set.of("WRITING"), response.getData().get("succeededNodes"));
+    }
+
+    @Test
     void 任务不存在抛404语义() {
         when(creationTaskService.getById(404L)).thenReturn(null);
         assertThrows(BusinessException.class, () -> controller.queryRun(404L));

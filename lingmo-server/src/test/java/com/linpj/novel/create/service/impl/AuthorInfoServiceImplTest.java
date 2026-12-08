@@ -3,6 +3,9 @@ package com.linpj.novel.create.service.impl;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.conditions.Wrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import com.linpj.novel.create.context.UserStatusContext;
+import com.linpj.novel.create.exception.BusinessException;
+import com.linpj.novel.create.pojo.dto.AuthorInfoUpdateRequest;
 import com.linpj.novel.create.pojo.entity.AuthorInfo;
 import com.linpj.novel.create.pojo.entity.UserInfo;
 import com.linpj.novel.create.service.UserInfoService;
@@ -18,6 +21,7 @@ import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -95,6 +99,23 @@ class AuthorInfoServiceImplTest {
         AuthorInfo result = service.resolveByUserId(6L, false);
 
         assertSame(existing, result);
+        verify(service, never()).save(any(AuthorInfo.class));
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void clearContext() {
+        UserStatusContext.clear();
+    }
+
+    @Test
+    void 更新作者档案拒绝非法邮箱() {
+        UserStatusContext.set("userId", 6L);
+        AuthorInfoUpdateRequest request = new AuthorInfoUpdateRequest();
+        request.setPenName("笔名");
+        request.setEmail("not-an-email");
+
+        assertThrows(BusinessException.class, () -> service.updateMyAuthorProfile(request));
+        verify(service, never()).updateById(any(AuthorInfo.class));
         verify(service, never()).save(any(AuthorInfo.class));
     }
 }

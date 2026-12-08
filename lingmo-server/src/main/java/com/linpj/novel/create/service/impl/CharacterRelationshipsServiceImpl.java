@@ -2,6 +2,10 @@ package com.linpj.novel.create.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.linpj.novel.create.exception.BusinessException;
+import com.linpj.novel.create.exception.ErrorCode;
+import com.linpj.novel.create.mapper.novel.CharacterCardsMapper;
+import com.linpj.novel.create.pojo.entity.CharacterCards;
 import com.linpj.novel.create.pojo.entity.CharacterRelationships;
 import com.linpj.novel.create.service.CharacterRelationshipsService;
 import com.linpj.novel.create.mapper.novel.CharacterRelationshipsMapper;
@@ -19,6 +23,12 @@ import java.util.List;
 @Service
 public class CharacterRelationshipsServiceImpl extends ServiceImpl<CharacterRelationshipsMapper, CharacterRelationships>
     implements CharacterRelationshipsService {
+
+    private final CharacterCardsMapper characterCardsMapper;
+
+    public CharacterRelationshipsServiceImpl(CharacterCardsMapper characterCardsMapper) {
+        this.characterCardsMapper = characterCardsMapper;
+    }
 
     @Override
     public List<CharacterRelationships> listForBook(Long bookId) {
@@ -79,6 +89,13 @@ public class CharacterRelationshipsServiceImpl extends ServiceImpl<CharacterRela
             row.setChapterFrom(edge.getChapterFrom());
             row.setChapterTo(edge.getChapterTo());
             row.setIntensity(edge.getIntensity());
+            if (edge.getIntensity() != null && (edge.getIntensity() < 0 || edge.getIntensity() > 9)) {
+                throw new BusinessException(ErrorCode.PARAMS_ERROR, "关系强度须为 0-9");
+            }
+            CharacterCards target = characterCardsMapper.selectById(edge.getToCharacterId());
+            if (target == null || !bookId.equals(target.getBookId())) {
+                throw new BusinessException(ErrorCode.PARAMS_ERROR, "关系目标角色不存在或不属于该作品");
+            }
             rows.add(row);
         }
         if (!rows.isEmpty()) {

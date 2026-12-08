@@ -277,15 +277,25 @@ class CreateBookServiceImplTest {
     }
 
     @Test
-    void 非法章号回退到最大章号加一() {
+    void 显式负章号被拒而非静默改号() {
         book();
         doReturn(true).when(service).save(any(CreateBook.class));
-        CreateBook last = new CreateBook();
-        last.setNumber(3);
-        doReturn(last).when(service).getOne(any(LambdaQueryWrapper.class));
 
-        CreateBookAddRequest request = request();
-        request.setNumber(-5);
-        assertEquals(4, service.addCreateBook(request).getNumber());
+        CreateBookAddRequest negative = request();
+        negative.setNumber(-5);
+        assertThrows(BusinessException.class, () -> service.addCreateBook(negative));
+
+        verify(service, never()).save(any(CreateBook.class));
+    }
+
+    @Test
+    void 更新时清空标题被拒() {
+        doReturn(true).when(service).updateById(any(CreateBook.class));
+        CreateBook update = new CreateBook();
+        update.setId(3L);
+        update.setTitle("   ");
+
+        assertThrows(BusinessException.class, () -> service.updateCreateBook(update));
+        verify(service, never()).updateById(any(CreateBook.class));
     }
 }

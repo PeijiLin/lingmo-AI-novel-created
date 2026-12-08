@@ -18,6 +18,8 @@ import com.linpj.novel.create.service.BookChapterService;
 import com.linpj.novel.create.service.BookContentService;
 import com.linpj.novel.create.service.BookInfoService;
 import com.linpj.novel.create.service.BookOwnershipService;
+import com.linpj.novel.create.utils.JwtUtils;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -34,15 +36,17 @@ public class ReadingController {
     private final BookContentService bookContentService;
     private final BookChapterService bookChapterService;
     private final BookOwnershipService ownership;
+    private final JwtUtils jwtUtils;
 
     public ReadingController(BookCategoryService bookCategoryService, BookInfoService bookInfoService,
                              BookContentService bookContentService, BookChapterService bookChapterService,
-                             BookOwnershipService ownership) {
+                             BookOwnershipService ownership, JwtUtils jwtUtils) {
         this.bookCategoryService = bookCategoryService;
         this.bookInfoService = bookInfoService;
         this.bookContentService = bookContentService;
         this.bookChapterService = bookChapterService;
         this.ownership = ownership;
+        this.jwtUtils = jwtUtils;
     }
 
     /**
@@ -111,8 +115,19 @@ public class ReadingController {
      * 阅读量 +1（阅读器打开章节时上报）
      */
     @PostMapping("/read/increment")
-    public BaseResponse<Void> incrementReading(@RequestBody Map<String, Object> payload) {
-        bookInfoService.incrementReadingCount(toLong(payload == null ? null : payload.get("bookId")));
+    public BaseResponse<Void> incrementReading(@RequestBody Map<String, Object> payload,
+                                               HttpServletRequest request) {
+        // 本端点是公开读接口（拦截器不解析令牌）：能拿到 Bearer 就解析出用户做去重，拿不到按匿名计数
+        Long userId = null;
+        String authHeader = request == null ? null : request.getHeader("Authorization");
+        if (authHeader != null && authHeader.startsWith("Bearer ")) {
+            try {
+                userId = Long.valueOf(jwtUtils.getUserIdFromToken(authHeader.substring(7).trim()));
+            } catch (Exception ignored) {
+                // 令牌无效时按匿名处理，不阻断正常阅读计数
+            }
+        }
+        bookInfoService.incrementReadingCount(toLong(payload == null ? null : payload.get("bookId")), userId);
         return ResultUtils.success();
     }
 

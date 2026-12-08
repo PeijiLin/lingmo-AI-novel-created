@@ -2,7 +2,11 @@ package com.linpj.novel.create.service.impl;
 
 import com.linpj.novel.create.context.UserStatusContext;
 import com.linpj.novel.create.exception.BusinessException;
+import com.linpj.novel.create.exception.ErrorCode;
+import com.linpj.novel.create.pojo.dto.KnowledgeBaseDto;
 import com.linpj.novel.create.pojo.entity.KnowledgeBase;
+import com.linpj.novel.create.pojo.entity.NovelKbSource;
+import com.linpj.novel.create.service.BookOwnershipService;
 import com.linpj.novel.create.service.ingest.EmbeddingIndexService;
 import com.linpj.novel.create.service.ingest.KbSourceService;
 import org.junit.jupiter.api.AfterEach;
@@ -11,7 +15,12 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 
+import org.mockito.ArgumentCaptor;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -29,13 +38,15 @@ class KnowledgeBaseOwnershipTest {
 
     private KbSourceService sources;
     private EmbeddingIndexService embeddings;
+    private BookOwnershipService ownership;
     private KnowledgeBaseServiceImpl service;
 
     @BeforeEach
     void setUp() {
         sources = mock(KbSourceService.class);
         embeddings = mock(EmbeddingIndexService.class);
-        service = spy(new KnowledgeBaseServiceImpl(sources, embeddings));
+        ownership = mock(BookOwnershipService.class);
+        service = spy(new KnowledgeBaseServiceImpl(sources, embeddings, ownership));
     }
 
     @AfterEach
@@ -72,6 +83,78 @@ class KnowledgeBaseOwnershipTest {
 
         verify(embeddings).deleteBook(BOOK_ID);
         verify(service).removeById(KB_ID);
+    }
+
+    @Test
+    void listSourcesRejectsNonOwner() {
+        doThrow(new BusinessException(ErrorCode.FORBIDDEN_ERROR, "仅作品作者可访问创作内容"))
+                .when(ownership).requireOwnedBook(BOOK_ID);
+
+        assertThrows(BusinessException.class, () -> service.listSources(BOOK_ID));
+        verify(sources, never()).listByBook(BOOK_ID);
+    }
+
+    @Test
+    void listSourcesAllowsOwner() {
+        when(sources.listByBook(BOOK_ID)).thenReturn(List.of());
+
+        assertEquals(0, service.listSources(BOOK_ID).size());
+    }
+
+    private NovelKbSource sourceOf(Long id) {
+        NovelKbSource source = new NovelKbSource();
+        source.setId(id);
+        source.setBookId(BOOK_ID);
+        source.setUserId(OWNER);
+        return source;
+    }
+
+    @Test
+    void removeSourceRejectsNonOwner() {
+        when(sources.getById(9L)).thenReturn(sourceOf(9L));
+        doThrow(new BusinessException(ErrorCode.FORBIDDEN_ERROR, "仅作品作者可访问创作内容"))
+                .when(ownership).requireOwnedBook(BOOK_ID);
+
+        assertThrows(BusinessException.class, () -> service.removeSource(9L));
+        verify(sources, never()).deleteSource(9L);
+    }
+
+    @Test
+    void removeSourceAllowsOwner() {
+        when(sources.getById(9L)).thenReturn(sourceOf(9L));
+
+        service.removeSource(9L);
+
+        verify(sources).deleteSource(9L);
+    }
+
+    @Test
+    void addRejectsGhostBook() {
+        UserStatusContext.set("userId", OWNER);
+        doThrow(new BusinessException(ErrorCode.NOT_FOUND_ERROR, "作品不存在"))
+                .when(ownership).requireOwnedBook(999L);
+        KnowledgeBaseDto dto = new KnowledgeBaseDto();
+        dto.setBookId(999L);
+        dto.setName("幽灵库");
+
+        assertThrows(BusinessException.class, () -> service.addKnowledgeBase(dto));
+        verify(service, never()).save(any(KnowledgeBase.class));
+    }
+
+    @Test
+    void addIgnoresClientSuppliedUserId() {
+        UserStatusContext.set("userId", OWNER);
+        doReturn(true).when(service).save(any(KnowledgeBase.class));
+        KnowledgeBaseDto dto = new KnowledgeBaseDto();
+        dto.setBookId(BOOK_ID);
+        dto.setName("自有库");
+        dto.setUserId(ATTACKER);
+
+        service.addKnowledgeBase(dto);
+
+        ArgumentCaptor<KnowledgeBase> captor = ArgumentCaptor.forClass(KnowledgeBase.class);
+        verify(service).save(captor.capture());
+        assertEquals(OWNER, captor.getValue().getUserId());
     }
 
     @Test

@@ -10,6 +10,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
@@ -23,6 +24,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -42,6 +44,7 @@ class WikiBootstrapServiceImplTest {
     void setUp() {
         service = new WikiBootstrapServiceImpl(
                 wikiPageService, characterCardsService, bookInfoService, embeddingIndexService);
+        ReflectionTestUtils.setField(service, "embeddingApiKey", "sk-real-key-123");
     }
 
     @Test
@@ -98,5 +101,31 @@ class WikiBootstrapServiceImplTest {
         assertEquals(1, result.worldRulePages());
         assertEquals(0, result.characterPages());
         assertEquals(0, result.settingChunks());
+    }
+
+    @Test
+    void 未配置Embedding时只建页不建块且不抛错() {
+        ReflectionTestUtils.setField(service, "embeddingApiKey", "sk-xxxx");
+        BookInfo book = new BookInfo();
+        book.setId(3L);
+        book.setBookDesc("旧邮差林守在封港前寄出的信");
+        when(bookInfoService.getById(3L)).thenReturn(book);
+        when(characterCardsService.getCharacterCardsByProjectId(3L)).thenReturn(List.of());
+        NovelWikiPage saved = new NovelWikiPage();
+        saved.setId(9L);
+        saved.setEntityType("WORLD_RULE");
+        saved.setVersion(1);
+        Date now = new Date();
+        saved.setCreatedAt(now);
+        saved.setUpdatedAt(now);
+        when(wikiPageService.upsertPage(any(NovelWikiPage.class), anyList())).thenReturn(saved);
+        when(wikiPageService.listCanonPages(3L)).thenReturn(List.of(saved));
+
+        var result = service.bootstrap(3L);
+
+        assertEquals(1, result.worldRulePages());
+        assertEquals(0, result.settingChunks());
+        verify(embeddingIndexService, never()).indexSettingContent(any(), any(), anyString());
+        verify(embeddingIndexService, never()).deleteSettingChunks(any());
     }
 }

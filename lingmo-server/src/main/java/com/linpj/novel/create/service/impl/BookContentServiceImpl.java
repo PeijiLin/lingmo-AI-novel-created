@@ -46,7 +46,7 @@ public class BookContentServiceImpl extends ServiceImpl<BookContentMapper, BookC
             return cachedContent;
         }
         if ("".equals(cached)) {
-            return null;
+            throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "章节内容不存在");
         }
 
         // 缓存未命中，查询数据库
@@ -56,7 +56,7 @@ public class BookContentServiceImpl extends ServiceImpl<BookContentMapper, BookC
         if (bookContent == null || ChapterText.isEmpty(bookContent.getContent())) {
             // 将空结果缓存，防止缓存穿透
             redisTemplate.opsForValue().set(cacheKey, "", Duration.ofMinutes(5));
-            return null;
+            throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "章节内容不存在");
         }
 
         BookContentVo bookContentVo = new BookContentVo();

@@ -12,6 +12,7 @@ import com.linpj.novel.create.pojo.entity.NovelPendingAssertion;
 import com.linpj.novel.create.pojo.entity.NovelSafetyLog;
 import com.linpj.novel.create.pojo.entity.NovelWikiConflict;
 import com.linpj.novel.create.security.SafetyAuditService;
+import com.linpj.novel.create.service.BookOwnershipService;
 import com.linpj.novel.create.service.CreationTaskService;
 import com.linpj.novel.create.worldstate.PendingAssertionService;
 import com.linpj.novel.create.worldstate.WikiConflictService;
@@ -63,17 +64,20 @@ public class ReviewQueueController {
     private final SafetyAuditService safetyAuditService;
     private final CreationTaskService creationTaskService;
     private final CreationStageArtifactMapper artifactMapper;
+    private final BookOwnershipService ownership;
 
     public ReviewQueueController(WikiConflictService wikiConflictService,
                                  PendingAssertionService pendingAssertionService,
                                  SafetyAuditService safetyAuditService,
                                  CreationTaskService creationTaskService,
-                                 CreationStageArtifactMapper artifactMapper) {
+                                 CreationStageArtifactMapper artifactMapper,
+                                 BookOwnershipService ownership) {
         this.wikiConflictService = wikiConflictService;
         this.pendingAssertionService = pendingAssertionService;
         this.safetyAuditService = safetyAuditService;
         this.creationTaskService = creationTaskService;
         this.artifactMapper = artifactMapper;
+        this.ownership = ownership;
     }
 
     /** 仲裁请求体（decision 必填；action: 改文/改设定/驳回等描述性留痕） */
@@ -93,6 +97,7 @@ public class ReviewQueueController {
     @GetMapping("/{bookId}")
     public BaseResponse<Map<String, Object>> overview(@PathVariable("bookId") Long bookId) {
         ThrowsUtils.throwIf(bookId == null || bookId <= 0, ErrorCode.PARAMS_ERROR);
+        ownership.requireOwnedBook(bookId);
         Map<String, Object> overview = new LinkedHashMap<>();
         List<NovelWikiConflict> conflicts = wikiConflictService.listPendingReview(bookId);
         List<NovelPendingAssertion> assertions = pendingAssertionService.listPending(bookId);
@@ -116,6 +121,7 @@ public class ReviewQueueController {
                                             @PathVariable("type") String type) {
         ThrowsUtils.throwIf(bookId == null || bookId <= 0, ErrorCode.PARAMS_ERROR);
         ThrowsUtils.throwIf(type == null || type.isBlank(), ErrorCode.PARAMS_ERROR);
+        ownership.requireOwnedBook(bookId);
         return switch (type.toLowerCase()) {
             case "conflict" -> ResultUtils.success(wikiConflictService.listPendingReview(bookId));
             case "assertion" -> ResultUtils.success(pendingAssertionService.listPending(bookId));
@@ -136,7 +142,8 @@ public class ReviewQueueController {
                                                  @PathVariable("conflictId") Long conflictId,
                                                  @RequestBody ReviewDecision decision) {
         validateDecision(decision);
-        wikiConflictService.resolve(conflictId, Boolean.TRUE.equals(decision.getAccept()),
+        ownership.requireOwnedBook(bookId);
+        wikiConflictService.resolve(bookId, conflictId, Boolean.TRUE.equals(decision.getAccept()),
                 decision.getNote());
         return ResultUtils.success(Boolean.TRUE);
     }
@@ -147,7 +154,8 @@ public class ReviewQueueController {
                                                    @PathVariable("assertionId") Long assertionId,
                                                    @RequestBody ReviewDecision decision) {
         validateDecision(decision);
-        pendingAssertionService.resolve(assertionId, Boolean.TRUE.equals(decision.getAccept()));
+        ownership.requireOwnedBook(bookId);
+        pendingAssertionService.resolve(bookId, assertionId, Boolean.TRUE.equals(decision.getAccept()));
         return ResultUtils.success(Boolean.TRUE);
     }
 
@@ -161,8 +169,10 @@ public class ReviewQueueController {
                                                @PathVariable("logId") Long logId,
                                                @RequestBody ReviewDecision decision) {
         validateDecision(decision);
+        ownership.requireOwnedBook(bookId);
         NovelSafetyLog log = safetyAuditService.getById(logId);
-        ThrowsUtils.throwIf(log == null, ErrorCode.NOT_FOUND_ERROR, "安全审计记录不存在");
+        ThrowsUtils.throwIf(log == null || !bookId.equals(log.getBookId()),
+                ErrorCode.NOT_FOUND_ERROR, "安全审计记录不存在");
         boolean approve = Boolean.TRUE.equals(decision.getAccept());
         safetyAuditService.record(bookId, "POST", log.getCategory(),
                 approve ? "AUTHOR_APPROVED" : "AUTHOR_REJECTED",
@@ -176,8 +186,10 @@ public class ReviewQueueController {
                                              @PathVariable("taskId") Long taskId,
                                              @RequestBody(required = false) ReviewDecision decision) {
         ThrowsUtils.throwIf(bookId == null || bookId <= 0, ErrorCode.PARAMS_ERROR);
+        ownership.requireOwnedBook(bookId);
         CreationTask task = creationTaskService.getById(taskId);
-        ThrowsUtils.throwIf(task == null, ErrorCode.NOT_FOUND_ERROR, "任务不存在");
+        ThrowsUtils.throwIf(task == null || !bookId.equals(task.getBookId()),
+                ErrorCode.NOT_FOUND_ERROR, "任务不存在");
         // 未达标采纳留痕（同 taskId 幂等：同轮次二次插入仍保留首条语义，队列侧以存在性出队）
         CreationStageArtifact adoption = new CreationStageArtifact();
         adoption.setTaskId(taskId);

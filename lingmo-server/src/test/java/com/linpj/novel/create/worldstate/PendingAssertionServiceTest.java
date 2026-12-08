@@ -2,6 +2,7 @@ package com.linpj.novel.create.worldstate;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import com.linpj.novel.create.exception.BusinessException;
 import com.linpj.novel.create.pojo.entity.NovelPendingAssertion;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
@@ -12,6 +13,7 @@ import org.mockito.ArgumentCaptor;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
@@ -111,11 +113,29 @@ class PendingAssertionServiceTest {
 
     @Test
     void 作者仲裁驳回REJECTED() {
-        service.resolve(9L, false);
+        doReturn(pending(9L, "PENDING", 0, 40L)).when(service).getById(9L);
+
+        service.resolve(1L, 9L, false);
 
         ArgumentCaptor<NovelPendingAssertion> captor = ArgumentCaptor.forClass(NovelPendingAssertion.class);
         verify(service).updateById(captor.capture());
         assertEquals("REJECTED", captor.getValue().getStatus());
+    }
+
+    @Test
+    void 仲裁不存在断言抛错不假成功() {
+        doReturn(null).when(service).getById(999L);
+
+        assertThrows(BusinessException.class, () -> service.resolve(1L, 999L, true));
+        verify(service, never()).updateById(any(NovelPendingAssertion.class));
+    }
+
+    @Test
+    void 仲裁跨书断言抛错() {
+        doReturn(pending(5L, "PENDING", 0, 40L)).when(service).getById(5L);
+
+        assertThrows(BusinessException.class, () -> service.resolve(2L, 5L, true));
+        verify(service, never()).updateById(any(NovelPendingAssertion.class));
     }
 
     @Test

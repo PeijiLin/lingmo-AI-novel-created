@@ -10,6 +10,7 @@ import { useRouter } from 'vue-router'
 import { Feather, Gavel, ScrollText } from 'lucide-vue-next'
 import { Badge, Button } from '@/components/ui'
 import { getBookInfo } from '@/api/books'
+import { listBookRuns } from '@/api/wholeBook'
 import type { BookInfoVo } from '@/api/types'
 import WholeBookPanel from '@/components/base/WholeBookPanel.vue'
 import DirectorConsole from '@/components/creation/DirectorConsole.vue'
@@ -21,6 +22,7 @@ const bookId = Number(props.id)
 const router = useRouter()
 const toast = useToast()
 const book = ref<BookInfoVo | null>(null)
+const wholeBookDisabled = ref(false)
 const activeTab = ref<'workspace' | 'director'>('workspace')
 
 const tabs = computed(() => [
@@ -33,6 +35,14 @@ onMounted(async () => {
     book.value = await getBookInfo(bookId)
   } catch (err) {
     toast.error('作品加载失败', err instanceof Error ? err.message : undefined)
+  }
+  // 整书路由在功能关闭时整体不注册（404）：显式提示未启用，而不是留空白面板让用户误操作（BUG-18）
+  try {
+    await listBookRuns(bookId, 1)
+  } catch (err) {
+    if ((err as { status?: number })?.status === 404) {
+      wholeBookDisabled.value = true
+    }
   }
 })
 
@@ -81,7 +91,27 @@ function onDirectorError(err: unknown) {
       </RouterLink>
     </header>
 
-    <div class="mx-auto grid w-full max-w-7xl flex-1 items-start gap-4 px-3 py-4 xl:grid-cols-[minmax(0,1fr)_22rem] xl:px-6">
+    <div
+      v-if="wholeBookDisabled"
+      class="mx-auto w-full max-w-3xl flex-1 px-3 py-10"
+      role="status"
+    >
+      <div class="rounded-lg border border-mist-line bg-paper-surface p-6 text-center">
+        <h2 class="font-book text-base font-semibold text-ink">整书创作功能尚未启用</h2>
+        <p class="mt-2 text-sm leading-6 text-ink-secondary">
+          当前部署未开启整书创作（后端配置 <code>novel.book-creation.enabled=false</code>），
+          规划与导演功能不可用。可以先使用章节创作台进行单章创作，待管理员开启后本页会自动恢复。
+        </p>
+        <RouterLink :to="`/creator/${bookId}`" class="mt-4 inline-block">
+          <Button variant="outline" size="sm">
+            <Feather class="size-3.5" />
+            打开章节创作台
+          </Button>
+        </RouterLink>
+      </div>
+    </div>
+
+    <div v-else class="mx-auto grid w-full max-w-7xl flex-1 items-start gap-4 px-3 py-4 xl:grid-cols-[minmax(0,1fr)_22rem] xl:px-6">
       <main class="min-w-0">
         <div role="tablist" aria-label="整书创作工作区" class="flex gap-1 border-b border-mist-line">
           <button

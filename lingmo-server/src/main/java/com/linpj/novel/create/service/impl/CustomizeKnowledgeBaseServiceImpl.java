@@ -10,11 +10,13 @@ import com.linpj.novel.create.service.CustomizeKnowledgeBaseService;
 import com.linpj.novel.create.service.KnowledgeBaseService;
 import com.linpj.novel.create.service.ingest.EmbeddingIndexService;
 import com.linpj.novel.create.service.ingest.KbSourceService;
+import com.linpj.novel.create.utils.AiKeyProbe;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.document.DocumentReader;
 import org.springframework.ai.reader.tika.TikaDocumentReader;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -43,6 +45,10 @@ public class CustomizeKnowledgeBaseServiceImpl implements CustomizeKnowledgeBase
     private final EmbeddingIndexService embeddingIndexService;
     private final BookOwnershipService ownership;
 
+    /** 仅用于配置存在性探测（AiKeyProbe），永不回显 */
+    @Value("${spring.ai.openai.embedding.api-key:}")
+    private String embeddingApiKey;
+
     public CustomizeKnowledgeBaseServiceImpl(KnowledgeBaseService knowledgeBaseService,
                                               KbSourceService kbSourceService,
                                               EmbeddingIndexService embeddingIndexService,
@@ -60,14 +66,28 @@ public class CustomizeKnowledgeBaseServiceImpl implements CustomizeKnowledgeBase
             throw new BusinessException(ErrorCode.OPERATION_ERROR, "知识库不存在");
         }
         ownership.requireOwnedBook(byId.getBookId());
+        requireEmbeddingConfigured();
+        if (file == null || file.isEmpty()) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "文件内容为空或无法解析");
+        }
         String fileName = safeFileName(file.getOriginalFilename());
         File tempFile = null;
         try {
             tempFile = File.createTempFile("upload_", "_" + fileName);
-            String content = extractText(file, tempFile);
+            String content;
+            try {
+                content = extractText(file, tempFile);
+            } catch (IOException e) {
+                logger.warn("文件读取失败: file={}, err={}", fileName, e.getMessage());
+                throw new BusinessException(ErrorCode.OPERATION_ERROR, "素材入库失败，请稍后重试");
+            } catch (RuntimeException e) {
+                // Tika 解析异常（含空文件）统一业务化，不外泄内部类名/堆栈语义
+                logger.warn("文件解析失败: file={}, err={}", fileName, e.getMessage());
+                throw new BusinessException(ErrorCode.PARAMS_ERROR, "文件内容为空或无法解析");
+            }
             ingestUpload(byId, fileName, content);
         } catch (IOException e) {
-            throw new RuntimeException(e);
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "素材入库失败，请稍后重试");
         } finally {
             if (tempFile != null) {
                 tempFile.deleteOnExit();
@@ -85,8 +105,17 @@ public class CustomizeKnowledgeBaseServiceImpl implements CustomizeKnowledgeBase
         if (content == null || content.isBlank()) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "内容不能为空");
         }
+        requireEmbeddingConfigured();
         NovelKbSource source = kbSourceService.createManual(byId.getBookId(), byId.getUserId(), content);
-        int chunks = embeddingIndexService.indexSourceContent(byId.getBookId(), source.getId(), content);
+        int chunks;
+        try {
+            chunks = embeddingIndexService.indexSourceContent(byId.getBookId(), source.getId(), content);
+        } catch (RuntimeException e) {
+            kbSourceService.markFailed(source);
+            logger.warn("文本素材入库失败: bookId={}, sourceId={}, err={}",
+                    byId.getBookId(), source.getId(), e.getMessage());
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "素材入库失败，请稍后重试");
+        }
         kbSourceService.markReady(source, chunks);
         logger.info("文本素材入库: bookId={}, sourceId={}, chunks={}",
                 byId.getBookId(), source.getId(), chunks);
@@ -101,12 +130,27 @@ public class CustomizeKnowledgeBaseServiceImpl implements CustomizeKnowledgeBase
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "文件内容为空或无法解析");
         }
         NovelKbSource source = kbSourceService.upsertUpload(kb.getBookId(), kb.getUserId(), fileName, null);
-        int chunks = embeddingIndexService.indexSourceContent(kb.getBookId(), source.getId(), content);
+        int chunks;
+        try {
+            chunks = embeddingIndexService.indexSourceContent(kb.getBookId(), source.getId(), content);
+        } catch (RuntimeException e) {
+            kbSourceService.markFailed(source);
+            logger.warn("文件素材入库失败: bookId={}, sourceId={}, file={}, err={}",
+                    kb.getBookId(), source.getId(), fileName, e.getMessage());
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "素材入库失败，请稍后重试");
+        }
         kbSourceService.markReady(source, chunks);
         logger.info("文件素材入库: bookId={}, sourceId={}, file={}, chunks={}",
                 kb.getBookId(), source.getId(), fileName, chunks);
         if (chunks == 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "文件内容为空或无法切分");
+        }
+    }
+
+    /** 与 /knowledgeBase/capability 同口径：未配置时在建行之前拒绝，避免产生卡 PARSING 的孤儿来源 */
+    private void requireEmbeddingConfigured() {
+        if (!AiKeyProbe.isConfigured(embeddingApiKey)) {
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "Embedding 服务未配置，暂不可入库");
         }
     }
 

@@ -79,12 +79,17 @@ public class AuthorInfoServiceImpl extends ServiceImpl<AuthorInfoMapper, AuthorI
             ThrowsUtils.throwIf(direction.length() > 20, ErrorCode.PARAMS_ERROR, "创作方向长度不能超过 20 字");
             request.setWorkDirection(direction);
         }
+        String email = StringUtils.trimToNull(request.getEmail());
+        if (email != null) {
+            ThrowsUtils.throwIf(!email.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"),
+                    ErrorCode.PARAMS_ERROR, "邮箱格式不正确");
+        }
 
         // upsert：无档案则开档，有档案则覆写可编辑字段
         AuthorInfo authorInfo = resolveByUserId(userId, true);
         authorInfo.setPenName(penName);
         authorInfo.setWorkDirection(request.getWorkDirection());
-        authorInfo.setEmail(StringUtils.trimToNull(request.getEmail()));
+        authorInfo.setEmail(email);
         authorInfo.setTelPhone(StringUtils.trimToNull(request.getTelPhone()));
         authorInfo.setChatAccount(StringUtils.trimToNull(request.getChatAccount()));
         authorInfo.setUpdateTime(new java.util.Date());

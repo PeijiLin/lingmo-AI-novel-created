@@ -112,7 +112,9 @@ public class WikiPageController {
             @PathVariable Long bookId,
             @RequestParam String name) {
         ThrowsUtils.throwIf(name == null || name.isBlank(), ErrorCode.PARAMS_ERROR, "名称不能为空");
-        return ResultUtils.success(wikiPageService.locateByAlias(bookId, name));
+        NovelWikiPage page = wikiPageService.locateByAlias(bookId, name);
+        ThrowsUtils.throwIf(page == null, ErrorCode.NOT_FOUND_ERROR, "未找到匹配的正典页");
+        return ResultUtils.success(page);
     }
 
     /** 依据锚点（按 id 升序） */

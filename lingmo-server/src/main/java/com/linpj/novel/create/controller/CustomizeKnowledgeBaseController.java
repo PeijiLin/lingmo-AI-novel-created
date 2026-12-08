@@ -29,18 +29,23 @@ public class CustomizeKnowledgeBaseController {
 
     /**
      * 上传文件到指定知识库
-     * 前端以 FormData 传 knowledgeId；兼容历史 knowledgeBaseId 命名。
-     * @param multipartFile
+     * 前端以 FormData 传 knowledgeId，文件字段名为 file；兼容历史 multipartFile 字段名与
+     * knowledgeBaseId 命名。文件参数必须显式标注字段名：仅靠编译参数名绑定时，
+     * 前后端字段名不一致会让全部上传返回参数错误（BUG-01）。
+     * @param file 前端字段 file（主）
+     * @param multipartFile 历史字段 multipartFile（兜底）
      * @return
      */
     @PostMapping("/upload/file")
-    public BaseResponse<Void> uploadFile(MultipartFile multipartFile,
+    public BaseResponse<Void> uploadFile(@RequestParam(value = "file", required = false) MultipartFile file,
+                                         @RequestParam(value = "multipartFile", required = false) MultipartFile multipartFile,
                                          @RequestParam(value = "knowledgeId", required = false) Long knowledgeId,
                                          @RequestParam(value = "knowledgeBaseId", required = false) Long knowledgeBaseId) throws IOException {
-        ThrowsUtils.throwIf(multipartFile == null, ErrorCode.PARAMS_ERROR);
+        MultipartFile resolved = file != null ? file : multipartFile;
+        ThrowsUtils.throwIf(resolved == null, ErrorCode.PARAMS_ERROR);
         Long kbId = knowledgeId != null ? knowledgeId : knowledgeBaseId;
         ThrowsUtils.throwIf(kbId == null, ErrorCode.PARAMS_ERROR, "知识库 id 不能为空");
-        customizeKnowledgeBaseService.uploadFile(multipartFile, kbId);
+        customizeKnowledgeBaseService.uploadFile(resolved, kbId);
         return ResultUtils.success();
     }
 

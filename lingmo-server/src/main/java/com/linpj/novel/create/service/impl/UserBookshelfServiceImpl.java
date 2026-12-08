@@ -42,15 +42,14 @@ public class UserBookshelfServiceImpl extends ServiceImpl<UserBookshelfMapper, U
 
     @Override
     public Long addBook(BookShelfAddRequest bookShelfAddRequest) {
-        // 参数校验
+        // 参数校验：userId 只认登录态，请求体里的 userId 一律不可信（此前可塞进他人书架）
         Long bookId = bookShelfAddRequest.getBookId();
-        // userId 未显式传时取当前登录用户（前端「加入书架」不传 userId）
-        Long userId = bookShelfAddRequest.getUserId();
+        Long userId = UserStatusContext.getCurrentUserId();
         if (userId == null || userId <= 0) {
-            userId = UserStatusContext.getCurrentUserId();
+            throw new BusinessException(ErrorCode.NOT_LOGIN_ERROR, "请先登录再加入书架");
         }
-        if (bookId == null || userId == null || bookId <= 0 || userId <= 0) {
-            throw new BusinessException(ErrorCode.PARAMS_ERROR, "请先登录再加入书架");
+        if (bookId == null || bookId <= 0) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "书籍ID不合法");
         }
         BookInfo bookInfo = bookInfoService.getById(bookId);
         UserInfo userInfo = userInfoService.getById(userId);

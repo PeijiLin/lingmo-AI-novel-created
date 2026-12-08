@@ -5,12 +5,14 @@ import com.linpj.novel.create.pojo.vo.CharacterCardsVo;
 import com.linpj.novel.create.service.BookInfoService;
 import com.linpj.novel.create.service.CharacterCardsService;
 import com.linpj.novel.create.service.CreateBookService;
+import com.linpj.novel.create.utils.AiKeyProbe;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.rag.advisor.RetrievalAugmentationAdvisor;
 import org.springframework.ai.rag.retrieval.search.VectorStoreDocumentRetriever;
 import org.springframework.ai.vectorstore.filter.Filter;
 import org.springframework.ai.vectorstore.pgvector.PgVectorStore;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Flux;
 
@@ -33,6 +35,10 @@ public class NovelAICreationService {
     private final CreateBookService createBookService;
 
     private final BookInfoService bookInfoService;
+
+    /** 仅决定是否挂载 RAG advisor（AiKeyProbe 同口径），永不回显 */
+    @Value("${spring.ai.openai.embedding.api-key:}")
+    private String embeddingApiKey;
 
 
     public NovelAICreationService(ChatClient chatClient, CharacterCardsService characterCardsService, PgVectorStore vectorStore, CreateBookService createBookService, BookInfoService bookInfoService) { // 注入服务
@@ -63,23 +69,28 @@ public class NovelAICreationService {
                 aiChatRequest.getStyle()
         );
 
-        // 使用rag增强检索
-        RetrievalAugmentationAdvisor retrievalAugmentationAdvisor = RetrievalAugmentationAdvisor.builder()
-                .documentRetriever(VectorStoreDocumentRetriever.builder().vectorStore(vectorStore).filterExpression(() -> new Filter.Expression(
-                        Filter.ExpressionType.EQ,
-                        new Filter.Key("metadata.bookId"),
-                        new Filter.Value(aiChatRequest.getBookId())
-                )).build()).build();
-
-        // 3. 调用 AI，改为流式返回
-        return chatClient
+        // 3. 调用 AI，改为流式返回。
+        // 会话 id：有章节用章节、没有回落到书籍级——旧实现把 null 传给 advisor 参数会当场断言崩溃（BUG-09）。
+        String conversationId = aiChatRequest.getChapterId() != null
+                ? String.valueOf(aiChatRequest.getChapterId())
+                : "book:" + aiChatRequest.getBookId();
+        ChatClient.ChatClientRequestSpec spec = chatClient
                 .prompt()
                 .system(systemPrompt)
                 .user(aiChatRequest.getUserInput())
-                .advisors(advisorSpec -> advisorSpec.param(CONVERSATION_ID, aiChatRequest.getChapterId()))
-                .advisors(retrievalAugmentationAdvisor)
-                .stream()
-                .content();
+                .advisors(advisorSpec -> advisorSpec.param(CONVERSATION_ID, conversationId));
+        // RAG 增强仅在 embedding 已配置时挂载：未配置时检索顾问必然整流失败，
+        // 跳过它降级为纯聊天，与主流水线路由的降级语义一致。
+        if (AiKeyProbe.isConfigured(embeddingApiKey)) {
+            RetrievalAugmentationAdvisor retrievalAugmentationAdvisor = RetrievalAugmentationAdvisor.builder()
+                    .documentRetriever(VectorStoreDocumentRetriever.builder().vectorStore(vectorStore).filterExpression(() -> new Filter.Expression(
+                            Filter.ExpressionType.EQ,
+                            new Filter.Key("metadata.bookId"),
+                            new Filter.Value(aiChatRequest.getBookId())
+                    )).build()).build();
+            spec = spec.advisors(retrievalAugmentationAdvisor);
+        }
+        return spec.stream().content();
     }
 
     /**
@@ -128,7 +139,7 @@ public class NovelAICreationService {
             prompt.append("【风格要求】\n请保持 ").append(style).append(" 的写作风格。\n\n");
         }
 
-        switch (creationType) {
+        switch (creationType == null ? "" : creationType) {
             case "续写":
                 prompt.append("【任务】\n请基于上述信息和之前的对话历史，自然地续写小说内容。确保风格、人物性格和世界观保持一致。");
                 break;

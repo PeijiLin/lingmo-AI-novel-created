@@ -11,6 +11,7 @@ import com.linpj.novel.create.pojo.entity.NovelPendingAssertion;
 import com.linpj.novel.create.pojo.entity.NovelSafetyLog;
 import com.linpj.novel.create.pojo.entity.NovelWikiConflict;
 import com.linpj.novel.create.security.SafetyAuditService;
+import com.linpj.novel.create.service.BookOwnershipService;
 import com.linpj.novel.create.service.CreationTaskService;
 import com.linpj.novel.create.worldstate.PendingAssertionService;
 import com.linpj.novel.create.worldstate.WikiConflictService;
@@ -55,6 +56,7 @@ class ReviewQueueControllerTest {
     @Mock private SafetyAuditService safetyAuditService;
     @Mock private CreationTaskService creationTaskService;
     @Mock private CreationStageArtifactMapper artifactMapper;
+    @Mock private BookOwnershipService ownership;
 
     private ReviewQueueController controller;
 
@@ -71,7 +73,7 @@ class ReviewQueueControllerTest {
     @BeforeEach
     void setUp() {
         controller = new ReviewQueueController(wikiConflictService, pendingAssertionService,
-                safetyAuditService, creationTaskService, artifactMapper);
+                safetyAuditService, creationTaskService, artifactMapper, ownership);
         lenient().when(wikiConflictService.listPendingReview(1L)).thenReturn(List.of());
         lenient().when(pendingAssertionService.listPending(1L)).thenReturn(List.of());
         lenient().when(safetyAuditService.list(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class)))
@@ -120,13 +122,57 @@ class ReviewQueueControllerTest {
     @Test
     void 冲突仲裁确认走冲突服务() {
         controller.resolveConflict(1L, 7L, decision(true, "确认复活"));
-        verify(wikiConflictService).resolve(7L, true, "确认复活");
+        verify(wikiConflictService).resolve(1L, 7L, true, "确认复活");
     }
 
     @Test
     void 断言裁定驳回走断言服务() {
         controller.resolveAssertion(1L, 9L, decision(false, null));
-        verify(pendingAssertionService).resolve(9L, false);
+        verify(pendingAssertionService).resolve(1L, 9L, false);
+    }
+
+    @Test
+    void 总览非作者被拒() {
+        org.mockito.Mockito.doThrow(new BusinessException(
+                        com.linpj.novel.create.exception.ErrorCode.FORBIDDEN_ERROR, "仅作品作者可访问创作内容"))
+                .when(ownership).requireOwnedBook(1L);
+
+        assertThrows(BusinessException.class, () -> controller.overview(1L));
+        verify(wikiConflictService, never()).listPendingReview(1L);
+    }
+
+    @Test
+    void 冲突仲裁不存在不假成功() {
+        org.mockito.Mockito.doThrow(new BusinessException(
+                        com.linpj.novel.create.exception.ErrorCode.NOT_FOUND_ERROR, "冲突记录不存在"))
+                .when(wikiConflictService).resolve(anyLong(), anyLong(), anyBoolean(), org.mockito.ArgumentMatchers.<String>nullable(String.class));
+
+        assertThrows(BusinessException.class,
+                () -> controller.resolveConflict(1L, 999L, decision(true, null)));
+    }
+
+    @Test
+    void 安全裁定书不一致被拒() {
+        NovelSafetyLog log = safetyLog(5L, "SEXUAL");
+        log.setBookId(2L);
+        when(safetyAuditService.getById(5L)).thenReturn(log);
+
+        assertThrows(BusinessException.class,
+                () -> controller.resolveSafety(1L, 5L, decision(true, null)));
+        verify(safetyAuditService, never()).record(anyLong(), anyString(), anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void 未达标采纳书不一致被拒() {
+        CreationTask task = new CreationTask();
+        task.setId(33L);
+        task.setBookId(2L);
+        task.setStatus("COMPLETED");
+        when(creationTaskService.getById(33L)).thenReturn(task);
+
+        assertThrows(BusinessException.class,
+                () -> controller.acceptUnmet(1L, 33L, decision(true, "跨书采纳")));
+        verify(artifactMapper, never()).insert(any(CreationStageArtifact.class));
     }
 
     @Test

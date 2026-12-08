@@ -9,6 +9,7 @@ import org.springframework.ai.document.Document;
 import org.springframework.ai.vectorstore.pgvector.PgVectorStore;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -65,6 +66,7 @@ public class EmbeddingIndexService {
      *
      * @return 本次入库块数（0 = 空文本，调用方应将 source 标记 FAILED）
      */
+    @Transactional(rollbackFor = Exception.class)
     public int indexSourceContent(Long bookId, Long sourceId, String content) {
         deleteSource(sourceId);
         return indexTyped(bookId, null, sourceId, null, null, KIND_REFERENCE, null, content);

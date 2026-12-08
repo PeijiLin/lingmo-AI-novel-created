@@ -6,6 +6,7 @@ import com.linpj.novel.create.exception.ErrorCode;
 import com.linpj.novel.create.exception.ThrowsUtils;
 import com.linpj.novel.create.pojo.entity.NovelRuleExemption;
 import com.linpj.novel.create.rule.RuleExemptionService;
+import com.linpj.novel.create.service.BookOwnershipService;
 import lombok.Data;
 import org.springframework.web.bind.annotation.*;
 
@@ -31,9 +32,11 @@ import java.util.List;
 public class RuleExemptionController {
 
     private final RuleExemptionService ruleExemptionService;
+    private final BookOwnershipService ownership;
 
-    public RuleExemptionController(RuleExemptionService ruleExemptionService) {
+    public RuleExemptionController(RuleExemptionService ruleExemptionService, BookOwnershipService ownership) {
         this.ruleExemptionService = ruleExemptionService;
+        this.ownership = ownership;
     }
 
     /** 误报标记 / 保护区声明请求体 */
@@ -72,6 +75,7 @@ public class RuleExemptionController {
         ThrowsUtils.throwIf(request.getChapterFrom() != null && request.getChapterTo() != null
                         && request.getChapterFrom() > request.getChapterTo(),
                 ErrorCode.PARAMS_ERROR, "保护区区间非法：起始章大于结束章");
+        ownership.requireOwnedBook(request.getBookId());
         boolean ok = hasRange
                 ? ruleExemptionService.declareZone(request.getBookId(), request.getRuleId().trim(),
                         request.getChapterFrom(), request.getChapterTo(), request.getReviewAt(), request.getReason())
@@ -83,6 +87,7 @@ public class RuleExemptionController {
     @GetMapping("/{bookId}")
     public BaseResponse<List<NovelRuleExemption>> list(@PathVariable("bookId") Long bookId) {
         ThrowsUtils.throwIf(bookId == null || bookId <= 0, ErrorCode.PARAMS_ERROR);
+        ownership.requireOwnedBook(bookId);
         return ResultUtils.success(ruleExemptionService.listExemptions(bookId));
     }
 
@@ -90,6 +95,7 @@ public class RuleExemptionController {
     @GetMapping("/{bookId}/due")
     public BaseResponse<List<NovelRuleExemption>> dueForReview(@PathVariable("bookId") Long bookId) {
         ThrowsUtils.throwIf(bookId == null || bookId <= 0, ErrorCode.PARAMS_ERROR);
+        ownership.requireOwnedBook(bookId);
         return ResultUtils.success(ruleExemptionService.listDueForReview(bookId));
     }
 
@@ -115,6 +121,7 @@ public class RuleExemptionController {
     private BaseResponse<Boolean> doReview(Long bookId, String ruleId, ReviewRequest request) {
         ThrowsUtils.throwIf(bookId == null || bookId <= 0, ErrorCode.PARAMS_ERROR);
         ThrowsUtils.throwIf(ruleId == null || ruleId.isBlank(), ErrorCode.PARAMS_ERROR);
+        ownership.requireOwnedBook(bookId);
         Date reviewAt = request == null ? null : request.getReviewAt();
         boolean ok = ruleExemptionService.renew(bookId, ruleId.trim(), reviewAt);
         return ok ? ResultUtils.success(Boolean.TRUE) : ResultUtils.error(ErrorCode.NOT_FOUND_ERROR, "豁免记录不存在");
@@ -137,6 +144,7 @@ public class RuleExemptionController {
     private BaseResponse<Boolean> doRevoke(Long bookId, String ruleId) {
         ThrowsUtils.throwIf(bookId == null || bookId <= 0, ErrorCode.PARAMS_ERROR);
         ThrowsUtils.throwIf(ruleId == null || ruleId.isBlank(), ErrorCode.PARAMS_ERROR);
+        ownership.requireOwnedBook(bookId);
         boolean ok = ruleExemptionService.revoke(bookId, ruleId);
         return ok ? ResultUtils.success(Boolean.TRUE) : ResultUtils.error(ErrorCode.NOT_FOUND_ERROR, "豁免记录不存在");
     }

@@ -66,8 +66,8 @@ export interface HttpClient {
   post<T>(path: string, body?: unknown, options?: RequestOptions): Promise<T>
   put<T>(path: string, body?: unknown, options?: RequestOptions): Promise<T>
   delete<T>(path: string, options?: RequestOptions): Promise<T>
-  /** 单飞刷新（SSE 与外部复用） */
-  refreshOnce(): Promise<boolean>
+  /** 单飞刷新（SSE 与外部复用）；staleAccessToken 为发起请求时用的旧令牌，已被他人刷新时直接短路成功 */
+  refreshOnce(staleAccessToken?: string): Promise<boolean>
 }
 
 function buildUrl(baseUrl: string, path: string, params?: RequestOptions['params']) {
@@ -99,36 +99,77 @@ export function createHttpClient(deps: HttpClientDeps): HttpClient {
   /** 单飞刷新队列：并发请求复用同一 Promise */
   let refreshing: Promise<boolean> | null = null
 
-  async function doRefresh(): Promise<boolean> {
+  /** Web Locks 锁名：跨标签串行化刷新，避免多标签同时轮换把彼此的令牌作废 */
+  const REFRESH_LOCK = 'novel-token-refresh'
+
+  interface RefreshAttempt {
+    ok: boolean
+    /** 网络异常/5xx 等瞬时失败可重试；业务码拒绝（40100 等）为确定性失败不重试 */
+    transient: boolean
+  }
+
+  async function doRefreshAttempt(): Promise<RefreshAttempt> {
     const refreshToken = deps.tokenStore.getRefreshToken()
-    if (!refreshToken) return false
+    if (!refreshToken) return { ok: false, transient: false }
+    let res: Response
     try {
-      const res = await deps.fetchImpl(buildUrl(deps.baseUrl, '/user/refresh-token'), {
+      res = await deps.fetchImpl(buildUrl(deps.baseUrl, '/user/refresh-token'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ refreshToken }),
       })
-      if (!res.ok) return false
-      const body = await parseEnvelope<{ access_token: string; refresh_token: string; userId: string | number }>(res)
-      if (!body || body.code !== 200 || !body.data?.access_token) return false
-      deps.tokenStore.setTokens({
-        access_token: body.data.access_token,
-        refresh_token: normalizeRefreshToken(body.data.refresh_token),
-        userId: Number(body.data.userId),
-      })
-      return true
     } catch {
-      return false
+      return { ok: false, transient: true }
     }
+    if (res.status >= 500) return { ok: false, transient: true }
+    const body = await parseEnvelope<{ access_token: string; refresh_token: string; userId: string | number }>(res)
+    if (!res.ok || !body || body.code !== 200 || !body.data?.access_token) {
+      return { ok: false, transient: false }
+    }
+    deps.tokenStore.setTokens({
+      access_token: body.data.access_token,
+      refresh_token: normalizeRefreshToken(body.data.refresh_token),
+      userId: Number(body.data.userId),
+    })
+    return { ok: true, transient: false }
   }
 
-  function refreshOnce(): Promise<boolean> {
+  async function doRefresh(): Promise<boolean> {
+    let attempt = await doRefreshAttempt()
+    if (!attempt.ok && attempt.transient) {
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      attempt = await doRefreshAttempt()
+    }
+    return attempt.ok
+  }
+
+  function refreshOnce(staleAccessToken?: string): Promise<boolean> {
     if (!refreshing) {
-      refreshing = doRefresh().finally(() => {
+      refreshing = (async (): Promise<boolean> => {
+        const run = async (): Promise<boolean> => {
+          // 等锁/等单飞期间可能已被别的标签刷新成功：手里的旧令牌已过期就直接成功，不再轮换
+          if (staleAccessToken && deps.tokenStore.getAccessToken() !== staleAccessToken) {
+            return true
+          }
+          return doRefresh()
+        }
+        const locks = typeof navigator !== 'undefined'
+          ? (navigator as unknown as { locks?: { request: (name: string, cb: () => Promise<boolean>) => Promise<boolean> } }).locks
+          : undefined
+        if (locks) return locks.request(REFRESH_LOCK, run)
+        return run()
+      })().finally(() => {
         refreshing = null
       })
     }
     return refreshing
+  }
+
+  /** 仅当令牌仍是发起请求时的那把旧令牌才清（别的标签已刷新的新令牌不能被误清） */
+  function clearTokensIfUnchanged(refreshAtStart: string | null) {
+    if (deps.tokenStore.getRefreshToken() === refreshAtStart) {
+      deps.tokenStore.clearTokens()
+    }
   }
 
   async function rawRequest(
@@ -156,15 +197,16 @@ export function createHttpClient(deps: HttpClientDeps): HttpClient {
 
   async function request<T>(method: string, path: string, options: RequestOptions = {}): Promise<T> {
     const token = deps.tokenStore.getAccessToken()
+    const refreshAtStart = deps.tokenStore.getRefreshToken()
     const res = await rawRequest(method, path, options, token)
 
     // 文件下载：无 JSON 信封，但仍需 Bearer 与 401 单飞刷新/重放
     if (options.responseType === 'blob') {
       if (res.status === 401) {
-        if (!options.retried && (await refreshOnce())) {
+        if (!options.retried && (await refreshOnce(token ?? undefined))) {
           return request<T>(method, path, { ...options, retried: true })
         }
-        deps.tokenStore.clearTokens()
+        clearTokensIfUnchanged(refreshAtStart)
         deps.onAuthExpired?.()
         throw new ApiClientError(40100, '登录已过期，请重新登录', res.status)
       }
@@ -182,14 +224,14 @@ export function createHttpClient(deps: HttpClientDeps): HttpClient {
 
     if (authExpired) {
       if (!options.retried) {
-        const refreshed = await refreshOnce()
+        const refreshed = await refreshOnce(token ?? undefined)
         if (refreshed) {
           // 重放原请求（仅一次）
           return request<T>(method, path, { ...options, retried: true })
         }
       }
-      // 刷新失败或重放仍失效：清令牌并广播登出
-      deps.tokenStore.clearTokens()
+      // 刷新失败或重放仍失效：清令牌（别的标签已刷新的新令牌除外）并广播登出
+      clearTokensIfUnchanged(refreshAtStart)
       deps.onAuthExpired?.()
       throw new ApiClientError(40100, '登录已过期，请重新登录', res.status)
     }

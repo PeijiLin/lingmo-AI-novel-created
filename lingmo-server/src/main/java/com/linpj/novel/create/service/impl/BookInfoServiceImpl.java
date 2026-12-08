@@ -77,6 +77,12 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo>
 
     @Override
     public Page<BookInfoListVo> pageBookList(BookPageRequest bookPageRequest) {
+        // 分页参数归一：pageNum<1 钳到第一页；pageSize<1 直接拒绝（负数会被 MyBatis-Plus 当不限量而全量返回）
+        long pageNumRaw = bookPageRequest.getPageNum() == null ? 1L : bookPageRequest.getPageNum().longValue();
+        long pageSizeRaw = bookPageRequest.getPageSize() == null ? 10L : bookPageRequest.getPageSize().longValue();
+        ThrowsUtils.throwIf(pageSizeRaw < 1, ErrorCode.PARAMS_ERROR, "pageSize 须为正整数");
+        bookPageRequest.setPageNum((int) Math.min(Math.max(1, pageNumRaw), Integer.MAX_VALUE));
+        bookPageRequest.setPageSize((int) Math.min(pageSizeRaw, Integer.MAX_VALUE));
         ThrowsUtils.throwIf(CommonHandle.isReptile(bookPageRequest.getPageSize()), ErrorCode.REPTILE_ERROR);
         String cacheKey = buildCacheKey(bookPageRequest);
 
@@ -213,6 +219,8 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo>
                     "第" + draft.getNumber() + "章没有可发布正文");
             ThrowsUtils.throwIf(draft.getNumber() == null || draft.getNumber() <= 0,
                     ErrorCode.PARAMS_ERROR, "存在缺少有效章号的草稿");
+            ThrowsUtils.throwIf(draft.getTitle() == null || draft.getTitle().isBlank(),
+                    ErrorCode.PARAMS_ERROR, "第" + draft.getNumber() + "章标题为空");
             publishable.add(new PublicationDraft(draft, text));
         }
         ThrowsUtils.throwIf(publishable.isEmpty(), ErrorCode.PARAMS_ERROR, "尚无非空章节草稿可发布");
@@ -328,7 +336,22 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo>
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void incrementReadingCount(Long bookId) {
+        incrementReadingCount(bookId, UserStatusContext.getCurrentUserId());
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void incrementReadingCount(Long bookId, Long userId) {
         ThrowsUtils.throwIf(bookId == null || bookId <= 0, ErrorCode.PARAMS_ERROR);
+        // 同一用户 10 分钟内对同书只计一次访问（前端已按章去重，这里再兜底挡住接口直刷榜）
+        Long currentUserId = userId != null && userId > 0 ? userId : UserStatusContext.getCurrentUserId();
+        if (currentUserId != null && currentUserId > 0) {
+            Boolean first = redisTemplate.opsForValue().setIfAbsent(
+                    "read:count:" + currentUserId + ":" + bookId, "1", Duration.ofMinutes(10));
+            if (Boolean.FALSE.equals(first)) {
+                return;
+            }
+        }
         BookInfo bookInfo = this.getById(bookId);
         if (bookInfo == null) {
             return;

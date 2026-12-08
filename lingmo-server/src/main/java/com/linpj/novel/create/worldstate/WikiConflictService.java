@@ -30,6 +30,7 @@ public interface WikiConflictService {
      * 作者仲裁：RESOLVED（确认新事实）/ REJECTED（维持旧事实）。
      * RESOLVED 仅更新冲突条目状态；权威层生效由作者通过正规写入通道（状态编辑）完成，
      * 本服务不代为改状态表（避免双写者）。
+     * 记录不存在或不属于 bookId 时抛 NOT_FOUND（不区分两者，避免跨书探测）。
      */
-    void resolve(Long conflictId, boolean accept, String note);
+    void resolve(Long bookId, Long conflictId, boolean accept, String note);
 }

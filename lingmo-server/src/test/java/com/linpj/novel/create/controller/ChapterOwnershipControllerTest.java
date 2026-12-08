@@ -5,11 +5,16 @@ import com.linpj.novel.create.exception.ErrorCode;
 import com.linpj.novel.create.pojo.dto.CreateBookAddRequest;
 import com.linpj.novel.create.pojo.dto.CreateBookPageRequest;
 import com.linpj.novel.create.pojo.dto.CreateBookUpdateRequest;
+import com.linpj.novel.create.pojo.entity.BookChapter;
 import com.linpj.novel.create.pojo.entity.BookInfo;
 import com.linpj.novel.create.pojo.entity.CreateBook;
+import com.linpj.novel.create.pojo.vo.BookInfoListVo;
+import com.linpj.novel.create.service.BookChapterService;
 import com.linpj.novel.create.service.BookInfoService;
 import com.linpj.novel.create.service.BookOwnershipService;
 import com.linpj.novel.create.service.CreateBookService;
+import com.linpj.novel.create.utils.JwtUtils;
+import jakarta.servlet.http.HttpServletRequest;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
@@ -22,7 +27,9 @@ class ChapterOwnershipControllerTest {
     private final BookOwnershipService ownership = mock(BookOwnershipService.class);
     private final CreateBookService chapters = mock(CreateBookService.class);
     private final BookInfoService books = mock(BookInfoService.class);
-    private final CreationBookController controller = new CreationBookController(chapters, books, ownership);
+    private final BookChapterService bookChapters = mock(BookChapterService.class);
+    private final JwtUtils jwtUtils = mock(JwtUtils.class);
+    private final CreationBookController controller = new CreationBookController(chapters, books, ownership, bookChapters);
 
     @Test
     void foreignChapterCannotBeEditedOrListedAndForeignBookCannotBePublished() {
@@ -30,7 +37,7 @@ class ChapterOwnershipControllerTest {
         when(ownership.requireOwnedBook(5L)).thenThrow(new BusinessException(ErrorCode.FORBIDDEN_ERROR));
         CreateBookPageRequest page = new CreateBookPageRequest();
         page.setBookId(5L);
-        ReadingController reading = new ReadingController(null, books, null, null, ownership);
+        ReadingController reading = new ReadingController(null, books, null, null, ownership, jwtUtils);
 
         assertThrows(BusinessException.class,
                 () -> controller.updateCreateBook(new CreateBookUpdateRequest(3L, "正文", null, null, null, 1L)));
@@ -70,6 +77,76 @@ class ChapterOwnershipControllerTest {
 
         assertEquals(40900, conflict.getCode());
         verifyNoInteractions(chapters);
+    }
+
+    @Test
+    void contentUpdateWithoutRevisionIsRejected() {
+        CreateBook existing = new CreateBook();
+        existing.setId(3L);
+        existing.setBookId(5L);
+        existing.setContentRevision(2L);
+        when(ownership.requireOwnedChapter(3L)).thenReturn(existing);
+
+        BusinessException error = assertThrows(BusinessException.class, () ->
+                controller.updateCreateBook(new CreateBookUpdateRequest(3L, "标题", null, 2, "正文", null)));
+
+        assertEquals(ErrorCode.PARAMS_ERROR.getCode(), error.getCode());
+        verifyNoInteractions(chapters);
+    }
+
+    @Test
+    void metaOnlyUpdateWithoutRevisionStillAllowed() {
+        CreateBook existing = new CreateBook();
+        existing.setId(3L);
+        existing.setBookId(5L);
+        existing.setContentRevision(2L);
+        when(ownership.requireOwnedChapter(3L)).thenReturn(existing);
+
+        controller.updateCreateBook(new CreateBookUpdateRequest(3L, "新标题", "新简介", null, null, null));
+
+        verify(chapters).updateCreateBook(any(CreateBook.class));
+    }
+
+    @Test
+    void readingIncrementParsesBearerUserForDedup() {
+        ReadingController reading = new ReadingController(null, books, null, null, ownership, jwtUtils);
+        when(jwtUtils.getUserIdFromToken("tok-b")).thenReturn("13");
+        HttpServletRequest request = mock(HttpServletRequest.class);
+        when(request.getHeader("Authorization")).thenReturn("Bearer tok-b");
+
+        reading.incrementReading(java.util.Map.of("bookId", 15), request);
+
+        verify(books).incrementReadingCount(15L, 13L);
+    }
+
+    @Test
+    void unpublishedBookInfoHiddenFromNonOwner() {
+        BookInfoListVo vo = new BookInfoListVo();
+        vo.setId(5L);
+        when(books.queryBookInfoById(5L)).thenReturn(vo);
+        when(bookChapters.listReadable(5L)).thenReturn(java.util.List.of());
+        when(ownership.requireOwnedBook(5L)).thenThrow(new BusinessException(ErrorCode.FORBIDDEN_ERROR));
+
+        BusinessException ex = assertThrows(BusinessException.class, () -> controller.queryBookInfoById(5L));
+        assertEquals(ErrorCode.NOT_FOUND_ERROR.getCode(), ex.getCode());
+    }
+
+    @Test
+    void publishedBookInfoReadableByNonOwner() {
+        BookInfoListVo vo = new BookInfoListVo();
+        vo.setId(5L);
+        when(books.queryBookInfoById(5L)).thenReturn(vo);
+        when(bookChapters.listReadable(5L)).thenReturn(java.util.List.of(new BookChapter()));
+
+        assertEquals(vo, controller.queryBookInfoById(5L).getData());
+    }
+
+    @Test
+    void missingBookInfoIsNotFound() {
+        when(books.queryBookInfoById(999L)).thenReturn(null);
+
+        BusinessException ex = assertThrows(BusinessException.class, () -> controller.queryBookInfoById(999L));
+        assertEquals(ErrorCode.NOT_FOUND_ERROR.getCode(), ex.getCode());
     }
 
     @Test

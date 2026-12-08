@@ -82,6 +82,16 @@ public class KbSourceService {
         sourceMapper.updateById(source);
     }
 
+    /** 入库中途失败（如向量化异常）必须把来源落 FAILED，禁止永久停留在 PARSING。 */
+    public void markFailed(NovelKbSource source) {
+        if (source == null) {
+            return;
+        }
+        source.setStatus("FAILED");
+        source.setUpdatedAt(new Date());
+        sourceMapper.updateById(source);
+    }
+
     public NovelKbSource getById(Long id) {
         NovelKbSource source = sourceMapper.selectById(id);
         if (source == null) {

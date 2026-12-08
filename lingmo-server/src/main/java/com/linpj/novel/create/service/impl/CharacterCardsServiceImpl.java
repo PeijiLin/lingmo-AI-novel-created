@@ -45,6 +45,13 @@ public class CharacterCardsServiceImpl extends ServiceImpl<CharacterCardsMapper,
         this.characterRelationshipsService = characterRelationshipsService;
     }
 
+    /** 年龄应用层前置校验，与 DB chk_age（0–3000）同界，避免直达数据库约束报错 */
+    private static void validateAge(Integer age) {
+        if (age != null && (age < 0 || age > 3000)) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "年龄不合法");
+        }
+    }
+
     /**
      * 创建角色卡
      */
@@ -54,7 +61,8 @@ public class CharacterCardsServiceImpl extends ServiceImpl<CharacterCardsMapper,
         ThrowsUtils.throwIf(card == null, ErrorCode.PARAMS_ERROR);
         ThrowsUtils.throwIf(card.getBookId() == null || card.getBookId() <= 0, ErrorCode.PARAMS_ERROR);
         ThrowsUtils.throwIf(StringUtils.isBlank(card.getName()), ErrorCode.PARAMS_ERROR, "角色名不能为空");
-        
+        validateAge(card.getAge());
+
         CharacterCards existingCard = this.getOne(new LambdaQueryWrapper<CharacterCards>()
                 .eq(CharacterCards::getBookId, card.getBookId())
                 .eq(CharacterCards::getName, card.getName()));
@@ -76,9 +84,10 @@ public class CharacterCardsServiceImpl extends ServiceImpl<CharacterCardsMapper,
      */
     @Transactional(rollbackFor = Exception.class)
     public CharacterCards updateCharacterCard(CharacterCards updatedCard) {
-        ThrowsUtils.throwIf(updatedCard == null || updatedCard.getId() == null || updatedCard.getId() <= 0, 
+        ThrowsUtils.throwIf(updatedCard == null || updatedCard.getId() == null || updatedCard.getId() <= 0,
                 ErrorCode.PARAMS_ERROR, "无效的角色卡ID");
-        
+        validateAge(updatedCard.getAge());
+
         CharacterCards characterCards = this.getById(updatedCard.getId());
         if (characterCards == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND_ERROR);
@@ -156,9 +165,11 @@ public class CharacterCardsServiceImpl extends ServiceImpl<CharacterCardsMapper,
         ThrowsUtils.throwIf(bookId == null || bookId <= 0, ErrorCode.PARAMS_ERROR, "无效的书籍ID");
         ThrowsUtils.throwIf(StringUtils.isBlank(name), ErrorCode.PARAMS_ERROR, "搜索关键字不能为空");
         
+        // LIKE 通配符转义：% 与 _ 在关键字里只按字面匹配，不再通配全表
+        String escaped = name.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
         List<CharacterCards> list = this.list(new LambdaQueryWrapper<CharacterCards>()
                 .eq(CharacterCards::getBookId, bookId)
-                .like(CharacterCards::getName, name));
+                .apply("name LIKE '%' || {0} || '%' ESCAPE '\\'", escaped));
         return list.stream().map(this::toVo).toList();
     }
 

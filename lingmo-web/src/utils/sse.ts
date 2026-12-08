@@ -169,7 +169,7 @@ export async function streamSse(path: string, options: StreamSseOptions): Promis
     })
 
     if (res.status === 401 && !retried) {
-      const refreshed = await client.refreshOnce()
+      const refreshed = await client.refreshOnce(token ?? undefined)
       if (refreshed) return openStream(true)
       throw new Error('登录已过期，请重新登录')
     }

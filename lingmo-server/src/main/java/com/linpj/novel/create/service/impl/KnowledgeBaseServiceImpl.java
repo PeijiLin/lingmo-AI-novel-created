@@ -14,6 +14,7 @@ import com.linpj.novel.create.pojo.dto.KnowledgeBasePageRequest;
 import com.linpj.novel.create.pojo.entity.KnowledgeBase;
 import com.linpj.novel.create.pojo.entity.NovelKbSource;
 import com.linpj.novel.create.pojo.vo.KnowledgeBaseVo;
+import com.linpj.novel.create.service.BookOwnershipService;
 import com.linpj.novel.create.service.KnowledgeBaseService;
 import com.linpj.novel.create.service.ingest.EmbeddingIndexService;
 import com.linpj.novel.create.service.ingest.KbSourceService;
@@ -34,11 +35,14 @@ public class KnowledgeBaseServiceImpl extends ServiceImpl<KnowledgeBaseMapper, K
 
     private final KbSourceService kbSourceService;
     private final EmbeddingIndexService embeddingIndexService;
+    private final BookOwnershipService ownership;
 
     public KnowledgeBaseServiceImpl(KbSourceService kbSourceService,
-                                     EmbeddingIndexService embeddingIndexService) {
+                                     EmbeddingIndexService embeddingIndexService,
+                                     BookOwnershipService ownership) {
         this.kbSourceService = kbSourceService;
         this.embeddingIndexService = embeddingIndexService;
+        this.ownership = ownership;
     }
 
 //    /**
@@ -145,8 +149,10 @@ public class KnowledgeBaseServiceImpl extends ServiceImpl<KnowledgeBaseMapper, K
         if (UserStatusContext.getCurrentUserId() == null) {
             throw new BusinessException(ErrorCode.NOT_LOGIN_ERROR);
         }
-        if (knowledgeBaseDto.getUserId() != null && UserStatusContext.getCurrentUserId() != null && knowledgeBaseDto.getUserId().equals(UserStatusContext.getCurrentUserId())) {
-            throw new BusinessException(ErrorCode.PARAMS_ERROR);
+        // 关联书籍时必须校验归属（幽灵书/他人书直接拒绝，杜绝孤儿知识库）；
+        // userId 一律取登录态、忽略客户端传参（原 equals 判断会误拒自带 userId 的合法请求）
+        if (knowledgeBaseDto.getBookId() != null) {
+            ownership.requireOwnedBook(knowledgeBaseDto.getBookId());
         }
         knowledgeBaseDto.setUserId(UserStatusContext.getCurrentUserId());
         KnowledgeBase knowledgeBase = BeanUtil.copyProperties(knowledgeBaseDto, KnowledgeBase.class);
@@ -203,12 +209,15 @@ public class KnowledgeBaseServiceImpl extends ServiceImpl<KnowledgeBaseMapper, K
     @Override
     public List<NovelKbSource> listSources(Long bookId) {
         ThrowsUtils.throwIf(bookId == null || bookId <= 0, ErrorCode.PARAMS_ERROR, "无效的书籍ID");
+        ownership.requireOwnedBook(bookId);
         return kbSourceService.listByBook(bookId);
     }
 
     @Override
     public void removeSource(Long sourceId) {
         ThrowsUtils.throwIf(sourceId == null || sourceId <= 0, ErrorCode.PARAMS_ERROR, "无效的素材ID");
+        NovelKbSource source = kbSourceService.getById(sourceId);
+        ownership.requireOwnedBook(source.getBookId());
         kbSourceService.deleteSource(sourceId);
     }
 

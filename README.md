@@ -152,6 +152,14 @@ novel-creation-platform-v2/
 - Apache Kafka
 - MinIO（知识库文件存储与模型调用录制归档）
 
+也可以用仓库根目录的 Compose 一键拉起四项基础设施（PostgreSQL/pgvector、Redis、Kafka、MinIO，含健康检查）：
+
+```bash
+docker compose up -d
+```
+
+默认口令与 `application.yml` 占位值对齐（PG/Redis `123456`、MinIO `admin/admin123`、库名 `novel_system`），可通过同名环境变量覆盖；若本机 9000 端口被占用，把 compose 里 MinIO 的 `9000:9000` 改为 `9001:9000` 并给后端启动参数加 `--minio.endpoint=http://127.0.0.1:9001`。
+
 ### 1. 克隆项目
 
 ```bash

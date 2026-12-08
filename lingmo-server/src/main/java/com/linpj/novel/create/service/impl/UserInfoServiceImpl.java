@@ -138,10 +138,13 @@ public class UserInfoServiceImpl extends ServiceImpl<UserInfoMapper, UserInfo>
 
     @Override
     public Map<String, String> refreshToken(Map<String, String> payload) {
-        String oldRefreshToken = payload.get("refreshToken");
+        String oldRefreshToken = payload == null ? null : payload.get("refreshToken");
+        ThrowsUtils.throwIf(StringUtils.isBlank(oldRefreshToken), ErrorCode.NOT_LOGIN_ERROR);
 
+        // 原子消费旧令牌（GETDEL）：同一令牌并发刷新时只有一个请求能换到新令牌，
+        // 杜绝"先查后删"窗口内的双花（多标签页/重试风暴曾实测 5 并发 4 成功）。
         String refreshTokenKey = "refresh_token:" + oldRefreshToken;
-        Object userId = redisTemplate.opsForValue().get(refreshTokenKey);
+        Object userId = redisTemplate.opsForValue().getAndDelete(refreshTokenKey);
         ThrowsUtils.throwIf(CommonHandle.isNull(userId), ErrorCode.NOT_LOGIN_ERROR);
 
         // 生成新的 access_token
@@ -155,13 +158,11 @@ public class UserInfoServiceImpl extends ServiceImpl<UserInfoMapper, UserInfo>
         String newRefreshTokenKey = "refresh_token:" + newRefreshToken;
         String userRefreshTokensKey = "user:refresh_tokens:" + userId;
 
-        // 存入 Redis
+        // 存入 Redis；旧令牌已被 getAndDelete 原子消费，这里仅把旧成员从用户集合摘掉防堆积
         redisTemplate.opsForValue().set(newRefreshTokenKey, userId, 7, TimeUnit.DAYS);
         redisTemplate.opsForSet().add(userRefreshTokensKey, newRefreshToken);
+        redisTemplate.opsForSet().remove(userRefreshTokensKey, oldRefreshToken);
         redisTemplate.expire(userRefreshTokensKey, 7, TimeUnit.DAYS);
-
-        // 删除旧的 refresh_token
-        redisTemplate.delete(refreshTokenKey);
         HashMap<String, String> map = new HashMap<>();
         map.put("access_token", newAccessToken);
         map.put("refresh_token", newRefreshToken);

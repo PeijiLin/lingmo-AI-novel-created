@@ -11,6 +11,7 @@ import com.linpj.novel.create.pojo.dto.CreateBookUpdateRequest;
 import com.linpj.novel.create.pojo.entity.CreateBook;
 import com.linpj.novel.create.pojo.vo.BookInfoListVo;
 import com.linpj.novel.create.pojo.vo.CreateBookVo;
+import com.linpj.novel.create.service.BookChapterService;
 import com.linpj.novel.create.service.BookInfoService;
 import com.linpj.novel.create.service.BookOwnershipService;
 import com.linpj.novel.create.service.CreateBookService;
@@ -29,12 +30,14 @@ public class CreationBookController {
     private final CreateBookService createBookService;
     private final BookInfoService bookInfoService;
     private final BookOwnershipService ownership;
+    private final BookChapterService bookChapterService;
 
     public CreationBookController(CreateBookService createBookService, BookInfoService bookInfoService,
-                                  BookOwnershipService ownership) {
+                                  BookOwnershipService ownership, BookChapterService bookChapterService) {
         this.createBookService = createBookService;
         this.bookInfoService = bookInfoService;
         this.ownership = ownership;
+        this.bookChapterService = bookChapterService;
     }
 
     /**
@@ -60,6 +63,9 @@ public class CreationBookController {
         ThrowsUtils.throwIf(request == null, ErrorCode.PARAMS_ERROR);
         CreateBook persisted = ownership.requireOwnedChapter(request.id());
         Long revision = persisted.getContentRevision();
+        // 带正文的更新必须携带版本（乐观锁不可绕过）；仅改标题/简介的元数据更新可不带
+        ThrowsUtils.throwIf(request.content() != null && request.expectedContentRevision() == null,
+                ErrorCode.PARAMS_ERROR, "缺少章节版本，请刷新后重试");
         ThrowsUtils.throwIf(request.expectedContentRevision() != null
                         && !request.expectedContentRevision().equals(revision),
                 ErrorCode.CONFLICT_ERROR, "章节已被更新，请保留当前编辑内容并重新打开章节");
@@ -102,8 +108,20 @@ public class CreationBookController {
      */
     @GetMapping("/bookInfo/id")
     public BaseResponse<BookInfoListVo> queryBookInfoById(Long bookId) {
-        ThrowsUtils.throwIf(CommonHandle.isNull(bookId), ErrorCode.PARAMS_ERROR);
-        return ResultUtils.success(bookInfoService.queryBookInfoById(bookId));
+        ThrowsUtils.throwIf(bookId == null || bookId <= 0, ErrorCode.PARAMS_ERROR, "无效的书籍ID");
+        BookInfoListVo vo = bookInfoService.queryBookInfoById(bookId);
+        ThrowsUtils.throwIf(vo == null, ErrorCode.NOT_FOUND_ERROR, "作品不存在");
+        // 未发布（无可读章节）的作品仅作者可见；已发布作品任何登录用户可读。
+        // 非作者访问未发布作品统一 404，不泄露其存在性。
+        if (bookChapterService.listReadable(bookId).isEmpty()) {
+            try {
+                ownership.requireOwnedBook(bookId);
+            } catch (com.linpj.novel.create.exception.BusinessException e) {
+                throw new com.linpj.novel.create.exception.BusinessException(
+                        ErrorCode.NOT_FOUND_ERROR, "作品不存在");
+            }
+        }
+        return ResultUtils.success(vo);
     }
 
 }
