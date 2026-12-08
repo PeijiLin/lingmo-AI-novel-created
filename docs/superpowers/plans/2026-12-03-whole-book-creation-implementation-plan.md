@@ -517,9 +517,9 @@ A3 的实施与独立验证分解：
 | L8 长篇验收 | 完成（2026-12-07） | 自动化矩阵（`LongVolumeAcceptanceTest` 3 项 + 既有结算/采用/改稿/迁移/前端定位套件）+ 真实模型双模式两卷闭环（SenseNova，本地 Docker infra）：两卷连续创作→采用→结算（水位 6/6）→卷末审查 DONE（双模式各一轮）；自主卷二经熔断→模式切换后继完成，验证切换逃生路径 | 真实伏笔回收为模型事实级证据（FORESHADOW_OPEN/ADVANCE 已记录，卷末审查问题清单佐证；无 RESOLVED 标记回收） |
 | 全系统 QA（P1–P3） | 完成（2026-12-08） | 后端 1032 项、前端 410 项全绿；BUG-01~21 修复并完成运行时回归（`QA_FULL_SYSTEM_2026-12-08.md` §7–9，提交 `0a02e74`） | embedding 密钥仍 401，知识库真实链路待验；STANDARD/REFINED/PRECISE 与同步 SSE 未复跑 |
 
-#### 剩余待办（2026-12-08 第三轮刷新）
+#### 剩余待办（2026-12-08 第四轮刷新）
 
-1. **真实验收（大部分完成，2026-12-08 晚）**：embedding key 重置后已验证——知识库文本/文件入库 READY、Wiki Bootstrap 分块真实生成、整书工作流模式真实闭环（规划→试写→续写→采用 3 章，52909 tokens）。剩余：结算水位与 L2 重建门禁的真实链路（需改稿重结算或 `mvn -Pwhole-book-integration verify`）、A6 章末切换入口真实触发、STANDARD/REFINED/PRECISE 与同步 SSE 的分档对照（本轮章卡已含 REFINED/PRECISE 并跑通，但未做分档量化对照）。
+1. **真实验收（再收口，2026-12-08 深夜）**：embedding 链路（文本/文件入库、Wiki Bootstrap 分块）与整书工作流闭环（规划→试写→续写→采用）已真实验证；新书《模式验收·雾港》（4 章规划）补齐 A6 与分档——任务 13（REFINED 843 字/12449 tokens、PRECISE 739 字/15961 tokens）采用后经 `sourceRunId + expectedSourceVersion` 切换创建后继任务 14（从第 3 章继续、结算门禁直接放行、STANDARD 931+460 字/14714+2180 tokens→READY），4 章全部采用（draftId 53–56）；A6 真实触发完成，REFINED/PRECISE/STANDARD 分档用量已获得同书对照样本。剩余：L2 重建标记的真实链路（需改稿重结算触发 mark/clear，或 whole-book IT）、同步 SSE 小字数回归。
 2. **QA 遗留**：Token 由 localStorage 迁移到 HttpOnly Cookie（BUG-17 已记录风险，需整站迁移 + CSRF）；向量侧写入原子性待真实 embedding 复验；登出仍撤销该用户全部 Refresh Token（既有语义）。
 3. **L4**：同运行内润色重写保留后继章（延迟作废 + 重冻结快照）；已采用正文（priorDrafts）润色复用需要 State 锚点。
 4. **L5**：跨 run 整卷聚合（按卷范围汇总所有 run 候选 + 已采用稿）与报告阻断语义（当前仅咨询）。

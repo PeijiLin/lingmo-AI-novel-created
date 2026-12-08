@@ -262,3 +262,12 @@ A 以 `{bookId, userId:13}` 调用加入书架，返回新行且 B 的书架确�
 - 整书真实链路（工作流模式）：规划真实生成 3 章（封港夜哨/门铃锈痕/第七级台阶）→ 确认 → 任务 12：试写首章 2078 字 → 续写第 2–3 章（2199/1713 字）→ READY，累计 52909 tokens；批量采用 3 章成功（draftId 50–52，run version 14）。章卡 qualityMode 含 REFINED×2+PRECISE×1，L6 提档真实路径随主线跑通。
 - 检索：\/wiki/21/retrieve\ 200（本书无角色卡，无别名命中，符合预期）。
 - 未覆盖：结算水位与 L2 重建门禁的真实链路（需改稿重结算或 whole-book IT）；A6 章末切换入口（已实现+单测，本轮未真实触发）；Access Token 30 分钟过期后旧 Refresh Token 返回空（轮换语义，前端持有新对）。
+
+### 补充复测二（2026-12-08 深夜，A6 切换与分档）
+
+- 新书《模式验收·雾港》（4 章规划，章卡质量档 REFINED/PRECISE/STANDARD/STANDARD）：
+  - 任务 13（第 1–2 章）：REFINED 843 字 / 12449 tokens；PRECISE 739 字 / 15961 tokens（双稿择优真实执行）；采用 2 章（draftId 53–54）。
+  - A6 真实触发：采用后携带 \sourceRunId=13 + expectedSourceVersion\ 创建后继任务 14，来源归档（CLOSED/SUPERSEDED），后继从第 3 章继续；结算水位门禁直接放行（未滞留 SETTLEMENT）。
+  - 任务 14（第 3–4 章，STANDARD）：931 字 / 14714 tokens 与 460 字 / 2180 tokens；采用 2 章（draftId 55–56）。
+  - 分档同书对照样本：REFINED ≈ 14.8 tokens/字、PRECISE ≈ 21.6 tokens/字、STANDARD ≈ 15.8/4.7 tokens/字（章间差异含上下文长度，仅作样本）。
+- 仍未覆盖：L2 重建标记（mark/clear）的真实链路（需改稿重结算或 whole-book IT）、同步 SSE。
