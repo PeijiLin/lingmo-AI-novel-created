@@ -109,4 +109,41 @@ class BookBlackboardServiceTest {
 
         assertEquals(400, excerpt.length(), "候选摘要截断到固定长度");
     }
+
+    @Test
+    void directorBoardExposesPlanChapterCards() {
+        // A7 真实复跑缺口：黑板必须向导演暴露执行章卡（标题/目标/转折/故事时间），否则导演反复向作者要设定
+        var plans = mock(com.linpj.novel.create.mapper.novel.BookPlanMapper.class);
+        var cardRow = new com.linpj.novel.create.pojo.entity.BookCreationPlanChapter();
+        cardRow.setCard("""
+                {"title":"夜班调档","objective":"发现自动调档单","plotTurn":"死亡证明出现","targetWords":1000,"storyTime":"第一天夜"}
+                """);
+        when(plans.card(21L, 1)).thenReturn(cardRow);
+        when(runs.find(8L, 31L)).thenReturn(run(2));
+        when(runs.chapters(31L)).thenReturn(List.of(chapter(1, "PENDING", null, null)));
+
+        var directorBoard = new BookBlackboardService(runs, plans)
+                .read(8L, 31L, BookBlackboardService.ViewerRole.DIRECTOR, null);
+        var row = directorBoard.chapters().get(0);
+
+        assertEquals("夜班调档", row.title());
+        assertEquals("发现自动调档单", row.objective());
+        assertEquals("死亡证明出现", row.plotTurn());
+        assertEquals("第一天夜", row.storyTime());
+        assertEquals(1000, row.targetWords());
+    }
+
+    @Test
+    void writerBoardStillHidesFutureChapterCards() {
+        var plans = mock(com.linpj.novel.create.mapper.novel.BookPlanMapper.class);
+        when(runs.find(8L, 31L)).thenReturn(run(2));
+        when(runs.chapters(31L)).thenReturn(List.of(
+                chapter(1, "READY", 11L, "第一章"),
+                chapter(3, "PENDING", null, null)));
+
+        var writerBoard = new BookBlackboardService(runs, plans)
+                .read(8L, 31L, BookBlackboardService.ViewerRole.WRITER, 1);
+
+        assertEquals(1, writerBoard.chapters().size(), "未来章（含其章卡）对 Writer 不可见");
+    }
 }

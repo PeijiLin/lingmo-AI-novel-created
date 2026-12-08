@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?>
+﻿<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper
         PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
@@ -32,7 +32,9 @@
               WHERE r.id=t.book_run_id AND r.status IN ('RUNNING', 'PAUSING')
                 AND i.execution_task_id=t.id AND i.status='RUNNING'
           )) OR (t.task_kind='BOOK_DIRECTOR' AND EXISTS (
-              SELECT 1 FROM book_creation_run r WHERE r.id=t.book_run_id AND r.status='RUNNING' AND r.waiting_reason='DECIDING'
+              SELECT 1 FROM book_creation_run r WHERE r.id=t.book_run_id
+                AND (r.status='RUNNING' AND r.waiting_reason='DECIDING'
+                     OR (r.status='NEEDS_ATTENTION' AND r.waiting_reason IS NULL))
           )) OR (t.task_kind='BOOK_EXTRACTION' AND
         <include refid="ELIGIBLE_EXTRACTION"/>
           ))

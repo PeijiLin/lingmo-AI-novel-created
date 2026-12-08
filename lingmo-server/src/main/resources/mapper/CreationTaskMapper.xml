@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?>
+﻿<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.linpj.novel.create.mapper.novel.CreationTaskMapper">
 
@@ -48,6 +48,15 @@ WHERE t.id=#{taskId} AND t.task_kind='BOOK_CHAPTER' AND r.status IN ('RUNNING', 
 FOR UPDATE OF r
 </select>
 
+
+    <select id="findBookExecutionByKey" resultType="java.lang.Long">
+        SELECT id FROM creation_task WHERE book_execution_key=#{executionKey} AND task_kind=#{kind} ORDER BY id DESC LIMIT 1
+    </select>
+
+    <update id="requeueBookExecution">
+        UPDATE creation_task SET status='PENDING', lease_until=NULL, error=NULL, updated_at=clock_timestamp()
+        WHERE id=#{taskId} AND (status='PENDING' OR (status='RUNNING' AND lease_until&lt;=clock_timestamp()))
+    </update>
     <select id="lockBookExtractionRun" resultType="java.lang.Long">SELECT r.id FROM book_creation_run r JOIN creation_task t ON t.book_run_id=r.id
 WHERE t.id=#{taskId} AND t.task_kind='BOOK_EXTRACTION' AND r.status='QUEUED' AND r.waiting_reason='CONTINUITY'
 FOR UPDATE OF r
@@ -133,3 +142,4 @@ WHERE id=#{taskId} AND task_kind=#{kind} AND status='RUNNING' AND execution_gene
     </select>
 
 </mapper>
+

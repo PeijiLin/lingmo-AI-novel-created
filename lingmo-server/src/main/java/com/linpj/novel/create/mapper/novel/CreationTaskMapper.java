@@ -26,6 +26,12 @@ public interface CreationTaskMapper extends BaseMapper<CreationTask> {
                                @Param("kind") String kind, @Param("mode") String mode,
                                @Param("executionKey") String executionKey, @Param("params") String params);
 
+    /** A7 复跑：按执行键复用既有任务（PENDING / 租约过期的 RUNNING），避免重复派发冲突 */
+    Long findBookExecutionByKey(@Param("executionKey") String executionKey, @Param("kind") String kind);
+
+    /** A7 复跑：把租约过期的 RUNNING 任务重置为 PENDING 以便重新投递 */
+    int requeueBookExecution(@Param("taskId") long taskId);
+
     // Transaction-wide namespace reserved for whole-book chapter admission.
     int lockBookChapterAdmission();
 

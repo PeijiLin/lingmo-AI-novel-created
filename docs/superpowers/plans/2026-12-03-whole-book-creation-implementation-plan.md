@@ -647,3 +647,5 @@ M5 负责创建父任务与章任务、试写确认、锁定父任务并装配�
 采用请求的各项包括 `chapterKey`、`candidateId`、`candidateRevision`。占位章另传 `draftId` 和 `expectedContentRevision`，新章允许两者缺省。整批使用可重复读验证快照，在并发冲突后重试一次。富文本占位须为空白内容，分隔线等作者内容会触发目标版本冲突。
 
 部署 M10 前重新执行 `lingmo-server/sql/whole_book_creation.sql`。后端全量测试 756 项，753 项通过、3 项跳过。隔离 PostgreSQL 16 验证占位章 ID 和标题保留、章号冲突、整批回滚、采用后前序候选读取和回执持久化。正式结算尚待 M11 接入。
+
+- A7/L8 实战复跑记录（2026-12-07 夜，QA 192.168.220.138 + 阿里 MaaS deepseek/qwen4-max）：① 数据库更新：应用 `book_volume_review.sql`；重跑 `whole_book_creation.sql`（补 `book_creation_run.blackboard_revision`）与 `book_director/book_author_requests/book_volumes/book_dependencies`（幂等），schema 与代码对齐。② 复跑暴露并修复 6 处真实缺陷：导演决策多余载荷/范围字段致 GENERATE_NEXT 被拒（解析边界归一化 + 单测）；黑板未暴露计划章卡致导演反复向作者要设定（黑板增计划层章卡，Writer/Critic 仍按当前章裁剪 + 单测）；导演问询带执行任务 ID 但运行态 WAITING_CONFIRMATION 时无法答复（按 originRole 区分校验并转 QUEUED + 单测）；孤儿导演任务（同执行键）致推进器冲突循环（enqueue 复用同键任务 + 重开 outbox；恢复扫描认领待处理态孤儿任务）；导演工具循环耗尽 12k token 预算后空决策导致消息重投死循环（预算耗尽→单轮直答兜底）。③ 当前状态：自主卷一 run=11 已进入真实导演回合（REFINE_CHAPTER 多次 APPLIED、GENERATE_NEXT 一次 OBSOLETE），章节仍 PENDING；已暂停（PAUSING）。遗留：导演过度细化（需限制每章一次细化/提示词强化生成）、双驱动并发曾造成 OBSOLETE（复跑脚本须单实例）。单章闭环与 A7/L8 勾选待完成。
