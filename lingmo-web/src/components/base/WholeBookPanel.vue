@@ -105,6 +105,11 @@ async function handleGenerate() {
       volumeChapterCounts: volumeCounts.value,
     })
   } catch (err) {
+    // 后端开关关闭（40400 信封）：收起表单改为未开放提示，而不是反复报操作失败
+    if (isWholeBookUnavailable(err)) {
+      available.value = false
+      return
+    }
     emit('error', err)
   }
 }
@@ -248,6 +253,10 @@ async function handleRegenerate(sourcePlanId?: number | null) {
   try {
     await generate(buildIntentFromForm(), sourcePlanId ?? null)
   } catch (err) {
+    if (isWholeBookUnavailable(err)) {
+      available.value = false
+      return
+    }
     emit('error', err)
   }
 }

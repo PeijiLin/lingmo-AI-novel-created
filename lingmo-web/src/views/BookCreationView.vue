@@ -10,7 +10,7 @@ import { useRouter } from 'vue-router'
 import { Feather, Gavel, ScrollText } from 'lucide-vue-next'
 import { Badge, Button } from '@/components/ui'
 import { getBookInfo } from '@/api/books'
-import { listBookRuns } from '@/api/wholeBook'
+import { isWholeBookUnavailable, listBookRuns } from '@/api/wholeBook'
 import type { BookInfoVo } from '@/api/types'
 import WholeBookPanel from '@/components/base/WholeBookPanel.vue'
 import DirectorConsole from '@/components/creation/DirectorConsole.vue'
@@ -36,17 +36,23 @@ onMounted(async () => {
   } catch (err) {
     toast.error('作品加载失败', err instanceof Error ? err.message : undefined)
   }
-  // 整书路由在功能关闭时整体不注册（404）：显式提示未启用，而不是留空白面板让用户误操作（BUG-18）
+  // 整书功能关闭时控制器不装配：统一信封返回 code 40400（旧版为裸 HTTP 404）。
+  // 两部识别：避免用户填完意图表单点生成才报错（BUG-18 回归修复）。
   try {
     await listBookRuns(bookId, 1)
   } catch (err) {
-    if ((err as { status?: number })?.status === 404) {
+    if (isWholeBookUnavailable(err) || (err as { status?: number })?.status === 404) {
       wholeBookDisabled.value = true
     }
   }
 })
 
 function onWholeBookError(err: unknown) {
+  // 未启用（40400 信封）由整页横幅接管：探测竞态期间面板/导演台的报错不再重复 toast
+  if (isWholeBookUnavailable(err)) {
+    wholeBookDisabled.value = true
+    return
+  }
   if (err instanceof Error && err.message.includes('已变化')) {
     toast.warning('版本已变化', '请刷新后基于最新版本重试')
     return
@@ -63,6 +69,11 @@ function onWholeBookConfirmed() {
 }
 
 function onDirectorError(err: unknown) {
+  // 未启用（40400 信封）由整页横幅接管：探测竞态期间导演台的报错不再重复 toast
+  if (isWholeBookUnavailable(err)) {
+    wholeBookDisabled.value = true
+    return
+  }
   toast.error('导演操作失败', err instanceof Error ? err.message : undefined)
 }
 </script>

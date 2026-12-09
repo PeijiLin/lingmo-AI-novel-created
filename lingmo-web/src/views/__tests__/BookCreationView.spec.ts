@@ -2,7 +2,11 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const books = vi.hoisted(() => ({ getBookInfo: vi.fn() }))
-const wholeBook = vi.hoisted(() => ({ listBookRuns: vi.fn() }))
+const wholeBook = vi.hoisted(() => ({
+  listBookRuns: vi.fn(),
+  // 与真实实现对齐：信封 code 40400 = 整书功能未启用
+  isWholeBookUnavailable: (err: unknown) => (err as { code?: number } | null)?.code === 40400,
+}))
 vi.mock('@/api/books', () => books)
 vi.mock('@/api/wholeBook', () => wholeBook)
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
@@ -42,7 +46,7 @@ describe('BookCreationView · A6 整书创作工作室', () => {
     wrapper.unmount()
   })
 
-  it('整书功能未启用（404）时显式提示而不是空白面板', async () => {
+  it('整书功能未启用（HTTP 404）时显式提示而不是空白面板', async () => {
     wholeBook.listBookRuns.mockRejectedValue(Object.assign(new Error('请求失败'), { status: 404 }))
     const wrapper = mount(BookCreationView, {
       props: { id: '8' },
@@ -58,6 +62,44 @@ describe('BookCreationView · A6 整书创作工作室', () => {
 
     expect(wrapper.text()).toContain('整书创作功能尚未启用')
     expect(wrapper.find('[data-plan-stub]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('整书功能未启用（统一信封 40400，HTTP 200）时同样显式提示', async () => {
+    // 2b3b0dc 起：无匹配路径统一返回 HTTP 200 + code 40400，不能再依赖裸 404 状态码
+    wholeBook.listBookRuns.mockRejectedValue(Object.assign(new Error('请求数据不存在'), { code: 40400, status: 200 }))
+    const wrapper = mount(BookCreationView, {
+      props: { id: '8' },
+      global: {
+        stubs: {
+          WholeBookPanel: { template: '<div data-plan-stub />' },
+          DirectorConsole: { template: '<div data-director-stub />' },
+          RouterLink: { template: '<a><slot /></a>' },
+        },
+      },
+    })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('整书创作功能尚未启用')
+    expect(wrapper.find('[data-plan-stub]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('其他错误（非未启用）不误判为功能关闭', async () => {
+    wholeBook.listBookRuns.mockRejectedValue(Object.assign(new Error('服务异常'), { code: 50000, status: 500 }))
+    const wrapper = mount(BookCreationView, {
+      props: { id: '8' },
+      global: {
+        stubs: {
+          WholeBookPanel: { template: '<div data-plan-stub />' },
+          DirectorConsole: { template: '<div data-director-stub />' },
+          RouterLink: { template: '<a><slot /></a>' },
+        },
+      },
+    })
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('整书创作功能尚未启用')
     wrapper.unmount()
   })
 })

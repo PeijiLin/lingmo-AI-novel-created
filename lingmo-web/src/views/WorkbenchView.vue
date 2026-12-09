@@ -5,13 +5,15 @@
  */
 import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { Feather, Plus, RefreshCw } from 'lucide-vue-next'
+import { BookOpen, Feather, Plus, RefreshCw } from 'lucide-vue-next'
 import AppShell from '@/layouts/AppShell.vue'
 import { Button, Card, Combobox, Dialog, Input, Textarea, Skeleton } from '@/components/ui'
 import BookScrollCard from '@/components/base/BookScrollCard.vue'
 import { useToast } from '@/composables/useToast'
 import { useAuth } from '@/composables/useAuth'
 import { createBook, listAuthorBooks, listCategories } from '@/api/books'
+import { createBookPlan, isWholeBookUnavailable } from '@/api/wholeBook'
+import { planStorageKey } from '@/composables/useBookPlan'
 import { toCategoryOptions } from '@/utils/categoryOptions'
 import { isServiceUnavailable } from '@/utils/serviceStatus'
 import type { ComboboxOption } from '@/components/ui'
@@ -152,6 +154,103 @@ function openCreator(book: BookInfoVo) {
   if (!book.id) return
   router.push(`/creator/${book.id}`)
 }
+
+/* ---------------- AI 整书创作（一站式：建书 + 发起规划 → 整书工作室） ---------------- */
+
+const wholeCreateOpen = ref(false)
+const wholeCreating = ref(false)
+
+/** Input 为文本控件：数字字段按字符串收集，提交时转换 */
+const wholeForm = reactive({
+  bookName: '',
+  bookDesc: '',
+  workDirection: '',
+  chapterCount: '12',
+  targetTotalWords: '30000',
+  targetChapterWords: '2500',
+  pov: '',
+  style: '',
+})
+
+function openWholeCreate() {
+  wholeCreateOpen.value = true
+}
+
+function closeWholeCreate() {
+  wholeCreateOpen.value = false
+  wholeForm.bookName = ''
+  wholeForm.bookDesc = ''
+  wholeForm.workDirection = ''
+  wholeForm.pov = ''
+  wholeForm.style = ''
+}
+
+async function handleWholeCreate() {
+  const name = wholeForm.bookName.trim()
+  const desc = wholeForm.bookDesc.trim()
+  if (!name) {
+    toast.warning('请填写书名')
+    return
+  }
+  if (!desc) {
+    toast.warning('请填写故事简介', 'AI 依据简介生成整书章节规划')
+    return
+  }
+  const chapterCount = Number(wholeForm.chapterCount)
+  const targetTotalWords = Number(wholeForm.targetTotalWords)
+  if (!Number.isInteger(chapterCount) || chapterCount <= 0 || !Number.isInteger(targetTotalWords) || targetTotalWords <= 0) {
+    toast.warning('章数与总字数须为正整数')
+    return
+  }
+  const chapterWords = Number(wholeForm.targetChapterWords)
+
+  wholeCreating.value = true
+  try {
+    const book = await createBook({
+      bookName: name,
+      bookDesc: desc,
+      workDirection: wholeForm.workDirection.trim() || null,
+    })
+    if (!book?.id) {
+      toast.error('作品创建失败', '后端未返回作品 ID')
+      return
+    }
+
+    // 发起整书规划：成功后把 planId 写入面板恢复键，整书工作室进入即自动轮询 GENERATING
+    try {
+      const plan = await createBookPlan(book.id, {
+        intent: {
+          synopsis: desc,
+          targetTotalWords,
+          chapterCount,
+          targetChapterWords: Number.isFinite(chapterWords) && chapterWords > 0 ? chapterWords : null,
+          pov: wholeForm.pov.trim() || null,
+          style: wholeForm.style.trim() || null,
+          mainCharacters: null,
+          lockedConstraints: null,
+          volumeChapterCounts: null,
+        },
+      })
+      localStorage.setItem(planStorageKey(book.id), String(plan.id))
+      closeWholeCreate()
+      toast.success('作品已创建，AI 开始生成整书规划', '进入整书工作室查看进度')
+      await router.push(`/creation/${book.id}`)
+    } catch (err) {
+      // 建书已成功，规划失败不丢作品：降级进普通创作台，并说明原因
+      if (isWholeBookUnavailable(err)) {
+        closeWholeCreate()
+        toast.warning('作品已创建，但整书创作能力未开放', '请联系管理员开启 novel.book-creation.enabled 后重试')
+      } else {
+        toast.warning('作品已创建，但整书规划发起失败', err instanceof Error ? err.message : undefined)
+      }
+      await router.push(`/creator/${book.id}`)
+    }
+  } catch (err) {
+    toast.error('创建作品失败', err instanceof Error ? err.message : undefined)
+  } finally {
+    wholeCreating.value = false
+  }
+}
 </script>
 
 <template>
@@ -183,6 +282,25 @@ function openCreator(book: BookInfoVo) {
       <span v-else>服务连接中，请稍候…正在自动重试。</span>
       <Button variant="ghost" size="sm" class="ml-auto" @click="retryNow">立即重试</Button>
     </div>
+
+    <!-- AI 整书创作入口：输入书名与简介，AI 规划并写完整本书 -->
+    <section class="mt-4" aria-label="AI 整书创作">
+      <Card variant="plain" class="flex flex-col items-start gap-3 border border-cinnabar-line bg-cinnabar-wash/50 px-5 py-4 sm:flex-row sm:items-center">
+        <span class="flex size-10 shrink-0 items-center justify-center rounded-md bg-cinnabar-wash text-cinnabar" data-whole-book-entry-icon>
+          <BookOpen class="size-5" />
+        </span>
+        <div class="min-w-0 flex-1">
+          <p class="font-book text-sm font-semibold text-ink" data-whole-book-entry-title>AI 整书创作</p>
+          <p class="mt-0.5 text-xs leading-relaxed text-ink-secondary" data-whole-book-entry-desc>
+            填书名与简介，AI 生成章节规划并连续写完整本书；默认 12 章中篇，可全程介入审阅。
+          </p>
+        </div>
+        <Button variant="cinnabar" data-whole-book-entry @click="openWholeCreate">
+          <BookOpen class="size-4" />
+          创建整书
+        </Button>
+      </Card>
+    </section>
 
     <!-- 作品陈列 -->
     <section class="mt-6" aria-label="我的作品">
@@ -221,6 +339,74 @@ function openCreator(book: BookInfoVo) {
         </div>
       </Card>
     </section>
+
+    <!-- AI 整书创作对话框：一站式建书 + 发起规划 -->
+    <Dialog
+      v-model:open="wholeCreateOpen"
+      title="AI 整书创作"
+      description="一个书名、一段简介：AI 先生成章节卡规划，确认后连续写完整本书。"
+      width="md"
+    >
+      <form class="space-y-4" @submit.prevent="handleWholeCreate">
+        <label class="block">
+          <span class="mb-1.5 block text-xs font-medium text-ink">书名</span>
+          <Input v-model="wholeForm.bookName" placeholder="例：悬浮之城" maxlength="30" data-whole-book-name />
+        </label>
+        <label class="block">
+          <span class="mb-1.5 block text-xs font-medium text-ink">作品方向</span>
+          <Combobox
+            v-model="wholeForm.workDirection"
+            :options="directionOptions"
+            placeholder="选择或输入自定义方向（可留空）"
+            maxlength="20"
+            data-whole-book-direction
+          />
+        </label>
+        <label class="block">
+          <span class="mb-1.5 block text-xs font-medium text-ink">故事简介（必填）</span>
+          <Textarea
+            v-model="wholeForm.bookDesc"
+            :rows="4"
+            placeholder="例：江南小城的旧邮差临退休前，收到一封二十年前寄不出去的信，为了完成最后的投递，他重访了信里提到的每一个人……"
+            data-whole-book-synopsis
+          />
+          <span class="mt-1 block text-[10px] text-mist">AI 依据这段简介生成整书规划，写得越具体，规划越贴合。</span>
+        </label>
+        <div class="grid grid-cols-3 gap-3">
+          <label class="block">
+            <span class="mb-1.5 block text-xs font-medium text-ink">章数</span>
+            <Input v-model="wholeForm.chapterCount" inputmode="numeric" placeholder="12" data-whole-book-chapters />
+          </label>
+          <label class="block">
+            <span class="mb-1.5 block text-xs font-medium text-ink">总字数</span>
+            <Input v-model="wholeForm.targetTotalWords" inputmode="numeric" placeholder="30000" data-whole-book-total-words />
+          </label>
+          <label class="block">
+            <span class="mb-1.5 block text-xs font-medium text-ink">每章字数</span>
+            <Input v-model="wholeForm.targetChapterWords" inputmode="numeric" placeholder="2500" data-whole-book-chapter-words />
+          </label>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <label class="block">
+            <span class="mb-1.5 block text-xs font-medium text-ink">叙事视角（可空）</span>
+            <Input v-model="wholeForm.pov" placeholder="第三人称" data-whole-book-pov />
+          </label>
+          <label class="block">
+            <span class="mb-1.5 block text-xs font-medium text-ink">文风（可空）</span>
+            <Input v-model="wholeForm.style" placeholder="简洁、克制" data-whole-book-style />
+          </label>
+        </div>
+        <p class="text-[11px] leading-4 text-mist">
+          创建后进入整书工作室：先确认章节卡规划，再启动整书任务（默认先试写第一章，经你确认后连续生成）。
+        </p>
+      </form>
+      <template #footer>
+        <Button variant="ghost" @click="wholeCreateOpen = false">取消</Button>
+        <Button variant="cinnabar" :loading="wholeCreating" data-whole-book-submit @click="handleWholeCreate">
+          创建并生成整书规划
+        </Button>
+      </template>
+    </Dialog>
 
     <!-- 新建作品对话框（文房表单） -->
     <Dialog
