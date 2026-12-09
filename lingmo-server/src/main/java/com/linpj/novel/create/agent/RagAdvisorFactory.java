@@ -13,7 +13,7 @@ import org.springframework.stereotype.Component;
 import java.util.stream.Collectors;
 
 /**
- * 按书籍过滤的 RAG advisor 工厂（复用现有 metadata.bookId 过滤写法，
+ * 按书籍过滤的 RAG advisor 工厂（复用现有 bookId 元数据键过滤写法，
  * Critic 检索历史章节片段 / Writer 续写参考共用）
  *
  * 重要：必须自定义 queryAugmenter。Spring AI 默认的 ContextualQueryAugmenter
@@ -59,7 +59,7 @@ public class RagAdvisorFactory {
                 .vectorStore(vectorStore)
                 .filterExpression(() -> new Filter.Expression(
                         Filter.ExpressionType.EQ,
-                        new Filter.Key("metadata.bookId"),
+                        new Filter.Key("bookId"),
                         new Filter.Value(bookId)));
         if (topK != null && topK > 0) {
             builder.topK(topK);

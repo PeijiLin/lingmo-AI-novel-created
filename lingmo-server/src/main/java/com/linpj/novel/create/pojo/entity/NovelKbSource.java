@@ -53,6 +53,10 @@ public class NovelKbSource implements Serializable {
     @TableField("updated_at")
     private Date updatedAt;
 
+    /** 瞬态标记：本次调用新建（vs 同名替换复用）；入库失败时决定删行还是恢复旧状态，不落库 */
+    @TableField(exist = false)
+    private boolean newlyCreated;
+
     @TableField(exist = false)
     private static final long serialVersionUID = 1L;
 }

@@ -9,6 +9,7 @@ import com.linpj.novel.create.pojo.entity.CharacterCards;
 import com.linpj.novel.create.pojo.entity.CreateBook;
 import com.linpj.novel.create.pojo.entity.NovelEventTimeline;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.linpj.novel.create.service.BookOwnershipService;
 import com.linpj.novel.create.worldstate.EventTimelineService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -32,12 +33,13 @@ class WorldEventControllerTest {
     @Mock private EventTimelineService eventTimelineService;
     @Mock private CreateBookMapper createBookMapper;
     @Mock private CharacterCardsMapper characterCardsMapper;
+    @Mock private BookOwnershipService ownership;
 
     private WorldEventController controller;
 
     @BeforeEach
     void setUp() {
-        controller = new WorldEventController(eventTimelineService, createBookMapper, characterCardsMapper);
+        controller = new WorldEventController(eventTimelineService, createBookMapper, characterCardsMapper, ownership);
     }
 
     @Test

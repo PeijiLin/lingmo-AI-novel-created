@@ -15,6 +15,7 @@ import {
   createBookReview,
   getBookPlan,
   resolveContinuityIssue,
+  resolveContinuityIssues,
   getBookReview,
   getRewriteImpact,
   getRunChapterCandidate,
@@ -279,6 +280,88 @@ async function handleAdjudicate(checkId?: string) {
   }
 }
 
+/* ---------------- 待裁定问题汇总与批量放行 ---------------- */
+
+type PendingCheck = {
+  chapterOrdinal: number
+  chapterKey: string
+  candidateId: number
+  candidateRevision: number
+  checkId: string
+  kind?: string
+  description?: string
+  verdict?: string
+  reason?: string | null
+}
+
+const pendingChecks = ref<PendingCheck[]>([])
+const scanning = ref(false)
+const scanned = ref(false)
+const batchAdjudicating = ref(false)
+const confirmingBatch = ref(false)
+
+async function scanPendingChecks() {
+  if (!detail.value) return
+  scanning.value = true
+  confirmingBatch.value = false
+  const found: PendingCheck[] = []
+  try {
+    for (const chapter of detail.value.chapters) {
+      if (chapter.candidateId == null) continue
+      const candidate = await getRunChapterCandidate(props.bookId, detail.value.run.id, chapter.chapterKey)
+      if (!candidate) continue
+      for (const check of candidate.continuity?.report?.checks ?? []) {
+        if (check.verdict === 'PASS' || check.adjudicated || !check.checkId) continue
+        found.push({
+          chapterOrdinal: chapter.ordinal,
+          chapterKey: chapter.chapterKey,
+          candidateId: candidate.id,
+          candidateRevision: candidate.revision,
+          checkId: check.checkId,
+          kind: check.kind,
+          description: check.description,
+          verdict: check.verdict,
+          reason: check.reason,
+        })
+      }
+    }
+    pendingChecks.value = found
+    scanned.value = true
+  } catch (err) {
+    emit('error', err)
+  } finally {
+    scanning.value = false
+  }
+}
+
+async function adjudicateAllPending() {
+  if (!detail.value || !pendingChecks.value.length) return
+  if (!confirmingBatch.value) {
+    confirmingBatch.value = true
+    return
+  }
+  batchAdjudicating.value = true
+  try {
+    await resolveContinuityIssues(props.bookId, detail.value.run.id, {
+      expectedVersion: detail.value.run.version,
+      items: pendingChecks.value.map((check) => ({
+        chapterKey: check.chapterKey,
+        issueId: check.checkId,
+        candidateId: check.candidateId,
+        candidateRevision: check.candidateRevision,
+        reason: '作者汇总核对：该判定为误报，约束实际未违反',
+      })),
+    })
+    pendingChecks.value = []
+    confirmingBatch.value = false
+    await restore()
+  } catch (err) {
+    emit('error', err)
+  } finally {
+    batchAdjudicating.value = false
+  }
+}
+
 /* ---------------- 失败章重试 / 换版重写 ---------------- */
 
 /** 重写对话框（简化为内联卡）：reason 必填，先查影响再确认 */
@@ -484,8 +567,11 @@ async function confirmSwitchRun() {
     await create(current.planId, {
       planVersion: current.planVersion,
       executionMode: switchMode.value,
-      mode: 'STANDARD',
+      // 沿用来源任务的推理模式档位：只切换执行模式，不重置为 STANDARD
+      mode: (current.policy?.mode as CreationMode | undefined) ?? 'STANDARD',
       trialEnabled: false,
+      // 确定性幂等键：双击/重试不重复派生后继任务
+      idempotencyKey: `mode-switch-${current.id}-${switchMode.value}`,
       sourceRunId: current.id,
       expectedSourceVersion: current.version,
     })
@@ -870,6 +956,39 @@ async function confirmSwitchRun() {
               <div v-else-if="chapter.candidateId == null" class="py-2 text-xs text-ink-secondary">本章尚未生成候选稿。</div>
             </div>
           </div>
+        </div>
+
+        <!-- 待裁定汇总：跨章收集 UNKNOWN/未通过判定，一次批量放行 -->
+        <div class="mt-3 rounded border border-mist-line p-2" data-pending-checks>
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs text-ink-secondary">待裁定连续性问题</span>
+            <Button variant="ghost" size="sm" :loading="scanning" data-scan-issues @click="scanPendingChecks">
+              汇总待裁定
+            </Button>
+          </div>
+          <ul v-if="pendingChecks.length" class="mt-1 space-y-1">
+            <li
+              v-for="check in pendingChecks"
+              :key="check.chapterKey + check.checkId"
+              class="text-xs leading-5 text-cinnabar"
+              :data-pending-check="check.checkId"
+            >
+              第 {{ check.chapterOrdinal }} 章 · {{ check.description || check.kind }}（{{ check.verdict }}）
+              {{ check.reason ? `：${check.reason}` : '' }}
+            </li>
+            <li class="pt-1">
+              <Button
+                variant="ghost"
+                size="sm"
+                :loading="batchAdjudicating"
+                data-batch-adjudicate
+                @click="adjudicateAllPending"
+              >
+                {{ confirmingBatch ? `确认全部放行（${pendingChecks.length} 项）` : '全部按误报放行' }}
+              </Button>
+            </li>
+          </ul>
+          <p v-else-if="scanned" class="mt-1 text-xs text-mist">没有待裁定项。</p>
         </div>
 
         <!-- 批量采用 -->

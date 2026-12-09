@@ -197,6 +197,13 @@ public class BookCreationRunController {
         return ResultUtils.success(null);
     }
 
+    @PostMapping("/{runId}/issues/resolve")
+    public BaseResponse<Integer> resolveIssues(@PathVariable long bookId, @PathVariable long runId,
+                                               @RequestBody com.linpj.novel.create.pojo.dto.BookCreationIssueBatchResolveRequest request) {
+        ownership.requireOwnedBook(bookId);
+        return ResultUtils.success(continuity.adjudicateBatch(bookId, runId, request));
+    }
+
     @PostMapping("/{runId}/review")
     public BaseResponse<BookVolumeReviewVo> createReview(@PathVariable long bookId, @PathVariable long runId,
                                                          @RequestBody(required = false) BookVolumeReviewRequest request) {

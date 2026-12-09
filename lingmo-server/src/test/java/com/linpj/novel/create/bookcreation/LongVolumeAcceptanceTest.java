@@ -62,7 +62,8 @@ class LongVolumeAcceptanceTest {
     private final BookSettlementMapper settlements = mock(BookSettlementMapper.class);
     private final BookVolumeReviewService reviews = mock(BookVolumeReviewService.class);
     private final BookRunAdvancer advancer = new BookRunAdvancer(runs, new WorkflowStrategy(),
-            new BookCreationActionValidator(policies, runs), executor, policies, wakeup, inputs, continuity,
+            new BookCreationActionValidator(policies, runs,
+                    mock(com.linpj.novel.create.mapper.novel.BookChapterExecutionMapper.class)), executor, policies, wakeup, inputs, continuity,
             executions, directorContexts, new BookDirectorProperties(), directorProgress, settlements, reviews);
 
     private static Run volumeTwoRun(String status, String wait, long version) {

@@ -85,7 +85,7 @@ public class NovelAICreationService {
             RetrievalAugmentationAdvisor retrievalAugmentationAdvisor = RetrievalAugmentationAdvisor.builder()
                     .documentRetriever(VectorStoreDocumentRetriever.builder().vectorStore(vectorStore).filterExpression(() -> new Filter.Expression(
                             Filter.ExpressionType.EQ,
-                            new Filter.Key("metadata.bookId"),
+                            new Filter.Key("bookId"),
                             new Filter.Value(aiChatRequest.getBookId())
                     )).build()).build();
             spec = spec.advisors(retrievalAugmentationAdvisor);

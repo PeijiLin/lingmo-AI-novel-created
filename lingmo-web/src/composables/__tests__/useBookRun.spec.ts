@@ -95,6 +95,28 @@ describe('useBookRun · M13 整书任务', () => {
     expect(api.getBookRun).toHaveBeenCalledTimes(3) // create 后 1 + 两轮轮询，静止后不再请求
   })
 
+  it('模式切换携带来源任务与期望版本', async () => {
+    api.createBookRun.mockResolvedValue({ id: 32 })
+    api.getBookRun.mockResolvedValue(detail('RUNNING', 1))
+
+    const c = useBookRun(8)
+    await c.create(21, {
+      planVersion: 2,
+      executionMode: 'AUTONOMOUS',
+      trialEnabled: false,
+      idempotencyKey: 'mode-switch-31-AUTONOMOUS',
+      sourceRunId: 31,
+      expectedSourceVersion: 5,
+    })
+
+    expect(api.createBookRun).toHaveBeenCalledWith(8, expect.objectContaining({
+      executionMode: 'AUTONOMOUS',
+      sourceRunId: 31,
+      expectedSourceVersion: 5,
+      idempotencyKey: 'mode-switch-31-AUTONOMOUS',
+    }))
+  })
+
   it('试写确认透传末章（endOrdinal），版本随预期刷新推进', async () => {
     api.listBookRuns.mockResolvedValue([{ id: 31, status: 'WAITING_CONFIRMATION' }])
     api.getBookRun.mockResolvedValue(detail('WAITING_CONFIRMATION', 5))

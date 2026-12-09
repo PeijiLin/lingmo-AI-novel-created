@@ -669,3 +669,9 @@ M5 负责创建父任务与章任务、试写确认、锁定父任务并装配�
 部署 M10 前重新执行 `lingmo-server/sql/whole_book_creation.sql`。后端全量测试 756 项，753 项通过、3 项跳过。隔离 PostgreSQL 16 验证占位章 ID 和标题保留、章号冲突、整批回滚、采用后前序候选读取和回执持久化。正式结算尚待 M11 接入。
 
 - A7/L8 实战复跑记录（2026-12-07 夜，QA 192.168.220.138 + 阿里 MaaS deepseek/qwen4-max）：① 数据库更新：应用 `book_volume_review.sql`；重跑 `whole_book_creation.sql`（补 `book_creation_run.blackboard_revision`）与 `book_director/book_author_requests/book_volumes/book_dependencies`（幂等），schema 与代码对齐。② 复跑暴露并修复 6 处真实缺陷：导演决策多余载荷/范围字段致 GENERATE_NEXT 被拒（解析边界归一化 + 单测）；黑板未暴露计划章卡致导演反复向作者要设定（黑板增计划层章卡，Writer/Critic 仍按当前章裁剪 + 单测）；导演问询带执行任务 ID 但运行态 WAITING_CONFIRMATION 时无法答复（按 originRole 区分校验并转 QUEUED + 单测）；孤儿导演任务（同执行键）致推进器冲突循环（enqueue 复用同键任务 + 重开 outbox；恢复扫描认领待处理态孤儿任务）；导演工具循环耗尽 12k token 预算后空决策导致消息重投死循环（预算耗尽→单轮直答兜底）。③ 当前状态：自主卷一 run=11 已进入真实导演回合（REFINE_CHAPTER 多次 APPLIED、GENERATE_NEXT 一次 OBSOLETE），章节仍 PENDING；已暂停（PAUSING）。遗留：导演过度细化（需限制每章一次细化/提示词强化生成）、双驱动并发曾造成 OBSOLETE（复跑脚本须单实例）。单章闭环与 A7/L8 勾选待完成。
+
+- 复跑收口（2026-12-08，本地 Docker PG16-pgvector/Redis/Kafka，SenseNova `sensenova-6.8-flash`，单实例）：
+  1. **代码修复**：导演章卡细化限流——`BookCreationActionValidator` 读取该章执行章卡最新版本，超过初始修订（revision>1）即拒绝，保证同一章最多细化一次；导演提示词明确“同一章最多细化一次、完整章卡直接 GENERATE_NEXT、细化载荷至少包含 title/objective/plotTurn/storyTime/targetWords 之一”。新增/调整单测（限流拒绝与放行、提示词契约），后端全量 924 项 0 失败 3 跳过。
+  2. **复跑结果**：2 章作品规划一次通过→确认→AUTONOMOUS 任务。第 1 章 `GENERATE_NEXT`→1319 字→连续性 2 项 `UNKNOWN`（LOCKED/REQUIRED_EVENT）人工裁定→READY；第 2 章在同一任务内 `GENERATE_NEXT`→1627 字→2 项 `UNKNOWN` 裁定→READY；导演 `FINISH`→`FINISH_VERIFIED`→任务 READY；一次性批量采用 2 章（草稿 419/420），核心结算 `DONE`、结算水位 2/2。RAG `FAILED`、Wiki `PENDING` 因 Embedding Key 仍为占位（已知环境限制，非本次回归）。
+  3. **导演行为**：共 4 回合（GENERATE_NEXT / REFINE_CHAPTER 被拒一次（载荷缺章卡字段，提示词修复前）/ GENERATE_NEXT / FINISH）；提示词修复后未再尝试细化，无重复细化、无无进展熔断。
+  4. **仍存手工环节**：SenseNova 抽取器对锁定约束/必写事件常判 `UNKNOWN`，需作者在候选页逐项裁定；后续可评估对 `UNKNOWN` 提供批量裁定或更明确的抽取提示。

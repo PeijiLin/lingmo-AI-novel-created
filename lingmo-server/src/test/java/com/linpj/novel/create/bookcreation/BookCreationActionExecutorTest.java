@@ -54,9 +54,11 @@ class BookCreationActionExecutorTest {
     private static final Progress FIRST_TRIAL = new Progress(Phase.FIRST_TRIAL, false, false, false);
 
     private final BookChapterExecutionService chapters = mock(BookChapterExecutionService.class);
+    private final com.linpj.novel.create.mapper.novel.BookChapterExecutionMapper cards =
+            mock(com.linpj.novel.create.mapper.novel.BookChapterExecutionMapper.class);
     private final BookCreationPolicyResolver policies = new BookCreationPolicyResolver(false);
     private final BookCreationActionValidator validator = new BookCreationActionValidator(policies,
-            mock(com.linpj.novel.create.mapper.novel.BookCreationRunMapper.class));
+            mock(com.linpj.novel.create.mapper.novel.BookCreationRunMapper.class), cards);
     private final BookCreationActionExecutor executor = new BookCreationActionExecutor(chapters,
             mock(BookRunRevisionService.class), mock(AuthorRequestService.class),
             mock(com.linpj.novel.create.mapper.novel.BookCreationRunMapper.class),
@@ -124,7 +126,7 @@ class BookCreationActionExecutorTest {
         var current = new BookCreationDecisionContext(8, RUN_ID, director, DecisionRole.DIRECTOR, policy, 2, null, 7,
                 FINGERPRINT, RANGE, NEXT, FIRST_TRIAL, 5_000L, null, null);
         var enabledValidator = new BookCreationActionValidator(new BookCreationPolicyResolver(true),
-                mock(com.linpj.novel.create.mapper.novel.BookCreationRunMapper.class));
+                mock(com.linpj.novel.create.mapper.novel.BookCreationRunMapper.class), cards);
         var proposal = generate(CHAPTER, 7, FINGERPRINT, null);
 
         assertThrows(BusinessException.class, () -> validator.validate(current, proposal, ACTION));
@@ -151,6 +153,31 @@ class BookCreationActionExecutorTest {
         assertEquals(ActionReceipt.Status.FINISH_VERIFIED, receipt.status());
         assertNull(receipt.executionTaskId());
         verifyNoInteractions(chapters);
+    }
+
+    @Test
+    void allowsOnlyOneCardRefinementPerChapter() {
+        var policy = BookCreationPolicyResolver.resolveChapterPolicy(BookExecutionMode.AUTONOMOUS,
+                CreationMode.STANDARD, Set.of(ChapterRole.WRITER));
+        var director = new ExecutionIdentity(RUN_ID, RUN_ID, CreationTaskKind.BOOK_DIRECTOR, 1);
+        var current = new BookCreationDecisionContext(8, RUN_ID, director, DecisionRole.DIRECTOR, policy, 2, null, 7,
+                FINGERPRINT, RANGE, new ChapterSlot(CHAPTER, 1, 1), FIRST_TRIAL, 5_000L, null, null);
+        var autonomous = new BookCreationActionValidator(new BookCreationPolicyResolver(true),
+                mock(com.linpj.novel.create.mapper.novel.BookCreationRunMapper.class), cards);
+        var patch = new JsonObject();
+        patch.addProperty("objective", "更具体的场景");
+        var refine = new BookDirectorDecision(BookCreationAction.REFINE_CHAPTER, CHAPTER, null, null, 7,
+                FINGERPRINT, patch, "细化本章场景", List.of());
+
+        when(cards.latestCard(RUN_ID, CHAPTER.toString()))
+                .thenReturn(new com.linpj.novel.create.mapper.novel.BookChapterExecutionMapper.Card(2, "{}"));
+        assertThrows(BusinessException.class, () -> autonomous.validate(current, refine, ACTION));
+
+        when(cards.latestCard(RUN_ID, CHAPTER.toString()))
+                .thenReturn(new com.linpj.novel.create.mapper.novel.BookChapterExecutionMapper.Card(1, "{}"));
+        when(chapters.refineCard(RUN_ID, CHAPTER, patch)).thenReturn(2);
+        assertEquals(ActionReceipt.Status.APPLIED,
+                executor.execute(autonomous.validate(current, refine, ACTION)).status());
     }
 
     @Test

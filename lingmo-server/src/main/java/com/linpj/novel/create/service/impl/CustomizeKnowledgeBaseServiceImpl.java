@@ -111,17 +111,19 @@ public class CustomizeKnowledgeBaseServiceImpl implements CustomizeKnowledgeBase
         try {
             chunks = embeddingIndexService.indexSourceContent(byId.getBookId(), source.getId(), content);
         } catch (RuntimeException e) {
-            kbSourceService.markFailed(source);
-            logger.warn("文本素材入库失败: bookId={}, sourceId={}, err={}",
+            // 入库事务已回滚且原文不落库（无从重试）：删孤儿来源行，避免 FAILED 永久堆积；用户重新录入即可
+            kbSourceService.deleteSource(source.getId());
+            logger.warn("文本素材入库失败（已清理来源行）: bookId={}, sourceId={}, err={}",
                     byId.getBookId(), source.getId(), e.getMessage());
             throw new BusinessException(ErrorCode.OPERATION_ERROR, "素材入库失败，请稍后重试");
+        }
+        if (chunks == 0) {
+            kbSourceService.deleteSource(source.getId());
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "素材内容为空或无法切分");
         }
         kbSourceService.markReady(source, chunks);
         logger.info("文本素材入库: bookId={}, sourceId={}, chunks={}",
                 byId.getBookId(), source.getId(), chunks);
-        if (chunks == 0) {
-            throw new BusinessException(ErrorCode.PARAMS_ERROR, "素材内容为空或无法切分");
-        }
     }
 
     /** 文件素材：同名重传 = 替换（uk_kb_source_file 语义） */
@@ -134,17 +136,27 @@ public class CustomizeKnowledgeBaseServiceImpl implements CustomizeKnowledgeBase
         try {
             chunks = embeddingIndexService.indexSourceContent(kb.getBookId(), source.getId(), content);
         } catch (RuntimeException e) {
-            kbSourceService.markFailed(source);
+            // 新来源失败删行（不留孤儿）；同名替换失败时旧内容完好，恢复 READY 不误伤好素材
+            if (source.isNewlyCreated()) {
+                kbSourceService.deleteSource(source.getId());
+            } else {
+                kbSourceService.restoreReady(source);
+            }
             logger.warn("文件素材入库失败: bookId={}, sourceId={}, file={}, err={}",
                     kb.getBookId(), source.getId(), fileName, e.getMessage());
             throw new BusinessException(ErrorCode.OPERATION_ERROR, "素材入库失败，请稍后重试");
         }
+        if (chunks == 0) {
+            if (source.isNewlyCreated()) {
+                kbSourceService.deleteSource(source.getId());
+            } else {
+                kbSourceService.restoreReady(source);
+            }
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "文件内容为空或无法切分");
+        }
         kbSourceService.markReady(source, chunks);
         logger.info("文件素材入库: bookId={}, sourceId={}, file={}, chunks={}",
                 kb.getBookId(), source.getId(), fileName, chunks);
-        if (chunks == 0) {
-            throw new BusinessException(ErrorCode.PARAMS_ERROR, "文件内容为空或无法切分");
-        }
     }
 
     /** 与 /knowledgeBase/capability 同口径：未配置时在建行之前拒绝，避免产生卡 PARSING 的孤儿来源 */

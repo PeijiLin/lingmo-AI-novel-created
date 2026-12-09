@@ -4,6 +4,7 @@ import com.linpj.novel.create.exception.BusinessException;
 import com.linpj.novel.create.mapper.novel.BookContinuityMapper;
 import com.linpj.novel.create.mapper.novel.BookCreationRunMapper;
 import com.linpj.novel.create.pojo.dto.BookCreationIssueResolveRequest;
+import com.linpj.novel.create.pojo.dto.BookCreationIssueBatchResolveRequest;
 import com.linpj.novel.create.pojo.pipeline.BookExecutionClaim;
 import com.linpj.novel.create.utils.JsonUtil;
 import com.linpj.novel.create.pojo.pipeline.CreationMode;
@@ -62,7 +63,11 @@ class BookContinuityServiceTest {
     }
 
     private BookContinuityMapper.Current candidateWithReport(String reportJson) {
-        return new BookContinuityMapper.Current(19, 31, 8, 12, key.toString(), 1, 17,
+        return candidateWithReport(19L, key, reportJson);
+    }
+
+    private BookContinuityMapper.Current candidateWithReport(long id, UUID chapterKey, String reportJson) {
+        return new BookContinuityMapper.Current(id, 31, 8, 12, chapterKey.toString(), 1, 17,
                 "fingerprint", "原稿", 81L, "COMPLETED", null, null, null, reportJson, null);
     }
 
@@ -111,6 +116,43 @@ class BookContinuityServiceTest {
         assertThrows(BusinessException.class, () -> service.adjudicate(8L, 31L, key, "c1",
                 new BookCreationIssueResolveRequest(4L, 19L, 1, "已通过无需裁定")));
         verify(storage, never()).updateReport(anyLong(), anyString());
+    }
+
+    @Test
+    void batchAdjudicationAppliesEveryItemAndResumesTheRunOnce() {
+        var blocked = BookRunAdvancerTest.run("NEEDS_ATTENTION", true, "CONTINUITY");
+        var key2 = UUID.fromString("6b0c1a2d-3e4f-4a5b-8c9d-0e1f2a3b4c5d");
+        when(runs.lockOwned(8L, 31L)).thenReturn(blocked);
+        when(storage.chapter(31L, key.toString())).thenReturn(candidateWithReport(19L, key, reportJson(BookContinuity.Verdict.UNKNOWN)));
+        when(storage.chapter(31L, key2.toString())).thenReturn(candidateWithReport(20L, key2, reportJson(BookContinuity.Verdict.UNKNOWN)));
+        when(storage.updateReport(anyLong(), anyString())).thenReturn(1);
+        when(storage.updateState(anyLong(), anyString())).thenReturn(1);
+        when(runs.transition(31L, 4L, "QUEUED", null, null)).thenReturn(1);
+
+        int applied = service.adjudicateBatch(8L, 31L, new BookCreationIssueBatchResolveRequest(4L, List.of(
+                new BookCreationIssueBatchResolveRequest.Item(key, "c1", 19L, 1, "作者核对：误报一"),
+                new BookCreationIssueBatchResolveRequest.Item(key2, "c1", 20L, 1, "作者核对：误报二"))));
+
+        assertEquals(2, applied);
+        verify(storage, times(2)).updateReport(anyLong(), anyString());
+        verify(storage, times(2)).updateState(anyLong(), anyString());
+        verify(runs, times(1)).transition(31L, 4L, "QUEUED", null, null);
+        verify(wakeup, times(1)).afterTransition(31L, 5L);
+    }
+
+    @Test
+    void batchAdjudicationValidatesEveryBindingBeforeWriting() {
+        var blocked = BookRunAdvancerTest.run("NEEDS_ATTENTION", true, "CONTINUITY");
+        when(runs.lockOwned(8L, 31L)).thenReturn(blocked);
+        when(storage.chapter(31L, key.toString())).thenReturn(candidateWithReport(19L, key, reportJson(BookContinuity.Verdict.UNKNOWN)));
+
+        assertThrows(BusinessException.class, () -> service.adjudicateBatch(8L, 31L,
+                new BookCreationIssueBatchResolveRequest(4L, List.of(
+                        new BookCreationIssueBatchResolveRequest.Item(key, "c1", 19L, 1, "作者核对：误报"),
+                        new BookCreationIssueBatchResolveRequest.Item(key, "c1", 19L, 2, "候选版本不符")))));
+
+        verify(storage, never()).updateReport(anyLong(), anyString());
+        verify(runs, never()).transition(anyLong(), anyLong(), any(), any(), any());
     }
 
     private BookContinuityMapper.Current candidate(Long extractionId, String status) {

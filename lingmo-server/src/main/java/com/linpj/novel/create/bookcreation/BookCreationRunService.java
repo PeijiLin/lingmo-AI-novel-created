@@ -113,7 +113,7 @@ public class BookCreationRunService {
         }
         var policy = policies.resolveForNewRun(executionMode, mode);
         if (mode != CreationMode.STANDARD) {
-            throw new BusinessException(ErrorCode.OPERATION_ERROR, "当前整书调度仅支持 STANDARD 质量档");
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "当前整书调度仅支持 STANDARD 质量档");
         }
         Run source = lockSource(bookId, command);
         if (source == null) {

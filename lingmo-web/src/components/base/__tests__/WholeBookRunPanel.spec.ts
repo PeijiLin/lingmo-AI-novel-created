@@ -96,6 +96,7 @@ const wb = vi.hoisted(() => ({
   createBookReview: vi.fn(),
   getBookPlan: vi.fn(),
   resolveContinuityIssue: vi.fn(),
+  resolveContinuityIssues: vi.fn(),
 }))
 vi.mock('@/api/wholeBook', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/api/wholeBook')>()
@@ -107,6 +108,7 @@ vi.mock('@/api/wholeBook', async (importOriginal) => {
     createBookReview: wb.createBookReview,
     getBookPlan: wb.getBookPlan,
     resolveContinuityIssue: wb.resolveContinuityIssue,
+    resolveContinuityIssues: wb.resolveContinuityIssues,
     // 面板接收 http 层抛出的 ApiClientError（code/data）；这里按同构契约 stub
     adoptionConflicts: (err: { code?: number; data?: { conflicts?: unknown[] } }) =>
       err?.code === 40900 ? ((err.data?.conflicts as never[]) ?? null) : null,
@@ -212,6 +214,26 @@ describe('WholeBookRunPanel 整书任务面板 · M13', () => {
 
     await wrapper.find('[data-trial-pause]').trigger('click')
     expect(runState.pause).toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('章末可切换模式并从当前任务创建后继', async () => {
+    runState.run = runDetail('READY', [], [])
+    ;(runState.run as { run: Record<string, unknown> }).run.policy = { executionMode: 'AUTONOMOUS', mode: 'STANDARD' }
+    const wrapper = await mountPanel()
+
+    await wrapper.find('[data-switch-open]').trigger('click')
+    expect(runState.create).not.toHaveBeenCalled()
+    await wrapper.find('[data-switch-mode-workflow]').setValue()
+    await wrapper.find('[data-switch-confirm]').trigger('click')
+    await flushPromises()
+
+    expect(runState.create).toHaveBeenCalledWith(21, expect.objectContaining({
+      executionMode: 'WORKFLOW',
+      sourceRunId: 31,
+      expectedSourceVersion: 5,
+      idempotencyKey: 'mode-switch-31-WORKFLOW',
+    }))
     wrapper.unmount()
   })
 
@@ -323,6 +345,46 @@ describe('WholeBookRunPanel 整书任务面板 · M13', () => {
       8, 31, 'k1', 'c1',
       expect.objectContaining({ expectedVersion: 5, candidateId: 801, candidateRevision: 2 }),
     )
+    wrapper.unmount()
+  })
+
+  it('待裁定汇总后一次批量放行', async () => {
+    runState.run = runDetail('NEEDS_ATTENTION', ['pause', 'cancel', 'rewrite'], [
+      chapter(1, 'READY'),
+      chapter(2, 'READY'),
+    ])
+    wb.getRunChapterCandidate.mockImplementation(async (_bookId: number, _runId: number, chapterKey: string) => ({
+      id: chapterKey === 'k1' ? 801 : 802,
+      revision: 2,
+      text: '正文',
+      continuity: {
+        report: {
+          checks: [
+            { checkId: 'c1', kind: 'LOCKED', description: '约束一', verdict: 'UNKNOWN' },
+            { checkId: 'c2', kind: 'REQUIRED_EVENT', description: '事件二', verdict: 'PASS' },
+          ],
+        },
+      },
+    }))
+    wb.resolveContinuityIssues.mockResolvedValue(2)
+    const wrapper = await mountPanel()
+
+    await wrapper.find('[data-scan-issues]').trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('[data-pending-check]')).toHaveLength(2)
+
+    await wrapper.find('[data-batch-adjudicate]').trigger('click')
+    expect(wb.resolveContinuityIssues).not.toHaveBeenCalled()
+    await wrapper.find('[data-batch-adjudicate]').trigger('click')
+    await flushPromises()
+
+    expect(wb.resolveContinuityIssues).toHaveBeenCalledWith(8, 31, expect.objectContaining({
+      expectedVersion: 5,
+      items: [
+        expect.objectContaining({ chapterKey: 'k1', issueId: 'c1', candidateId: 801, candidateRevision: 2 }),
+        expect.objectContaining({ chapterKey: 'k2', issueId: 'c1', candidateId: 802, candidateRevision: 2 }),
+      ],
+    }))
     wrapper.unmount()
   })
 

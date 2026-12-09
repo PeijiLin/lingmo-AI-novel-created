@@ -62,7 +62,10 @@ public class BookContinuityWorker {
                 report = BookContinuity.validate(snapshot.ordinal(), snapshot.card(), checks, work.candidate().content(), draft);
             } catch (IllegalArgumentException invalid) {
                 watch.check();
-                continuity.fail(claim, "连续性抽取结果缺少可验证的状态或证据，可重试提取", null);
+                // 抽取结果不可核验（缺证据/缺判定）时不再落 FAILED 死循环：合成全 UNKNOWN 的可裁定报告，
+                // 作者可逐项裁定误报或定向重写；重试提取对确定性不可核验的结果只会复现同一失败。
+                continuity.finish(work, BookContinuity.unresolvedReport(
+                        snapshot.card(), checks, "连续性抽取结果缺少可验证的状态或证据"));
                 return;
             }
             watch.check();

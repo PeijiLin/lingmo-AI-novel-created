@@ -36,7 +36,8 @@ class BookRunAdvancerTest {
             mock(com.linpj.novel.create.mapper.novel.BookSettlementMapper.class);
     private final BookVolumeReviewService reviews = mock(BookVolumeReviewService.class);
     private final BookRunAdvancer advancer = new BookRunAdvancer(runs, new WorkflowStrategy(),
-            new BookCreationActionValidator(policies, runs), executor, policies, wakeup, inputs, continuity,
+            new BookCreationActionValidator(policies, runs,
+                    mock(com.linpj.novel.create.mapper.novel.BookChapterExecutionMapper.class)), executor, policies, wakeup, inputs, continuity,
             executions, directorContexts, directorProperties, directorProgress, settlements, reviews);
 
     @Test
@@ -232,7 +233,9 @@ class BookRunAdvancerTest {
 
     private BookRunAdvancer autonomousAdvancer() {
         var enabled = new BookCreationPolicyResolver(true);
-        return new BookRunAdvancer(runs, new WorkflowStrategy(), new BookCreationActionValidator(enabled, runs), executor,
+        return new BookRunAdvancer(runs, new WorkflowStrategy(),
+                new BookCreationActionValidator(enabled, runs,
+                        mock(com.linpj.novel.create.mapper.novel.BookChapterExecutionMapper.class)), executor,
                 enabled, wakeup, inputs, continuity, executions, directorContexts, directorProperties, directorProgress,
                 settlements, reviews);
     }
@@ -316,6 +319,23 @@ class BookRunAdvancerTest {
 
         verify(wakeup).afterTransition(31L, 5L);
         verifyNoInteractions(executor);
+    }
+
+    @Test
+    void rebuildInProgressKeepsTheSettlementWaitEvenWhenWatermarkCoversPrefix() {
+        String baseline = com.linpj.novel.create.utils.JsonUtil.toJson(
+                new com.linpj.novel.create.pojo.pipeline.BookContinuationBaseline(2,
+                        List.of(new com.linpj.novel.create.pojo.pipeline.BookContinuationBaseline.DraftRef(55L, 1, 3L)),
+                        List.of()));
+        when(runs.lock(31L)).thenReturn(runWithBaseline("QUEUED", null, baseline));
+        // 水位已越过前缀（3/1），但第 1 章重建标记未清：仍等待
+        when(settlements.state(8L)).thenReturn(
+                new com.linpj.novel.create.mapper.novel.BookSettlementMapper.BookState(8L, 1L, 3, 1));
+        when(runs.transition(31L, 4L, "QUEUED", "SETTLEMENT", "等待前文章节正式结算")).thenReturn(1);
+
+        advancer.advance(new BookRunWakeup.Event(31L, 4L));
+
+        verifyNoInteractions(executor, wakeup);
     }
 
     @Test

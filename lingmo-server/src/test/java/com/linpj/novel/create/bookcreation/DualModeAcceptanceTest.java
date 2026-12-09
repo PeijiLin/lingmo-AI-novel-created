@@ -85,7 +85,8 @@ class DualModeAcceptanceTest {
     private final BookDirectorProperties properties = new BookDirectorProperties();
     private final BookCreationPolicyResolver enabled = new BookCreationPolicyResolver(true);
     private final BookVolumeReviewService reviews = mock(BookVolumeReviewService.class);
-    private final BookCreationActionValidator validator = new BookCreationActionValidator(enabled, runs);
+    private final BookCreationActionValidator validator = new BookCreationActionValidator(enabled, runs,
+            mock(com.linpj.novel.create.mapper.novel.BookChapterExecutionMapper.class));
     private final BookCreationActionExecutor executor =
             new BookCreationActionExecutor(chapterExecution, revisions, authorRequests, runs, reviews);
     private final BookDirectorRoundService rounds = new BookDirectorRoundService(runs, decisions, contexts,

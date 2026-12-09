@@ -103,6 +103,14 @@ class BookDirectorAgentTest {
     }
 
     @Test
+    void promptLimitsRefinementToOnePassPerChapter() {
+        String prompt = BookDirectorAgent.systemPrompt();
+        org.junit.jupiter.api.Assertions.assertTrue(prompt.contains("同一章最多细化一次"));
+        org.junit.jupiter.api.Assertions.assertTrue(prompt.contains("完整章卡无需细化"));
+        org.junit.jupiter.api.Assertions.assertTrue(prompt.contains("细化载荷至少包含"));
+    }
+
+    @Test
     void unknownActionFailsStrictlyInsteadOfFallingBack() {
         script(finish("{\"action\":\"WRITE_ANYTHING\",\"expectedBlackboardRevision\":7,"
                 + "\"inputFingerprint\":\"" + FP + "\",\"reason\":\"越权\"}"));

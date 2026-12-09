@@ -9,6 +9,7 @@ import com.linpj.novel.create.mapper.novel.BookVolumeReviewMapper;
 import com.linpj.novel.create.mapper.novel.BookVolumeReviewMapper.Row;
 import com.linpj.novel.create.mapper.novel.CreateBookMapper;
 import com.linpj.novel.create.pojo.dto.BookVolumeReviewRequest;
+import com.linpj.novel.create.pojo.entity.CreateBook;
 import com.linpj.novel.create.pojo.pipeline.BookCreationDecisionContext.OrdinalRange;
 import com.linpj.novel.create.pojo.pipeline.BookExecutionClaim;
 import com.linpj.novel.create.pojo.pipeline.BookPlanContent.ChapterCard;
@@ -210,6 +211,50 @@ class BookVolumeReviewServiceTest {
         assertEquals("DIRECTOR", captor.getValue().initiator());
         assertEquals(volumeKey, captor.getValue().volumeKey());
         assertTrue(captor.getValue().scopeComplete());
+    }
+
+    @Test
+    void manualVolumeReviewAggregatesChaptersFromEarlierRuns() {
+        var volumeKey = UUID.randomUUID();
+        when(runs.lockOwned(8L, RUN_ID)).thenReturn(new Run(RUN_ID, 8L, 12L, 3L, null, "WORKFLOW", "STANDARD",
+                2, 2, "{}", "{}", "READY", 4L, true, true, null, null, "fp", null, 7L));
+        when(plans.listVolumes(12L)).thenReturn(List.of(new BookPlanMapper.Volume(1L, volumeKey.toString(), 1,
+                1, 3, 6000, null, null, null, null, null, null, "SUMMARY", 1L)));
+        when(runs.chapters(RUN_ID)).thenReturn(List.of(
+                new BookCreationRunMapper.Chapter(KEY2.toString(), 2, "READY", 1, 71L, "COMPLETED", null, 20L, 18L, "第二章正文", true, 2000)));
+        when(runs.candidate(RUN_ID, KEY2.toString()))
+                .thenReturn(new BookCreationRunMapper.Candidate(20, 1, "第二章正文", null, 18, "fp2"));
+        when(reviews.cardJson(12L, 1)).thenReturn(JsonUtil.toJson(
+                new ChapterCard(KEY1, "第一章", "收到信", "应验", 2000, "第一夜")));
+        when(reviews.cardJson(12L, 2)).thenReturn(JsonUtil.toJson(
+                new ChapterCard(KEY2, "第二章", "追查", "第二封信", 2000, "第二夜")));
+        when(reviews.cardJson(12L, 3)).thenReturn(JsonUtil.toJson(
+                new ChapterCard(UUID.randomUUID(), "第三章", "收束", "灯塔点亮", 2000, "第三夜")));
+        when(reviews.continuityOf(20L)).thenReturn(new BookVolumeReviewMapper.CandidateContinuity(stateJson(), "{}"));
+        when(drafts.selectOne(any(), eq(false))).thenReturn(
+                draft(101L, 1, "第一章已采用正文"), null, draft(103L, 3, "第三章已采用正文"));
+        when(reviews.insert(any())).thenReturn(55L);
+        when(executions.enqueue(anyLong(), any(), any(), any(), anyString(), any())).thenReturn(77L);
+        when(reviews.bindTask(55L, 77L)).thenReturn(1);
+        when(reviews.findById(55L)).thenReturn(row("GENERATING", 77L, true, "[]"));
+
+        service.createManual(8L, RUN_ID, new BookVolumeReviewRequest(volumeKey, null, null));
+
+        var captor = ArgumentCaptor.forClass(BookVolumeReviewMapper.NewReview.class);
+        verify(reviews).insert(captor.capture());
+        assertEquals(1, captor.getValue().startOrdinal());
+        assertEquals(3, captor.getValue().endOrdinal());
+        assertTrue(captor.getValue().scopeComplete());
+        assertEquals(volumeKey, captor.getValue().volumeKey());
+    }
+
+    private static CreateBook draft(long id, int number, String content) {
+        CreateBook draft = new CreateBook();
+        draft.setId(id);
+        draft.setNumber(number);
+        draft.setContent(content);
+        draft.setContentRevision(2L);
+        return draft;
     }
 
     @Test

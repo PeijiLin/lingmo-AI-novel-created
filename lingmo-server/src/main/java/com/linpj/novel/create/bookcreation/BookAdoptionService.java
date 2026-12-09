@@ -201,7 +201,8 @@ public class BookAdoptionService {
             throw conflict(run, "SNAPSHOT_CHANGED", key, ordinal, actual, e.getMessage());
         }
         if (current == null || current.id() != candidate.snapshotId() || !current.fingerprint().equals(candidate.fingerprint())) {
-            throw conflict(run, "SNAPSHOT_CHANGED", key, ordinal, actual, "候选使用的前文、章卡或证据已变化");
+            throw conflict(run, "SNAPSHOT_CHANGED", key, ordinal, actual,
+                    "候选使用的前文、章卡或证据已变化，请通过定向重写重新生成候选后采用");
         }
         return new Ready(chosen, ordinal, candidate, snapshot, actual);
     }

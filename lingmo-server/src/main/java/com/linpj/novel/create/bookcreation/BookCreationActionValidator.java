@@ -21,11 +21,14 @@ import java.util.UUID;
 public class BookCreationActionValidator {
     private final BookCreationPolicyResolver policies;
     private final com.linpj.novel.create.mapper.novel.BookCreationRunMapper runs;
+    private final com.linpj.novel.create.mapper.novel.BookChapterExecutionMapper cards;
 
     public BookCreationActionValidator(BookCreationPolicyResolver policies,
-                                       com.linpj.novel.create.mapper.novel.BookCreationRunMapper runs) {
+                                       com.linpj.novel.create.mapper.novel.BookCreationRunMapper runs,
+                                       com.linpj.novel.create.mapper.novel.BookChapterExecutionMapper cards) {
         this.policies = policies;
         this.runs = runs;
+        this.cards = cards;
     }
 
     public ValidatedCreationAction validate(BookCreationDecisionContext current, BookDirectorDecision proposal,
@@ -76,7 +79,7 @@ public class BookCreationActionValidator {
         }
         if (current.policy().mode() != CreationMode.STANDARD
                 || current.policy().roles().values().stream().anyMatch(role -> role.actualLevel() != Level.L1)) {
-            throw new BusinessException(ErrorCode.OPERATION_ERROR, "当前候选执行器仅支持 STANDARD 档的 L1 路径");
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "当前候选执行器仅支持 STANDARD 档的 L1 路径");
         }
         return next;
     }
@@ -89,7 +92,7 @@ public class BookCreationActionValidator {
         }
     }
 
-    private static ChapterSlot validateRefine(BookCreationDecisionContext current, BookDirectorDecision proposal) {
+    private ChapterSlot validateRefine(BookCreationDecisionContext current, BookDirectorDecision proposal) {
         requireDirector(current);
         ChapterSlot next = current.nextChapter();
         if (proposal.targetRange() != null || proposal.candidateRevision() != null || next == null
@@ -99,6 +102,10 @@ public class BookCreationActionValidator {
         JsonObject payload = proposal.payload();
         if (payload == null || payload.isEmpty() || !isCardPatch(payload)) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "章节细化缺少章卡字段");
+        }
+        var latest = cards.latestCard(current.bookRunId(), next.chapterKey().toString());
+        if (latest != null && latest.revision() > 1) {
+            throw new BusinessException(ErrorCode.CONFLICT_ERROR, "本章章卡已细化，最多细化一次");
         }
         return next;
     }

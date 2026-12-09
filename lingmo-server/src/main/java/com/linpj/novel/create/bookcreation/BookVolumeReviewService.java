@@ -114,7 +114,11 @@ public class BookVolumeReviewService {
             if (volume == null) {
                 throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "分卷不存在");
             }
-            return scopeOf(run, volume.startOrdinal(), volume.endOrdinal(), volume);
+            if (volume.startOrdinal() > volume.endOrdinal()) {
+                throw new BusinessException(ErrorCode.CONFLICT_ERROR, "分卷范围无效");
+            }
+            // 整卷审查可跨 run：范围不要求落在当前任务内，逐章选版见 assemble。
+            return new Scope(UUID.fromString(volume.volumeKey()), volume.startOrdinal(), volume.endOrdinal(), true);
         }
         if (request.startOrdinal() != null || request.endOrdinal() != null) {
             if (request.startOrdinal() == null || request.endOrdinal() == null) {
@@ -164,6 +168,10 @@ public class BookVolumeReviewService {
         return new CreateResult(toVo(reviews.findById(reviewId)), taskId, false);
     }
 
+    /**
+     * 冻结逐章输入：当前 run 的候选优先，跨 run 章节回退到已采用正文（按内容版本冻结）。
+     * 每章必须至少有一种可审查正文。
+     */
     private List<ChapterInput> assemble(Run run, Scope scope) {
         var items = new HashMap<Integer, BookCreationRunMapper.Chapter>();
         for (var item : runs.chapters(run.id())) {
@@ -172,25 +180,25 @@ public class BookVolumeReviewService {
         var result = new ArrayList<ChapterInput>();
         for (int ordinal = scope.start(); ordinal <= scope.end(); ordinal++) {
             var item = items.get(ordinal);
-            if (item == null) {
-                throw new BusinessException(ErrorCode.CONFLICT_ERROR, "审查范围包含任务范围外的章节（第 " + ordinal + " 章）");
-            }
             String cardJson = reviews.cardJson(run.planId(), ordinal);
             if (cardJson == null) {
                 throw new BusinessException(ErrorCode.CONFLICT_ERROR, "缺少章节卡（第 " + ordinal + " 章）");
             }
             var card = JsonUtil.fromJson(cardJson, ChapterCard.class);
-            Long candidateId = item.candidateId();
+            var draft = drafts.selectOne(new LambdaQueryWrapper<CreateBook>()
+                    .eq(CreateBook::getBookId, run.bookId()).eq(CreateBook::getNumber, ordinal), false);
+            if (item == null && draft == null) {
+                throw new BusinessException(ErrorCode.CONFLICT_ERROR, "审查范围包含尚未生成的章节（第 " + ordinal + " 章）");
+            }
+            Long candidateId = item == null ? null : item.candidateId();
             Integer candidateRevision = null;
             if (candidateId != null) {
                 var candidate = runs.candidate(run.id(), item.chapterKey());
                 candidateRevision = candidate == null ? null : candidate.revision();
             }
-            var draft = drafts.selectOne(new LambdaQueryWrapper<CreateBook>()
-                    .eq(CreateBook::getBookId, run.bookId()).eq(CreateBook::getNumber, ordinal), false);
             Long adoptedDraftId = draft == null ? null : draft.getId();
             Long adoptedRevision = draft == null ? null : draft.getContentRevision();
-            String text = item.content();
+            String text = item == null ? null : item.content();
             if ((text == null || ChapterText.isEmpty(text)) && draft != null) {
                 text = ChapterText.plainText(draft.getContent());
             }
@@ -202,7 +210,8 @@ public class BookVolumeReviewService {
                 var continuity = reviews.continuityOf(candidateId);
                 stateJson = continuity == null ? null : continuity.state();
             }
-            int target = card.targetWords() != null && card.targetWords() > 0 ? card.targetWords() : item.targetWords();
+            int target = card.targetWords() != null && card.targetWords() > 0 ? card.targetWords()
+                    : item == null ? 0 : item.targetWords();
             result.add(new ChapterInput(ordinal, candidateId, candidateRevision, adoptedDraftId, adoptedRevision,
                     target, ChapterText.countWords(text), card.title(), card.objective(), card.plotTurn(),
                     card.storyTime(), text, stateJson));

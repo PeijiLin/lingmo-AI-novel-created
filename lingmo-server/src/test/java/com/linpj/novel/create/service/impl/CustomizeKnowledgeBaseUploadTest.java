@@ -82,7 +82,7 @@ class CustomizeKnowledgeBaseUploadTest {
     }
 
     @Test
-    void uploadContentMarksFailedWhenEmbeddingThrows() {
+    void uploadContentDeletesSourceWhenEmbeddingThrows() {
         when(ownership.requireOwnedBook(BOOK_ID)).thenReturn(new com.linpj.novel.create.pojo.entity.BookInfo());
         NovelKbSource source = new NovelKbSource();
         source.setId(9L);
@@ -94,7 +94,8 @@ class CustomizeKnowledgeBaseUploadTest {
 
         assertFalse(ex.getMessage().contains("401"), "上游错误细节不得回显: " + ex.getMessage());
         assertFalse(ex.getMessage().contains("Incorrect"), "上游错误细节不得回显: " + ex.getMessage());
-        verify(sources).markFailed(source);
+        // 新来源失败：入库事务已回滚且无原文可重试，删孤儿行而非永久 FAILED（QA D1）
+        verify(sources).deleteSource(9L);
     }
 
     @Test
@@ -118,13 +119,14 @@ class CustomizeKnowledgeBaseUploadTest {
     }
 
     @Test
-    void uploadFileMarksFailedWhenEmbeddingThrows() throws Exception {
+    void uploadFileDeletesNewSourceWhenEmbeddingThrows() throws Exception {
         when(ownership.requireOwnedBook(BOOK_ID)).thenReturn(new com.linpj.novel.create.pojo.entity.BookInfo());
         MultipartFile file = mock(MultipartFile.class);
         when(file.getOriginalFilename()).thenReturn("ok.txt");
         when(file.getInputStream()).thenReturn(new ByteArrayInputStream("hello world content for chunking".getBytes()));
         NovelKbSource source = new NovelKbSource();
         source.setId(9L);
+        source.setNewlyCreated(true);
         when(sources.upsertUpload(eq(BOOK_ID), eq(OWNER), eq("ok.txt"), any())).thenReturn(source);
         when(embeddings.indexSourceContent(eq(BOOK_ID), eq(9L), anyString()))
                 .thenThrow(new RuntimeException("HTTP 401 - Incorrect API key provided upstream-secret"));
@@ -132,7 +134,7 @@ class CustomizeKnowledgeBaseUploadTest {
         BusinessException ex = assertThrows(BusinessException.class, () -> service.uploadFile(file, KB_ID));
 
         assertFalse(ex.getMessage().contains("Incorrect"), "上游错误细节不得回显: " + ex.getMessage());
-        verify(sources).markFailed(source);
+        verify(sources).deleteSource(9L);
     }
 
     @Test

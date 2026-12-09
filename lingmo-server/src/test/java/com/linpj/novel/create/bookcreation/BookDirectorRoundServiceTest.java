@@ -58,7 +58,8 @@ class BookDirectorRoundServiceTest {
     private final BookCreationExecution executions = mock(BookCreationExecution.class);
     private final BookRunWakeup wakeup = mock(BookRunWakeup.class);
     private final BookCreationActionValidator validator =
-            new BookCreationActionValidator(new BookCreationPolicyResolver(true), runs);
+            new BookCreationActionValidator(new BookCreationPolicyResolver(true), runs,
+                    mock(com.linpj.novel.create.mapper.novel.BookChapterExecutionMapper.class));
     private final BookRunRevisionService revisions = mock(BookRunRevisionService.class);
     private final AuthorRequestService authorRequests = mock(AuthorRequestService.class);
     private final PlanProposalService planProposals = mock(PlanProposalService.class);

@@ -255,9 +255,13 @@ public class BookRunRevisionService {
 
     @Transactional(propagation = Propagation.MANDATORY)
     void retryStep(Run run, String chapterKey) {
-        if (!"NEEDS_ATTENTION".equals(run.status()) || BookContinuityService.WAITING.equals(run.waitingReason())
+        if (!"NEEDS_ATTENTION".equals(run.status())
                 || revisions.hasOtherActiveRun(run.bookId(), run.id()) || revisions.hasLiveWork(run.id())) {
             throw conflict("当前整书任务不能恢复章节步骤");
+        }
+        if (BookContinuityService.WAITING.equals(run.waitingReason())) {
+            // 连续性待处理不是章节执行步骤失败：恢复动作是对候选报告裁定、重新提取或定向重写
+            throw conflict("连续性待处理：请先对候选报告裁定误报、重新提取或定向重写，无法恢复章节步骤");
         }
         var chapters = runs.chapters(run.id());
         var target = chapters.stream().filter(ch -> "NEEDS_ATTENTION".equals(ch.status()))

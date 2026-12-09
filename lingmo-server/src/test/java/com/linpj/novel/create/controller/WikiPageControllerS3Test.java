@@ -6,6 +6,7 @@ import com.linpj.novel.create.exception.BusinessException;
 import com.linpj.novel.create.pojo.entity.AuthorInfo;
 import com.linpj.novel.create.pojo.entity.BookInfo;
 import com.linpj.novel.create.pojo.entity.NovelWikiPage;
+import com.linpj.novel.create.mapper.novel.BookChapterMapper;
 import com.linpj.novel.create.service.AuthorInfoService;
 import com.linpj.novel.create.service.BookInfoService;
 import com.linpj.novel.create.service.retrieval.RetrievalRouter;
@@ -41,13 +42,14 @@ class WikiPageControllerS3Test {
     @Mock private WikiGraphService wikiGraphService;
     @Mock private BookInfoService bookInfoService;
     @Mock private AuthorInfoService authorInfoService;
+    @Mock private BookChapterMapper bookChapterMapper;
 
     private WikiPageController controller;
 
     @BeforeEach
     void setUp() {
         controller = new WikiPageController(wikiPageService, wikiBootstrapService, retrievalRouter,
-                wikiGraphService, bookInfoService, authorInfoService);
+                wikiGraphService, bookInfoService, authorInfoService, bookChapterMapper);
         BookInfo book = new BookInfo();
         book.setId(1L);
         book.setAuthorId(2L);
@@ -128,6 +130,7 @@ class WikiPageControllerS3Test {
 
     @Test
     void 定位不存在实体返回404语义() {
+        login(13L);
         when(wikiPageService.locateByAlias(1L, "不存在的实体")).thenReturn(null);
 
         BusinessException ex = assertThrows(BusinessException.class,
@@ -136,11 +139,50 @@ class WikiPageControllerS3Test {
     }
 
     @Test
-    void 读接口不要求作者归属() {
+    void 作者可读列表与图谱() {
+        login(13L);
         when(wikiPageService.listPages(1L, null, "CANON")).thenReturn(List.of(page()));
         when(wikiGraphService.graph(1L, null, false)).thenReturn(Map.of("nodes", List.of(), "edges", List.of()));
 
         assertEquals(1, controller.listPages(1L, null, "CANON").getData().size());
         assertEquals(0, ((List<?>) controller.graph(1L, null, false).getData().get("nodes")).size());
+    }
+
+    @Test
+    void 非作者读图谱被拒() {
+        login(99L);
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> controller.graph(1L, null, false));
+        assertEquals(com.linpj.novel.create.exception.ErrorCode.FORBIDDEN_ERROR.getCode(), ex.getCode());
+    }
+
+    @Test
+    void 非作者读未发布书列表被拒() {
+        login(99L);
+        when(bookChapterMapper.selectCount(any())).thenReturn(0L);
+
+        assertThrows(BusinessException.class, () -> controller.listPages(1L, null, null));
+    }
+
+    @Test
+    void 非作者读已发布书仅见CANON() {
+        login(99L);
+        when(bookChapterMapper.selectCount(any())).thenReturn(2L);
+        when(wikiPageService.listPages(1L, null, "CANON")).thenReturn(List.of(page()));
+
+        assertEquals(1, controller.listPages(1L, null, "ALL").getData().size());
+        verify(wikiPageService).listPages(1L, null, "CANON");
+    }
+
+    @Test
+    void 非作者读已发布书草稿页详情被拒() {
+        login(99L);
+        when(bookChapterMapper.selectCount(any())).thenReturn(2L);
+        NovelWikiPage draft = page();
+        draft.setStatus("DRAFT");
+        when(wikiPageService.getPage(5L)).thenReturn(draft);
+
+        assertThrows(BusinessException.class, () -> controller.getPage(5L));
     }
 }

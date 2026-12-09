@@ -38,6 +38,21 @@ class BookContinuityTest {
     }
 
     @Test
+    void unresolvedReportMarksEveryCheckUnknownForAuthorAdjudication() {
+        // QA D2 回归：抽取结果不可核验时兜底报告必须让全部判定落 UNKNOWN（可裁定），且整体未通过
+        var checks = checks(card, List.of("寄信人身份第 8 章揭晓"));
+        assertFalse(checks.isEmpty());
+
+        var report = unresolvedReport(card, checks, "连续性抽取结果缺少可验证的状态或证据");
+
+        assertFalse(report.passed());
+        assertEquals(checks.size(), report.checks().size());
+        assertTrue(report.checks().stream().allMatch(x -> x.verdict() == Verdict.UNKNOWN && !x.adjudicated()));
+        assertTrue(report.checks().stream().allMatch(x -> checks.stream().anyMatch(c -> c.id().equals(x.checkId()))));
+        assertFalse(report.warnings().isEmpty());
+    }
+
+    @Test
     void extractsVerifiedStateAndWarnsForWordCountWithoutBlocking() {
         var checks = checks(card, List.of("寄信人身份第8章揭晓"));
         var report = validate(8, card, checks, text, new Draft("打开信件",

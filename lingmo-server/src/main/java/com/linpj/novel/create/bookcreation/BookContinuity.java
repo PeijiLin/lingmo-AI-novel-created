@@ -161,6 +161,16 @@ public final class BookContinuity {
         return new Finding(check.id(), check.kind(), check.description(), Verdict.UNKNOWN, "缺少可核验的约束判定", null);
     }
 
+    /**
+     * 抽取结果不可核验时的兜底报告：全部判定落 UNKNOWN（待作者裁定），
+     * 避免提取 FAILED 后重试产生同样的不可核验结果而陷入死局（作者可裁定误报或定向重写）。
+     */
+    public static Report unresolvedReport(ChapterCard card, List<Check> checks, String reason) {
+        var findings = checks.stream().map(BookContinuity::unresolved).toList();
+        return new Report(card.storyTime(), "连续性抽取未产生可核验判定，等待作者裁定或重写",
+                List.of(), findings, List.of("连续性抽取结果无法核验：" + reason));
+    }
+
     private static Evidence evidence(String body, String quote) {
         if (!hasText(quote)) {
             return null;

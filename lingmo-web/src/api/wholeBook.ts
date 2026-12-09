@@ -597,6 +597,24 @@ export function resolveContinuityIssue(
   return http.post<unknown>(`/books/${bookId}/creation/runs/${runId}/chapters/${chapterKey}/issues/${issueId}/resolve`, payload)
 }
 
+/** 批量语义误报裁定：整批校验通过后统一写入，返回实际生效数量 */
+export function resolveContinuityIssues(
+  bookId: number,
+  runId: number,
+  payload: {
+    expectedVersion: number
+    items: Array<{
+      chapterKey: string
+      issueId: string
+      candidateId: number
+      candidateRevision: number
+      reason: string
+    }>
+  },
+): Promise<number> {
+  return http.post<number>(`/books/${bookId}/creation/runs/${runId}/issues/resolve`, payload)
+}
+
 /** 查询最近一版卷末审查（无则 null） */
 export function getBookReview(bookId: number, runId: number): Promise<BookVolumeReview | null> {
   return http.get<BookVolumeReview | null>(`/books/${bookId}/creation/runs/${runId}/review`)

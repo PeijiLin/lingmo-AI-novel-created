@@ -9,6 +9,9 @@ import com.linpj.novel.create.pojo.entity.AuthorInfo;
 import com.linpj.novel.create.pojo.entity.BookInfo;
 import com.linpj.novel.create.pojo.entity.NovelWikiAnchor;
 import com.linpj.novel.create.pojo.entity.NovelWikiPage;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.linpj.novel.create.mapper.novel.BookChapterMapper;
+import com.linpj.novel.create.pojo.entity.BookChapter;
 import com.linpj.novel.create.service.AuthorInfoService;
 import com.linpj.novel.create.service.BookInfoService;
 import com.linpj.novel.create.service.retrieval.RetrievalRouter;
@@ -47,19 +50,22 @@ public class WikiPageController {
     private final WikiGraphService wikiGraphService;
     private final BookInfoService bookInfoService;
     private final AuthorInfoService authorInfoService;
+    private final BookChapterMapper bookChapterMapper;
 
     public WikiPageController(WikiPageService wikiPageService,
                               WikiBootstrapService wikiBootstrapService,
                               RetrievalRouter retrievalRouter,
                               WikiGraphService wikiGraphService,
                               BookInfoService bookInfoService,
-                              AuthorInfoService authorInfoService) {
+                              AuthorInfoService authorInfoService,
+                              BookChapterMapper bookChapterMapper) {
         this.wikiPageService = wikiPageService;
         this.wikiBootstrapService = wikiBootstrapService;
         this.retrievalRouter = retrievalRouter;
         this.wikiGraphService = wikiGraphService;
         this.bookInfoService = bookInfoService;
         this.authorInfoService = authorInfoService;
+        this.bookChapterMapper = bookChapterMapper;
     }
 
     /** 写接口统一归属校验：book.authorId → author.userId == 当前登录用户 */
@@ -74,6 +80,33 @@ public class WikiPageController {
                 ErrorCode.FORBIDDEN_ERROR, "仅作品作者可维护正典设定");
     }
 
+    /** 当前登录用户是否为本书作者（读接口分层用；不满足不抛错，交由各端点决定语义） */
+    private boolean isAuthorOf(Long bookId) {
+        Long userId = UserStatusContext.getCurrentUserId();
+        if (userId == null || bookId == null) {
+            return false;
+        }
+        BookInfo book = bookInfoService.getById(bookId);
+        if (book == null || book.getAuthorId() == null) {
+            return false;
+        }
+        AuthorInfo author = authorInfoService.getById(book.getAuthorId());
+        return author != null && userId.equals(author.getUserId());
+    }
+
+    /** 本书是否已有已发布章节（读者只读通道的开关：未发布书籍的正典对读者不可见） */
+    private boolean hasPublishedChapters(Long bookId) {
+        Long count = bookChapterMapper.selectCount(new LambdaQueryWrapper<BookChapter>()
+                .eq(BookChapter::getBookId, bookId));
+        return count != null && count > 0;
+    }
+
+    /** 非作者可读门禁：本书须已有发布章节；且各端点须再强制只见 CANON 页（阅读器注解场景） */
+    private void requireReadableBook(Long bookId) {
+        ThrowsUtils.throwIf(!isAuthorOf(bookId) && !hasPublishedChapters(bookId),
+                ErrorCode.FORBIDDEN_ERROR, "仅作品作者可访问创作内容");
+    }
+
     /**
      * M4 检索路由调试端点：三段式检索本书证据（实体定位→锚点下钻→相似度兜底）。
      */
@@ -84,6 +117,7 @@ public class WikiPageController {
             @RequestParam(required = false) Integer topK) {
         ThrowsUtils.throwIf(bookId == null || bookId <= 0, ErrorCode.PARAMS_ERROR, "无效的书籍ID");
         ThrowsUtils.throwIf(q == null || q.isBlank(), ErrorCode.PARAMS_ERROR, "查询不能为空");
+        requireAuthor(bookId);
         return ResultUtils.success(retrievalRouter.retrieve(bookId, q, topK));
     }
 
@@ -94,6 +128,11 @@ public class WikiPageController {
             @RequestParam(required = false) String entityType,
             @RequestParam(required = false) String status) {
         ThrowsUtils.throwIf(bookId == null || bookId <= 0, ErrorCode.PARAMS_ERROR, "无效的书籍ID");
+        if (!isAuthorOf(bookId)) {
+            // 读者通道（阅读器实体注解）：仅已发布书籍可读，且强制只见 CANON 页
+            requireReadableBook(bookId);
+            status = "CANON";
+        }
         return ResultUtils.success(wikiPageService.listPages(bookId, entityType, status));
     }
 
@@ -101,6 +140,11 @@ public class WikiPageController {
     @GetMapping("/page/{pageId}")
     public BaseResponse<Map<String, Object>> getPage(@PathVariable Long pageId) {
         NovelWikiPage page = wikiPageService.getPage(pageId);
+        if (!isAuthorOf(page.getBookId())) {
+            requireReadableBook(page.getBookId());
+            ThrowsUtils.throwIf(!"CANON".equals(page.getStatus()),
+                    ErrorCode.FORBIDDEN_ERROR, "仅作品作者可访问创作内容");
+        }
         return ResultUtils.success(Map.of(
                 "page", page,
                 "aliases", wikiPageService.aliasesOf(pageId)));
@@ -111,6 +155,7 @@ public class WikiPageController {
     public BaseResponse<NovelWikiPage> locate(
             @PathVariable Long bookId,
             @RequestParam String name) {
+        requireAuthor(bookId);
         ThrowsUtils.throwIf(name == null || name.isBlank(), ErrorCode.PARAMS_ERROR, "名称不能为空");
         NovelWikiPage page = wikiPageService.locateByAlias(bookId, name);
         ThrowsUtils.throwIf(page == null, ErrorCode.NOT_FOUND_ERROR, "未找到匹配的正典页");
@@ -120,6 +165,8 @@ public class WikiPageController {
     /** 依据锚点（按 id 升序） */
     @GetMapping("/page/{pageId}/anchors")
     public BaseResponse<List<NovelWikiAnchor>> anchors(@PathVariable Long pageId) {
+        NovelWikiPage page = wikiPageService.getPage(pageId);
+        requireAuthor(page.getBookId());
         return ResultUtils.success(wikiPageService.anchorsOf(pageId));
     }
 
@@ -130,6 +177,7 @@ public class WikiPageController {
             @RequestParam(required = false) Integer chapter,
             @RequestParam(defaultValue = "false") boolean includeDraft) {
         ThrowsUtils.throwIf(bookId == null || bookId <= 0, ErrorCode.PARAMS_ERROR, "无效的书籍ID");
+        requireAuthor(bookId);
         return ResultUtils.success(wikiGraphService.graph(bookId, chapter, includeDraft));
     }
 

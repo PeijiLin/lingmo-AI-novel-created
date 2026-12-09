@@ -5,9 +5,13 @@ import com.linpj.novel.create.constant.ResultUtils;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 /**
  * 全局异常处理器
@@ -48,6 +52,37 @@ public class ExceptionHandler {
     public BaseResponse<?> handleNotReadable(HttpMessageNotReadableException e) {
         log.warn("请求体解析失败: {}", e.getMessage());
         return ResultUtils.error(ErrorCode.PARAMS_ERROR, "请求体格式错误");
+    }
+
+    /** 缺少必填请求参数：统一参数错误信封（避免裸 400 页面，前端按 code 稳定提示） */
+    @org.springframework.web.bind.annotation.ExceptionHandler(MissingServletRequestParameterException.class)
+    public BaseResponse<?> handleMissingParam(MissingServletRequestParameterException e) {
+        log.warn("缺少必填参数: {}", e.getParameterName());
+        return ResultUtils.error(ErrorCode.PARAMS_ERROR, "缺少必填参数: " + e.getParameterName());
+    }
+
+    /** 不支持的请求方法：统一参数错误信封（避免裸 405 页面） */
+    @org.springframework.web.bind.annotation.ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public BaseResponse<?> handleMethodNotSupported(HttpRequestMethodNotSupportedException e) {
+        log.warn("不支持的请求方法: {}", e.getMessage());
+        return ResultUtils.error(ErrorCode.PARAMS_ERROR, "不支持的请求方法");
+    }
+
+    /** 不支持的媒体类型（如以 text/plain 提交 JSON 接口）：统一参数错误信封 */
+    @org.springframework.web.bind.annotation.ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+    public BaseResponse<?> handleMediaTypeNotSupported(HttpMediaTypeNotSupportedException e) {
+        log.warn("不支持的媒体类型: {}", e.getMessage());
+        return ResultUtils.error(ErrorCode.PARAMS_ERROR, "请求体格式错误");
+    }
+
+    /**
+     * 无匹配处理器的路径（如整书功能整体未启用时控制器未装配）：统一 40400 信封，
+     * 前端据此识别"整书未开启"等业务级不存在，而不是解析裸 404 响应体失败。
+     */
+    @org.springframework.web.bind.annotation.ExceptionHandler(NoResourceFoundException.class)
+    public BaseResponse<?> handleNoResource(NoResourceFoundException e) {
+        log.warn("请求路径不存在: {}", e.getResourcePath());
+        return ResultUtils.error(ErrorCode.NOT_FOUND_ERROR, "请求数据不存在");
     }
 
     /**

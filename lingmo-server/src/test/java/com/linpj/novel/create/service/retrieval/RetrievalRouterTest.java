@@ -24,6 +24,10 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import org.mockito.ArgumentCaptor;
+import org.springframework.ai.vectorstore.SearchRequest;
+import org.springframework.ai.vectorstore.filter.Filter;
+
 /**
  * 检索路由单元测试：三段式主路径（实体定位→锚点下钻→相似度兜底）
  *
@@ -185,6 +189,32 @@ class RetrievalRouterTest {
 
         router.locatePages(1L, "写甲乙丙丁的故事");
         assertTrue(router.locatePages(1L, "写甲乙丙丁的故事").isEmpty(), "单字别名不参与定位（误报不可接受）");
+    }
+
+    /**
+     * 回归（QA D3）：相似度兜底的过滤键必须是元数据字段名本身（{@code bookId}）——
+     * PgVector 转换器按 {@code $.{key}} 拼 JSONPath，写成 {@code metadata.bookId}
+     * 会找不存在的嵌套字段而静默零召回。
+     */
+    @Test
+    void similarityFilterUsesBookIdMetadataKey() {
+        when(wikiPageService.listCanonPages(1L)).thenReturn(List.of());
+        org.springframework.ai.document.Document doc =
+                new org.springframework.ai.document.Document("青锋剑剑身刻有云纹。",
+                        Map.of("chunkId", 77L, "kind", "REFERENCE", "bookId", 1L));
+        when(vectorStore.similaritySearch(
+                org.mockito.ArgumentMatchers.<SearchRequest>any()))
+                .thenReturn(List.of(doc));
+
+        List<RetrievalRouter.Evidence> evidences = router.retrieve(1L, "青锋剑的来历", 4);
+
+        assertEquals(1, evidences.size());
+        ArgumentCaptor<SearchRequest> captor = ArgumentCaptor.forClass(SearchRequest.class);
+        verify(vectorStore).similaritySearch(captor.capture());
+        Filter.Expression filter = (Filter.Expression) captor.getValue().getFilterExpression();
+        assertEquals(Filter.ExpressionType.EQ, filter.type());
+        assertEquals("bookId", ((Filter.Key) filter.left()).key());
+        assertEquals(1L, ((Filter.Value) filter.right()).value());
     }
 
     @Test

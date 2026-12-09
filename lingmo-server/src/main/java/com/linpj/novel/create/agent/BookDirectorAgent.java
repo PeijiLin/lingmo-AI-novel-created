@@ -286,9 +286,10 @@ public class BookDirectorAgent {
                 1. 先调用 blackboard.read 读取任务黑板；需要人物/前文/设定事实时调用 canon.query / summary.get / wiki.get 取证，不得凭空虚构。
                 2. 只在动作前置条件满足时选择该动作；服务端会拒绝越权、越界或依据过期的动作。
                 3. 每回合只交付一个动作；不直接写正文、不修改正式正典、不指定执行身份或权限。
-                4. 可选动作：REFINE_CHAPTER（细化最早待写且未尝试章节的章卡）、GENERATE_NEXT（生成最早待写章）、
+                4. 可选动作：REFINE_CHAPTER（细化最早待写且未尝试章节的章卡，同一章最多细化一次；章卡已有执行修订时直接 GENERATE_NEXT）、GENERATE_NEXT（生成最早待写章）、
                    REWRITE_CHAPTER（定向重写未采用候选）、REVIEW_RANGE（检查已有候选范围）、
                    PROPOSE_PLAN_CHANGE（提交规划变更）、ASK_AUTHOR（请求作者处理）、FINISH（范围完成）。
+                   已确认规划中的完整章卡无需细化，直接 GENERATE_NEXT；细化载荷至少包含 title/objective/plotTurn/storyTime/targetWords 之一。
                 5. 信息不足时优先取证或 ASK_AUTHOR，不猜测；不要重复选择未产生进展的动作。
                 6. 用 agent_finish 交付决策；expectedBlackboardRevision 与 inputFingerprint 必须原样回填任务材料中的值。
                 """;

@@ -7,6 +7,7 @@ import com.linpj.novel.create.mapper.novel.BookContinuityMapper.Current;
 import com.linpj.novel.create.mapper.novel.BookCreationRunMapper;
 import com.linpj.novel.create.mapper.novel.BookCreationRunMapper.Run;
 import com.linpj.novel.create.pojo.dto.BookCreationIssueResolveRequest;
+import com.linpj.novel.create.pojo.dto.BookCreationIssueBatchResolveRequest;
 import com.linpj.novel.create.pojo.pipeline.BookExecutionClaim;
 import com.linpj.novel.create.pojo.pipeline.CreationMode;
 import com.linpj.novel.create.pojo.pipeline.CreationTaskKind;
@@ -84,21 +85,87 @@ public class BookContinuityService {
     @Transactional
     public void adjudicate(long bookId, long runId, UUID chapterKey, String issueId, BookCreationIssueResolveRequest request) {
         Objects.requireNonNull(request, "裁定请求不能为空");
-        if (issueId == null || issueId.isBlank() || request.reason() == null || request.reason().isBlank()
-                || request.reason().length() > 500) {
-            throw new BusinessException(ErrorCode.PARAMS_ERROR, "裁定理由不能为空且不超过 500 字");
+        if (issueId == null || issueId.isBlank()) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "问题 ID 不能为空");
         }
+        requireReason(request.reason());
+        var run = lockRun(bookId, runId, request.expectedVersion());
+        var applied = apply(run, chapterKey, List.of(
+                new Item(issueId, request.candidateId(), request.candidateRevision(), request.reason())));
+        if (applied.count() > 0) {
+            wake(run, List.of(applied));
+        }
+    }
+
+    /**
+     * 批量裁定：先校验全部条目，再统一写入；任一条目绑定过期时整批不落库。
+     *
+     * @return 实际生效的裁定数量（已裁定/已通过的条目不重复计数）
+     */
+    @Transactional
+    public int adjudicateBatch(long bookId, long runId, BookCreationIssueBatchResolveRequest request) {
+        if (request == null || request.expectedVersion() <= 0 || request.items() == null
+                || request.items().isEmpty() || request.items().size() > 50) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "批量裁定请求无效（1-50 项）");
+        }
+        for (var item : request.items()) {
+            if (item == null || item.chapterKey() == null || item.issueId() == null || item.issueId().isBlank()) {
+                throw new BusinessException(ErrorCode.PARAMS_ERROR, "批量裁定项缺少章节或问题 ID");
+            }
+            requireReason(item.reason());
+        }
+        var run = lockRun(bookId, runId, request.expectedVersion());
+        var grouped = new java.util.LinkedHashMap<UUID, List<Item>>();
+        for (var item : request.items()) {
+            grouped.computeIfAbsent(item.chapterKey(), key -> new java.util.ArrayList<>())
+                    .add(new Item(item.issueId(), item.candidateId(), item.candidateRevision(), item.reason()));
+        }
+        var prepared = new java.util.ArrayList<Prepared>();
+        for (var entry : grouped.entrySet()) {
+            prepared.add(prepare(run, entry.getKey(), entry.getValue()));
+        }
+        int applied = 0;
+        var passed = new java.util.ArrayList<Applied>();
+        for (var p : prepared) {
+            var result = write(p);
+            applied += result.count();
+            if (result.passed()) {
+                passed.add(result);
+            }
+        }
+        if (!passed.isEmpty()) {
+            wake(run, passed);
+        }
+        return applied;
+    }
+
+    private record Item(String issueId, long candidateId, int candidateRevision, String reason) {}
+
+    private record Prepared(Current candidate, BookContinuity.Report updated, int count) {}
+
+    private record Applied(long candidateId, Long extractionTaskId, boolean passed, int count) {}
+
+    private Run lockRun(long bookId, long runId, long expectedVersion) {
         var run = runs.lockOwned(bookId, runId);
         if (run == null) {
             throw conflict("整书任务不存在");
         }
-        if (run.version() != request.expectedVersion()) {
+        if (run.version() != expectedVersion) {
             throw conflict("任务版本已变化，请刷新后重试");
         }
-        var candidate = storage.chapter(runId, chapterKey.toString());
-        if (candidate == null || candidate.id() != request.candidateId()
-                || candidate.revision() != request.candidateRevision()) {
-            throw conflict("候选版本已变化，请刷新后重试");
+        return run;
+    }
+
+    private static void requireReason(String reason) {
+        if (reason == null || reason.isBlank() || reason.length() > 500) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "裁定理由不能为空且不超过 500 字");
+        }
+    }
+
+    private Prepared prepare(Run run, UUID chapterKey, List<Item> items) {
+        var candidate = storage.chapter(run.id(), chapterKey.toString());
+        if (candidate == null) {
+            throw conflict("候选不存在");
         }
         if (candidate.report() == null) {
             throw conflict("该候选尚无连续性报告");
@@ -107,30 +174,61 @@ public class BookContinuityService {
         if (report == null || report.checks() == null) {
             throw conflict("该候选尚无连续性报告");
         }
-        var target = report.checks().stream().filter(c -> issueId.equals(c.checkId())).findFirst().orElse(null);
-        if (target == null) {
-            throw conflict("问题不存在于该候选报告");
+        var checks = new java.util.ArrayList<>(report.checks());
+        int count = 0;
+        for (var item : items) {
+            if (candidate.id() != item.candidateId() || candidate.revision() != item.candidateRevision()) {
+                throw conflict("候选版本已变化，请刷新后重试");
+            }
+            var target = checks.stream().filter(c -> item.issueId().equals(c.checkId())).findFirst().orElse(null);
+            if (target == null) {
+                throw conflict("问题不存在于该候选报告");
+            }
+            if (target.verdict() == BookContinuity.Verdict.PASS) {
+                throw conflict("该问题已通过，无需裁定");
+            }
+            if (target.adjudicated()) {
+                continue;
+            }
+            String reason = item.reason().strip();
+            for (int i = 0; i < checks.size(); i++) {
+                if (item.issueId().equals(checks.get(i).checkId())) {
+                    checks.set(i, checks.get(i).adjudicate(reason));
+                }
+            }
+            count++;
         }
-        if (target.verdict() == BookContinuity.Verdict.PASS) {
-            throw conflict("该问题已通过，无需裁定");
+        var updated = new BookContinuity.Report(report.storyTime(), report.summary(), report.facts(),
+                List.copyOf(checks), report.warnings());
+        return new Prepared(candidate, updated, count);
+    }
+
+    private Applied apply(Run run, UUID chapterKey, List<Item> items) {
+        return write(prepare(run, chapterKey, items));
+    }
+
+    private Applied write(Prepared prepared) {
+        var candidate = prepared.candidate();
+        if (prepared.count() == 0) {
+            return new Applied(candidate.id(), candidate.extractionTaskId(), prepared.updated().passed(), 0);
         }
-        if (target.adjudicated()) {
+        requireWrite(storage.updateReport(candidate.id(), JsonUtil.toJson(prepared.updated())));
+        if (prepared.updated().passed()) {
+            requireWrite(storage.updateState(candidate.id(), JsonUtil.toJson(prepared.updated().state())));
+            runs.bumpBlackboard(candidate.runId());
+        }
+        return new Applied(candidate.id(), candidate.extractionTaskId(), prepared.updated().passed(), prepared.count());
+    }
+
+    private void wake(Run run, List<Applied> passed) {
+        if ("NEEDS_ATTENTION".equals(run.status()) && WAITING.equals(run.waitingReason())) {
+            requireWrite(runs.transition(run.id(), run.version(), "QUEUED", null, null));
+            wakeup.afterTransition(run.id(), run.version() + 1);
             return;
         }
-        var checks = report.checks().stream()
-                .map(c -> issueId.equals(c.checkId()) ? c.adjudicate(request.reason().strip()) : c).toList();
-        var updated = new BookContinuity.Report(report.storyTime(), report.summary(), report.facts(), checks, report.warnings());
-        requireWrite(storage.updateReport(candidate.id(), JsonUtil.toJson(updated)));
-        if (updated.passed()) {
-            requireWrite(storage.updateState(candidate.id(), JsonUtil.toJson(updated.state())));
-            runs.bumpBlackboard(runId);
-            if ("NEEDS_ATTENTION".equals(run.status()) && WAITING.equals(run.waitingReason())) {
-                requireWrite(runs.transition(runId, run.version(), "QUEUED", null, null));
-                wakeup.afterTransition(runId, run.version() + 1);
-            } else {
-                wakeup.afterContinuity(runId, candidate.id(),
-                        candidate.extractionTaskId() == null ? 0L : candidate.extractionTaskId());
-            }
+        for (var applied : passed) {
+            wakeup.afterContinuity(run.id(), applied.candidateId(),
+                    applied.extractionTaskId() == null ? 0L : applied.extractionTaskId());
         }
     }
 

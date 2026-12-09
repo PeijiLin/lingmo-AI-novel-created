@@ -44,6 +44,7 @@ public class KbSourceService {
         source.setStatus("PARSING");
         source.setCreatedAt(new Date());
         source.setUpdatedAt(new Date());
+        source.setNewlyCreated(true);
         sourceMapper.insert(source);
         return source;
     }
@@ -58,6 +59,7 @@ public class KbSourceService {
             existing.setFilePath(filePath);
             existing.setStatus("PARSING");
             existing.setUpdatedAt(new Date());
+            existing.setNewlyCreated(false);
             sourceMapper.updateById(existing);
             return existing;
         }
@@ -71,6 +73,7 @@ public class KbSourceService {
         source.setStatus("PARSING");
         source.setCreatedAt(new Date());
         source.setUpdatedAt(new Date());
+        source.setNewlyCreated(true);
         sourceMapper.insert(source);
         return source;
     }
@@ -78,6 +81,19 @@ public class KbSourceService {
     /** 素材解析完成后落状态（chunkCount=0 视为 FAILED） */
     public void markReady(NovelKbSource source, int chunkCount) {
         source.setStatus(chunkCount > 0 ? "READY" : "FAILED");
+        source.setUpdatedAt(new Date());
+        sourceMapper.updateById(source);
+    }
+
+    /**
+     * 同名替换失败的恢复：入库事务已回滚，旧 chunk/向量完好，把状态恢复 READY，
+     * 避免好素材被一次失败的替换误标 FAILED。
+     */
+    public void restoreReady(NovelKbSource source) {
+        if (source == null) {
+            return;
+        }
+        source.setStatus("READY");
         source.setUpdatedAt(new Date());
         sourceMapper.updateById(source);
     }

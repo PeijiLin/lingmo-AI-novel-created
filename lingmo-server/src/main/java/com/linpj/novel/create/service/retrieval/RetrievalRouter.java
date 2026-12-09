@@ -133,7 +133,7 @@ public class RetrievalRouter {
                         .topK(limit)
                         .filterExpression(new Filter.Expression(
                                 Filter.ExpressionType.EQ,
-                                new Filter.Key("metadata.bookId"),
+                                new Filter.Key("bookId"),
                                 new Filter.Value(bookId)))
                         .build();
                 for (Document doc : vectorStore.similaritySearch(request)) {
@@ -178,11 +178,31 @@ public class RetrievalRouter {
     }
 
     private static Long longOf(Object value) {
-        return value instanceof Number n ? n.longValue() : null;
+        if (value instanceof Number n) {
+            return n.longValue();
+        }
+        if (value instanceof String s) {
+            try {
+                return Long.valueOf(s.trim());
+            } catch (NumberFormatException e) {
+                return null;
+            }
+        }
+        return null;
     }
 
     private static Integer intOf(Object value) {
-        return value instanceof Number n ? n.intValue() : null;
+        if (value instanceof Number n) {
+            return n.intValue();
+        }
+        if (value instanceof String s) {
+            try {
+                return Integer.valueOf(s.trim());
+            } catch (NumberFormatException e) {
+                return null;
+            }
+        }
+        return null;
     }
 
     private static String strOf(Object value) {

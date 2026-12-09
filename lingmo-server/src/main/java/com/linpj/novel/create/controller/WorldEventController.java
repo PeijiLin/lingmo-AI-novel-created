@@ -9,6 +9,7 @@ import com.linpj.novel.create.pojo.dto.WorldEventVo;
 import com.linpj.novel.create.pojo.entity.CharacterCards;
 import com.linpj.novel.create.pojo.entity.CreateBook;
 import com.linpj.novel.create.pojo.entity.NovelEventTimeline;
+import com.linpj.novel.create.service.BookOwnershipService;
 import com.linpj.novel.create.worldstate.EventTimelineService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -31,17 +32,22 @@ public class WorldEventController {
     private final EventTimelineService eventTimelineService;
     private final CreateBookMapper createBookMapper;
     private final CharacterCardsMapper characterCardsMapper;
+    private final BookOwnershipService ownership;
 
     public WorldEventController(EventTimelineService eventTimelineService,
                                CreateBookMapper createBookMapper,
-                               CharacterCardsMapper characterCardsMapper) {
+                               CharacterCardsMapper characterCardsMapper,
+                               BookOwnershipService ownership) {
         this.eventTimelineService = eventTimelineService;
         this.createBookMapper = createBookMapper;
         this.characterCardsMapper = characterCardsMapper;
+        this.ownership = ownership;
     }
 
     @GetMapping("/{bookId}/events")
     public BaseResponse<List<WorldEventVo>> events(@PathVariable Long bookId) {
+        // 世界状态账本属作者创作内容：仅作品作者可读（前端唯一调用方为 WikiView）
+        ownership.requireOwnedBook(bookId);
         List<NovelEventTimeline> rows = eventTimelineService.list(
                 new LambdaQueryWrapper<NovelEventTimeline>()
                         .eq(NovelEventTimeline::getBookId, bookId)
