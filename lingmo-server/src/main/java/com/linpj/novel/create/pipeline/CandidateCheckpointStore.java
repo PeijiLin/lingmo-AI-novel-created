@@ -1,0 +1,120 @@
+package com.linpj.novel.create.pipeline;
+
+import com.linpj.novel.create.agent.WriterAgent;
+import com.linpj.novel.create.bookcreation.BookCreationSnapshot;
+import com.linpj.novel.create.pojo.pipeline.PipelineRequest;
+import com.linpj.novel.create.pojo.pipeline.ReviewReport;
+import com.linpj.novel.create.pojo.pipeline.StageCode;
+import com.linpj.novel.create.utils.ChapterText;
+import com.linpj.novel.create.utils.JsonUtil;
+import com.linpj.novel.create.worldstate.NodeCheckpointService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.util.Map;
+
+/**
+ * 候选检查点恢复簇（Task 8 自 CreationPipelineService 拆出）：候选链路的写作/审查
+ * 检查点恢复与落账、正文与写作输入指纹、节点成功旁路落账、候选审查预算拒绝。
+ *
+ * <p>类型层不动：CandidateJournal/CandidateCheckpoint/CandidateRejected 仍是
+ * CreationPipelineService 的嵌套公共类型（外部按该名引用），本类只收拢行为。
+ * 恢复语义与拆分前逐字一致：指纹不符或 JSON 损坏一律降级为未命中（null），
+ * 落账故障静默（旁路能力绝不阻断管道续跑资格之外的任何语义）。
+ */
+public final class CandidateCheckpointStore {
+
+    private static final Logger log = LoggerFactory.getLogger(CandidateCheckpointStore.class);
+
+    private final NodeCheckpointService checkpointService;
+
+    public CandidateCheckpointStore(NodeCheckpointService checkpointService) {
+        this.checkpointService = checkpointService;
+    }
+
+    /** 节点成功旁路落账（薄封装：服务缺位/故障静默——续跑资格损失绝不阻断管道） */
+    public void markNodeSucceeded(Long taskId, String nodeId, String inputHash, long tokens, String note) {
+        if (checkpointService == null) {
+            return;
+        }
+        try {
+            checkpointService.markSucceeded(taskId, nodeId, inputHash,
+                    (int) Math.min(Integer.MAX_VALUE, Math.max(0, tokens)), note);
+        } catch (Exception e) {
+            // 自防：服务层静默之外的任何故障（mock/半初始化）也不得反向影响节点语义
+            log.debug("checkpoint 落账异常（忽略）: runId={}, node={}, error={}", taskId, nodeId, e.getMessage());
+        }
+    }
+
+    /** Planner 节点输入指纹（复用判据：作者指令/章节未变才可恢复产物） */
+    public static String planningInputHash(PipelineRequest request) {
+        return sha256Of("book=" + request.getBookId()
+                + "|chapter=" + request.getChapterId()
+                + "|input=" + request.getUserInput()
+                + "|type=" + request.getCreationType());
+    }
+
+    /** 内容指纹（节点输入哈希的通用口径：null 容忍拼接） */
+    public static String sha256Of(String content) {
+        try {
+            java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+            return java.util.HexFormat.of()
+                    .formatHex(digest.digest(content.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        } catch (Exception e) {
+            // SHA-256 不可用时退化 hash：仍可区分输入变更（弱化但非失效）
+            return Integer.toHexString(content.hashCode());
+        }
+    }
+
+    public static void requireCandidateReviewBudget(ChapterBudget budget) {
+        if (budget != null && budget.level().atLeast(BudgetLevel.L3)) {
+            throw new CreationPipelineService.CandidateRejected("预算不足，无法完成候选审查");
+        }
+    }
+
+    private record WritingInput(String draft, ReviewReport review) {}
+
+    private record SavedWriting(String text) {}
+
+    public static String textHash(String draft) {
+        return BookCreationSnapshot.fingerprint(JsonUtil.toJson(draft));
+    }
+
+    public static String writingInputHash(String draft, ReviewReport review) {
+        return BookCreationSnapshot.fingerprint(JsonUtil.toJson(new WritingInput(draft, review)));
+    }
+
+    public String recoverWriting(CreationPipelineService.CandidateJournal journal, int round, String inputHash) {
+        var saved = journal.recover(StageCode.WRITING, round, inputHash);
+        if (saved == null) {
+            return null;
+        }
+        try {
+            SavedWriting writing = JsonUtil.fromJson(saved.artifact(), SavedWriting.class);
+            return writing != null && !ChapterText.isEmpty(writing.text()) && textHash(writing.text()).equals(saved.checkedHash())
+                    ? writing.text() : null;
+        } catch (RuntimeException e) {
+            log.warn("候选写作检查点不可读取 round={}", round);
+            return null;
+        }
+    }
+
+    public void saveCandidateWriting(CreationPipelineService.CandidateJournal journal, int round,
+                                     WriterAgent.WriteResult result, String inputHash) {
+        journal.write(StageCode.WRITING, round, Map.of("text", result.text()), result.tokens(),
+                result.text(), inputHash);
+    }
+
+    public ReviewReport restoreReview(CreationPipelineService.CandidateCheckpoint saved, String inputHash) {
+        if (saved == null || !inputHash.equals(saved.checkedHash())) {
+            return null;
+        }
+        try {
+            ReviewReport report = JsonUtil.fromJson(saved.artifact(), ReviewReport.class);
+            return report != null && report.getOverallScore() != null ? report : null;
+        } catch (RuntimeException e) {
+            log.warn("候选审查检查点不可读取");
+            return null;
+        }
+    }
+}

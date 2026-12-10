@@ -1,0 +1,353 @@
+package com.linpj.novel.create.pipeline;
+
+import com.linpj.novel.create.agent.CriticAgent;
+import com.linpj.novel.create.agent.CriticL2Gateway;
+import com.linpj.novel.create.agent.WriterAgent;
+import com.linpj.novel.create.agent.WriterL2Gateway;
+import com.linpj.novel.create.config.AutonomyProperties;
+import com.linpj.novel.create.pojo.pipeline.ChapterOutline;
+import com.linpj.novel.create.pojo.pipeline.CriticContext;
+import com.linpj.novel.create.pojo.pipeline.PipelineRequest;
+import com.linpj.novel.create.pojo.pipeline.ReviewReport;
+import com.linpj.novel.create.pojo.pipeline.StageCode;
+import com.linpj.novel.create.pojo.pipeline.StageEvent;
+import com.linpj.novel.create.pojo.pipeline.StageUsage;
+import com.linpj.novel.create.pojo.pipeline.WriterContext;
+import com.linpj.novel.create.service.CreationTaskService;
+import com.linpj.novel.create.worldstate.ContextAssemblyService;
+import com.linpj.novel.create.worldstate.NodeCheckpointService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.util.Map;
+
+/**
+ * 主链路写作-评审回路（Task 8 自 CreationPipelineService 拆出）：
+ * 首写（含断点恢复与 L2 分发）→ 首审（含 L2 分发与 L3 跳审）→ 重写回路
+ * （收敛守卫 best-of/预算/轮次落账）。规则并入经 RuleCheckStage、写作执行经
+ * WriterRetryExecutor、检查点经 CandidateCheckpointStore，本类只编排主链路
+ * 轮次语义。逻辑与拆分前逐字一致。
+ */
+public final class WriterCriticLoop {
+
+    private static final Logger log = LoggerFactory.getLogger(WriterCriticLoop.class);
+
+    private final WriterAgent writerAgent;
+    private final CriticAgent criticAgent;
+    private final WriterL2Gateway writerL2Gateway;
+    private final CriticL2Gateway criticL2Gateway;
+    private final AutonomyProperties autonomyProperties;
+    private final CreationTaskService creationTaskService;
+    private final ContextAssemblyService contextAssemblyService;
+    private final NodeCheckpointService checkpointService;
+    private final StageArtifactStore artifactStore;
+    private final CandidateCheckpointStore checkpointStore;
+    private final WriterRetryExecutor writerRetryExecutor;
+    private final RuleCheckStage ruleCheckStage;
+    private final String writingNode;
+    private final String criticNode;
+    private final double revisionBudgetRatio;
+    private final int adoptedRound;
+    private final int defaultRagTopK;
+
+    public WriterCriticLoop(WriterAgent writerAgent, CriticAgent criticAgent,
+                            WriterL2Gateway writerL2Gateway, CriticL2Gateway criticL2Gateway,
+                            AutonomyProperties autonomyProperties, CreationTaskService creationTaskService,
+                            ContextAssemblyService contextAssemblyService, NodeCheckpointService checkpointService,
+                            StageArtifactStore artifactStore, CandidateCheckpointStore checkpointStore,
+                            WriterRetryExecutor writerRetryExecutor, RuleCheckStage ruleCheckStage,
+                            String writingNode, String criticNode, double revisionBudgetRatio, int adoptedRound,
+                            int defaultRagTopK) {
+        this.writerAgent = writerAgent;
+        this.criticAgent = criticAgent;
+        this.writerL2Gateway = writerL2Gateway;
+        this.criticL2Gateway = criticL2Gateway;
+        this.autonomyProperties = autonomyProperties;
+        this.creationTaskService = creationTaskService;
+        this.contextAssemblyService = contextAssemblyService;
+        this.checkpointService = checkpointService;
+        this.artifactStore = artifactStore;
+        this.checkpointStore = checkpointStore;
+        this.writerRetryExecutor = writerRetryExecutor;
+        this.ruleCheckStage = ruleCheckStage;
+        this.writingNode = writingNode;
+        this.criticNode = criticNode;
+        this.revisionBudgetRatio = revisionBudgetRatio;
+        this.adoptedRound = adoptedRound;
+        this.defaultRagTopK = defaultRagTopK;
+    }
+
+    public DraftOutcome runWriterCriticLoop(PipelineRequest request, Long taskId, ProgressEmitter emitter,
+                                             StageUsage usage, ChapterOutline outline, int writerIndex,
+                                             int total, Map<String, Boolean> features, ChapterBudget budget) {
+        // —— Writer 首轮 ——
+        BudgetGuard.guardForGeneration(budget, taskId, "Writer 首写"); // 预算止损（L4）：Planner 产物已落库，转人工
+        emitter.emitStage(StageEvent.started(StageCode.WRITING, writerIndex, total));
+        creationTaskService.advanceStage(taskId, StageCode.WRITING.name());
+        WriterContext writerContext = contextAssemblyService.assembleWriterContext(request, outline);
+        BudgetGuard.applyBudgetRagLimit(writerContext, budget, defaultRagTopK); // L1+ 预警：RAG 召回减半
+        // F2 第二批：首写断点恢复——同任务同输入的首写已成功且产物仍在 artifact → 恢复成稿不重写。
+        // 输入指纹与落账侧完全同构（outline/用户指令），hash 一致即输入未变；产物读回失败回退正常执行
+        String writerInputHash = CandidateCheckpointStore.sha256Of("outline=" + outline + "|direct=" + request.getUserInput());
+        String resumedDraft = null;
+        if (checkpointService != null && checkpointService.isResumable(taskId, writingNode, writerInputHash)) {
+            resumedDraft = artifactStore.loadArtifactText(taskId, StageCode.WRITING, 1);
+            if (resumedDraft != null) {
+                log.info("断点续跑：恢复 WRITING:1 成稿（不重写，零重复计费）: taskId={}", taskId);
+                // SSE 语义：恢复稿不发增量 content（不是正在生成），仅落一次 REVISION 事件供前端重置缓冲
+                emitter.emitStage(StageEvent.revision(StageCode.WRITING, 1));
+                emitter.emitContent(resumedDraft);
+            }
+        }
+        WriterAgent.WriteResult writeResult = resumedDraft != null
+                ? new WriterAgent.WriteResult(resumedDraft, 0L) // 恢复稿零计费（token 已在首跑入账）
+                : writeFirstDraft(request, taskId, emitter, writerContext);
+        artifactStore.saveArtifact(taskId, StageCode.WRITING, 1, Map.of("text", writeResult.text()), writeResult.tokens());
+        usage.addTokens(writeResult.tokens());
+        usage.setStages(usage.getStages() + 1);
+        // F2：首写节点旁路落账（输入指纹=大纲；恢复路径 markSucceeded 幂等跳过）
+        checkpointStore.markNodeSucceeded(taskId, writingNode, writerInputHash, writeResult.tokens(), resumedDraft != null ? "resumed" : null);
+
+        // —— Critic 首审（N5 规则校验并入：阻塞级 HIGH 违规与 Critic 问题同构参与重写触发）——
+        // 预算止损（L4）：连评审的钱也不花（超限 20% 后停笔——正文已在 artifact，转人工）；
+        // 预算触顶（L3）：Critic 让路（硬校验与安全防线继续；RuleChecker 在 reviewWithRules 内不受预算影响）
+        BudgetGuard.guardForGeneration(budget, taskId, "Critic 首审");
+        emitter.emitStage(StageEvent.started(StageCode.CRITIC, writerIndex + 1, total));
+        creationTaskService.advanceStage(taskId, StageCode.CRITIC.name());
+        CriticAgent.ReviewResult baseReview;
+        if (budget != null && budget.level().atLeast(BudgetLevel.L3)) {
+            log.warn("预算触顶（L3）：跳过 Critic 首审（降级），规则校验与安全防线保留: taskId={}", taskId);
+            budget.markDegraded();
+            baseReview = ReviewDecisions.degradedPassReview("预算触顶 L3：跳过首审（评审降级保护）");
+        } else {
+            baseReview = reviewDraft(request, taskId, emitter, criticNode, writeResult.text(), outline);
+        }
+        CriticAgent.ReviewResult firstReview =
+                ruleCheckStage.reviewWithRules(request, taskId, writeResult.text(), outline, baseReview, features);
+        artifactStore.saveArtifact(taskId, StageCode.CRITIC, 1, firstReview.report(), firstReview.tokens());
+        usage.addTokens(firstReview.tokens());
+        usage.setStages(usage.getStages() + 1);
+        // F2：首审节点旁路落账（输入指纹=待审正文；L3 预算跳审不落账——未执行的事实不入账）
+        if (baseReview.tokens() > 0) {
+            checkpointStore.markNodeSucceeded(taskId, criticNode,
+                    CandidateCheckpointStore.sha256Of("draft=" + writeResult.text()), firstReview.tokens(), null);
+        }
+
+        return rewriteLoop(request, taskId, emitter, usage, outline, writerContext,
+                writeResult.text(), firstReview.report(), writerIndex, total, features, writeResult.tokens(), budget);
+    }
+
+    /**
+     * 重写回路（止损：总轮数 <= maxRewriteRounds，硬上限 3）。
+     *
+     * convergenceGuard 开启（v2.0 M3-D1/D2/D3，收敛控制器）：
+     * - best-of 追踪：历史最优稿/报告留档，新稿劣于最优时回滚最优版本并强制出循环（成对比较判定，
+     *   绝对分只做门槛——评审 N1：跨调用漂移不可用于跨轮比较）
+     * - 循环预算：修订累计 token（含判优调用）超首写 40% 强制出循环（S10 校准前的相对口径）
+     * - 轮次落账：采纳轮次/回滚/未达标写入 artifact（ADOPTED_ROUND，断点续跑 F2 的轮次恢复数据源）
+     * 关闭（默认）：现状语义（轮次上限 + HIGH/MEDIUM 触发规则，每轮最新即终稿）。
+     *
+     * @param firstReport     首审报告（择优稿场景为胜稿的评审报告，不再重复首审）
+     * @param baseWriteTokens 首写（或择优胜稿）的 token——修订预算的基准
+     */
+    public DraftOutcome rewriteLoop(PipelineRequest request, Long taskId, ProgressEmitter emitter,
+                                     StageUsage usage, ChapterOutline outline, WriterContext writerContext,
+                                     String draft, ReviewReport firstReport, int writerIndex, int total,
+                                     Map<String, Boolean> features, long baseWriteTokens, ChapterBudget budget) {
+        boolean guard = Boolean.TRUE.equals(features.get("convergenceGuard"));
+        ReviewReport report = firstReport;
+        String bestDraft = draft;
+        ReviewReport bestReport = firstReport;
+        int adopted = 1;
+        long revisionTokens = 0;
+        boolean rolledBack = false;
+        boolean budgetExhausted = false;
+        int round = 1;
+        // 预算紧缩（L2）：K=1 且仅修 HIGH（设计 5.4）——预算档位实时评估（重写前重算）
+        boolean tightenOnlyHigh = budget != null && budget.level().atLeast(BudgetLevel.L2);
+        if (tightenOnlyHigh) {
+            log.warn("预算紧缩（L2+）：重写轮数压至 K=1 且仅修 HIGH 问题: taskId={}", taskId);
+        }
+        int roundsLimit = tightenOnlyHigh ? 1 : request.getMaxRewriteRounds();
+        while (!report.isApproved() && round <= roundsLimit && ReviewDecisions.shouldRewrite(report, round, tightenOnlyHigh)) {
+            // 章级预算档位（L2-L4，实时：每轮重写前重算）
+            if (budget != null) {
+                if (budget.level().atLeast(BudgetLevel.L4)) {
+                    throw new BudgetExhaustedException(String.format(
+                            "章级预算止损（L4）：修订循环第 %d 轮前停笔——已完成产物已落库，转人工决策", round));
+                }
+                if (budget.level().atLeast(BudgetLevel.L3)) {
+                    // 预算触顶（L3）：终止修订循环（当前稿出章，unmet 落账待人审）；规则与安全不受影响
+                    log.warn("预算触顶（L3）：终止修订循环（当前稿出章+unmet 落账）: taskId={}, round={}", taskId, round);
+                    budget.markDegraded();
+                    break;
+                }
+            }
+            // 循环预算（M3-D3）：修订累计 token 超首写 40% -> 强制出循环（防无限烧钱，不可达 pass 时及时止损）
+            if (guard && revisionTokens > revisionBudgetRatio * baseWriteTokens) {
+                budgetExhausted = true;
+                log.warn("修订预算耗尽（累计 {} token / 首写 {} token），强制出循环: taskId={}",
+                        revisionTokens, baseWriteTokens, taskId);
+                break; // 客户端缓冲已持有当前稿全文（流式外发），无需重置信号
+            }
+            emitter.emitStage(StageEvent.revision(StageCode.WRITING, round));
+            creationTaskService.advanceStage(taskId, StageCode.WRITING.name());
+            WriterAgent.WriteResult rewriteResult = writerRetryExecutor.writeWithRetry(writerContext, emitter, report, draft);
+            artifactStore.saveArtifact(taskId, StageCode.WRITING, round + 1,
+                    Map.of("text", rewriteResult.text()), rewriteResult.tokens());
+            usage.addTokens(rewriteResult.tokens());
+            usage.setStages(usage.getStages() + 1);
+            revisionTokens += rewriteResult.tokens();
+            draft = rewriteResult.text();
+
+            emitter.emitStage(StageEvent.started(StageCode.CRITIC, writerIndex + 1, total));
+            creationTaskService.advanceStage(taskId, StageCode.CRITIC.name());
+            CriticAgent.ReviewResult baseRecheck = reviewDraft(request, taskId, emitter,
+                    "CRITIC:" + (round + 1), draft, outline);
+            CriticAgent.ReviewResult recheck =
+                    ruleCheckStage.reviewWithRules(request, taskId, draft, outline, baseRecheck, features);
+            artifactStore.saveArtifact(taskId, StageCode.CRITIC, round + 1, recheck.report(), recheck.tokens());
+            usage.addTokens(recheck.tokens());
+            usage.setStages(usage.getStages() + 1);
+            revisionTokens += recheck.tokens();
+            report = recheck.report();
+
+            if (guard) {
+                // best-of 判定（M3-D2）：新稿（挑战者 A）vs 历史最优（擂主 B）；TIE 保守保持擂主
+                CriticAgent.CompareResult verdict =
+                        compareDrafts(request, usage, outline, draft, bestDraft);
+                revisionTokens += verdict.tokens();
+                if (verdict.aWins()) {
+                    bestDraft = draft;
+                    bestReport = report;
+                    adopted = round + 1;
+                } else {
+                    // 新稿劣于或未胜过历史最优：回滚最优版本并终止循环（LLM 修订不是单调改进算子）
+                    rolledBack = true;
+                    log.info("修订回滚：新稿未胜过历史最优(采纳轮次 {}), 回滚: taskId={}", adopted, taskId);
+                    emitter.emitStage(StageEvent.revision(StageCode.WRITING, round));
+                    emitter.emitContent(bestDraft);
+                    draft = bestDraft;
+                    report = bestReport;
+                    break;
+                }
+            } else {
+                adopted = round + 1;
+            }
+            round++;
+        }
+        if (guard) {
+            // 轮次落账（M3-D1）：采纳轮次/回滚/预算/未达标留档；未达标待人审队列（M3-D6/P2 卡点）接管
+            artifactStore.saveArtifact(taskId, StageCode.CRITIC, adoptedRound, Map.of(
+                    "adoptedRound", adopted,
+                    "rolledBack", rolledBack,
+                    "budgetExhausted", budgetExhausted,
+                    "unmet", !report.isApproved()), 0);
+        }
+        return new DraftOutcome(draft, !report.isApproved(), adopted, rolledBack, report);
+    }
+
+    /**
+     * 成对比较封装（M3-D2）：判优调用失败保守归 TIE（保持擂主/现状稿）。
+     * 判优 token 计入修正预算（usage 与 revisionTokens 均计入）。
+     */
+    public CriticAgent.CompareResult compareDrafts(PipelineRequest request, StageUsage usage,
+                                                    ChapterOutline outline, String draftA, String draftB) {
+        try {
+            CriticContext context = contextAssemblyService.assembleCriticContext(request, draftA, outline);
+            CriticAgent.CompareResult verdict = criticAgent.compare(context, draftA, draftB);
+            usage.addTokens(verdict.tokens());
+            return verdict;
+        } catch (Exception e) {
+            log.warn("成对比较调用失败，保守保持既有稿: {}", e.getMessage());
+            return new CriticAgent.CompareResult("TIE", "判优调用失败，保守保持既有稿", 0);
+        }
+    }
+
+    /**
+     * Writer 首写执行（自主性改造 R2a：L2/L1 单点分发——首写位 WRITING:1）。
+     *
+     * L2 分支（autonomy.enabled + 矩阵命中 + 依赖齐备）：WriterL2Gateway 有界循环
+     *（工具取证→提案暂存→收口），内建降级链；L2 故障/返回空走安全网回 L1 现状路径
+     * （writeWithRetry 的重试+流式拦截语义保留——L2 试点绝不阻断管道）。
+     * 重写轮次与 PRECISE 双稿保持 L1（绞杀者逐步，R2b/R3 再评估）。
+     */
+    public WriterAgent.WriteResult writeFirstDraft(PipelineRequest request, Long taskId,
+                                                    ProgressEmitter emitter, WriterContext writerContext) {
+        if (autonomyProperties != null && writerL2Gateway != null && taskId != null
+                && autonomyProperties.isL2(request.getMode(), AutonomyProperties.NODE_WRITER,
+                request.getAutonomyOverrides())) {
+            try {
+                WriterAgent.WriteResult result =
+                        writerL2Gateway.write(request, writerContext, taskId, writingNode, emitter);
+                if (result != null && result.text() != null && !result.text().isBlank()) {
+                    return result;
+                }
+                log.warn("Writer L2 返回空（安全网回 L1）: taskId={}", taskId);
+            } catch (Exception e) {
+                log.warn("Writer L2 网关异常（安全网回 L1）: taskId={}, error={}", taskId, e.getMessage());
+            }
+        }
+        return writerRetryExecutor.writeWithRetry(writerContext, emitter, null, null);
+    }
+
+    /**
+     * Critic 执行（自主性改造 R1a：L2/L1 单点分发）。
+     *
+     * L2 分支（autonomy.enabled + REFINED/PRECISE 矩阵命中 + 依赖齐备）：CriticL2Gateway
+     * 有界循环（工具取证→收口），内建降级链（预算型→L1 / 契约型→降级报告转人审）；
+     * L2 故障安全网回 L1 现状调用（L2 试点绝不阻断管道——与 Critic 故障降级同哲学）。
+     * 其余情形：L1 现状逻辑逐字节不变。
+     */
+    public CriticAgent.ReviewResult reviewDraft(PipelineRequest request, Long taskId, ProgressEmitter emitter,
+                                                String criticNodeId, String draft, ChapterOutline outline) {
+        return reviewDraft(request, taskId, emitter, criticNodeId, draft, outline, true);
+    }
+
+    /**
+     * @param announceReview 是否即时下发 REVIEW 事件。PRECISE 双稿会评审两遍，
+     *                       只在最终采纳稿确定后下发一次，避免乙稿分数覆盖甲稿
+     */
+    public CriticAgent.ReviewResult reviewDraft(PipelineRequest request, Long taskId, ProgressEmitter emitter,
+                                                String criticNodeId, String draft, ChapterOutline outline,
+                                                boolean announceReview) {
+        CriticContext criticContext = contextAssemblyService.assembleCriticContext(request, draft, outline);
+        if (autonomyProperties != null && criticL2Gateway != null && taskId != null
+                && autonomyProperties.isL2(request.getMode(), AutonomyProperties.NODE_CRITIC,
+                request.getAutonomyOverrides())) {
+            try {
+                CriticAgent.ReviewResult reviewed =
+                        criticL2Gateway.review(request, criticContext, taskId, criticNodeId, emitter);
+                if (reviewed != null) {
+                    if (announceReview) {
+                        emitter.emitStage(StageEvent.review(reviewed.report()));
+                    }
+                    return reviewed;
+                }
+            } catch (Exception e) {
+                log.warn("Critic L2 网关异常（安全网回 L1）: taskId={}, node={}, error={}",
+                        taskId, criticNodeId, e.getMessage());
+            }
+        }
+        CriticAgent.ReviewResult result = reviewDraftL1(criticContext);
+        // 六维墨评随 SSE 下发：前端在审校阶段即时画横条，低于阈值的维度点朱砂
+        if (announceReview && result != null && result.report() != null) {
+            emitter.emitStage(StageEvent.review(result.report()));
+        }
+        return result;
+    }
+
+    /** L1 现状调用：失败降级视为通过（Critic 假阳性会把对的改坏，宁可放过不可改错） */
+    private CriticAgent.ReviewResult reviewDraftL1(CriticContext criticContext) {
+        try {
+            return criticAgent.review(criticContext);
+        } catch (Exception e) {
+            log.warn("Critic 调用失败，降级视为通过: {}", e.getMessage());
+            ReviewReport fallback = new ReviewReport();
+            fallback.setApproved(true);
+            fallback.setOverallScore(7);
+            fallback.setSummary("Critic 故障降级：视为通过（" + e.getMessage() + "）");
+            return new CriticAgent.ReviewResult(fallback, 0);
+        }
+    }
+}

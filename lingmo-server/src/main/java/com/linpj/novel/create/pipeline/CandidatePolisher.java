@@ -1,0 +1,111 @@
+package com.linpj.novel.create.pipeline;
+
+import com.linpj.novel.create.agent.CriticAgent;
+import com.linpj.novel.create.agent.PolisherAgent;
+import com.linpj.novel.create.bookcreation.BookLeaseLost;
+import com.linpj.novel.create.bookcreation.BookModelFailure;
+import com.linpj.novel.create.pojo.pipeline.ChapterOutline;
+import com.linpj.novel.create.pojo.pipeline.CreationMode;
+import com.linpj.novel.create.pojo.pipeline.StageCode;
+import com.linpj.novel.create.pojo.pipeline.StageUsage;
+import com.linpj.novel.create.utils.ChapterText;
+import com.linpj.novel.create.utils.DraftTextSanitizer;
+import com.linpj.novel.create.utils.JsonUtil;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
+
+import java.util.Map;
+
+/**
+ * 候选润色簇（Task 8 自 CreationPipelineService 拆出，L6）：润色 → Critic 复核，
+ * 未通过或失败回退原稿（与主流水线同语义，均走候选 journal 落账）；
+ * 预算触顶（L3）直接跳过并标记降级；润色检查点恢复优先免重复调用。
+ * 账本层异常透传、普通失败回退——逻辑与拆分前逐字一致。
+ */
+public final class CandidatePolisher {
+
+    private static final Logger log = LoggerFactory.getLogger(CandidatePolisher.class);
+
+    private final PolisherAgent polisherAgent;
+    private final CriticAgent criticAgent;
+    private final int polishVerifyRound;
+
+    public CandidatePolisher(PolisherAgent polisherAgent, CriticAgent criticAgent, int polishVerifyRound) {
+        this.polisherAgent = polisherAgent;
+        this.criticAgent = criticAgent;
+        this.polishVerifyRound = polishVerifyRound;
+    }
+
+    /** L6 Polisher（候选版）：润色→Critic 复核，未通过或失败回退原稿；预算触顶（L3）直接跳过。 */
+    public PolishedDraft polishCandidate(CreationMode mode, DraftOutcome draft, ChapterOutline outline,
+                                         CandidateSession candidate, StageUsage usage, ChapterBudget budget) {
+        var fallback = new PolishedDraft(draft.draft(), null, false);
+        if (mode != CreationMode.REFINED && mode != CreationMode.PRECISE) {
+            return fallback;
+        }
+        if (budget != null && budget.level().atLeast(BudgetLevel.L3)) {
+            budget.markDegraded();
+            return fallback;
+        }
+        String inputHash = CandidateCheckpointStore.textHash(draft.draft());
+        String polishedText = null;
+        var saved = candidate.journal.recover(StageCode.POLISHING, 1, inputHash);
+        if (saved != null) {
+            try {
+                var artifact = JsonUtil.fromJson(saved.artifact(), Map.class);
+                Object text = artifact == null ? null : artifact.get("text");
+                if (text instanceof String value && CandidateCheckpointStore.textHash(value).equals(saved.checkedHash())
+                        && !ChapterText.isEmpty(value)) {
+                    polishedText = value;
+                }
+            } catch (RuntimeException ignored) {
+                polishedText = null;
+            }
+        }
+        if (polishedText == null) {
+            PolisherAgent.PolishResult result;
+            try {
+                result = candidate.journal.model("POLISHING:1:" + inputHash,
+                        () -> polisherAgent.polish(draft.draft(), candidate.snapshot.style(), chunk -> { }));
+            } catch (BookModelFailure | BookLeaseLost | DataAccessException
+                     | com.linpj.novel.create.bookcreation.BookAgentStrictOutcomes.WaitingAuthorException e) {
+                throw e;
+            } catch (RuntimeException e) {
+                log.warn("候选 Polisher 失败，降级采用原稿: {}", e.getMessage());
+                return fallback;
+            }
+            if (result == null || ChapterText.isEmpty(result.text())) {
+                return fallback;
+            }
+            polishedText = DraftTextSanitizer.clean(result.text());
+            candidate.journal.write(StageCode.POLISHING, 1, Map.of("text", polishedText),
+                    result.tokens(), polishedText, inputHash);
+            usage.addTokens(result.tokens());
+            usage.setStages(usage.getStages() + 1);
+        }
+        CriticAgent.ReviewResult verify;
+        final String polishedFinal = polishedText;
+        try {
+            verify = candidate.journal.model("CRITIC:POLISH_VERIFY:" + inputHash,
+                    () -> criticAgent.verifyPolish(candidate.snapshot.critic(polishedFinal, outline), draft.draft()));
+        } catch (BookModelFailure | BookLeaseLost | DataAccessException
+                 | com.linpj.novel.create.bookcreation.BookAgentStrictOutcomes.WaitingAuthorException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            log.warn("候选润色复核失败，回退原稿: {}", e.getMessage());
+            return fallback;
+        }
+        if (verify == null || verify.report() == null) {
+            return fallback;
+        }
+        candidate.journal.write(StageCode.CRITIC, polishVerifyRound, verify.report(),
+                verify.tokens(), polishedText, "verify:" + inputHash);
+        usage.addTokens(verify.tokens());
+        usage.setStages(usage.getStages() + 1);
+        if (!verify.report().isApproved()) {
+            return fallback;
+        }
+        return new PolishedDraft(polishedText, verify.report(), true);
+    }
+}

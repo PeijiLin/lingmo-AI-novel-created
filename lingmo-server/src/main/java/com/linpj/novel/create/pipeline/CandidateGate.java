@@ -1,0 +1,99 @@
+package com.linpj.novel.create.pipeline;
+
+import com.linpj.novel.create.agent.WriterAgent;
+import com.linpj.novel.create.pojo.pipeline.ChapterOutline;
+import com.linpj.novel.create.pojo.pipeline.PipelineFinalResult.SafetyDisposition;
+import com.linpj.novel.create.pojo.pipeline.ReviewReport;
+import com.linpj.novel.create.pojo.pipeline.StageCode;
+import com.linpj.novel.create.pojo.pipeline.StageUsage;
+import com.linpj.novel.create.pojo.pipeline.WriterContext;
+import com.linpj.novel.create.security.FinalDraftGate;
+import com.linpj.novel.create.security.SensitiveTerms;
+import com.linpj.novel.create.utils.ChapterText;
+import com.linpj.novel.create.utils.DraftTextSanitizer;
+
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 候选安全关口簇（Task 8 自 CreationPipelineService 拆出）：候选终稿的 POST 层
+ * 安全门——词表扫描无命中直通落 PASS；命中优先恢复检查点修复稿，否则经安全
+ * 修复改写一次并复查；修复后仍命中转人工拒绝。候选写作（writeCandidate）的
+ * 空稿拒绝与清洗同样收敛于此。逻辑与拆分前逐字一致。
+ */
+public final class CandidateGate {
+
+    /** 空稿检查点轮次标记（与 PRECISE 落选稿轮次同值不同义，沿用既有编号） */
+    static final int EMPTY_CANDIDATE_ROUND = 94;
+
+    private final FinalDraftGate finalDraftGate;
+    private final CandidateCheckpointStore checkpointStore;
+    private final WriterRetryExecutor writerRetryExecutor;
+    private final int postGateRound;
+
+    public CandidateGate(FinalDraftGate finalDraftGate, CandidateCheckpointStore checkpointStore,
+                         WriterRetryExecutor writerRetryExecutor, int postGateRound) {
+        this.finalDraftGate = finalDraftGate;
+        this.checkpointStore = checkpointStore;
+        this.writerRetryExecutor = writerRetryExecutor;
+        this.postGateRound = postGateRound;
+    }
+
+    public WriterAgent.WriteResult writeCandidate(WriterContext context, ProgressEmitter emitter,
+                                                  ReviewReport review, String draft, CandidateSession candidate,
+                                                  int round, String inputHash) {
+        var written = writerRetryExecutor.writeWithRetry(context, emitter, review, draft, candidate.journal, "WRITING:" + round + ":" + inputHash);
+        String text = DraftTextSanitizer.clean(written.text());
+        if (ChapterText.isEmpty(text)) {
+            candidate.journal.write(StageCode.WRITING, EMPTY_CANDIDATE_ROUND, Map.of("reason", "EMPTY_DRAFT"),
+                    written.tokens(), null, null);
+            throw new CreationPipelineService.CandidateRejected("未生成有效候选正文");
+        }
+        return new WriterAgent.WriteResult(text, written.tokens());
+    }
+
+    public GatedDraft gateCandidate(String draft, ChapterOutline outline, CandidateSession candidate,
+                                    ProgressEmitter emitter, StageUsage usage, ChapterBudget budget, long taskId) {
+        candidate.journal.renew();
+        var hits = scanCandidate(draft);
+        long bookId = candidate.snapshot.bookId();
+        if (hits.isEmpty()) {
+            finalDraftGate.recordPass(bookId, null, draft.length());
+            return new GatedDraft(draft, false, SafetyDisposition.PASSED);
+        }
+        ReviewReport repair = FinalDraftGate.repairReport(hits);
+        String inputHash = CandidateCheckpointStore.writingInputHash(draft, repair);
+        String restored = checkpointStore.recoverWriting(candidate.journal, postGateRound, inputHash);
+        WriterAgent.WriteResult repaired;
+        if (restored == null) {
+            BudgetGuard.guardForGeneration(budget, taskId, "候选安全修复");
+            finalDraftGate.recordRewrite(bookId, null, hits, draft.length());
+            repaired = writeCandidate(candidate.snapshot.writer(outline), emitter, repair, draft, candidate,
+                    postGateRound, inputHash);
+        } else {
+            repaired = new WriterAgent.WriteResult(restored, 0);
+        }
+        usage.addTokens(repaired.tokens());
+        usage.setStages(usage.getStages() + 1);
+        var remaining = scanCandidate(repaired.text());
+        boolean passed = remaining.isEmpty();
+        if (restored == null) {
+            candidate.journal.write(StageCode.WRITING, postGateRound, Map.of("text", repaired.text(),
+                    "action", passed ? FinalDraftGate.ACTION_REWRITE : FinalDraftGate.ACTION_MANUAL_REVIEW,
+                    "hits", FinalDraftGate.describe(passed ? hits : remaining)), repaired.tokens(), repaired.text(), inputHash);
+        }
+        if (!passed) {
+            finalDraftGate.recordManualReview(bookId, null, remaining, repaired.text().length());
+            throw new CreationPipelineService.CandidateRejected("候选终稿需要安全人审");
+        }
+        return new GatedDraft(repaired.text(), true, SafetyDisposition.REPAIRED);
+    }
+
+    public List<SensitiveTerms.Hit> scanCandidate(String text) {
+        try {
+            return finalDraftGate.scan(text);
+        } catch (RuntimeException e) {
+            throw new CreationPipelineService.CandidateRejected("候选安全校验无法完成", e);
+        }
+    }
+}
