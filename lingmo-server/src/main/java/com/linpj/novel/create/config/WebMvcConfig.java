@@ -60,6 +60,10 @@ public class WebMvcConfig implements WebMvcConfigurer {
                 "/user/login",
                 "/user/register",
                 "/user/refresh-token",
+                // 运维探活：仅 health/info 免鉴权（暴露范围由 management 配置收敛，详情不下发）
+                "/actuator/health",
+                "/actuator/health/**",
+                "/actuator/info",
                 "/favicon.ico",
                 "/static/**"
         ));

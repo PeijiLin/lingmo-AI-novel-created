@@ -83,8 +83,9 @@ mybatis-plus:
   configuration:
     # MyBatis 驼峰命名映射
     map-underscore-to-camel-case: true
-    # 开发环境将 SQL 打印到控制台，生产环境建议改为 org.apache.ibatis.logging.slf4j.Slf4jImpl
-    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+    # SQL 走 slf4j 输出（级别跟随 logging.level 的 org.apache.ibatis 配置），
+    # 与业务日志同一 pattern（含 traceId），不再 StdOut 直打绕过日志体系
+    log-impl: org.apache.ibatis.logging.slf4j.Slf4jImpl
   global-config:
     db-config:
       id-type: auto
@@ -132,3 +133,21 @@ knife4j:
   setting:
     language: zh_cn
     enable-open-api: true
+
+# 可观测基线（Handbook 第 13 章）：日志统一输出 traceId（TraceIdFilter 写入 MDC），
+# actuator 仅暴露 health/info 且不下发详情；prometheus 等敏感端点默认不暴露。
+logging:
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] [%X{traceId:-}] %-5level %logger{36} - %msg%n"
+    file: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] [%X{traceId:-}] %-5level %logger{36} - %msg%n"
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
