@@ -218,6 +218,19 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo>
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    public void deleteBook(Long bookId) {
+        ThrowsUtils.throwIf(bookId == null || bookId <= 0, ErrorCode.PARAMS_ERROR, "无效的作品ID");
+        BookInfo bookInfo = this.getById(bookId);
+        // @TableLogic 下 getById 已过滤已删除行：重复删除同样按不存在拒绝，幂等语义清晰
+        ThrowsUtils.throwIf(bookInfo == null, ErrorCode.NOT_FOUND_ERROR, "作品不存在");
+        boolean removed = this.removeById(bookId);
+        ThrowsUtils.throwIf(!removed, ErrorCode.SYSTEM_ERROR, "删除作品失败");
+        clearBookListCache();
+        clearStatusChangeCaches(bookId);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
     public void publishBook(Long bookId) {
         publishBook(new BookPublishRequest(bookId, null));
     }
@@ -362,6 +375,18 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo>
             redisTemplate.delete(keys);
         } catch (Exception e) {
             log.warn("清理发布章节缓存失败: bookId={}", bookId, e);
+        }
+    }
+
+    /** 删除等状态变更后的缓存清理：书目详情/目录缓存直接按 bookId 前缀清空（A3） */
+    private void clearStatusChangeCaches(Long bookId) {
+        try {
+            var directoryKeys = redisTemplate.keys(CacheConsts.BOOK_CHAPTER_LIST_CACHE_KEY + ":" + bookId + ":*");
+            if (directoryKeys != null && !directoryKeys.isEmpty()) {
+                redisTemplate.delete(directoryKeys);
+            }
+        } catch (Exception e) {
+            log.warn("清理作品目录缓存失败: bookId={}", bookId, e);
         }
     }
 

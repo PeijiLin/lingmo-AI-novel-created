@@ -69,6 +69,14 @@ export function updateBook(payload: {
 }
 
 /**
+ * 删除作品（A3：软删除，仅作者）。
+ * 已删除的作品从工作台/发现页/详情整体隐藏；章节与关联数据保留在库。
+ */
+export function deleteBook(bookId: number): Promise<void> {
+  return http.delete<void>(`/book/${bookId}`)
+}
+
+/**
  * 发布作品（create_book 草稿 → book_chapter + book_content，幂等）。
  * 后端 PUT /book/publish 已就绪。
  */

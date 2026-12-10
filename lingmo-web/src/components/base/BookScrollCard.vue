@@ -4,7 +4,7 @@
  * 成果以「书摊陈列」呈现而非数据表格；无封面时以竖排书名生成纸面书封。
  */
 import { computed } from 'vue'
-import { BookText, Pencil } from 'lucide-vue-next'
+import { BookText, Pencil, Trash2 } from 'lucide-vue-next'
 import { cn } from '@/utils/cn'
 import type { BookInfoVo } from '@/api/types'
 
@@ -17,13 +17,16 @@ const props = withDefaults(
     finished?: boolean
     /** 展示「编辑作品」悬浮按钮（仅作者自己的列表页使用；点击需在外部 stop） */
     editable?: boolean
+    /** 展示「删除作品」悬浮按钮（仅作者工作台；删除动作由父级弹窗确认） */
+    deletable?: boolean
   }>(),
-  { interactive: true, finished: false, editable: false },
+  { interactive: true, finished: false, editable: false, deletable: false },
 )
 
 const emit = defineEmits<{
   open: [book: BookInfoVo]
   edit: [book: BookInfoVo]
+  delete: [book: BookInfoVo]
 }>()
 
 const hasCover = computed(() => !!props.book.picUrl)
@@ -57,16 +60,30 @@ const metaParts = computed(() => {
         class="size-full object-cover transition-transform duration-300 ease-[var(--ease-paper)] group-hover:scale-[1.02]"
         loading="lazy"
       />
-      <!-- 作者侧悬浮编辑入口：不影响阅读体验，仅 editable 时出现 -->
-      <button
-        v-if="editable"
-        type="button"
-        class="absolute right-2 top-2 z-10 inline-flex size-7 items-center justify-center rounded-full border border-mist-line bg-paper-surface/95 text-ink-secondary opacity-0 shadow-card transition-all duration-150 ease-[var(--ease-paper)] hover:text-cinnabar focus-visible:opacity-100 group-hover:opacity-100"
-        :aria-label="`编辑作品 ${book.bookName}`"
-        @click.stop="emit('edit', book)"
+      <!-- 作者侧悬浮操作：编辑/删除（不影响阅读体验，仅 editable/deletable 时出现） -->
+      <div
+        v-if="editable || deletable"
+        class="absolute right-2 top-2 z-10 flex gap-1.5 opacity-0 transition-opacity duration-150 ease-[var(--ease-paper)] focus-within:opacity-100 group-hover:opacity-100"
       >
-        <Pencil class="size-3.5" />
-      </button>
+        <button
+          v-if="editable"
+          type="button"
+          class="inline-flex size-7 items-center justify-center rounded-full border border-mist-line bg-paper-surface/95 text-ink-secondary shadow-card transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+          :aria-label="`编辑作品 ${book.bookName}`"
+          @click.stop="emit('edit', book)"
+        >
+          <Pencil class="size-3.5" />
+        </button>
+        <button
+          v-if="deletable"
+          type="button"
+          class="inline-flex size-7 items-center justify-center rounded-full border border-mist-line bg-paper-surface/95 text-ink-secondary shadow-card transition-colors hover:text-cinnabar focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cinnabar/40"
+          :aria-label="`删除作品 ${book.bookName}`"
+          @click.stop="emit('delete', book)"
+        >
+          <Trash2 class="size-3.5" />
+        </button>
+      </div>
       <!-- 纸面生成书封：竖排书名 + 朱印 -->
       <div v-else class="flex size-full flex-col items-center justify-center gap-3 px-4">
         <span class="cinnabar-seal flex size-8 items-center justify-center rounded-sm bg-cinnabar/90 font-book text-sm font-bold text-paper-surface" aria-hidden="true">书</span>

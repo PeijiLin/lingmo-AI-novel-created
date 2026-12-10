@@ -41,6 +41,13 @@ public interface BookInfoService extends IService<BookInfo> {
     BookInfoListVo updateBookInfo(BookInfoUpdateRequest request);
 
     /**
+     * 删除作品（A3：软删除）。
+     * 归属校验由控制器完成；仅标记 is_deleted=1，章节/知识库/账本等关联数据保留。
+     * @param bookId 作品 id
+     */
+    void deleteBook(Long bookId);
+
+    /**
      * 兼容旧调用，发布该书所有非空草稿。
      */
     void publishBook(Long bookId);

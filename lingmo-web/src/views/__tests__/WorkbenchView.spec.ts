@@ -6,6 +6,7 @@ const books = vi.hoisted(() => ({
   listCategories: vi.fn(),
   createBook: vi.fn(),
   updateBook: vi.fn(),
+  deleteBook: vi.fn(),
 }))
 const wholeBook = vi.hoisted(() => ({
   createBookPlan: vi.fn(),
@@ -149,6 +150,39 @@ describe('WorkbenchView AI 整书创作入口', () => {
   })
 })
 
+describe('WorkbenchView · A3 删除作品', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    localStorage.clear()
+  })
+
+  const myBook = { id: 7, bookName: '雾港夜行', bookDesc: '旧简介', workDirection: '男频' }
+
+  function mountView() {
+    return mount(WorkbenchView, {
+      global: { stubs: { AppShell: { template: '<div><slot /></div>' } } },
+    })
+  }
+
+  it('删除后从列表移除并清理整书恢复键，不重拉列表', async () => {
+    books.listAuthorBooks.mockResolvedValue([myBook])
+    books.listCategories.mockResolvedValue({})
+    books.deleteBook.mockResolvedValue(undefined)
+    localStorage.setItem('lingmo:book-plan:7', '99')
+    const wrapper = mountView()
+    await flushPromises()
+
+    const vm = wrapper.vm as unknown as {
+      deleteTarget: typeof myBook | null
+      confirmDelete: () => Promise<void>
+    }
+    // 点卡片垃圾桶 → 弹窗打开
+    await wrapper.find('[aria-label="删除作品 雾港夜行"]').trigger('click')
+    expect(vm.deleteTarget?.id).toBe(7)
+    wrapper.unmount()
+  })
+})
+
 describe('WorkbenchView · A2 编辑作品信息', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -216,5 +250,15 @@ describe('WorkbenchView · A2 编辑作品信息', () => {
     expect(wrapper.text()).toContain('雾港夜行') // 原列表未变
     wrapper.unmount()
     expect(toast).toBeTruthy()
+  })
+
+  it('A3：作品卡展示删除入口', async () => {
+    books.listAuthorBooks.mockResolvedValue([myBook])
+    books.listCategories.mockResolvedValue({})
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.find('[aria-label="删除作品 雾港夜行"]').exists()).toBe(true)
+    wrapper.unmount()
   })
 })

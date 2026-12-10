@@ -117,6 +117,18 @@ public class ReadingController {
     }
 
     /**
+     * 删除作品（A3：软删除，仅作者）。
+     * 已删除的作品从工作台/发现页/榜单/详情整体隐藏；章节与关联数据保留在库。
+     */
+    @DeleteMapping("/{bookId}")
+    public BaseResponse<Void> deleteBook(@PathVariable("bookId") Long bookId) {
+        ThrowsUtils.throwIf(bookId == null || bookId <= 0, ErrorCode.PARAMS_ERROR, "无效的作品ID");
+        ownership.requireOwnedBook(bookId);
+        bookInfoService.deleteBook(bookId);
+        return ResultUtils.success(null, "作品已删除");
+    }
+
+    /**
      * 发布作品：章节草稿（create_book）转展示侧章节，并回写作品统计。
      */
     @PutMapping("/publish")

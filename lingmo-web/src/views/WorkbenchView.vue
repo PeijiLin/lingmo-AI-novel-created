@@ -12,7 +12,7 @@ import BookScrollCard from '@/components/base/BookScrollCard.vue'
 import BookEditDialog from '@/components/base/BookEditDialog.vue'
 import { useToast } from '@/composables/useToast'
 import { useAuth } from '@/composables/useAuth'
-import { createBook, listAuthorBooks, listCategories, updateBook } from '@/api/books'
+import { createBook, deleteBook as deleteBookApi, listAuthorBooks, listCategories, updateBook } from '@/api/books'
 import { createBookPlan, isWholeBookUnavailable } from '@/api/wholeBook'
 import { planStorageKey } from '@/composables/useBookPlan'
 import { toCategoryOptions } from '@/utils/categoryOptions'
@@ -160,7 +160,6 @@ function openCreator(book: BookInfoVo) {
 
 const editTarget = ref<BookInfoVo | null>(null)
 const editSaving = ref(false)
-
 function openEdit(book: BookInfoVo) {
   editTarget.value = book
 }
@@ -187,6 +186,35 @@ async function handleEditSave(payload: {
     toast.error('更新失败', err instanceof Error ? err.message : undefined)
   } finally {
     editSaving.value = false
+  }
+}
+
+/* ---------------- 删除作品（A3：软删除，二次确认） ---------------- */
+
+const deleteTarget = ref<BookInfoVo | null>(null)
+const deleting = ref(false)
+
+function openDelete(book: BookInfoVo) {
+  deleteTarget.value = book
+}
+
+async function confirmDelete() {
+  const target = deleteTarget.value
+  if (!target?.id || deleting.value) return
+  deleting.value = true
+  try {
+    await deleteBookApi(target.id)
+    // 就地移除，不整页重拉
+    const idx = books.value.findIndex((b) => b.id === target.id)
+    if (idx !== -1) books.value.splice(idx, 1)
+    // 清理整书规划恢复键，避免残留指向已删书的入口
+    localStorage.removeItem(planStorageKey(target.id))
+    deleteTarget.value = null
+    toast.success('作品已删除', '仅从你的工作台与展示侧隐藏，数据不再对外可见')
+  } catch (err) {
+    toast.error('删除失败', err instanceof Error ? err.message : undefined)
+  } finally {
+    deleting.value = false
   }
 }
 
@@ -352,8 +380,10 @@ async function handleWholeCreate() {
           :key="book.id"
           :book="book"
           editable
+          deletable
           @open="openCreator"
           @edit="openEdit"
+          @delete="openDelete"
         />
       </div>
 
@@ -496,5 +526,27 @@ async function handleWholeCreate() {
       @update:open="(v) => !v && (editTarget = null)"
       @save="handleEditSave"
     />
+
+    <!-- 删除作品确认（A3）：软删除，二次确认 -->
+    <Dialog
+      :open="!!deleteTarget"
+      title="删除作品"
+      width="sm"
+      @update:open="(v) => !v && (deleteTarget = null)"
+    >
+      <p class="text-sm leading-6 text-ink-secondary">
+        确定删除<strong class="text-ink">《{{ deleteTarget?.bookName }}》</strong>吗？
+      </p>
+      <p class="mt-2 rounded-md border border-cinnabar/30 bg-cinnabar/8 px-3 py-2 text-xs leading-5 text-ink">
+        删除后：不再出现在你的工作台、发现页与榜单，读者无法再访问该作品页。
+        章节草稿与创作数据保留在库（软删除），如需恢复请联系管理员。
+      </p>
+      <template #footer>
+        <Button variant="ghost" :disabled="deleting" @click="deleteTarget = null">取消</Button>
+        <Button variant="cinnabar" :loading="deleting" data-confirm-delete @click="confirmDelete">
+          确认删除
+        </Button>
+      </template>
+    </Dialog>
   </AppShell>
 </template>

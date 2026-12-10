@@ -86,4 +86,32 @@ class ReadingControllerValidationTest {
         assertThrows(BusinessException.class, () -> controller.updateBook(null));
         verify(books, never()).updateBookInfo(any());
     }
+
+    /* ---------------- A3：删除作品 ---------------- */
+
+    @Test
+    void deleteBookVerifiesOwnershipBeforeService() {
+        when(ownership.requireOwnedBook(1L))
+                .thenThrow(new BusinessException(ErrorCode.FORBIDDEN_ERROR, "仅作品作者可访问创作内容"));
+
+        assertThrows(BusinessException.class, () -> controller.deleteBook(1L));
+        verify(ownership).requireOwnedBook(1L);
+        // 归属不过审就不该触达存储层（越权红线）
+        verify(books, never()).deleteBook(any());
+    }
+
+    @Test
+    void deleteBookRejectsInvalidId() {
+        assertThrows(BusinessException.class, () -> controller.deleteBook(0L));
+        verify(ownership, never()).requireOwnedBook(any());
+        verify(books, never()).deleteBook(any());
+    }
+
+    @Test
+    void deleteBookDelegatesAfterOwnershipPasses() {
+        controller.deleteBook(1L);
+
+        verify(ownership).requireOwnedBook(1L);
+        verify(books).deleteBook(1L);
+    }
 }

@@ -3,8 +3,8 @@ package com.linpj.novel.create.pojo.entity;
 import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
+import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
-
 import java.io.Serial;
 import java.io.Serializable;
 import java.util.Date;
@@ -127,6 +127,13 @@ public class BookInfo implements Serializable {
      * 世界观设定（服务端唯一事实源；AI 创作上下文从此读取，前端传入仅作覆盖提示）
      */
     private String worldSetting;
+
+    /**
+     * 逻辑删除：0-正常 1-已删除（A3 软删除，作者侧与展示侧整体隐藏；
+     * 章节/知识库/账本等关联数据保留，见 sql/book_info_soft_delete.sql）
+     */
+    @TableLogic
+    private Integer isDeleted;
 
 
     @TableField(exist = false)
