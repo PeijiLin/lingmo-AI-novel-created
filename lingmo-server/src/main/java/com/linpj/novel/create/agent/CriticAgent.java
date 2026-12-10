@@ -333,10 +333,11 @@ public class CriticAgent {
                    - CHARACTER_OOC：人物言行是否脱离角色卡设定或当前状态（含语气与说话习惯）
                    - TIMELINE：时间线是否前后矛盾
                    - PLOT_HOLE：情节漏洞（与大纲冲突、事件因果断裂）
+                   - INTERNAL_CONTRADICTION：正文内部自相矛盾（同一事实前后冲突：人物生死/位置/知情状态自相矛盾、事件结果互相否定、他人对重大消息的反应与已知信息不一致）——没有设定基准时同样成立，只依据正文本身的前后文判定，不要因为"摘要里没写"就放过
                    - WORLDVIEW_CONFLICT：与世界观设定冲突
                    - STYLE_DRIFT：文风与既定风格明显不符（仅明显漂移才上报）
-                4. severity 定义：HIGH=事实硬伤必须修改；MEDIUM=明显不一致建议修改；LOW=轻微瑕疵可忽略。
-                5. overallScore 为 1-10 整体一致性评分；当且仅当 overallScore>=7 且不存在 HIGH 问题时 approved=true。
+                4. severity 定义：HIGH=事实硬伤必须修改；MEDIUM=明显不一致建议修改；LOW=轻微瑕疵可忽略。INTERNAL_CONTRADICTION 属于事实硬伤，一律 HIGH。
+                5. overallScore 为 1-10 整体一致性评分；当且仅当 overallScore>=7 且不存在 HIGH 问题时 approved=true。仅有 MEDIUM/LOW 问题且无事实硬伤时，不得仅因问题存在就把 overallScore 压至 7 以下；文笔平淡、节奏舒缓属于风格偏好，不是事实不一致，不得据此扣分至不通过。
                 6. 无问题时 issues 返回空数组，不要编造问题。
 
                 【dimensionScores：六维打分（0-5 整数，各项缺省 3 分左右据实浮动）】

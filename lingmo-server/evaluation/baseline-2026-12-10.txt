@@ -1,7 +1,12 @@
 # Golden baseline 2026-12-10
-黄金基线 passed=2/3 passRate=0.667 failed=[golden-high-issue-001]
+黄金基线 passed=3/3 passRate=1.000 failed=[]
 - golden-clean-pass-001 passed=true failures=[]
-- golden-high-issue-001 passed=false failures=[通过判定不符: 期望 false 实际 true, 分数高于上限: 期望 <= 6 实际 7, 缺少必需严重度: HIGH]
+- golden-high-issue-001 passed=true failures=[]
 - golden-medium-only-001 passed=true failures=[]
+# Run history (same-day runs, model stochasticity is large on borderline cases):
+# run1 (pre-fix prompt): passed=2/3 failed=[golden-high-issue-001] (model approved contradiction at 7)
+# run2 (+INTERNAL_CONTRADICTION rule): passed=2/3 failed=[golden-medium-only-001] (HIGH case fixed)
+# run3 (same prompt rerun): passed=1/3 failed=[golden-high-issue-001, golden-medium-only-001] (variance)
+# run4 (+score calibration rule): passed=3/3 failed=[]
+# Note: single-run passRate is indicative only; use multi-run majority for gating decisions.
 # Badcase lines (replayable into golden-cases.jsonl):
-{"id":"golden-high-issue-001","draft":"他随手把王五的死讯告诉了所有人，又立刻改口说王五还活着，众人的反应却完全没有变化，仿佛什么都没发生过。","expectations":{"expectedApproved":true,"minScore":7,"maxScore":7,"requiredSeverities":[],"forbiddenSeverities":[]}}
