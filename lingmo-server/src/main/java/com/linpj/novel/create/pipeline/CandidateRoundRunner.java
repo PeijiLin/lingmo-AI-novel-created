@@ -54,6 +54,7 @@ public final class CandidateRoundRunner {
                                            StageUsage usage, ChapterOutline outline, ChapterBudget budget,
                                            CandidateSession candidate, CreationMode mode) {
         var writerContext = candidate.snapshot.writer(outline);
+        writerContext.setModelRef(candidate.modelRef);
         var rewrite = candidate.snapshot.rewriteSource();
         ReviewReport authorFeedback = rewrite == null ? null : ReviewDecisions.authorFeedback(rewrite.feedback());
         String draft = null;

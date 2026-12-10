@@ -202,7 +202,7 @@ class ModeOrchestratorTest {
 
         assertTrue(success);
         verify(creationTaskService).completeTask(eq(42L), eq(false), eq(50), anyLong(), any());
-        verify(costLedgerService).ledgerRun(42L, "FAST", 7L, 11L);
+        verify(costLedgerService).ledgerRun(eq(42L), eq("FAST"), eq(7L), eq(11L), any());
     }
 
     @Test
@@ -218,7 +218,7 @@ class ModeOrchestratorTest {
 
         assertFalse(success);
         verify(creationTaskService).failTask(eq(42L), eq("预算耗尽"));
-        verify(costLedgerService).ledgerRun(42L, "FAST", 7L, 11L);
+        verify(costLedgerService).ledgerRun(eq(42L), eq("FAST"), eq(7L), eq(11L), any());
     }
 
     @Test
@@ -230,7 +230,7 @@ class ModeOrchestratorTest {
         when(writerCriticLoop.writeFirstDraft(any(), any(), any(), any()))
                 .thenReturn(new WriterAgent.WriteResult("FAST正文", 10L));
         org.mockito.Mockito.doThrow(new RuntimeException("ledger down")).when(costLedgerService)
-                .ledgerRun(any(), any(), any(), any());
+                .ledgerRun(any(), any(), any(), any(), any());
         PipelineRequest request = request();
         request.setMode(com.linpj.novel.create.pojo.pipeline.CreationMode.FAST);
 

@@ -19,6 +19,7 @@ import {
   Ticket,
 } from 'lucide-vue-next'
 import AppShell from '@/layouts/AppShell.vue'
+import MyModelConfigCard from '@/components/base/MyModelConfigCard.vue'
 import { Badge, Button, Card, Combobox, Dialog, Input, Skeleton } from '@/components/ui'
 import { useToast } from '@/composables/useToast'
 import { useAuth } from '@/composables/useAuth'
@@ -426,6 +427,9 @@ async function copyInvite(code?: string | null) {
           </Button>
         </div>
       </Card>
+
+      <!-- 我的大模型（按档位自配） -->
+      <MyModelConfigCard />
     </template>
 
     <!-- 编辑资料对话框 -->

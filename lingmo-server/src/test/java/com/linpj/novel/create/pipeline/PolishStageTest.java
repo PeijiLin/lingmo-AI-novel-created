@@ -89,7 +89,7 @@ class PolishStageTest {
 
         var outcome = stage(null).runPolishing(request(), 42L, emitter, usage, outline, original(), budget);
 
-        verify(polisherAgent, never()).polish(any(), any(), any());
+        verify(polisherAgent, never()).polish(any(), any(), any(), any());
         assertEquals(DRAFT_TEXT, outcome.result().text());
         assertTrue(outcome.degraded());
         assertTrue(budget.degraded());
@@ -98,7 +98,7 @@ class PolishStageTest {
     @Test
     void polishAndVerifyApprovedAdoptsPolishedDraft() {
         stubContextsAndGate();
-        when(polisherAgent.polish(eq(DRAFT_TEXT), eq("冷峻克制"), any()))
+        when(polisherAgent.polish(eq(DRAFT_TEXT), eq("冷峻克制"), any(), any()))
                 .thenReturn(new PolisherAgent.PolishResult("润色后正文", 10L));
         ReviewReport verifyReport = new ReviewReport();
         verifyReport.setApproved(true);
@@ -118,7 +118,7 @@ class PolishStageTest {
     @Test
     void verifyNotApprovedFallsBackToOriginal() {
         stubContextsAndGate();
-        when(polisherAgent.polish(any(), any(), any()))
+        when(polisherAgent.polish(any(), any(), any(), any()))
                 .thenReturn(new PolisherAgent.PolishResult("润色后正文", 10L));
         ReviewReport verifyReport = new ReviewReport();
         verifyReport.setApproved(false);
@@ -135,7 +135,7 @@ class PolishStageTest {
     @Test
     void polisherFailureFallsBackToOriginal() {
         stubContextsAndGate();
-        when(polisherAgent.polish(any(), any(), any())).thenThrow(new RuntimeException("polisher down"));
+        when(polisherAgent.polish(any(), any(), any(), any())).thenThrow(new RuntimeException("polisher down"));
 
         var outcome = stage(null).runPolishing(request(), 42L, emitter, new StageUsage(), outline, original(), null);
 
@@ -146,10 +146,9 @@ class PolishStageTest {
     @Test
     void streamHitDuringPolishFallsBackToOriginal() {
         stubContextsAndGate();
-        StreamSafetyGate realGate = new StreamSafetyGate(new SensitiveTerms(), null);
-        when(polisherAgent.polish(any(), any(), any())).thenAnswer(inv -> {
-            @SuppressWarnings("unchecked")
-            Consumer<String> sink = inv.getArgument(2);
+        StreamSafetyGate realGate = org.mockito.Mockito.spy(new StreamSafetyGate(new SensitiveTerms(), null));
+        when(polisherAgent.polish(any(), any(), any(), any())).thenAnswer(inv -> {
+            Consumer<String> sink = inv.getArgument(3);
             sink.accept("他被肢解了");
             return new PolisherAgent.PolishResult("不应到达", 1L);
         });
@@ -158,12 +157,15 @@ class PolishStageTest {
 
         assertEquals(DRAFT_TEXT, outcome.result().text());
         assertTrue(outcome.degraded());
+        // 必须走流命中专用分支（记 REWRITE 审计），而非被通用 catch(Exception) 吞掉——
+        // 先前的假绿正源于 sink 取参下标错误时 NPE 被通用分支吞没
+        verify(realGate).recordRewrite(any(), any(), any(), anyInt());
     }
 
     @Test
     void verifyFailureFallsBackToOriginal() {
         stubContextsAndGate();
-        when(polisherAgent.polish(any(), any(), any()))
+        when(polisherAgent.polish(any(), any(), any(), any()))
                 .thenReturn(new PolisherAgent.PolishResult("润色后正文", 10L));
         when(criticAgent.verifyPolish(any(), any())).thenThrow(new RuntimeException("verify down"));
 

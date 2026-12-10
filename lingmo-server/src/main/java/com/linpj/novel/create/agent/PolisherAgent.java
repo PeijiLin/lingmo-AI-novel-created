@@ -1,5 +1,6 @@
 package com.linpj.novel.create.agent;
 
+import com.linpj.novel.create.pojo.pipeline.ModelRef;
 import org.springframework.ai.chat.client.ChatClient;
 import com.linpj.novel.create.config.gateway.LlmGateway;
 import com.linpj.novel.create.config.gateway.ModelTask;
@@ -30,10 +31,20 @@ public class PolisherAgent {
     private static final Duration POLISH_TIMEOUT = Duration.ofSeconds(180);
 
     private final ChatClient chatClient;
+    private final LlmGateway gateway;
 
     public PolisherAgent(LlmGateway gateway) {
         // 无记忆 ChatClient：润色是单次转换任务
+        this.gateway = gateway;
         this.chatClient = ChatClient.builder(gateway.chatModel(ModelTask.PIPELINE)).build();
+    }
+
+    /** 平台引用复用构造期客户端；用户自配引用经网关现建。 */
+    private ChatClient clientFor(ModelRef ref) {
+        if (ref == null || ref.isPlatform()) {
+            return chatClient;
+        }
+        return ChatClient.builder(gateway.chatModel(ModelTask.PIPELINE, ref)).build();
     }
 
     /**
@@ -44,10 +55,15 @@ public class PolisherAgent {
      * @param onChunk 增量内容回调（SSE content 事件）
      */
     public PolishResult polish(String draft, String style, Consumer<String> onChunk) {
+        return polish(draft, style, null, onChunk);
+    }
+
+    /** 带模型引用的润色（编排器按本次运行的引用调用；无引用与上方旧签名等价）。 */
+    public PolishResult polish(String draft, String style, ModelRef ref, Consumer<String> onChunk) {
         StringBuilder aggregated = new StringBuilder();
         AtomicLong tokens = new AtomicLong();
 
-        chatClient.prompt()
+        clientFor(ref).prompt()
                 .system(buildSystemPrompt(style))
                 .user(buildUserPrompt(draft))
                 .stream()

@@ -43,4 +43,7 @@ public class CriticContext implements Serializable {
     private String style;
 
     private String frozenEvidence;
+
+    /** 本次运行的模型引用（组装时由 PipelineRequest 盖章）；null = 平台默认 */
+    private ModelRef modelRef;
 }

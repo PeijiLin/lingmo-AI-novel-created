@@ -14,9 +14,16 @@ import org.springframework.stereotype.Component;
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class BookDirectorStrategy implements BookCreationStrategy {
     private final BookDirectorAgent agent;
+    /** 用户模型引用解析（setter 注入；缺位保持平台路径） */
+    private BookModelRefResolver modelRefs;
 
     public BookDirectorStrategy(BookDirectorAgent agent) {
         this.agent = agent;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setModelRefs(BookModelRefResolver modelRefs) {
+        this.modelRefs = modelRefs;
     }
 
     @Override
@@ -24,6 +31,9 @@ public class BookDirectorStrategy implements BookCreationStrategy {
         if (context.role() != DecisionRole.DIRECTOR) {
             throw new BusinessException(ErrorCode.CONFLICT_ERROR, "整书任务未使用自主导演模式");
         }
-        return agent.decide(context);
+        var modelRef = modelRefs == null ? null
+                : modelRefs.resolveForBook(context.bookId(),
+                        context.policy() == null ? null : context.policy().mode());
+        return agent.decide(context, modelRef);
     }
 }

@@ -132,7 +132,7 @@ public final class ModeOrchestrator {
         if (costLedgerService != null) {
             try {
                 costLedgerService.ledgerRun(taskId, request.getMode().name(),
-                        request.getBookId(), request.getChapterId());
+                        request.getBookId(), request.getChapterId(), request.getModelRef());
             } catch (Exception e) {
                 log.debug("成本入账异常（忽略，服务层已静默兜底）: taskId={}, {}", taskId, e.getMessage());
             }

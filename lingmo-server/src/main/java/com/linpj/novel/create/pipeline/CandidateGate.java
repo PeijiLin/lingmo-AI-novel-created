@@ -68,7 +68,9 @@ public final class CandidateGate {
         if (restored == null) {
             BudgetGuard.guardForGeneration(budget, taskId, "候选安全修复");
             finalDraftGate.recordRewrite(bookId, null, hits, draft.length());
-            repaired = writeCandidate(candidate.snapshot.writer(outline), emitter, repair, draft, candidate,
+            var repairContext = candidate.snapshot.writer(outline);
+            repairContext.setModelRef(candidate.modelRef);
+            repaired = writeCandidate(repairContext, emitter, repair, draft, candidate,
                     postGateRound, inputHash);
         } else {
             repaired = new WriterAgent.WriteResult(restored, 0);

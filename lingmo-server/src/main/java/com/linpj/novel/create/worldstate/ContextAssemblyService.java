@@ -99,6 +99,7 @@ public class ContextAssemblyService {
         context.setCreationType(request.getCreationType());
         context.setTitle(request.getTitle());
         context.setOutline(outline);
+        context.setModelRef(request.getModelRef());
         context.setWorldSetting(resolveWorldSetting(request));
         context.setStyle(request.getStyle());
         context.setStoryDigest(storyDigestService.getDigest(request.getBookId()));
@@ -125,6 +126,7 @@ public class ContextAssemblyService {
         context.setBookId(request.getBookId());
         context.setDraft(draft);
         context.setTitle(request.getTitle());
+        context.setModelRef(request.getModelRef());
         context.setWorldSetting(resolveWorldSetting(request));
         // M3：正典页卡前置（Critic 审查基准同样以正典为准）
         context.setWorldSetting(prepend(
@@ -156,6 +158,7 @@ public class ContextAssemblyService {
         context.setChapterId(request.getChapterId());
         context.setUserInput(request.getUserInput());
         context.setTitle(request.getTitle());
+        context.setModelRef(request.getModelRef());
         context.setWorldSetting(resolveWorldSetting(request));
         // M3：正典页卡前置（Planner 规划同样以正典为准）
         context.setWorldSetting(prepend(

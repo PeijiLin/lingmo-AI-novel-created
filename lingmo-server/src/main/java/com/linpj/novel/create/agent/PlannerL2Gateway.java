@@ -50,6 +50,8 @@ public class PlannerL2Gateway {
     private static final long PLANNER_L2_WALL_CLOCK_MS = 240_000L;
 
     private final ChatClient chatClient;
+    private final LlmGateway gateway;
+    private final ModelCallLog modelCallLog;
     private final AgentRuntime agentRuntime;
     private final AutonomyProperties autonomyProperties;
     private final PlannerAgent plannerAgent;
@@ -62,6 +64,8 @@ public class PlannerL2Gateway {
                             AutonomyProperties autonomyProperties,
                             PlannerAgent plannerAgent,
                             com.linpj.novel.create.worldstate.PendingAssertionService pendingAssertionService) {
+        this.gateway = gateway;
+        this.modelCallLog = modelCallLog;
         this.agentRuntime = agentRuntime;
         this.autonomyProperties = autonomyProperties;
         this.plannerAgent = plannerAgent;
@@ -75,11 +79,23 @@ public class PlannerL2Gateway {
     PlannerL2Gateway(ChatClient chatClient, AgentRuntime agentRuntime,
                      AutonomyProperties autonomyProperties, PlannerAgent plannerAgent,
                      com.linpj.novel.create.worldstate.PendingAssertionService pendingAssertionService) {
+        this.gateway = null;
+        this.modelCallLog = null;
         this.chatClient = chatClient;
         this.agentRuntime = agentRuntime;
         this.autonomyProperties = autonomyProperties;
         this.plannerAgent = plannerAgent;
         this.pendingAssertionService = pendingAssertionService;
+    }
+
+    /** 测试装配预置客户端优先；生产装配时用户自配引用经网关现建，平台引用用构造期客户端。 */
+    private ChatClient clientFor(com.linpj.novel.create.pojo.pipeline.ModelRef ref) {
+        if (gateway == null || ref == null || ref.isPlatform()) {
+            return chatClient;
+        }
+        return ChatClient.builder(gateway.chatModel(ModelTask.PIPELINE, ref))
+                .defaultAdvisors(new ModelCallRecorder("PLANNER-L2", modelCallLog))
+                .build();
     }
 
     /**
@@ -100,7 +116,8 @@ public class PlannerL2Gateway {
                 AgentFence.of(maxSteps, tokenBudget, PLANNER_L2_WALL_CLOCK_MS,
                                 WriterL2Gateway.readerToolsWithRuleCheck())
                         .askHuman(com.linpj.novel.create.bookcreation.BookModelUsage.current() != null),
-                systemPrompt(), taskPrompt(context), chatClient,
+                systemPrompt(), taskPrompt(context),
+                clientFor(request.getModelRef() != null ? request.getModelRef() : context.getModelRef()),
                 outlineContract(),
                 // 预算型降级：L1 单次大纲兜底（L2 工具成果不注入——消融基线隔离）
                 () -> plannerAgent.plan(context),

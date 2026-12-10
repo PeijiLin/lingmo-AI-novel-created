@@ -10,8 +10,10 @@ import com.linpj.novel.create.bookcreation.BookModelFailure;
 import com.linpj.novel.create.constant.CreationTopics;
 import com.linpj.novel.create.exception.BusinessException;
 import com.linpj.novel.create.mapper.novel.BookInfoMapper;
+import com.linpj.novel.create.bookcreation.BookModelRefResolver;
 import com.linpj.novel.create.pojo.pipeline.BookPlanningContext;
 import com.linpj.novel.create.pojo.pipeline.BookPlanContent;
+import com.linpj.novel.create.pojo.pipeline.CreationMode;
 import com.linpj.novel.create.pojo.pipeline.CreationTaskKind;
 import com.linpj.novel.create.utils.JsonUtil;
 import org.slf4j.Logger;
@@ -35,6 +37,8 @@ public class BookPlanConsumer {
     private final BookInfoMapper books;
     private final BookLeaseHeartbeat heartbeats;
     private final BookModelCalls modelCalls;
+    /** 用户模型引用解析（setter 注入；缺位保持平台路径） */
+    private BookModelRefResolver modelRefs;
 
     public BookPlanConsumer(BookPlanService plans, BookPlannerAgent planner, BookCreationExecution executions,
                             BookInfoMapper books, BookLeaseHeartbeat heartbeats, BookModelCalls modelCalls) {
@@ -44,6 +48,11 @@ public class BookPlanConsumer {
         this.books = books;
         this.heartbeats = heartbeats;
         this.modelCalls = modelCalls;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setModelRefs(BookModelRefResolver modelRefs) {
+        this.modelRefs = modelRefs;
     }
 
     @KafkaListener(topics = CreationTopics.BOOK_CREATION, groupId = "novel-book-planning",
@@ -84,7 +93,9 @@ public class BookPlanConsumer {
                 var source = plan.sourcePlanId() == null ? null : plans.get(plan.bookId(), plan.sourcePlanId()).content();
                 var book = books.selectById(plan.bookId());
                 var context = JsonUtil.fromJson(task.params(), BookPlanningContext.class);
-                result = modelCalls.execute(task, "BOOK_PLANNING", () -> planner.generate(book, plan.intent(), source, context));
+                var modelRef = modelRefs == null ? null
+                        : modelRefs.resolveForBook(plan.bookId(), CreationMode.STANDARD);
+                result = modelCalls.execute(task, "BOOK_PLANNING", () -> planner.generate(book, plan.intent(), source, context, modelRef));
             } catch (BookModelFailure failure) {
                 watch.check();
                 if (failure.scheduledAt() != null) {

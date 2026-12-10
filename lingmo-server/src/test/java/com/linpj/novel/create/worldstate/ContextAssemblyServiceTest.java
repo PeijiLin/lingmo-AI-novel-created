@@ -96,6 +96,22 @@ class ContextAssemblyServiceTest {
     }
 
     @Test
+    void modelRefFromRequestStampsAllThreeContexts() {
+        when(bookInfoService.getById(1L)).thenReturn(null);
+        when(characterCardsService.getCharacterCardsByProjectId(1L)).thenReturn(List.of());
+        when(characterStateService.renderStates(eq(1L), any())).thenReturn(null);
+
+        var ref = new com.linpj.novel.create.pojo.pipeline.ModelRef(
+                7L, com.linpj.novel.create.pojo.pipeline.CreationMode.REFINED, 5L, 2, "user-model-x");
+        var req = request(null);
+        req.setModelRef(ref);
+
+        assertEquals(ref, service.assembleWriterContext(req, null).getModelRef());
+        assertEquals(ref, service.assembleCriticContext(req, "草稿", null).getModelRef());
+        assertEquals(ref, service.assemblePlannerContext(req).getModelRef());
+    }
+
+    @Test
     void frontendWorldSettingUsedAsFallback() {
         when(bookInfoService.getById(1L)).thenReturn(null);
         when(characterCardsService.getCharacterCardsByProjectId(1L)).thenReturn(List.of());

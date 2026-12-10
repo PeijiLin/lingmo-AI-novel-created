@@ -1,0 +1,113 @@
+package com.linpj.novel.create.config.gateway;
+
+import com.linpj.novel.create.config.BookChatModel;
+import com.linpj.novel.create.pojo.entity.UserModelConfig;
+import com.linpj.novel.create.pojo.pipeline.ModelRef;
+import com.linpj.novel.create.service.UserModelConfigService;
+import com.linpj.novel.create.service.UserModelConfigValidator;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.ai.openai.OpenAiChatModel;
+import org.springframework.ai.openai.OpenAiChatOptions;
+import org.springframework.ai.openai.api.OpenAiApi;
+import org.springframework.stereotype.Component;
+
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * 用户自配模型解析：按快照引用的配置行构建 ChatModel 并按 (配置行, 版本, 通道) 缓存。
+ *
+ * <p>语义（写死，不随缓存冷热漂移）：每次解析都先读当前配置行——行不存在（已删）、
+ * 已禁用、归属/档位与引用不符、解密或构建失败、地址复检不通过时一律返回 null 由网关
+ * 回落平台模型，绝不抛异常拖垮创作任务。配置在快照之后被修改时按当前行构建（旧版本
+ * 的密文已被原地更新覆盖，历史版本无从重建）；缓存键取行版本，删配置时主动逐出该配置
+ * 的全部缓存项，保证「删后立即回落」。
+ *
+ * <p>构建方式与平台通道同源：PIPELINE 抄 VectorStoreConfig 的默认重试构建，
+ * BOOK_LEDGER 复用 {@link BookChatModel#create} 的单次尝试语义（保留上游状态/响应头）。
+ * baseUrl 每次构建前按当前策略复检（保存时的校验结果不随 DNS/策略变化自动失效）。
+ */
+@Component
+public class UserModelResolver {
+
+    private static final Logger log = LoggerFactory.getLogger(UserModelResolver.class);
+    private static final int MAX_CACHE_ENTRIES = 256;
+
+    private final UserModelConfigService configs;
+    private final UserModelConfigValidator validator;
+    private final ConcurrentHashMap<String, ChatModel> cache = new ConcurrentHashMap<>();
+
+    public UserModelResolver(UserModelConfigService configs, UserModelConfigValidator validator) {
+        this.configs = configs;
+        this.validator = validator;
+    }
+
+    /** 解析用户模型；平台引用/配置不可用时返回 null（调用方回落平台 Bean），永不抛异常。 */
+    public ChatModel resolve(ModelTask task, ModelRef ref) {
+        if (ref == null || ref.isPlatform()) {
+            return null;
+        }
+        try {
+            UserModelConfig row = configs.findById(ref.configId());
+            if (row == null) {
+                evictConfig(ref.configId());
+                log.warn("用户模型配置行不存在，回落平台模型: configId={}, tier={}", ref.configId(), ref.mode());
+                return null;
+            }
+            if (!rowMatches(row, ref)) {
+                log.warn("用户模型配置行与引用不匹配（禁用/归属/档位），回落平台模型: configId={}", ref.configId());
+                return null;
+            }
+            String key = cacheKey(row.getId(), row.getVersion(), task);
+            ChatModel cached = cache.get(key);
+            if (cached != null) {
+                return cached;
+            }
+            String baseUrl = validator.normalizeBaseUrl(row.getBaseUrl());
+            String apiKey = configs.resolveApiKey(row.getId());
+            if (apiKey == null) {
+                log.warn("用户模型配置无可用 Key，回落平台模型: configId={}", ref.configId());
+                return null;
+            }
+            ChatModel built = build(task, baseUrl, apiKey, row.getModel());
+            if (cache.size() > MAX_CACHE_ENTRIES) {
+                cache.clear();
+            }
+            cache.put(key, built);
+            return built;
+        } catch (RuntimeException e) {
+            log.warn("用户模型解析失败，回落平台模型: configId={}, error={}", ref.configId(), e.getMessage());
+            return null;
+        }
+    }
+
+    private boolean rowMatches(UserModelConfig row, ModelRef ref) {
+        if (!Boolean.TRUE.equals(row.getEnabled())) {
+            return false;
+        }
+        if (ref.userId() != null && !ref.userId().equals(row.getUserId())) {
+            return false;
+        }
+        return ref.mode() == null || ref.mode().name().equals(row.getTier());
+    }
+
+    private void evictConfig(Long configId) {
+        String prefix = configId + ":";
+        cache.keySet().removeIf(key -> key.startsWith(prefix));
+    }
+
+    private ChatModel build(ModelTask task, String baseUrl, String apiKey, String model) {
+        if (task == ModelTask.BOOK_LEDGER) {
+            return BookChatModel.create(baseUrl, apiKey, model);
+        }
+        return OpenAiChatModel.builder()
+                .openAiApi(OpenAiApi.builder().baseUrl(baseUrl).apiKey(apiKey).build())
+                .defaultOptions(OpenAiChatOptions.builder().model(model).build())
+                .build();
+    }
+
+    private String cacheKey(Long configId, Integer version, ModelTask task) {
+        return configId + ":" + version + ":" + task.name();
+    }
+}

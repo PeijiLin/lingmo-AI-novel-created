@@ -45,6 +45,22 @@ public class AsyncCreationTaskMessage implements Serializable {
 
     private String pov;
 
+    /** 发起用户（服务端盖章）：异步消费者据此重建用户模型快照；不携带任何 Key 明文。 */
+    private Long userId;
+
+    /** 提交时的用户模型配置快照（只存 ID/版本/模型名）；configId 为空 = 平台默认 */
+    private Long modelConfigId;
+
+    private Integer modelConfigVersion;
+
+    private String modelName;
+
+    /**
+     * 平台引用显式定版标记：true 表示提交时已决定走平台默认模型，消费端不得按当时配置重拍
+     * （迟到任务改用用户 Key 计费是错误语义）。旧消息无此字段（null）时走重拍兼容路径。
+     */
+    private Boolean modelPlatform;
+
     public static AsyncCreationTaskMessage of(Long taskId, PipelineRequest request) {
         AsyncCreationTaskMessage message = new AsyncCreationTaskMessage();
         message.setTaskId(taskId);
@@ -61,6 +77,14 @@ public class AsyncCreationTaskMessage implements Serializable {
         message.setAutonomyOverrides(request.getAutonomyOverrides());
         message.setTargetWordCount(request.getTargetWordCount());
         message.setPov(request.getPov());
+        message.setUserId(request.getUserId());
+        if (request.getModelRef() != null && request.getModelRef().isPlatform()) {
+            message.setModelPlatform(Boolean.TRUE);
+        } else if (request.getModelRef() != null) {
+            message.setModelConfigId(request.getModelRef().configId());
+            message.setModelConfigVersion(request.getModelRef().configVersion());
+            message.setModelName(request.getModelRef().modelName());
+        }
         // preview 是同步预览语义，异步消息刻意不携带；恢复时始终为 false。
         return message;
     }
@@ -82,6 +106,13 @@ public class AsyncCreationTaskMessage implements Serializable {
         request.setAutonomyOverrides(autonomyOverrides);
         request.setTargetWordCount(targetWordCount);
         request.setPov(pov);
+        request.setUserId(userId);
+        if (Boolean.TRUE.equals(modelPlatform)) {
+            request.setModelRef(ModelRef.platform(userId, request.getMode()));
+        } else if (modelConfigId != null) {
+            request.setModelRef(new ModelRef(userId, request.getMode(), modelConfigId,
+                    modelConfigVersion, modelName));
+        }
         return request;
     }
 }

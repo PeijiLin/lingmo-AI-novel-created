@@ -3,13 +3,15 @@
  * 四档流水线面板（规范 4.2 创作工作台核心交互）
  * 模式选择 → 同步/异步通道 → 动作（续写/润色/审校）→ 阶段进度墨线 → token 用量
  */
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { Play, Square, Sparkles, Layers, GitCompareArrows, TriangleAlert, Zap } from 'lucide-vue-next'
 import { Badge, Button, Input, Select } from '@/components/ui'
 import PipelineScroll from './PipelineScroll.vue'
 import ReviewInk from './ReviewInk.vue'
 import DraftCompare from './DraftCompare.vue'
 import { queryDrafts } from '@/api/pipeline'
+import { listMyModelConfigs } from '@/api/user'
+import type { UserModelConfigVo } from '@/api/types'
 import { cn } from '@/utils/cn'
 import { resolveRunMode, stageNames } from '@/utils/pipelineScroll'
 import { classifyAiError, type AiErrorClass } from '@/utils/aiError'
@@ -131,6 +133,26 @@ watch(
 function pickMode(value: CreationMode) {
   mode.value = value
 }
+
+/* ---------------- 本档模型来源提示（自配则显示模型名，否则平台默认；拉取失败静默不渲染） ---------------- */
+
+const modelConfigs = ref<UserModelConfigVo[] | null>(null)
+
+onMounted(async () => {
+  try {
+    modelConfigs.value = await listMyModelConfigs()
+  } catch {
+    modelConfigs.value = null
+  }
+})
+
+const modelSourceHint = computed(() => {
+  if (!modelConfigs.value) return null
+  const current = modelConfigs.value.find((c) => c.tier === effectiveMode.value)
+  return current?.configured
+    ? `本档使用自定义模型：${current.model || '已配置'}`
+    : '本档使用平台默认模型（可在个人主页配置自己的 API）'
+})
 </script>
 
 <template>
@@ -162,6 +184,9 @@ function pickMode(value: CreationMode) {
           <span class="mt-0.5 block text-[11px] leading-4 text-ink-secondary">{{ opt.desc }}</span>
         </button>
       </div>
+      <p v-if="modelSourceHint" class="mt-2 text-[11px] leading-4 text-mist" data-model-source-hint>
+        {{ modelSourceHint }}
+      </p>
     </section>
 
     <!-- 参数 -->

@@ -86,9 +86,11 @@ public final class PlanningStage {
         if (planned == null) {
             BudgetGuard.guardForGeneration(budget, taskId, "候选规划");
             PlannerAgent.PlanResult result;
+            var plannerContext = snapshot.plannerContext();
+            plannerContext.setModelRef(candidate.modelRef);
             try {
                 result = candidate.journal.model("PLANNING:1:" + inputHash,
-                        () -> plannerAgent.plan(snapshot.plannerContext()));
+                        () -> plannerAgent.plan(plannerContext));
             } catch (BookModelFailure | BookLeaseLost | DataAccessException
                      | com.linpj.novel.create.bookcreation.BookAgentStrictOutcomes.WaitingAuthorException e) {
                 throw e;

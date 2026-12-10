@@ -113,6 +113,97 @@ class PipelineEntryTest {
     }
 
     @Test
+    void submitAsyncAppliesUserModelSnapshotFromRequestUserId() {
+        var configs = mock(com.linpj.novel.create.service.UserModelConfigService.class);
+        var ref = new com.linpj.novel.create.pojo.pipeline.ModelRef(
+                7L, CreationMode.STANDARD, 5L, 2, "user-model-x");
+        when(configs.snapshot(7L, CreationMode.STANDARD)).thenReturn(ref);
+        when(creationTaskService.createPendingTask(any(), any(), any(), any())).thenReturn(7L);
+        when(pipelineFeatures.merged(any())).thenReturn(Map.of());
+        var entry = entry();
+        entry.setUserModelConfigService(configs);
+
+        PipelineRequest request = request();
+        request.setMode(CreationMode.STANDARD);
+        request.setUserInput("续写");
+        request.setUserId(7L);
+        entry.submitAsyncTask(request);
+
+        assertEquals(ref, request.getModelRef());
+        ArgumentCaptor<AsyncCreationTaskMessage> captor = ArgumentCaptor.forClass(AsyncCreationTaskMessage.class);
+        verify(creationEventProducer).sendCreationTask(captor.capture());
+        assertEquals(7L, captor.getValue().getUserId());
+        assertEquals(5L, captor.getValue().getModelConfigId());
+        assertEquals(2, captor.getValue().getModelConfigVersion());
+        assertEquals("user-model-x", captor.getValue().getModelName());
+    }
+
+    @Test
+    void submitAsyncFallsBackToLoginUserFromThreadContext() {
+        var configs = mock(com.linpj.novel.create.service.UserModelConfigService.class);
+        var ref = new com.linpj.novel.create.pojo.pipeline.ModelRef(
+                9L, CreationMode.FAST, 6L, 1, "login-user-model");
+        when(configs.snapshot(9L, CreationMode.FAST)).thenReturn(ref);
+        when(creationTaskService.createPendingTask(any(), any(), any(), any())).thenReturn(7L);
+        when(pipelineFeatures.merged(any())).thenReturn(Map.of());
+        var entry = entry();
+        entry.setUserModelConfigService(configs);
+
+        PipelineRequest request = request();
+        request.setUserInput("续写");
+        com.linpj.novel.create.context.UserStatusContext.set("userId", 9L);
+        try {
+            entry.submitAsyncTask(request);
+        } finally {
+            com.linpj.novel.create.context.UserStatusContext.clear();
+        }
+
+        assertEquals(9L, request.getUserId(), "入口应从登录态盖章 userId");
+        assertEquals(ref, request.getModelRef());
+    }
+
+    @Test
+    void submitAsyncWithoutModelServiceKeepsPlatformBehavior() {
+        when(creationTaskService.createPendingTask(any(), any(), any(), any())).thenReturn(7L);
+        when(pipelineFeatures.merged(any())).thenReturn(Map.of());
+        PipelineRequest request = request();
+        request.setUserInput("续写");
+        request.setUserId(7L);
+
+        entry().submitAsyncTask(request);
+
+        assertNull(request.getModelRef(), "未注入配置服务（单测/存量装配）时保持平台路径");
+    }
+
+    @Test
+    void asyncPlatformSnapshotIsNotResnapshottedAtConsumeTime() {
+        var configs = mock(com.linpj.novel.create.service.UserModelConfigService.class);
+        when(configs.snapshot(7L, CreationMode.FAST))
+                .thenReturn(com.linpj.novel.create.pojo.pipeline.ModelRef.platform(7L, CreationMode.FAST));
+        when(creationTaskService.createPendingTask(any(), any(), any(), any())).thenReturn(7L);
+        when(pipelineFeatures.merged(any())).thenReturn(Map.of());
+        var entry = entry();
+        entry.setUserModelConfigService(configs);
+
+        PipelineRequest request = request();
+        request.setUserInput("续写");
+        request.setUserId(7L);
+        entry.submitAsyncTask(request);
+
+        ArgumentCaptor<AsyncCreationTaskMessage> captor = ArgumentCaptor.forClass(AsyncCreationTaskMessage.class);
+        verify(creationEventProducer).sendCreationTask(captor.capture());
+        var restored = captor.getValue().toRequest();
+
+        // 用户在投递后新增了 FAST 配置：消费端重拍会改用用户模型计费——不得发生
+        org.mockito.Mockito.reset(configs);
+        when(modeOrchestrator.execute(any(), eq(7L), any())).thenReturn(true);
+        entry.runAsync(7L, restored);
+
+        org.mockito.Mockito.verifyNoInteractions(configs);
+        assertTrue(restored.getModelRef().isPlatform());
+    }
+
+    @Test
     void sseRunCreatesRunningTaskAndExecutesOnSubscribe() throws Exception {
         when(pipelineFeatures.merged(any())).thenReturn(Map.of());
         when(creationTaskService.createRunningTask(any(), any(), any(), any())).thenReturn(42L);

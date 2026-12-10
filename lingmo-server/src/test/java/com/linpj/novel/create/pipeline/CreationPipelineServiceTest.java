@@ -231,7 +231,7 @@ class CreationPipelineServiceTest {
         verify(writerAgent, times(1)).write(any(), any());
         verify(criticAgent, never()).review(any());
         verify(plannerAgent, never()).plan(any());
-        verify(polisherAgent, never()).polish(anyString(), any(), any());
+        verify(polisherAgent, never()).polish(anyString(), any(), any(), any());
         verify(plotThreadService).extractInlinePlotMarks("正文");
         verify(creationTaskService).completeTask(eq(1L), eq(false), anyInt(), anyLong(), any());
     }
@@ -392,7 +392,7 @@ class CreationPipelineServiceTest {
                 .thenReturn(new CriticAgent.ReviewResult(report(true, 8), 42L));
         when(criticAgent.compare(any(), eq("标准稿"), eq("变体稿")))
                 .thenReturn(new CriticAgent.CompareResult("B", "变体稿因果更顺", 6L));
-        when(polisherAgent.polish(anyString(), any(), any()))
+        when(polisherAgent.polish(anyString(), any(), any(), any()))
                 .thenReturn(new PolisherAgent.PolishResult("润色终稿", 60L));
         when(criticAgent.verifyPolish(any(), anyString()))
                 .thenReturn(new CriticAgent.ReviewResult(report(true, 9), 30L));
@@ -511,7 +511,7 @@ class CreationPipelineServiceTest {
         when(plannerAgent.plan(any())).thenReturn(new PlannerAgent.PlanResult(unreliable, 80L));
         when(writerAgent.write(any(), any())).thenReturn(new WriterAgent.WriteResult("叙诡章正文", 100L));
         when(criticAgent.review(any())).thenReturn(new CriticAgent.ReviewResult(report(true, 8), 40L));
-        when(polisherAgent.polish(anyString(), any(), any()))
+        when(polisherAgent.polish(anyString(), any(), any(), any()))
                 .thenReturn(new PolisherAgent.PolishResult("润色终稿", 60L));
         when(criticAgent.verifyPolish(any(), anyString()))
                 .thenReturn(new CriticAgent.ReviewResult(report(true, 9), 30L));
@@ -637,7 +637,7 @@ class CreationPipelineServiceTest {
         when(plannerAgent.plan(any())).thenThrow(new RuntimeException("解析失败"));
         when(writerAgent.write(any(), any())).thenReturn(new WriterAgent.WriteResult("d1", 100L));
         when(criticAgent.review(any())).thenReturn(new CriticAgent.ReviewResult(report(true, 8), 40L));
-        when(polisherAgent.polish(anyString(), any(), any()))
+        when(polisherAgent.polish(anyString(), any(), any(), any()))
                 .thenReturn(new PolisherAgent.PolishResult("润色稿", 60L));
         when(criticAgent.verifyPolish(any(), anyString()))
                 .thenReturn(new CriticAgent.ReviewResult(report(true, 9), 30L));
@@ -657,7 +657,7 @@ class CreationPipelineServiceTest {
         when(plannerAgent.plan(any())).thenReturn(new PlannerAgent.PlanResult(null, 80L));
         when(writerAgent.write(any(), any())).thenReturn(new WriterAgent.WriteResult("d1", 100L));
         when(criticAgent.review(any())).thenReturn(new CriticAgent.ReviewResult(report(true, 8), 40L));
-        when(polisherAgent.polish(anyString(), any(), any()))
+        when(polisherAgent.polish(anyString(), any(), any(), any()))
                 .thenReturn(new PolisherAgent.PolishResult("润色稿", 60L));
         when(criticAgent.verifyPolish(any(), anyString()))
                 .thenReturn(new CriticAgent.ReviewResult(report(true, 9), 30L));
@@ -680,7 +680,7 @@ class CreationPipelineServiceTest {
         when(plannerAgent.plan(any())).thenReturn(new PlannerAgent.PlanResult(outline, 80L));
         when(writerAgent.write(any(), any())).thenReturn(new WriterAgent.WriteResult("原稿", 100L));
         when(criticAgent.review(any())).thenReturn(new CriticAgent.ReviewResult(report(true, 8), 40L));
-        when(polisherAgent.polish(anyString(), any(), any()))
+        when(polisherAgent.polish(anyString(), any(), any(), any()))
                 .thenReturn(new PolisherAgent.PolishResult("润色终稿", 60L));
         when(criticAgent.verifyPolish(any(), anyString()))
                 .thenReturn(new CriticAgent.ReviewResult(report(true, 9), 30L));
@@ -712,7 +712,7 @@ class CreationPipelineServiceTest {
         when(plannerAgent.plan(any())).thenReturn(new PlannerAgent.PlanResult(outline(), 80L));
         when(writerAgent.write(any(), any())).thenReturn(new WriterAgent.WriteResult("原稿", 100L));
         when(criticAgent.review(any())).thenReturn(new CriticAgent.ReviewResult(report(true, 8), 40L));
-        when(polisherAgent.polish(anyString(), any(), any()))
+        when(polisherAgent.polish(anyString(), any(), any(), any()))
                 .thenReturn(new PolisherAgent.PolishResult("被污染的润色稿", 60L));
         when(criticAgent.verifyPolish(any(), anyString()))
                 .thenReturn(new CriticAgent.ReviewResult(report(false, 5, issue("HIGH", "PLOT_HOLE")), 30L));
@@ -740,7 +740,7 @@ class CreationPipelineServiceTest {
         when(plannerAgent.plan(any())).thenReturn(new PlannerAgent.PlanResult(outline(), 80L));
         when(writerAgent.write(any(), any())).thenReturn(new WriterAgent.WriteResult("已审原稿", 100L));
         when(criticAgent.review(any())).thenReturn(new CriticAgent.ReviewResult(report(true, 8), 40L));
-        when(polisherAgent.polish(anyString(), any(), any()))
+        when(polisherAgent.polish(anyString(), any(), any(), any()))
                 .thenReturn(new PolisherAgent.PolishResult("未审润色稿", 60L));
         when(criticAgent.verifyPolish(any(), anyString())).thenThrow(new RuntimeException("审查超时"));
 
@@ -776,7 +776,7 @@ class CreationPipelineServiceTest {
         when(plannerAgent.plan(any())).thenReturn(new PlannerAgent.PlanResult(outline(), 80L));
         when(writerAgent.write(any(), any())).thenReturn(new WriterAgent.WriteResult("d1", 100L));
         when(criticAgent.review(any())).thenReturn(new CriticAgent.ReviewResult(report(true, 8), 40L));
-        when(polisherAgent.polish(anyString(), any(), any())).thenThrow(new RuntimeException("润色超时"));
+        when(polisherAgent.polish(anyString(), any(), any(), any())).thenThrow(new RuntimeException("润色超时"));
 
         service.runAsync(11L, request(CreationMode.REFINED));
 
@@ -800,7 +800,7 @@ class CreationPipelineServiceTest {
         when(criticAgent.review(any()))
                 .thenReturn(new CriticAgent.ReviewResult(report(true, 6), 40L))   // 标准稿
                 .thenReturn(new CriticAgent.ReviewResult(report(true, 9), 42L));  // 变体稿
-        when(polisherAgent.polish(anyString(), any(), any()))
+        when(polisherAgent.polish(anyString(), any(), any(), any()))
                 .thenReturn(new PolisherAgent.PolishResult("润色终稿", 60L));
         when(criticAgent.verifyPolish(any(), anyString()))
                 .thenReturn(new CriticAgent.ReviewResult(report(true, 9), 30L));
@@ -837,7 +837,7 @@ class CreationPipelineServiceTest {
             return new WriterAgent.WriteResult("单稿降级", 100L);
         });
         when(criticAgent.review(any())).thenReturn(new CriticAgent.ReviewResult(report(true, 8), 40L));
-        when(polisherAgent.polish(any(), any(), any()))
+        when(polisherAgent.polish(any(), any(), any(), any()))
                 .thenReturn(new PolisherAgent.PolishResult("润色终稿", 60L));
         when(criticAgent.verifyPolish(any(), anyString()))
                 .thenReturn(new CriticAgent.ReviewResult(report(true, 9), 30L));
@@ -989,7 +989,7 @@ class CreationPipelineServiceTest {
         when(plannerAgent.plan(any())).thenReturn(new PlannerAgent.PlanResult(outline(), 80L));
         when(writerAgent.write(any(), any())).thenReturn(new WriterAgent.WriteResult("原稿", 100L));
         when(criticAgent.review(any())).thenReturn(new CriticAgent.ReviewResult(report(true, 8), 40L));
-        when(polisherAgent.polish(anyString(), any(), any()))
+        when(polisherAgent.polish(anyString(), any(), any(), any()))
                 .thenReturn(new PolisherAgent.PolishResult("润色稿肢解", 60L));
         when(criticAgent.verifyPolish(any(), anyString()))
                 .thenReturn(new CriticAgent.ReviewResult(report(true, 9), 30L));
@@ -1110,7 +1110,7 @@ class CreationPipelineServiceTest {
             return new WriterAgent.WriteResult("单稿降级干净稿", 100L);
         });
         when(criticAgent.review(any())).thenReturn(new CriticAgent.ReviewResult(report(true, 8), 40L));
-        when(polisherAgent.polish(any(), any(), any()))
+        when(polisherAgent.polish(any(), any(), any(), any()))
                 .thenReturn(new PolisherAgent.PolishResult("润色终稿", 60L));
         when(criticAgent.verifyPolish(any(), anyString()))
                 .thenReturn(new CriticAgent.ReviewResult(report(true, 9), 30L));
@@ -1150,7 +1150,7 @@ class CreationPipelineServiceTest {
         when(plannerAgent.plan(any())).thenThrow(new RuntimeException("解析失败"));
         when(writerAgent.write(any(), any())).thenReturn(new WriterAgent.WriteResult("d1", 100L));
         when(criticAgent.review(any())).thenReturn(new CriticAgent.ReviewResult(report(true, 8), 40L));
-        when(polisherAgent.polish(anyString(), any(), any()))
+        when(polisherAgent.polish(anyString(), any(), any(), any()))
                 .thenReturn(new PolisherAgent.PolishResult("润色稿", 60L));
         when(criticAgent.verifyPolish(any(), anyString()))
                 .thenReturn(new CriticAgent.ReviewResult(report(true, 9), 30L));
@@ -1185,7 +1185,7 @@ class CreationPipelineServiceTest {
         when(plannerAgent.plan(any())).thenReturn(new PlannerAgent.PlanResult(outline(), 80L));
         when(writerAgent.write(any(), any())).thenReturn(new WriterAgent.WriteResult("原稿", 100L));
         when(criticAgent.review(any())).thenReturn(new CriticAgent.ReviewResult(report(true, 8), 40L));
-        when(polisherAgent.polish(any(), any(), any())).thenThrow(new RuntimeException("润色网关错误"));
+        when(polisherAgent.polish(any(), any(), any(), any())).thenThrow(new RuntimeException("润色网关错误"));
 
         service.runAsync(53L, allSwitchesOn(CreationMode.REFINED));
 
@@ -1331,7 +1331,7 @@ class CreationPipelineServiceTest {
         when(plannerAgent.plan(any())).thenReturn(new PlannerAgent.PlanResult(outline(), 105L));
         when(writerAgent.write(any(), any())).thenReturn(new WriterAgent.WriteResult("d1", 10L));
         when(criticAgent.review(any())).thenReturn(new CriticAgent.ReviewResult(report(true, 8), 5L));
-        when(polisherAgent.polish(any(), any(), any()))
+        when(polisherAgent.polish(any(), any(), any(), any()))
                 .thenReturn(new PolisherAgent.PolishResult("润色稿", 5L));
         when(criticAgent.verifyPolish(any(), anyString()))
                 .thenReturn(new CriticAgent.ReviewResult(report(true, 9), 3L));
@@ -1368,7 +1368,7 @@ class CreationPipelineServiceTest {
         when(plannerAgent.plan(any())).thenReturn(new PlannerAgent.PlanResult(outline(), 80L));
         when(writerAgent.write(any(), any())).thenReturn(new WriterAgent.WriteResult("d1", 100L));
         when(criticAgent.review(any())).thenReturn(new CriticAgent.ReviewResult(report(true, 8), 40L));
-        when(polisherAgent.polish(any(), any(), any()))
+        when(polisherAgent.polish(any(), any(), any(), any()))
                 .thenReturn(new PolisherAgent.PolishResult("润色稿", 60L));
         when(criticAgent.verifyPolish(any(), anyString()))
                 .thenReturn(new CriticAgent.ReviewResult(report(true, 9), 30L));
@@ -1393,7 +1393,7 @@ class CreationPipelineServiceTest {
         when(outlineStoreService.loadLatest(1L, 10L)).thenReturn(outline());
         when(writerAgent.write(any(), any())).thenReturn(new WriterAgent.WriteResult("d1", 100L));
         when(criticAgent.review(any())).thenReturn(new CriticAgent.ReviewResult(report(true, 8), 40L));
-        when(polisherAgent.polish(any(), any(), any()))
+        when(polisherAgent.polish(any(), any(), any(), any()))
                 .thenReturn(new PolisherAgent.PolishResult("润色稿", 60L));
         when(criticAgent.verifyPolish(any(), anyString()))
                 .thenReturn(new CriticAgent.ReviewResult(report(true, 9), 30L));
@@ -1419,7 +1419,7 @@ class CreationPipelineServiceTest {
         when(plannerAgent.plan(any())).thenReturn(new PlannerAgent.PlanResult(outline(), 80L));
         when(writerAgent.write(any(), any())).thenReturn(new WriterAgent.WriteResult("d1", 100L));
         when(criticAgent.review(any())).thenReturn(new CriticAgent.ReviewResult(report(true, 8), 40L));
-        when(polisherAgent.polish(any(), any(), any()))
+        when(polisherAgent.polish(any(), any(), any(), any()))
                 .thenReturn(new PolisherAgent.PolishResult("润色稿", 60L));
         when(criticAgent.verifyPolish(any(), anyString()))
                 .thenReturn(new CriticAgent.ReviewResult(report(true, 9), 30L));
@@ -1440,7 +1440,7 @@ class CreationPipelineServiceTest {
         when(outlineStoreService.loadLatest(1L, 10L)).thenReturn(outline());
         when(artifactMapper.selectOne(any())).thenReturn(javaArtifactOf("恢复成稿"));
         when(criticAgent.review(any())).thenReturn(new CriticAgent.ReviewResult(report(true, 8), 40L));
-        when(polisherAgent.polish(any(), any(), any()))
+        when(polisherAgent.polish(any(), any(), any(), any()))
                 .thenReturn(new PolisherAgent.PolishResult("润色稿", 60L));
         when(criticAgent.verifyPolish(any(), anyString()))
                 .thenReturn(new CriticAgent.ReviewResult(report(true, 9), 30L));
@@ -1495,7 +1495,7 @@ class CreationPipelineServiceTest {
         svc.runAsync(81L, request(CreationMode.STANDARD));
 
         verify(creationTaskService).completeTask(eq(81L), eq(false), anyInt(), anyLong(), any());
-        verify(costLedgerService).ledgerRun(eq(81L), eq("STANDARD"), eq(1L), eq(10L));
+        verify(costLedgerService).ledgerRun(eq(81L), eq("STANDARD"), eq(1L), eq(10L), any());
     }
 
     @Test
@@ -1508,7 +1508,7 @@ class CreationPipelineServiceTest {
         svc.runAsync(82L, request(CreationMode.STANDARD));
 
         verify(creationTaskService).failTask(eq(82L), org.mockito.ArgumentMatchers.contains("L4"));
-        verify(costLedgerService).ledgerRun(eq(82L), eq("STANDARD"), eq(1L), eq(10L));
+        verify(costLedgerService).ledgerRun(eq(82L), eq("STANDARD"), eq(1L), eq(10L), any());
     }
 
     @Test
@@ -1540,8 +1540,8 @@ class CreationPipelineServiceTest {
         when(plannerAgent.plan(any())).thenReturn(new PlannerAgent.PlanResult(outline(), 80L));
         when(writerAgent.write(any(), any())).thenReturn(new WriterAgent.WriteResult("d1", 100L));
         when(criticAgent.review(any())).thenReturn(new CriticAgent.ReviewResult(report(true, 8), 40L));
-        when(polisherAgent.polish(anyString(), any(), any())).thenAnswer(invocation -> {
-            java.util.function.Consumer<String> sink = invocation.getArgument(2);
+        when(polisherAgent.polish(anyString(), any(), any(), any())).thenAnswer(invocation -> {
+            java.util.function.Consumer<String> sink = invocation.getArgument(3);
             sink.accept("润色草稿片段");
             return new PolisherAgent.PolishResult("润色终稿", 60L);
         });
@@ -1572,8 +1572,8 @@ class CreationPipelineServiceTest {
         when(plannerAgent.plan(any())).thenReturn(new PlannerAgent.PlanResult(outline(), 80L));
         when(writerAgent.write(any(), any())).thenReturn(new WriterAgent.WriteResult("原稿", 100L));
         when(criticAgent.review(any())).thenReturn(new CriticAgent.ReviewResult(report(true, 8), 40L));
-        when(polisherAgent.polish(anyString(), any(), any())).thenAnswer(invocation -> {
-            java.util.function.Consumer<String> sink = invocation.getArgument(2);
+        when(polisherAgent.polish(anyString(), any(), any(), any())).thenAnswer(invocation -> {
+            java.util.function.Consumer<String> sink = invocation.getArgument(3);
             sink.accept("残缺草稿"); // 失败前已流出一部分
             throw new RuntimeException("润色网关中断");
         });
@@ -1610,8 +1610,8 @@ class CreationPipelineServiceTest {
         when(plannerAgent.plan(any())).thenReturn(new PlannerAgent.PlanResult(outline(), 80L));
         when(writerAgent.write(any(), any())).thenReturn(new WriterAgent.WriteResult("原稿", 100L));
         when(criticAgent.review(any())).thenReturn(new CriticAgent.ReviewResult(report(true, 8), 40L));
-        when(polisherAgent.polish(anyString(), any(), any())).thenAnswer(invocation -> {
-            java.util.function.Consumer<String> sink = invocation.getArgument(2);
+        when(polisherAgent.polish(anyString(), any(), any(), any())).thenAnswer(invocation -> {
+            java.util.function.Consumer<String> sink = invocation.getArgument(3);
             sink.accept("干净的润色开头");
             sink.accept("随后出现违禁词的尾巴"); // guard 命中即断
             return new PolisherAgent.PolishResult("不该被采用", 60L);
@@ -1747,7 +1747,7 @@ class CreationPipelineServiceTest {
         when(writerAgent.write(any(), any())).thenReturn(new WriterAgent.WriteResult("他来到了渡口", 90L));
         when(criticAgent.review(any())).thenReturn(new CriticAgent.ReviewResult(report(true, 8), 20L));
         when(ruleChecker.check(any())).thenReturn(new RuleCheckResult());
-        when(polisherAgent.polish(anyString(), any(), any()))
+        when(polisherAgent.polish(anyString(), any(), any(), any()))
                 .thenReturn(new PolisherAgent.PolishResult("润色后正文来到渡口", 15L));
         when(criticAgent.verifyPolish(any(), eq("他来到了渡口")))
                 .thenReturn(new CriticAgent.ReviewResult(report(true, 9), 10L));
@@ -1774,7 +1774,7 @@ class CreationPipelineServiceTest {
         when(writerAgent.write(any(), any())).thenReturn(new WriterAgent.WriteResult("他来到了渡口", 90L));
         when(criticAgent.review(any())).thenReturn(new CriticAgent.ReviewResult(report(true, 8), 20L));
         when(ruleChecker.check(any())).thenReturn(new RuleCheckResult());
-        when(polisherAgent.polish(anyString(), any(), any()))
+        when(polisherAgent.polish(anyString(), any(), any(), any()))
                 .thenReturn(new PolisherAgent.PolishResult("润色后正文来到渡口", 15L));
         when(criticAgent.verifyPolish(any(), eq("他来到了渡口")))
                 .thenReturn(new CriticAgent.ReviewResult(report(false, 3), 10L));
@@ -1798,7 +1798,7 @@ class CreationPipelineServiceTest {
                 new CriticAgent.ReviewResult(report(true, 6), 20L),
                 new CriticAgent.ReviewResult(report(true, 9), 20L));
         when(ruleChecker.check(any())).thenReturn(new RuleCheckResult());
-        when(polisherAgent.polish(anyString(), any(), any()))
+        when(polisherAgent.polish(anyString(), any(), any(), any()))
                 .thenReturn(new PolisherAgent.PolishResult("润色后的乙稿", 15L));
         when(criticAgent.verifyPolish(any(), eq("乙稿正文内容更完整")))
                 .thenReturn(new CriticAgent.ReviewResult(report(true, 9), 10L));
@@ -1964,7 +1964,7 @@ class CreationPipelineServiceTest {
         when(plannerAgent.plan(any())).thenReturn(new PlannerAgent.PlanResult(outline, 80L));
         when(writerAgent.write(any(), any())).thenReturn(new WriterAgent.WriteResult("原稿", 100L));
         when(criticAgent.review(any())).thenReturn(new CriticAgent.ReviewResult(report(true, 8), 40L));
-        when(polisherAgent.polish(anyString(), any(), any()))
+        when(polisherAgent.polish(anyString(), any(), any(), any()))
                 .thenReturn(new PolisherAgent.PolishResult("润色终稿", 60L));
         when(criticAgent.verifyPolish(any(), anyString()))
                 .thenReturn(new CriticAgent.ReviewResult(report(true, 9), 30L));

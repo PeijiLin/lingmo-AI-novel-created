@@ -66,6 +66,15 @@ public class CostLedgerService extends ServiceImpl<NovelCostLedgerMapper, NovelC
      * 幂等：先清除该 run 既有行再插（价目变更后重算不重复累加）。
      */
     public void ledgerRun(Long runId, String mode, Long bookId, Long chapterId) {
+        ledgerRun(runId, mode, bookId, chapterId, null);
+    }
+
+    /**
+     * 同上，但本次运行带用户自配模型引用时按其模型名入账（用户档位无平台异源概念，
+     * 含 Critic 节点在内统一记用户模型名）；ref 为空/平台引用走既有节点映射。
+     */
+    public void ledgerRun(Long runId, String mode, Long bookId, Long chapterId,
+                          com.linpj.novel.create.pojo.pipeline.ModelRef ref) {
         if (runId == null) {
             return;
         }
@@ -89,7 +98,7 @@ public class CostLedgerService extends ServiceImpl<NovelCostLedgerMapper, NovelC
                     .eq(NovelCostLedger::getRunId, runId));
             for (Map.Entry<String, Long> entry : tokensByNode.entrySet()) {
                 String node = entry.getKey();
-                String model = modelOfNode(node);
+                String model = modelOfNode(node, ref);
                 NovelCostLedger row = new NovelCostLedger();
                 row.setRunId(runId);
                 row.setBookId(bookId);
@@ -109,6 +118,14 @@ public class CostLedgerService extends ServiceImpl<NovelCostLedgerMapper, NovelC
 
     /** 节点 → 模型（stage→Agent 映射确定：评审族走 Critic 模型，其余走主模型） */
     private String modelOfNode(String node) {
+        return modelOfNode(node, null);
+    }
+
+    private String modelOfNode(String node, com.linpj.novel.create.pojo.pipeline.ModelRef ref) {
+        // 用户自配档位：全节点统一记用户模型名（该档运行时确无平台异源）
+        if (ref != null && !ref.isPlatform() && ref.modelName() != null && !ref.modelName().isBlank()) {
+            return ref.modelName();
+        }
         if (StageCode.CRITIC.name().equals(node)) {
             if (criticModelProperties != null
                     && criticModelProperties.getModel() != null

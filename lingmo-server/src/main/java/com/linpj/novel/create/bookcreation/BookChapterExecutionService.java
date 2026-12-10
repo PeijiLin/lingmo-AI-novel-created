@@ -32,6 +32,8 @@ public class BookChapterExecutionService {
     private final AuthorRequestService authorRequests;
     private final com.linpj.novel.create.mapper.novel.BookDependencyMapper dependencies;
     private final com.linpj.novel.create.worldstate.CostLedgerService costLedgerService;
+    /** 用户模型引用解析（setter 注入；缺位时台账按平台模型名记账，与改造前一致） */
+    private BookModelRefResolver modelRefs;
 
     public BookChapterExecutionService(BookChapterExecutionMapper storage, BookCreationContextService inputs,
                                        BookCreationExecution executions, BookRunWakeup wakeup,
@@ -45,6 +47,11 @@ public class BookChapterExecutionService {
         this.authorRequests = authorRequests;
         this.dependencies = dependencies;
         this.costLedgerService = costLedgerService;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setModelRefs(BookModelRefResolver modelRefs) {
+        this.modelRefs = modelRefs;
     }
 
     public record Binding(long runId, UUID chapterKey, int attempt, long snapshotId, String fingerprint) {
@@ -168,7 +175,7 @@ public class BookChapterExecutionService {
             throw new BookLeaseLost();
         }
         executions.complete(claim.taskId(), KIND, claim.generation(), result);
-        ledgerCost(claim);
+        ledgerCost(claim, effectiveModeOf(work));
         // A4：重放过的作者答复在任务成功时消费（与候选写入同事务）。
         authorRequests.consumeForTask(claim.taskId());
         wakeup.afterChild(binding.runId(), claim.taskId());
@@ -242,7 +249,7 @@ public class BookChapterExecutionService {
             if (!executions.fail(claim.taskId(), KIND, claim.generation(), failure.getMessage(), failure.kind().name())) {
                 throw new BookLeaseLost();
             }
-            ledgerCost(claim);
+            ledgerCost(claim, effectiveModeOf(work));
             wakeup.afterChild(work.binding().runId(), claim.taskId());
         }
     }
@@ -251,19 +258,32 @@ public class BookChapterExecutionService {
     public boolean rejectInvalid(BookExecutionClaim claim, String reason) {
         boolean failed = executions.fail(claim.taskId(), KIND, claim.generation(), reason);
         if (failed && claim.runId() != null) {
-            ledgerCost(claim);
+            ledgerCost(claim, CreationMode.STANDARD);
             wakeup.afterChild(claim.runId(), claim.taskId());
         }
         return failed;
     }
 
+    private CreationMode effectiveModeOf(Work work) {
+        return work == null || work.snapshot() == null ? CreationMode.STANDARD : work.snapshot().effectiveMode();
+    }
+
     /**
      * 整书章节终态入账（与管线任务同口径：成功/失败均入账，失败烧掉的 token 不消失）。
      * ledgerRun 本身静默容错且按 run 幂等（清旧行再插），重复调用不重复累计。
-     * 整书调度当前仅支持 STANDARD 档（BookCreationRunService 建 run 时校验），mode 与之一致。
+     * 按本章有效档位解析用户模型引用入账（提档章以其 qualityMode 为准）；
+     * 解析失败只影响台账模型名口径，绝不回滚终态事务，故此处再包一层兜底。
      */
-    private void ledgerCost(BookExecutionClaim claim) {
-        costLedgerService.ledgerRun(claim.taskId(), CreationMode.STANDARD.name(), claim.bookId(), null);
+    private void ledgerCost(BookExecutionClaim claim, CreationMode mode) {
+        com.linpj.novel.create.pojo.pipeline.ModelRef ref = null;
+        if (modelRefs != null) {
+            try {
+                ref = modelRefs.resolveForBook(claim.bookId(), mode);
+            } catch (RuntimeException ignored) {
+                ref = null;
+            }
+        }
+        costLedgerService.ledgerRun(claim.taskId(), mode.name(), claim.bookId(), null, ref);
     }
 
     private void lock(Work work) {

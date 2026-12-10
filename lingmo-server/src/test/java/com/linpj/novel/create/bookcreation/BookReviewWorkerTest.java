@@ -43,7 +43,7 @@ class BookReviewWorkerTest {
         var input = new VolumeReviewInput(1, 2, false, List.of(), List.of());
         when(reviews.reviewInput(55L)).thenReturn(input);
         var content = new VolumeReviewContent("总览", List.of());
-        when(agent.generate(input)).thenReturn(content);
+        when(agent.generate(eq(input), any())).thenReturn(content);
         when(modelCalls.execute(eq(claim), eq("BOOK_REVIEW"), any())).thenAnswer(invocation -> {
             Supplier<?> supplier = invocation.getArgument(2);
             return supplier.get();
@@ -61,7 +61,7 @@ class BookReviewWorkerTest {
         when(heartbeats.start(any())).thenReturn(watch);
         when(reviews.loadGenerating(55L)).thenReturn(row);
         when(reviews.reviewInput(55L)).thenReturn(new VolumeReviewInput(1, 2, false, List.of(), List.of()));
-        when(agent.generate(any())).thenThrow(new BusinessException(ErrorCode.SYSTEM_ERROR, "模型契约无效"));
+        when(agent.generate(any(), any())).thenThrow(new BusinessException(ErrorCode.SYSTEM_ERROR, "模型契约无效"));
         when(modelCalls.execute(eq(claim), eq("BOOK_REVIEW"), any())).thenAnswer(invocation -> {
             Supplier<?> supplier = invocation.getArgument(2);
             return supplier.get();

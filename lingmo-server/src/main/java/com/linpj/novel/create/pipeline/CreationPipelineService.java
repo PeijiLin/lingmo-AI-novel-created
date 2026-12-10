@@ -192,6 +192,14 @@ public class CreationPipelineService {
             pipelineEntry.setMeterRegistry(meterRegistry);
         }
     }
+
+    /** 用户自配模型快照服务转发（可空安全：未注入时入口保持平台默认路径） */
+    @Autowired(required = false)
+    public void setUserModelConfigService(com.linpj.novel.create.service.UserModelConfigService userModelConfigService) {
+        if (pipelineEntry != null) {
+            pipelineEntry.setUserModelConfigService(userModelConfigService);
+        }
+    }
     /** 自主性矩阵（自主性改造 R0：可空——离线装配/单测无自主性配置时缺位；
      *  null 或 enabled=false 均为逐字节现状行为） */
     private final AutonomyProperties autonomyProperties;
@@ -316,12 +324,19 @@ public class CreationPipelineService {
 
     /** Internal entry point. The worker loads and verifies the persisted snapshot before invoking it. */
     public CandidateOutcome runCandidate(long taskId, BookCreationSnapshot snapshot, CandidateJournal journal) {
+        return runCandidate(taskId, snapshot, journal, null);
+    }
+
+    /** 带模型引用的候选入口：引用盖进会话与请求，候选各节点据此选用户/平台模型。 */
+    public CandidateOutcome runCandidate(long taskId, BookCreationSnapshot snapshot, CandidateJournal journal,
+                                         com.linpj.novel.create.pojo.pipeline.ModelRef modelRef) {
         var request = snapshot.request();
+        request.setModelRef(modelRef);
         var outline = snapshot.outline();
         var usage = new StageUsage();
         usage.addTokens(journal.recordedTokens());
         var emitter = ProgressEmitter.discarding();
-        var candidate = new CandidateSession(snapshot, journal);
+        var candidate = new CandidateSession(snapshot, journal, modelRef);
         long started = System.currentTimeMillis();
         try {
             if (streamSafetyGate == null || finalDraftGate == null || ruleChecker == null) {

@@ -1,5 +1,6 @@
 package com.linpj.novel.create.config.gateway;
 
+import com.linpj.novel.create.pojo.pipeline.ModelRef;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.embedding.EmbeddingModel;
 
@@ -13,6 +14,14 @@ import org.springframework.ai.embedding.EmbeddingModel;
 public interface LlmGateway {
 
     ChatModel chatModel(ModelTask task);
+
+    /**
+     * 按运行时引用选模型：引用为 null/平台引用走 {@link #chatModel(ModelTask)} 原路径；
+     * 用户自配引用由实现解析（构建并缓存）。默认实现保持旧行为，兼容既有桩与测试。
+     */
+    default ChatModel chatModel(ModelTask task, ModelRef ref) {
+        return chatModel(task);
+    }
 
     EmbeddingModel embeddingModel();
 }

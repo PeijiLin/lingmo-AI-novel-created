@@ -4,6 +4,7 @@ import com.linpj.novel.create.agent.BookVolumePlannerAgent;
 import com.linpj.novel.create.exception.BusinessException;
 import com.linpj.novel.create.exception.ErrorCode;
 import com.linpj.novel.create.mapper.novel.BookInfoMapper;
+import com.linpj.novel.create.pojo.pipeline.CreationMode;
 import com.linpj.novel.create.pojo.pipeline.CreationTaskKind;
 import com.linpj.novel.create.pojo.pipeline.VolumePlanContent;
 import com.linpj.novel.create.pojo.pipeline.VolumePlanningContext;
@@ -28,6 +29,8 @@ public class BookVolumeWorker {
     private final BookInfoMapper books;
     private final BookLeaseHeartbeat heartbeats;
     private final BookModelCalls modelCalls;
+    /** 用户模型引用解析（setter 注入；缺位保持平台路径） */
+    private BookModelRefResolver modelRefs;
 
     public BookVolumeWorker(BookCreationExecution executions, BookPlanService plans, BookVolumePlannerAgent agent,
                             BookInfoMapper books, BookLeaseHeartbeat heartbeats, BookModelCalls modelCalls) {
@@ -37,6 +40,11 @@ public class BookVolumeWorker {
         this.books = books;
         this.heartbeats = heartbeats;
         this.modelCalls = modelCalls;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setModelRefs(BookModelRefResolver modelRefs) {
+        this.modelRefs = modelRefs;
     }
 
     public void process(long taskId) {
@@ -65,7 +73,9 @@ public class BookVolumeWorker {
                     throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "分卷不存在");
                 }
                 var book = books.selectById(claim.bookId());
-                result = modelCalls.execute(claim, "BOOK_VOLUME_PLANNING", () -> agent.generate(book, plan, volume));
+                var modelRef = modelRefs == null ? null
+                        : modelRefs.resolveForBook(claim.bookId(), CreationMode.STANDARD);
+                result = modelCalls.execute(claim, "BOOK_VOLUME_PLANNING", () -> agent.generate(book, plan, volume, modelRef));
             } catch (BookModelFailure failure) {
                 watch.check();
                 if (failure.scheduledAt() != null) {

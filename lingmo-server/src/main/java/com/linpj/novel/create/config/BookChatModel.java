@@ -20,7 +20,7 @@ public record BookChatModel(ChatModel model) {
         return create(baseUrl, apiKey, model, Duration.ofSeconds(120));
     }
 
-    static ChatModel create(String baseUrl, String apiKey, String model, Duration readTimeout) {
+    public static ChatModel create(String baseUrl, String apiKey, String model, Duration readTimeout) {
         var http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
         var requests = new JdkClientHttpRequestFactory(http);
         requests.setReadTimeout(readTimeout);

@@ -67,7 +67,8 @@ public final class CandidatePolisher {
             PolisherAgent.PolishResult result;
             try {
                 result = candidate.journal.model("POLISHING:1:" + inputHash,
-                        () -> polisherAgent.polish(draft.draft(), candidate.snapshot.style(), chunk -> { }));
+                        () -> polisherAgent.polish(draft.draft(), candidate.snapshot.style(),
+                                candidate.modelRef, chunk -> { }));
             } catch (BookModelFailure | BookLeaseLost | DataAccessException
                      | com.linpj.novel.create.bookcreation.BookAgentStrictOutcomes.WaitingAuthorException e) {
                 throw e;
@@ -86,9 +87,11 @@ public final class CandidatePolisher {
         }
         CriticAgent.ReviewResult verify;
         final String polishedFinal = polishedText;
+        var verifyContext = candidate.snapshot.critic(polishedFinal, outline);
+        verifyContext.setModelRef(candidate.modelRef);
         try {
             verify = candidate.journal.model("CRITIC:POLISH_VERIFY:" + inputHash,
-                    () -> criticAgent.verifyPolish(candidate.snapshot.critic(polishedFinal, outline), draft.draft()));
+                    () -> criticAgent.verifyPolish(verifyContext, draft.draft()));
         } catch (BookModelFailure | BookLeaseLost | DataAccessException
                  | com.linpj.novel.create.bookcreation.BookAgentStrictOutcomes.WaitingAuthorException e) {
             throw e;

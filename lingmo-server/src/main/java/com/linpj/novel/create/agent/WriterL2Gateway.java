@@ -68,6 +68,8 @@ public class WriterL2Gateway {
     static final int MIN_DRAFT_LENGTH = 200;
 
     private final ChatClient chatClient;
+    private final LlmGateway gateway;
+    private final ModelCallLog modelCallLog;
     private final AgentRuntime agentRuntime;
     private final AutonomyProperties autonomyProperties;
     private final WriterAgent writerAgent;
@@ -84,6 +86,8 @@ public class WriterL2Gateway {
                            ToolReceiptService receiptService,
                            CitationLinkService citationLinkService,
                            com.linpj.novel.create.worldstate.PendingAssertionService pendingAssertionService) {
+        this.gateway = gateway;
+        this.modelCallLog = modelCallLog;
         this.agentRuntime = agentRuntime;
         this.autonomyProperties = autonomyProperties;
         this.writerAgent = writerAgent;
@@ -101,6 +105,8 @@ public class WriterL2Gateway {
                     AutonomyProperties autonomyProperties, WriterAgent writerAgent,
                     ToolReceiptService receiptService, CitationLinkService citationLinkService,
                     com.linpj.novel.create.worldstate.PendingAssertionService pendingAssertionService) {
+        this.gateway = null;
+        this.modelCallLog = null;
         this.chatClient = chatClient;
         this.agentRuntime = agentRuntime;
         this.autonomyProperties = autonomyProperties;
@@ -108,6 +114,16 @@ public class WriterL2Gateway {
         this.receiptService = receiptService;
         this.citationLinkService = citationLinkService;
         this.pendingAssertionService = pendingAssertionService;
+    }
+
+    /** 测试装配预置客户端优先；生产装配时用户自配引用经网关现建，平台引用用构造期客户端。 */
+    private ChatClient clientFor(com.linpj.novel.create.pojo.pipeline.ModelRef ref) {
+        if (gateway == null || ref == null || ref.isPlatform()) {
+            return chatClient;
+        }
+        return ChatClient.builder(gateway.chatModel(ModelTask.PIPELINE, ref))
+                .defaultAdvisors(new ModelCallRecorder("WRITER-L2", modelCallLog))
+                .build();
     }
 
     /**
@@ -127,7 +143,8 @@ public class WriterL2Gateway {
                 // A4：整书章节路径允许 ask_human（持久作者请求）；旧单章路径保持关闭。
                 AgentFence.of(maxSteps, tokenBudget, WRITER_L2_WALL_CLOCK_MS, writerTools())
                         .askHuman(com.linpj.novel.create.bookcreation.BookModelUsage.current() != null),
-                systemPrompt(), taskPrompt(request, context), chatClient,
+                systemPrompt(), taskPrompt(request, context),
+                clientFor(request.getModelRef() != null ? request.getModelRef() : context.getModelRef()),
                 writerContract(runId, nodeId),
                 // 预算型降级：L1 单次生成兑底（L2 工具成果不注入——消融基线隔离；
                 // 正文一次性下发，重试语义简化为单次——L2 已烧预算，兑底从简）

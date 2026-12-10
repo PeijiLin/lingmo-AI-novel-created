@@ -1,9 +1,11 @@
 package com.linpj.novel.create.config.gateway;
 
 import com.linpj.novel.create.config.BookChatModel;
+import com.linpj.novel.create.pojo.pipeline.ModelRef;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 
@@ -21,14 +23,24 @@ public class DefaultLlmGateway implements LlmGateway {
     private final ChatModel mainModel;
     private final BookChatModel bookModel;
     private final EmbeddingModel embeddingModel;
+    private final UserModelResolver userModelResolver;
 
+    @Autowired
     // @Qualifier 显式锁定手动装配的 chatModel bean（VectorStoreConfig）：
      // 自动配置另有 openAiChatModel，靠参数名兜底在改名后即歧义失败（真实启动实证）
     public DefaultLlmGateway(@Qualifier("chatModel") ChatModel mainModel, BookChatModel bookModel,
-                             ObjectProvider<EmbeddingModel> embeddingModel) {
+                             ObjectProvider<EmbeddingModel> embeddingModel,
+                             ObjectProvider<UserModelResolver> userModelResolver) {
         this.mainModel = mainModel;
         this.bookModel = bookModel;
         this.embeddingModel = embeddingModel == null ? null : embeddingModel.getIfAvailable();
+        this.userModelResolver = userModelResolver == null ? null : userModelResolver.getIfAvailable();
+    }
+
+    /** 兼容构造（单测与历史装配）：无用户模型解析器时用户引用一律回落平台模型。 */
+    public DefaultLlmGateway(@Qualifier("chatModel") ChatModel mainModel, BookChatModel bookModel,
+                             ObjectProvider<EmbeddingModel> embeddingModel) {
+        this(mainModel, bookModel, embeddingModel, null);
     }
 
     @Override
@@ -45,6 +57,15 @@ public class DefaultLlmGateway implements LlmGateway {
                 yield bookModel.model();
             }
         };
+    }
+
+    @Override
+    public ChatModel chatModel(ModelTask task, ModelRef ref) {
+        if (ref == null || ref.isPlatform() || userModelResolver == null) {
+            return chatModel(task);
+        }
+        ChatModel userModel = userModelResolver.resolve(task, ref);
+        return userModel != null ? userModel : chatModel(task);
     }
 
     @Override

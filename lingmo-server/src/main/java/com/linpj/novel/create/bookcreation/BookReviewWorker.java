@@ -3,6 +3,7 @@ package com.linpj.novel.create.bookcreation;
 import com.linpj.novel.create.agent.BookReviewAgent;
 import com.linpj.novel.create.exception.BusinessException;
 import com.linpj.novel.create.pojo.pipeline.BookReviewTaskParams;
+import com.linpj.novel.create.pojo.pipeline.CreationMode;
 import com.linpj.novel.create.pojo.pipeline.CreationTaskKind;
 import com.linpj.novel.create.utils.JsonUtil;
 import org.slf4j.Logger;
@@ -26,6 +27,8 @@ public class BookReviewWorker {
     private final BookReviewAgent agent;
     private final BookLeaseHeartbeat heartbeats;
     private final BookModelCalls modelCalls;
+    /** 用户模型引用解析（setter 注入；缺位保持平台路径） */
+    private BookModelRefResolver modelRefs;
 
     public BookReviewWorker(BookCreationExecution executions, BookVolumeReviewService reviews,
                             BookReviewAgent agent, BookLeaseHeartbeat heartbeats, BookModelCalls modelCalls) {
@@ -34,6 +37,11 @@ public class BookReviewWorker {
         this.agent = agent;
         this.heartbeats = heartbeats;
         this.modelCalls = modelCalls;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setModelRefs(BookModelRefResolver modelRefs) {
+        this.modelRefs = modelRefs;
     }
 
     public void process(long taskId) {
@@ -56,7 +64,9 @@ public class BookReviewWorker {
             try {
                 reviews.loadGenerating(reviewId);
                 var input = reviews.reviewInput(reviewId);
-                var result = modelCalls.execute(claim, "BOOK_REVIEW", () -> agent.generate(input));
+                var modelRef = modelRefs == null ? null
+                        : modelRefs.resolveForBook(claim.bookId(), CreationMode.STANDARD);
+                var result = modelCalls.execute(claim, "BOOK_REVIEW", () -> agent.generate(input, modelRef));
                 watch.check();
                 reviews.finish(claim, reviewId, result);
             } catch (BookModelFailure failure) {

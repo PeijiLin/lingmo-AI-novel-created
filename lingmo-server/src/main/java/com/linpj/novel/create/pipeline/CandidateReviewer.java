@@ -47,9 +47,11 @@ public final class CandidateReviewer {
             review = new CriticAgent.ReviewResult(restored, 0);
         } else {
             CandidateCheckpointStore.requireCandidateReviewBudget(budget);
+            var criticContext = candidate.snapshot.critic(draft, outline);
+            criticContext.setModelRef(candidate.modelRef);
             try {
                 review = candidate.journal.model("CRITIC:" + round + ":" + inputHash,
-                        () -> criticAgent.review(candidate.snapshot.critic(draft, outline)));
+                        () -> criticAgent.review(criticContext));
             } catch (BookModelFailure | BookLeaseLost | DataAccessException
                      | com.linpj.novel.create.bookcreation.BookAgentStrictOutcomes.WaitingAuthorException e) {
                 throw e;

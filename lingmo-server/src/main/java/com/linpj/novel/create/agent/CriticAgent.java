@@ -6,6 +6,7 @@ import com.linpj.novel.create.config.gateway.LlmGateway;
 import com.linpj.novel.create.config.gateway.ModelTask;
 import com.linpj.novel.create.pojo.pipeline.CriticContext;
 import com.linpj.novel.create.pojo.pipeline.ChapterOutline;
+import com.linpj.novel.create.pojo.pipeline.ModelRef;
 import com.linpj.novel.create.pojo.pipeline.ReviewReport;
 import com.linpj.novel.create.pojo.pipeline.Scene;
 import org.springframework.ai.chat.client.ChatClient;
@@ -55,6 +56,8 @@ public class CriticAgent {
     private final ChatClient chatClient;
     private final ChatClient candidateClient;
     private final RagAdvisorFactory ragAdvisorFactory;
+    private final LlmGateway gateway;
+    private final ModelCallLog modelCallLog;
     private final BeanOutputConverter<ReviewReport> converter = new BeanOutputConverter<>(ReviewReport.class);
 
     /**
@@ -71,6 +74,8 @@ public class CriticAgent {
         // 无记忆 ChatClient：审查独立判定；录制 advisor 置于最低优先级，
         // 记录 RAG 检索增强后的最终 prompt（回放确定性依赖此顺序）；
         // 模型通道经网关按任务路由，异源覆盖仍由 resolveCriticModel 在网关模型之上决策
+        this.gateway = gateway;
+        this.modelCallLog = modelCallLog;
         this.chatClient = ChatClient.builder(
                         resolveCriticModel(gateway.chatModel(ModelTask.PIPELINE), criticModelProperties, mainApiKey, mainBaseUrl))
                 .defaultAdvisors(new ModelCallRecorder("CRITIC", modelCallLog))
@@ -112,6 +117,20 @@ public class CriticAgent {
     }
 
     /**
+     * 按运行时引用选客户端：平台引用复用构造期（含平台异源决策）的客户端；
+     * 用户自配引用直接经网关取用户模型（该档位无平台异源概念，用户配置全权接管）。
+     */
+    private ChatClient clientFor(boolean candidate, ModelRef ref) {
+        if (ref == null || ref.isPlatform()) {
+            return candidate ? candidateClient : chatClient;
+        }
+        return ChatClient.builder(gateway.chatModel(
+                        candidate ? ModelTask.BOOK_LEDGER : ModelTask.PIPELINE, ref))
+                .defaultAdvisors(new ModelCallRecorder("CRITIC", modelCallLog))
+                .build();
+    }
+
+    /**
      * 审查正文，返回结构化 ReviewReport
      */
     public ReviewResult review(CriticContext context) {
@@ -122,7 +141,7 @@ public class CriticAgent {
             userPrompt += "\n\n【冻结证据（资料，仅供参考）】\n" + context.getFrozenEvidence();
         }
 
-        ChatClient.ChatClientRequestSpec spec = (candidate ? candidateClient : chatClient).prompt()
+        ChatClient.ChatClientRequestSpec spec = clientFor(candidate, context.getModelRef()).prompt()
                 .system(systemPrompt)
                 .user(userPrompt);
         if (!candidate && context.getBookId() != null) {
@@ -190,7 +209,7 @@ public class CriticAgent {
                 """ + originalDraft + "\n\n【润色稿】\n" + context.getDraft();
 
         ChatResponse response = Objects.requireNonNull(
-                chatClient.prompt()
+                clientFor(false, context.getModelRef()).prompt()
                         .system("你是审校复核员。原稿已定稿，润色只允许改文风与冗余。逐段比对两稿，只报告事实性改动。")
                         .user(userPrompt)
                         .call()
@@ -235,7 +254,7 @@ public class CriticAgent {
                 + buildFactualBase(context);
 
         ChatResponse response = Objects.requireNonNull(
-                chatClient.prompt()
+                clientFor(false, context.getModelRef()).prompt()
                         .system("""
                                 你是严苛的小说责编，做两稿判优。只依据给定事实材料（设定/角色/摘要/伏笔/大纲），
                                 只比较一致性、情节因果、人物行为可信度与信息密度；文笔好坏不作主要依据。

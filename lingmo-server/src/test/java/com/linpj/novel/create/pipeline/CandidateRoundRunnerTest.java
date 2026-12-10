@@ -102,6 +102,26 @@ class CandidateRoundRunnerTest {
     }
 
     @Test
+    void candidateSessionRefStampsWriterContext() {
+        StubJournal journal = new StubJournal();
+        var ref = new com.linpj.novel.create.pojo.pipeline.ModelRef(
+                7L, CreationMode.STANDARD, 5L, 2, "user-model-x");
+        var realContext = new WriterContext();
+        when(snapshot.writer(any())).thenReturn(realContext);
+        var session = new CandidateSession(snapshot, journal, ref);
+        when(candidateGate.writeCandidate(any(), any(), any(), any(), any(), eq(1), any()))
+                .thenReturn(new WriterAgent.WriteResult("正文一章", 10L));
+        when(candidateReviewer.reviewCandidate(any(), any(), eq(1), any(), any(), any()))
+                .thenReturn(new CriticAgent.ReviewResult(report(9, true), 5L));
+        StageUsage usage = new StageUsage();
+
+        runner().runCandidateRounds(request(), 42L, emitter, usage, outline, null,
+                session, CreationMode.STANDARD);
+
+        assertEquals(ref, realContext.getModelRef(), "候选会话的模型引用应盖到每轮组装的写作上下文");
+    }
+
+    @Test
     void restoredWritingSkipsGeneration() {
         StubJournal journal = new StubJournal();
         String restoredText = "恢复的正文";

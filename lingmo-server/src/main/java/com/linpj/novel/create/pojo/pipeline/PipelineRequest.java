@@ -56,6 +56,15 @@ public class PipelineRequest implements Serializable {
     /** 章节预览：dryRun 语义（安全修复照做，但不写大纲/伏笔/提案/审计/人审） */
     private boolean preview;
 
+    /**
+     * 发起用户（仅服务端从登录态/任务消息盖章写入，{@link #from} 不从前端请求抄）；
+     * 异步链路靠该字段 + modelRef 快照重建用户模型选择。
+     */
+    private Long userId;
+
+    /** 本次运行的模型引用快照（入口盖章）；null = 平台默认模型路径 */
+    private ModelRef modelRef;
+
     /** 由通用请求构建管道请求（mode/maxRewriteRounds 缺省走默认值） */
     public static PipelineRequest from(AiChatRequest request) {
         PipelineRequest pipelineRequest = new PipelineRequest();

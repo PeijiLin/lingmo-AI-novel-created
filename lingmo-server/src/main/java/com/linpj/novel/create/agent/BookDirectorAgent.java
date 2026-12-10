@@ -16,6 +16,7 @@ import com.linpj.novel.create.config.BookDirectorProperties;
 import com.linpj.novel.create.pojo.pipeline.BookCreationAction;
 import com.linpj.novel.create.pojo.pipeline.BookCreationDecisionContext;
 import com.linpj.novel.create.pojo.pipeline.BookDirectorDecision;
+import com.linpj.novel.create.pojo.pipeline.ModelRef;
 import com.linpj.novel.create.utils.JsonUtil;
 import org.springframework.ai.chat.client.ChatClient;
 import com.linpj.novel.create.config.gateway.LlmGateway;
@@ -46,6 +47,8 @@ public class BookDirectorAgent {
             SummaryGetTool.NAME, WikiGetTool.NAME);
 
     private final ChatClient chatClient;
+    private final LlmGateway gateway;
+    private final ModelCallLog modelCallLog;
     private final AgentRuntime agentRuntime;
     private final int maxSteps;
     private final long tokenBudget;
@@ -55,10 +58,15 @@ public class BookDirectorAgent {
     @Autowired
     public BookDirectorAgent(LlmGateway gateway, ModelCallLog modelCallLog, AgentRuntime agentRuntime,
                              BookDirectorProperties properties, BookBlackboardService blackboards) {
-        this(ChatClient.builder(gateway.chatModel(ModelTask.PIPELINE))
-                        .defaultAdvisors(new ModelCallRecorder(NAME, modelCallLog)).build(),
-                agentRuntime, properties.getMaxSteps(), properties.getTokenBudget(), properties.getWallClockMs(),
-                blackboards);
+        this.gateway = gateway;
+        this.modelCallLog = modelCallLog;
+        this.agentRuntime = agentRuntime;
+        this.maxSteps = properties.getMaxSteps();
+        this.tokenBudget = properties.getTokenBudget();
+        this.wallClockMs = properties.getWallClockMs();
+        this.blackboards = blackboards;
+        this.chatClient = ChatClient.builder(gateway.chatModel(ModelTask.PIPELINE))
+                .defaultAdvisors(new ModelCallRecorder(NAME, modelCallLog)).build();
     }
 
     /** 测试装配：直传 ChatClient（脚本化模型替身）。 */
@@ -72,6 +80,8 @@ public class BookDirectorAgent {
         if (maxSteps < 1 || tokenBudget < 1 || wallClockMs < 1) {
             throw new IllegalArgumentException("导演回合围栏必须为正数");
         }
+        this.gateway = null;
+        this.modelCallLog = null;
         this.chatClient = chatClient;
         this.agentRuntime = agentRuntime;
         this.maxSteps = maxSteps;
@@ -80,11 +90,24 @@ public class BookDirectorAgent {
         this.blackboards = blackboards;
     }
 
+    /** 测试装配预置客户端优先；生产装配时用户自配引用经网关现建，平台引用用构造期客户端。 */
+    private ChatClient clientFor(ModelRef ref) {
+        if (gateway == null || ref == null || ref.isPlatform()) {
+            return chatClient;
+        }
+        return ChatClient.builder(gateway.chatModel(ModelTask.PIPELINE, ref))
+                .defaultAdvisors(new ModelCallRecorder(NAME, modelCallLog)).build();
+    }
+
     public BookDirectorDecision decide(BookCreationDecisionContext context) {
+        return decide(context, null);
+    }
+
+    public BookDirectorDecision decide(BookCreationDecisionContext context, ModelRef ref) {
         var task = new AgentTask(context.executionIdentity().taskId(),
                 "DIRECTOR:" + context.executionIdentity().taskId(),
                 AgentFence.of(maxSteps, tokenBudget, wallClockMs, TOOLS),
-                systemPrompt(), taskPrompt(context), chatClient, decisionContract(), null,
+                systemPrompt(), taskPrompt(context), clientFor(ref), decisionContract(), null,
                 toolContext(context), null);
         AgentResult result = agentRuntime.run(task);
         BookDirectorDecision decision = result instanceof AgentResult.Success success
@@ -92,7 +115,7 @@ public class BookDirectorAgent {
         // A7 真实复跑：工具循环耗尽导演预算（FallbackL1）时无 L1 决策可交；用单轮直答兜底，
         // 避免空决策提交导致消息重投死循环。直答同样遵守严格契约，失败仍抛出。
         if (decision == null && result instanceof AgentResult.FallbackL1) {
-            var direct = decideDirect(context);
+            var direct = decideDirect(context, ref);
             if (direct != null) {
                 log.info("导演预算耗尽，单轮直答兜底: run={}", context.bookRunId());
                 return direct;
@@ -110,7 +133,7 @@ public class BookDirectorAgent {
             if (!contractFailure) {
                 throw failure;
             }
-            var fallback = decideDirect(context);
+            var fallback = decideDirect(context, ref);
             if (fallback != null) {
                 return correctBasis(fallback, context);
             }
@@ -141,7 +164,7 @@ public class BookDirectorAgent {
     }
 
     /** 单轮直答回退：无工具循环，黑板快照随提示注入，要求只输出契约 JSON 对象。 */
-    private BookDirectorDecision decideDirect(BookCreationDecisionContext context) {
+    private BookDirectorDecision decideDirect(BookCreationDecisionContext context, ModelRef ref) {
         try {
             String boardJson = "";
             if (blackboards != null) {
@@ -150,7 +173,7 @@ public class BookDirectorAgent {
                         context.nextChapter() == null ? null : context.nextChapter().ordinal()));
             }
             var contract = decisionContract();
-            var response = chatClient.prompt()
+            var response = clientFor(ref).prompt()
                     .system(systemPrompt() + "\n【交付格式】只输出一个 JSON 对象，不要输出任何其他文字、解释或 Markdown 围栏。"
                             + "\naction 必须逐字等于枚举值之一（REFINE_CHAPTER/GENERATE_NEXT/REWRITE_CHAPTER/REVIEW_RANGE/"
                             + "PROPOSE_PLAN_CHANGE/ASK_AUTHOR/FINISH），禁止添加后缀、前缀或改写名称。")

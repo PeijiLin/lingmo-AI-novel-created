@@ -74,7 +74,7 @@ class CandidatePolisherTest {
         assertEquals(DRAFT_TEXT, result.text());
         assertNull(result.review());
         assertFalse(result.polished());
-        verify(polisherAgent, never()).polish(any(), any(), any());
+        verify(polisherAgent, never()).polish(any(), any(), any(), any());
     }
 
     @Test
@@ -91,13 +91,13 @@ class CandidatePolisherTest {
 
         assertFalse(result.polished());
         assertTrue(budget.degraded());
-        verify(polisherAgent, never()).polish(any(), any(), any());
+        verify(polisherAgent, never()).polish(any(), any(), any(), any());
     }
 
     @Test
     void freshPolishAndVerifyApprovedAdoptsPolished() {
         StubJournal journal = new StubJournal();
-        when(polisherAgent.polish(eq(DRAFT_TEXT), any(), any()))
+        when(polisherAgent.polish(eq(DRAFT_TEXT), any(), any(), any()))
                 .thenReturn(new PolisherAgent.PolishResult("润色<!--标记-->后正文", 10L));
         when(criticAgent.verifyPolish(any(), eq(DRAFT_TEXT)))
                 .thenReturn(new CriticAgent.ReviewResult(report(true), 5L));
@@ -129,13 +129,13 @@ class CandidatePolisherTest {
 
         assertEquals(polishedText, result.text());
         assertTrue(result.polished());
-        verify(polisherAgent, never()).polish(any(), any(), any());
+        verify(polisherAgent, never()).polish(any(), any(), any(), any());
     }
 
     @Test
     void polisherFailureFallsBackButLedgerFailurePropagates() {
         StubJournal journal = new StubJournal();
-        when(polisherAgent.polish(any(), any(), any())).thenThrow(new RuntimeException("polisher down"));
+        when(polisherAgent.polish(any(), any(), any(), any())).thenThrow(new RuntimeException("polisher down"));
 
         var fallback = polisher().polishCandidate(CreationMode.REFINED, draftOutcome(), outline,
                 sessionWith(journal), new StageUsage(), null);
@@ -143,7 +143,7 @@ class CandidatePolisherTest {
         assertEquals(DRAFT_TEXT, fallback.text());
 
         BookLeaseLost leaseLost = new BookLeaseLost();
-        org.mockito.Mockito.doThrow(leaseLost).when(polisherAgent).polish(any(), any(), any());
+        org.mockito.Mockito.doThrow(leaseLost).when(polisherAgent).polish(any(), any(), any(), any());
         assertSame(leaseLost, assertThrows(BookLeaseLost.class,
                 () -> polisher().polishCandidate(CreationMode.REFINED, draftOutcome(), outline,
                         sessionWith(journal), new StageUsage(), null)));
@@ -152,7 +152,7 @@ class CandidatePolisherTest {
     @Test
     void verifyNotApprovedFallsBackToOriginal() {
         StubJournal journal = new StubJournal();
-        when(polisherAgent.polish(any(), any(), any()))
+        when(polisherAgent.polish(any(), any(), any(), any()))
                 .thenReturn(new PolisherAgent.PolishResult("润色稿", 8L));
         when(criticAgent.verifyPolish(any(), any()))
                 .thenReturn(new CriticAgent.ReviewResult(report(false), 6L));

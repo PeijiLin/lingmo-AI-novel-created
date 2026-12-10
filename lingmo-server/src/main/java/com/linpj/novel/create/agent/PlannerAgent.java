@@ -1,6 +1,7 @@
 package com.linpj.novel.create.agent;
 
 import com.linpj.novel.create.pojo.pipeline.ChapterOutline;
+import com.linpj.novel.create.pojo.pipeline.ModelRef;
 import com.linpj.novel.create.pojo.pipeline.PlannerContext;
 import org.springframework.ai.chat.client.ChatClient;
 import com.linpj.novel.create.config.gateway.LlmGateway;
@@ -29,10 +30,24 @@ public class PlannerAgent {
 
     private final ChatClient chatClient;
     private final BeanOutputConverter<ChapterOutline> converter = new BeanOutputConverter<>(ChapterOutline.class);
+    private final LlmGateway gateway;
+    private final ModelCallLog modelCallLog;
 
     public PlannerAgent(LlmGateway gateway, ModelCallLog modelCallLog) {
         // 无记忆 ChatClient + 调用录制（禁用录制时为直通透传）
+        this.gateway = gateway;
+        this.modelCallLog = modelCallLog;
         this.chatClient = ChatClient.builder(gateway.chatModel(ModelTask.PIPELINE))
+                .defaultAdvisors(new ModelCallRecorder("PLANNER", modelCallLog))
+                .build();
+    }
+
+    /** 平台引用复用构造期客户端；用户自配引用经网关现建（录制 Advisor 同款）。 */
+    private ChatClient clientFor(ModelRef ref) {
+        if (ref == null || ref.isPlatform()) {
+            return chatClient;
+        }
+        return ChatClient.builder(gateway.chatModel(ModelTask.PIPELINE, ref))
                 .defaultAdvisors(new ModelCallRecorder("PLANNER", modelCallLog))
                 .build();
     }
@@ -45,7 +60,7 @@ public class PlannerAgent {
         String userPrompt = buildUserPrompt(context);
 
         ChatResponse response = Objects.requireNonNull(
-                chatClient.prompt()
+                clientFor(context.getModelRef()).prompt()
                         .system(systemPrompt)
                         .user(userPrompt)
                         .call()

@@ -7,7 +7,9 @@ import com.linpj.novel.create.pojo.pipeline.AsyncCreationTaskMessage;
 import com.linpj.novel.create.pojo.pipeline.CreationMode;
 import com.linpj.novel.create.pojo.pipeline.PipelineRequest;
 import com.linpj.novel.create.producer.CreationEventProducer;
+import com.linpj.novel.create.context.UserStatusContext;
 import com.linpj.novel.create.service.CreationTaskService;
+import com.linpj.novel.create.service.UserModelConfigService;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -35,6 +37,8 @@ public final class PipelineEntry {
     private final AutonomyProperties autonomyProperties;
     private final Scheduler pipelineScheduler;
     private PipelineMetrics pipelineMetrics;
+    /** 用户自配模型快照服务（setter 注入转发；未注入 = 平台默认路径，单测/存量装配不受影响） */
+    private UserModelConfigService userModelConfigService;
 
     public PipelineEntry(CreationTaskService creationTaskService, CreationEventProducer creationEventProducer,
                          ModeOrchestrator modeOrchestrator, PipelineFeatures pipelineFeatures,
@@ -54,11 +58,44 @@ public final class PipelineEntry {
         this.pipelineMetrics = new PipelineMetrics(meterRegistry);
     }
 
+    /** 用户模型快照服务注入（由 CreationPipelineService 的 setter 转发）。 */
+    public void setUserModelConfigService(UserModelConfigService userModelConfigService) {
+        this.userModelConfigService = userModelConfigService;
+    }
+
+    /**
+     * 提交时盖章用户模型快照：已有 ref（异步消息恢复）则保留；userId 缺席时从登录态补
+     * （同步入口在请求线程调用、TTL 尚在）。无服务/无用户时保持 null = 平台默认路径。
+     */
+    private void applyModelSnapshot(PipelineRequest request) {
+        if (request.getModelRef() != null || userModelConfigService == null) {
+            return;
+        }
+        Long userId = request.getUserId();
+        if (userId == null) {
+            userId = UserStatusContext.getCurrentUserId();
+            if (userId != null) {
+                request.setUserId(userId);
+            }
+        }
+        if (userId == null || request.getMode() == null) {
+            return;
+        }
+        try {
+            request.setModelRef(userModelConfigService.snapshot(userId, request.getMode()));
+        } catch (RuntimeException e) {
+            // 快照服务本身故障不得阻断创作提交：保持 null 走平台模型（服务侧已有同款兜底，双保险）
+            log.warn("用户模型快照失败，保持平台模型: userId={}, mode={}, error={}",
+                    userId, request.getMode(), e.getMessage());
+        }
+    }
+
     /**
      * 同步模式入口：订阅返回 SSE 混合事件流（stage + content），管道在弹性线程上执行
      */
     public Flux<ServerSentEvent<String>> run(PipelineRequest request) {
         validate(request);
+        applyModelSnapshot(request);
         Long taskId = creationTaskService.createRunningTask(
                 request.getBookId(), request.getChapterId(), request.getMode().name(),
                 featureSnapshot(request));
@@ -87,6 +124,7 @@ public final class PipelineEntry {
      */
     public Long submitAsyncTask(PipelineRequest request) {
         validate(request);
+        applyModelSnapshot(request);
         Long taskId = creationTaskService.createPendingTask(
                 request.getBookId(), request.getChapterId(), request.getMode().name(),
                 AsyncCreationTaskMessage.of(null, request));
@@ -100,6 +138,7 @@ public final class PipelineEntry {
      */
     public void runAsync(Long taskId, PipelineRequest request) {
         validate(request);
+        applyModelSnapshot(request);
         executePipeline(request, taskId, ProgressEmitter.discarding());
     }
 

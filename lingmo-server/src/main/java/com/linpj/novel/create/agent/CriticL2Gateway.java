@@ -64,6 +64,8 @@ public class CriticL2Gateway {
     private static final long CRITIC_L2_WALL_CLOCK_MS = 240_000L;
 
     private final ChatClient chatClient;
+    private final LlmGateway gateway;
+    private final ModelCallLog modelCallLog;
     private final AgentRuntime agentRuntime;
     private final AutonomyProperties autonomyProperties;
     private final CriticAgent criticAgent;
@@ -87,6 +89,8 @@ public class CriticL2Gateway {
                            PipelineCriticModelProperties criticModelProperties,
                            @Value("${spring.ai.openai.chat.api-key:}") String mainApiKey,
                            @Value("${spring.ai.openai.chat.base-url:}") String mainBaseUrl) {
+        this.gateway = gateway;
+        this.modelCallLog = modelCallLog;
         this.agentRuntime = agentRuntime;
         this.autonomyProperties = autonomyProperties;
         this.criticAgent = criticAgent;
@@ -104,6 +108,8 @@ public class CriticL2Gateway {
                     AutonomyProperties autonomyProperties, CriticAgent criticAgent,
                     ToolReceiptService receiptService, CitationLinkService citationLinkService,
                     com.linpj.novel.create.worldstate.PendingAssertionService pendingAssertionService) {
+        this.gateway = null;
+        this.modelCallLog = null;
         this.chatClient = chatClient;
         this.agentRuntime = agentRuntime;
         this.autonomyProperties = autonomyProperties;
@@ -111,6 +117,16 @@ public class CriticL2Gateway {
         this.receiptService = receiptService;
         this.citationLinkService = citationLinkService;
         this.pendingAssertionService = pendingAssertionService;
+    }
+
+    /** 测试装配预置客户端优先；生产装配时用户自配引用直取网关用户模型（无平台异源），平台引用用构造期客户端。 */
+    private ChatClient clientFor(com.linpj.novel.create.pojo.pipeline.ModelRef ref) {
+        if (gateway == null || ref == null || ref.isPlatform()) {
+            return chatClient;
+        }
+        return ChatClient.builder(gateway.chatModel(ModelTask.PIPELINE, ref))
+                .defaultAdvisors(new ModelCallRecorder("CRITIC-L2", modelCallLog))
+                .build();
     }
 
     /**
@@ -131,7 +147,8 @@ public class CriticL2Gateway {
                         // A4：整书章节路径允许 ask_human（持久作者请求）；旧路径沿用自主配置。
                         .askHuman(setting.isAllowAskHuman()
                                 || com.linpj.novel.create.bookcreation.BookModelUsage.current() != null),
-                systemPrompt(), taskPrompt(context), chatClient,
+                systemPrompt(), taskPrompt(context),
+                clientFor(request.getModelRef() != null ? request.getModelRef() : context.getModelRef()),
                 criticContract(runId, criticNodeId),
                 // 预算型降级：L1 现状调用（同源 CriticContext；L2 工具成果不注入——消融基线隔离）
                 () -> criticAgent.review(context),

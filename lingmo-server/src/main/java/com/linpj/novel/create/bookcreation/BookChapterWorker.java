@@ -27,6 +27,8 @@ public class BookChapterWorker {
     private final BookLeaseHeartbeat heartbeats;
     private final BookModelCalls modelCalls;
     private final AuthorRequestService authorRequests;
+    /** 用户模型引用解析（setter 注入；未注入/手工装配时保持平台模型路径） */
+    private BookModelRefResolver modelRefs;
 
     public BookChapterWorker(BookChapterExecutionService execution, CreationPipelineService pipeline,
                              InputGuard guard, SafetyAuditService audit, BookLeaseHeartbeat heartbeats,
@@ -38,6 +40,11 @@ public class BookChapterWorker {
         this.heartbeats = heartbeats;
         this.modelCalls = modelCalls;
         this.authorRequests = authorRequests;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setModelRefs(BookModelRefResolver modelRefs) {
+        this.modelRefs = modelRefs;
     }
 
     public void process(long taskId) {
@@ -60,7 +67,9 @@ public class BookChapterWorker {
             try {
                 precheck(work.snapshot());
                 try (var replies = BookAuthorReplyContext.scope(authorRequests::replyForResume)) {
-                    outcome = pipeline.runCandidate(taskId, work.snapshot(), journal(work, watch));
+                    var modelRef = modelRefs == null ? null
+                            : modelRefs.resolveForBook(work.snapshot().bookId(), work.snapshot().effectiveMode());
+                    outcome = pipeline.runCandidate(taskId, work.snapshot(), journal(work, watch), modelRef);
                 }
             } catch (BookAgentStrictOutcomes.WaitingAuthorException waiting) {
                 // A4：章内 ask_human 不是失败——持久化作者请求并挂起，答复后恢复原节点。

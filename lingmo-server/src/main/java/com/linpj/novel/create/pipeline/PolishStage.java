@@ -89,7 +89,7 @@ public final class PolishStage {
         Consumer<String> sink = polishGuard == null ? tee : polishGuard.guarded(tee);
         PolisherAgent.PolishResult polishResult;
         try {
-            polishResult = polisherAgent.polish(draft, request.getStyle(), sink);
+            polishResult = polisherAgent.polish(draft, request.getStyle(), request.getModelRef(), sink);
             if (polishGuard != null) {
                 polishGuard.flush(emitter::emitContent);
             }

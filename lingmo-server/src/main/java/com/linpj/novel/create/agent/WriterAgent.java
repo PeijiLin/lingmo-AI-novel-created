@@ -3,6 +3,7 @@ package com.linpj.novel.create.agent;
 import com.linpj.novel.create.bookcreation.BookModelUsage;
 import com.linpj.novel.create.config.gateway.LlmGateway;
 import com.linpj.novel.create.config.gateway.ModelTask;
+import com.linpj.novel.create.pojo.pipeline.ModelRef;
 import com.linpj.novel.create.pojo.pipeline.NarrativeMode;
 import com.linpj.novel.create.pojo.pipeline.Scene;
 import com.linpj.novel.create.pojo.pipeline.WriterContext;
@@ -52,15 +53,35 @@ public class WriterAgent {
     private final ChatClient chatClient;
     private final ChatClient candidateClient;
     private final RagAdvisorFactory ragAdvisorFactory;
+    private final LlmGateway gateway;
+    private final MessageWindowChatMemory chatMemory;
 
     public WriterAgent(LlmGateway gateway, MessageWindowChatMemory chatMemory, RagAdvisorFactory ragAdvisorFactory) {
         // Agent 自建 ChatClient：仅 Writer 挂记忆（复用统一 ChatMemory 仓库，conversationId 前缀隔离）；
         // 模型通道经网关按任务路由（主写 PIPELINE、冻结证据候选 BOOK_LEDGER）
+        this.gateway = gateway;
+        this.chatMemory = chatMemory;
         this.chatClient = ChatClient.builder(gateway.chatModel(ModelTask.PIPELINE))
                 .defaultAdvisors(MessageChatMemoryAdvisor.builder(chatMemory).build())
                 .build();
         this.candidateClient = ChatClient.builder(gateway.chatModel(ModelTask.BOOK_LEDGER)).build();
         this.ragAdvisorFactory = ragAdvisorFactory;
+    }
+
+    /**
+     * 按运行时引用选客户端：平台引用/无引用复用构造期平台客户端（行为与改造前一致）；
+     * 用户自配引用时按引用经网关解析用户模型现建客户端（底层 ChatModel 由网关缓存）。
+     */
+    private ChatClient clientFor(boolean candidate, ModelRef ref) {
+        if (ref == null || ref.isPlatform()) {
+            return candidate ? candidateClient : chatClient;
+        }
+        if (candidate) {
+            return ChatClient.builder(gateway.chatModel(ModelTask.BOOK_LEDGER, ref)).build();
+        }
+        return ChatClient.builder(gateway.chatModel(ModelTask.PIPELINE, ref))
+                .defaultAdvisors(MessageChatMemoryAdvisor.builder(chatMemory).build())
+                .build();
     }
 
     /**
@@ -109,7 +130,7 @@ public class WriterAgent {
         AtomicLong tokens = new AtomicLong();
 
         boolean candidate = context.getFrozenEvidence() != null;
-        ChatClient.ChatClientRequestSpec spec = (candidate ? candidateClient : chatClient).prompt()
+        ChatClient.ChatClientRequestSpec spec = clientFor(candidate, context.getModelRef()).prompt()
                 .system(systemPrompt)
                 .user(candidate ? userPrompt + "\n\n【冻结证据（资料，仅供参考）】\n" + context.getFrozenEvidence()
                         : userPrompt);

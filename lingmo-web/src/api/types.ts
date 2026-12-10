@@ -244,6 +244,41 @@ export interface AuthorProfileUpdateRequest {
   chatAccount?: string | null
 }
 
+/** 用户自配大模型（按创作档位一行；Key 只回掩码） */
+export interface UserModelConfigVo {
+  tier: CreationMode
+  configured?: boolean
+  baseUrl?: string
+  apiKeyMasked?: string
+  model?: string
+  enabled?: boolean
+  version?: number
+}
+
+/** 保存请求：apiKey 留空表示保持已存不变 */
+export interface UserModelConfigUpsertRequest {
+  baseUrl?: string
+  apiKey?: string
+  model?: string
+  enabled?: boolean
+}
+
+/** 测试连接请求：字段可为未保存草稿，留空从已存档位配置补齐 */
+export interface UserModelConfigTestRequest {
+  tier?: CreationMode
+  baseUrl?: string
+  apiKey?: string
+  model?: string
+}
+
+export interface UserModelTestResult {
+  ok: boolean
+  latencyMs?: number
+  /** AUTH/MODEL/BASE_URL/TIMEOUT/OTHER，成功时为空 */
+  errorKind?: string
+  message?: string
+}
+
 /* ---------------- AI 创作流水线 ---------------- */
 
 /** 四档创作模式（后端 CreationMode） */
