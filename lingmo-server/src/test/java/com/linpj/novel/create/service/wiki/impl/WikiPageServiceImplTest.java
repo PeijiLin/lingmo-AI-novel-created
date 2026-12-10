@@ -258,6 +258,21 @@ class WikiPageServiceImplTest {
         assertNull(service.locateByAlias(1L, "不存在"));
     }
 
+    @Test
+    void locateFallsBackToTitleBidirectionalMatch() {
+        // QA D9：别名未命中时回退标题——短查询（人名）被带前缀的长标题包含也应命中
+        when(aliasMapper.selectOne(any())).thenReturn(null);
+        NovelWikiPage target = page("CHARACTER", "char:33", "QA-林澈");
+        target.setId(33L);
+        target.setStatus("CANON");
+        when(pageMapper.selectList(any())).thenReturn(List.of(target));
+
+        NovelWikiPage found = service.locateByAlias(1L, "林澈");
+
+        assertNotNull(found);
+        assertEquals(33L, found.getId());
+    }
+
     // ------------------------------------------------------------------
     // 页卡渲染（provenance）
     // ------------------------------------------------------------------

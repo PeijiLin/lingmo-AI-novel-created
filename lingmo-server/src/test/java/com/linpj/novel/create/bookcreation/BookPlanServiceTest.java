@@ -115,6 +115,21 @@ class BookPlanServiceTest {
     }
 
     @Test
+    void 部分更新只改主线保留既有章卡() {
+        // QA D8 回归：只传 mainPlot（chapters=null）的编辑不得把章节卡清空
+        when(mapper.lock(8, 32)).thenReturn(row("DRAFT", 2, outline(A, B)));
+        when(mapper.find(8, 32)).thenReturn(row("DRAFT", 3, outline(A, B)));
+        when(mapper.saveDraft(eq(32L), eq(2L), eq("DRAFT"), any())).thenReturn(1);
+        when(mapper.insertCardInVolume(eq(32L), eq(A.chapterKey().toString()), eq(1), eq(2500), any(), any())).thenReturn(1);
+        when(mapper.insertCardInVolume(eq(32L), eq(B.chapterKey().toString()), eq(2), eq(2500), any(), any())).thenReturn(1);
+
+        service.edit(8, 32, 2L, new BookPlanContent("新主线", null, null, null, null));
+
+        verify(mapper).insertCardInVolume(eq(32L), eq(A.chapterKey().toString()), eq(1), eq(2500), any(), any());
+        verify(mapper).insertCardInVolume(eq(32L), eq(B.chapterKey().toString()), eq(2), eq(2500), any(), any());
+    }
+
+    @Test
     void 分卷规划落卷行并给章卡绑定卷键() {
         var twoVolumes = new Intent("旧案", 5000, 2, 2500, null, null, List.of(), List.of("卷末才公布真相"),
                 List.of(1, 1));

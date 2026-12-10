@@ -245,14 +245,36 @@ public class WikiPageServiceImpl implements WikiPageService {
                 .eq(NovelWikiAlias::getBookId, bookId)
                 .eq(NovelWikiAlias::getNormalized, normalize(name))
                 .last("limit 1"));
-        if (alias == null) {
+        if (alias != null) {
+            NovelWikiPage page = pageMapper.selectById(alias.getPageId());
+            if (page == null || STATUS_DEPRECATED.equals(page.getStatus())) {
+                return null;
+            }
+            return page;
+        }
+        // 回退（QA D9）：别名精确未命中时用标题/正典名归一化精确匹配，
+        // 再退到双向包含（短查询被长候选包含，如查询只写人名而标题带前缀）；均要求 ≥2 字防误报
+        String normalized = normalize(name);
+        if (normalized == null) {
             return null;
         }
-        NovelWikiPage page = pageMapper.selectById(alias.getPageId());
-        if (page == null || STATUS_DEPRECATED.equals(page.getStatus())) {
-            return null;
+        for (NovelWikiPage page : listCanonPages(bookId)) {
+            if (normalized.equals(normalize(page.getTitle()))
+                    || normalized.equals(normalize(page.getCanonical()))) {
+                return page;
+            }
         }
-        return page;
+        if (normalized.length() >= 2) {
+            for (NovelWikiPage page : listCanonPages(bookId)) {
+                for (String candidate : new String[]{normalize(page.getTitle()), normalize(page.getCanonical())}) {
+                    if (candidate != null && candidate.length() >= 2
+                            && (candidate.contains(normalized) || normalized.contains(candidate))) {
+                        return page;
+                    }
+                }
+            }
+        }
+        return null;
     }
 
     @Override

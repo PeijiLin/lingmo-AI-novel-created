@@ -18,6 +18,15 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import java.util.concurrent.TimeUnit;
 
 /** 登录失败提示不能区分“账号不存在”和“密码错误”；重复注册不能把 SQL 异常抛给前端。 */
 class UserInfoRegistrationAndLoginTest {
@@ -87,5 +96,52 @@ class UserInfoRegistrationAndLoginTest {
 
         assertEquals("账号已存在", e.getMessage());
         verify(service).save(any());
+    }
+
+    @Test
+    void numericPasswordInJsonIsRejected() {
+        // QA D7：数字型密码不得被 Jackson 强转成字符串蒙混注册
+        ObjectMapper mapper = new ObjectMapper();
+
+        assertThrows(JsonProcessingException.class, () -> mapper.readValue(
+                "{\"account\":\"alice\",\"password\":12345678,\"checkPassword\":12345678}",
+                UserRegisterRequest.class));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void lockedAccountRejectedBeforePasswordCheck() {
+        RedisTemplate<String, Object> redis = mock(RedisTemplate.class);
+        ValueOperations<String, Object> ops = mock(ValueOperations.class);
+        ReflectionTestUtils.setField(service, "redisTemplate", redis);
+        when(redis.opsForValue()).thenReturn(ops);
+        when(ops.get("loginfail:alice")).thenReturn("5");
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.userLogin(login("alice", "WrongPass123!")));
+
+        assertEquals(42900, ex.getCode());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void wrongPasswordIncrementsFailureCounter() {
+        UserInfo existing = new UserInfo();
+        existing.setId(6L);
+        existing.setUsername("alice");
+        existing.setPassword(PasswordUtil.encryptPassword("RightPass123!"));
+        doReturn(existing).when(service).getOne(any());
+
+        RedisTemplate<String, Object> redis = mock(RedisTemplate.class);
+        ValueOperations<String, Object> ops = mock(ValueOperations.class);
+        ReflectionTestUtils.setField(service, "redisTemplate", redis);
+        when(redis.opsForValue()).thenReturn(ops);
+        when(ops.increment("loginfail:alice")).thenReturn(1L);
+
+        assertThrows(BusinessException.class,
+                () -> service.userLogin(login("alice", "WrongPass123!")));
+
+        verify(ops).increment("loginfail:alice");
+        verify(redis).expire("loginfail:alice", 15L, TimeUnit.MINUTES);
     }
 }

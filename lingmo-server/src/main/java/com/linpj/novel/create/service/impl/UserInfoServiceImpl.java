@@ -18,6 +18,7 @@ import com.linpj.novel.create.utils.CommonHandle;
 import com.linpj.novel.create.utils.JwtUtils;
 import com.linpj.novel.create.utils.PasswordUtil;
 import jakarta.annotation.Resource;
+import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
@@ -35,8 +36,14 @@ import java.util.concurrent.TimeUnit;
 * @createDate 2025-08-28 23:28:05
 */
 @Service
+@Slf4j
 public class UserInfoServiceImpl extends ServiceImpl<UserInfoMapper, UserInfo>
     implements UserInfoService {
+
+    /** 登录失败限流：15 分钟窗口内失败满 5 次后锁定（Redis 故障时放行，登录主链路不依赖限流可用性） */
+    private static final int MAX_LOGIN_FAILURES = 5;
+    private static final long LOGIN_FAIL_WINDOW_MINUTES = 15;
+    private static final String LOGIN_FAIL_KEY_PREFIX = "loginfail:";
 
 
     @Resource
@@ -56,6 +63,7 @@ public class UserInfoServiceImpl extends ServiceImpl<UserInfoMapper, UserInfo>
 
         String account = userLoginRequest.getAccount();
         String password = userLoginRequest.getPassword();
+        assertLoginNotLocked(account);
         verify(account,password);
 
         // 验证用户是否存在
@@ -63,10 +71,17 @@ public class UserInfoServiceImpl extends ServiceImpl<UserInfoMapper, UserInfo>
         userLambdaQueryWrapper.eq(UserInfo::getUsername, account);
         UserInfo user = this.getOne(userLambdaQueryWrapper);
         // 账号不存在与密码错误使用同一提示，避免账号枚举
-        ThrowsUtils.throwIf(user == null, ErrorCode.PASSWORD_ERROR, "账号或密码错误");
+        if (user == null) {
+            recordLoginFailure(account);
+            throw new BusinessException(ErrorCode.PASSWORD_ERROR, "账号或密码错误");
+        }
 //        如果用户存在，验证密码
         boolean b = PasswordUtil.verifyPassword(password, user.getPassword());
-        ThrowsUtils.throwIf(!b, ErrorCode.PASSWORD_ERROR, "账号或密码错误");
+        if (!b) {
+            recordLoginFailure(account);
+            throw new BusinessException(ErrorCode.PASSWORD_ERROR, "账号或密码错误");
+        }
+        clearLoginFailures(account);
         HashMap<String, Object> claims = new HashMap<>();
         claims.put("userId", user.getId());
         // 生成短期access_token
@@ -90,6 +105,52 @@ public class UserInfoServiceImpl extends ServiceImpl<UserInfoMapper, UserInfo>
         userInfo.put("userId", user.getId());
         userInfo.put("refresh_token", refreshToken);
         return userInfo;
+    }
+
+    /** 限流前置检查：窗口内失败次数已达上限则直接拒绝（不进入查库/验密，省去 bcrypt 成本放大）；
+     *  Redis 不可用时放行（限流是防刷层，不应成为登录单点）。 */
+    private void assertLoginNotLocked(String account) {
+        try {
+            Object value = redisTemplate == null ? null
+                    : redisTemplate.opsForValue().get(LOGIN_FAIL_KEY_PREFIX + account);
+            if (value == null) {
+                return;
+            }
+            long failures = Long.parseLong(String.valueOf(value));
+            ThrowsUtils.throwIf(failures >= MAX_LOGIN_FAILURES, ErrorCode.TOO_MANY_REQUESTS,
+                    "登录失败次数过多，请" + LOGIN_FAIL_WINDOW_MINUTES + "分钟后重试");
+        } catch (BusinessException e) {
+            throw e;
+        } catch (Exception e) {
+            log.warn("登录限流检查失败（放行）: account={}, error={}", account, e.getMessage());
+        }
+    }
+
+    /** 记录一次登录失败（计数窗口首次写入时设置过期） */
+    private void recordLoginFailure(String account) {
+        try {
+            if (redisTemplate == null) {
+                return;
+            }
+            String key = LOGIN_FAIL_KEY_PREFIX + account;
+            Long count = redisTemplate.opsForValue().increment(key);
+            if (count != null && count == 1L) {
+                redisTemplate.expire(key, LOGIN_FAIL_WINDOW_MINUTES, TimeUnit.MINUTES);
+            }
+        } catch (Exception e) {
+            log.warn("登录失败计数失败（放行）: account={}, error={}", account, e.getMessage());
+        }
+    }
+
+    /** 登录成功清零失败计数 */
+    private void clearLoginFailures(String account) {
+        try {
+            if (redisTemplate != null) {
+                redisTemplate.delete(LOGIN_FAIL_KEY_PREFIX + account);
+            }
+        } catch (Exception e) {
+            log.warn("登录失败计数清理失败（放行）: account={}, error={}", account, e.getMessage());
+        }
     }
 
     /**

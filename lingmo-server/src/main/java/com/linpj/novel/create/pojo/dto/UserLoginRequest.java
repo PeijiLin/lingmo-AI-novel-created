@@ -1,5 +1,7 @@
 package com.linpj.novel.create.pojo.dto;
 
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
+import com.linpj.novel.create.utils.StrictStringDeserializer;
 import lombok.Data;
 import java.io.Serializable;
 
@@ -9,6 +11,8 @@ import java.io.Serializable;
  */
 @Data
 public class UserLoginRequest implements Serializable {
+    @JsonDeserialize(using = StrictStringDeserializer.class)
     private String account;
+    @JsonDeserialize(using = StrictStringDeserializer.class)
     private String password;
 }

@@ -39,7 +39,9 @@ onMounted(async () => {
   // 整书功能关闭时控制器不装配：统一信封返回 code 40400（旧版为裸 HTTP 404）。
   // 两部识别：避免用户填完意图表单点生成才报错（BUG-18 回归修复）。
   try {
-    await listBookRuns(bookId, 1)
+    const runs = await listBookRuns(bookId, 1)
+    // 已有整书任务时默认落导演页签（任务上下文优先），避免空白规划表单误导为「还没开始」
+    if (runs.length > 0) activeTab.value = 'director'
   } catch (err) {
     if (isWholeBookUnavailable(err) || (err as { status?: number })?.status === 404) {
       wholeBookDisabled.value = true

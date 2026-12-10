@@ -109,9 +109,28 @@ public class BookPlanService {
     public BookPlanVo edit(long bookId, long planId, Long expectedVersion, BookPlanContent content) {
         var current = editable(bookId, planId, expectedVersion);
         Set<UUID> originalKeys = chapterKeys(current.content());
-        var prepared = prepareCards(content, originalKeys, false);
+        var prepared = prepareCards(mergeMissingFields(content, current.content()), originalKeys, false);
         persistDraft(current, prepared);
         return get(bookId, planId);
+    }
+
+    /**
+     * 部分更新合并：请求未携带的字段（null）保留现值，避免只改主线时把章节卡/弧光整表清空
+     * （实测事故：仅传 mainPlot 的编辑会把 chapters 清空并导致确认失败）。
+     * volumes 在记录构造时已把 null 归一为空列表，故以「空列表 + 现值非空」视为未携带。
+     * 需要真正清空某字段时传空字符串（mainPlot/endingDirection）或显式空列表（characterArcs）。
+     */
+    private static BookPlanContent mergeMissingFields(BookPlanContent incoming, BookPlanContent current) {
+        if (incoming == null || current == null) {
+            return incoming;
+        }
+        return new BookPlanContent(
+                incoming.mainPlot() != null ? incoming.mainPlot() : current.mainPlot(),
+                incoming.characterArcs() != null ? incoming.characterArcs() : current.characterArcs(),
+                incoming.endingDirection() != null ? incoming.endingDirection() : current.endingDirection(),
+                incoming.volumes() != null && !incoming.volumes().isEmpty()
+                        ? incoming.volumes() : current.volumes(),
+                incoming.chapters() != null ? incoming.chapters() : current.chapters());
     }
 
     @Transactional

@@ -142,6 +142,35 @@ class RetrievalRouterTest {
     }
 
     @Test
+    void shortQueryMatchesPrefixedAlias() {
+        // QA D9：查询只写人名时应命中带前缀的别名/标题（反向包含），不再要求查询包含完整别名
+        NovelWikiPage page = page(1L, "CHARACTER", "QA-沈砚");
+        when(wikiPageService.listCanonPages(1L)).thenReturn(List.of(page));
+        when(wikiPageService.aliasesOf(1L)).thenReturn(List.of("QA-沈砚"));
+        when(chunkMapper.selectList(any())).thenReturn(List.of(
+                settingChunk(10L, 1L, "沈砚系云澜宗弟子。")));
+
+        List<RetrievalRouter.Evidence> evidences = router.retrieve(1L, "沈砚", 4);
+
+        assertEquals(1, evidences.size());
+        assertEquals(10L, evidences.get(0).chunkId());
+    }
+
+    @Test
+    void titleCandidateMatchesWhenNoAlias() {
+        // QA D9：无别名时标题本身也是定位候选
+        NovelWikiPage page = page(1L, "PLACE", "青云山");
+        when(wikiPageService.listCanonPages(1L)).thenReturn(List.of(page));
+        when(wikiPageService.aliasesOf(1L)).thenReturn(List.of());
+        when(chunkMapper.selectList(any())).thenReturn(List.of(
+                settingChunk(10L, 1L, "青云山在雾隐涧北侧。")));
+
+        List<RetrievalRouter.Evidence> evidences = router.retrieve(1L, "青云山下雾气弥漫", 4);
+
+        assertEquals(1, evidences.size());
+    }
+
+    @Test
     void similarityFailureKeepsCanonEvidence() {
         NovelWikiPage linChe = page(1L, "CHARACTER", "林澈");
         when(wikiPageService.listCanonPages(1L)).thenReturn(List.of(linChe));

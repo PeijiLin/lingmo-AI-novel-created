@@ -102,4 +102,23 @@ describe('BookCreationView · A6 整书创作工作室', () => {
     expect(wrapper.text()).not.toContain('整书创作功能尚未启用')
     wrapper.unmount()
   })
+
+  it('已有整书任务时默认落导演页签', async () => {
+    wholeBook.listBookRuns.mockResolvedValue([{ id: 3, status: 'RUNNING' }])
+    const wrapper = mount(BookCreationView, {
+      props: { id: '8' },
+      global: {
+        stubs: {
+          WholeBookPanel: { template: '<div data-plan-stub />' },
+          DirectorConsole: { template: '<div data-director-stub />' },
+          RouterLink: { template: '<a><slot /></a>' },
+        },
+      },
+    })
+    await flushPromises()
+
+    const directorTab = wrapper.findAll('[role="tab"]').find((t) => t.text().includes('导演'))
+    expect(directorTab?.attributes('aria-selected')).toBe('true')
+    wrapper.unmount()
+  })
 })

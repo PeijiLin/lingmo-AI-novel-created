@@ -157,18 +157,31 @@ public class RetrievalRouter {
         return new Retrieval(result, pageIds, false);
     }
 
-    /** ① 实体定位：书内别名在查询文本中的精确出现（子串匹配） */
+    /**
+     * ① 实体定位：别名/标题/正典名在查询中的出现（子串匹配），
+     * 并接受短查询（如只写人名）被长候选词包含的情形（带 QA- 前缀的命名等），
+     * 两方向都要求长度 ≥2 防单字误报。
+     */
     List<NovelWikiPage> locatePages(Long bookId, String query) {
         List<NovelWikiPage> pages = wikiPageService.listCanonPages(bookId);
         if (pages == null || pages.isEmpty()) {
             return List.of();
         }
         String haystack = query.replace("\n", "");
+        String needle = haystack.strip();
         List<NovelWikiPage> located = new ArrayList<>();
         for (NovelWikiPage page : pages) {
-            for (String alias : wikiPageService.aliasesOf(page.getId())) {
-                if (alias != null && alias.length() >= 2
-                        && haystack.contains(alias)) {
+            var candidates = new LinkedHashSet<String>();
+            var aliases = wikiPageService.aliasesOf(page.getId());
+            if (aliases != null) {
+                candidates.addAll(aliases);
+            }
+            candidates.add(page.getTitle());
+            candidates.add(page.getCanonical());
+            for (String candidate : candidates) {
+                if (candidate != null && candidate.length() >= 2
+                        && (haystack.contains(candidate)
+                        || (needle.length() >= 2 && candidate.contains(needle)))) {
                     located.add(page);
                     break;
                 }
