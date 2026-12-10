@@ -86,12 +86,25 @@ public class CreationTaskConsumer {
                 return;
             }
             log.info("开始执行异步创作任务: taskId={}, mode={}", taskId, message.getMode());
-            creationPipelineService.runAsync(taskId, message.toRequest());
+            try {
+                creationPipelineService.runAsync(taskId, message.toRequest());
+            } catch (RuntimeException e) {
+                // 执行期异常（含校验/装配失败，管线内部兜底之外的逸出）：落 FAILED 避免悬挂 RUNNING
+                // （failTask 自带 RUNNING→FAILED CAS，已终态任务调用为无操作，不会误翻转）
+                log.error("异步创作任务执行失败，落 FAILED: taskId={}", taskId, e);
+                creationTaskService.failTask(taskId, e.getMessage());
+                throw e;
+            }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } finally {
-            if (acquired) {
-                lock.unlock();
+            // 租约可能在长任务执行期间到期被他方接管：仅当前线程仍持有时才解锁（防 IllegalMonitorStateException）
+            if (acquired && lock.isHeldByCurrentThread()) {
+                try {
+                    lock.unlock();
+                } catch (RuntimeException unlockError) {
+                    log.warn("释放任务锁失败（租约可能已过期）: taskId={}, error={}", taskId, unlockError.getMessage());
+                }
             }
         }
     }
@@ -111,19 +124,29 @@ public class CreationTaskConsumer {
                 return;
             }
             for (CreationTask task : crashed) {
-                // 依据任务表保存的入参重建消息（params 已在提交时持久化）
-                AsyncCreationTaskMessage message = JsonUtil.fromJson(
-                        JsonUtil.toJson(task.getParams()), AsyncCreationTaskMessage.class);
-                message.setTaskId(task.getId());
-                // 置回 PENDING，让幂等栅栏放行重新执行
-                creationTaskService.lambdaUpdate()
-                        .eq(CreationTask::getId, task.getId())
-                        .eq(CreationTask::getStatus, "RUNNING")
-                        .eq(CreationTask::getTaskKind, CreationTaskKind.LEGACY_CHAPTER)
-                        .set(CreationTask::getStatus, "PENDING")
-                        .update();
-                creationEventProducer.sendCreationTask(message);
-                log.warn("崩溃任务重新入队: taskId={}, mode={}", task.getId(), task.getMode());
+                try {
+                    // 依据任务表保存的入参重建消息（params 已在提交时持久化）
+                    AsyncCreationTaskMessage message = JsonUtil.fromJson(
+                            JsonUtil.toJson(task.getParams()), AsyncCreationTaskMessage.class);
+                    message.setTaskId(task.getId());
+                    // 置回 PENDING，让幂等栅栏放行重新执行；仅转移成功（本实例赢得竞态）时才重投递，
+                    // 多实例同时启动时避免重复投递同一批崩溃任务
+                    boolean transitioned = creationTaskService.lambdaUpdate()
+                            .eq(CreationTask::getId, task.getId())
+                            .eq(CreationTask::getStatus, "RUNNING")
+                            .eq(CreationTask::getTaskKind, CreationTaskKind.LEGACY_CHAPTER)
+                            .set(CreationTask::getStatus, "PENDING")
+                            .update();
+                    if (!transitioned) {
+                        log.info("崩溃任务已被其他实例接管，跳过重投递: taskId={}", task.getId());
+                        continue;
+                    }
+                    creationEventProducer.sendCreationTask(message);
+                    log.warn("崩溃任务重新入队: taskId={}, mode={}", task.getId(), task.getMode());
+                } catch (Exception e) {
+                    // 单任务重投递失败（参数损坏等）只跳过该条，不中断整批恢复
+                    log.error("崩溃任务重投递失败，跳过该条: taskId={}", task.getId(), e);
+                }
             }
         } catch (Exception e) {
             log.error("崩溃任务重启入队失败（不影响应用启动）", e);
