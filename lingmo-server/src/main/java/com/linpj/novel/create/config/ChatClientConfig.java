@@ -5,7 +5,8 @@ import com.alibaba.cloud.ai.memory.redis.JedisRedisChatMemoryRepository;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.MessageChatMemoryAdvisor;
 import org.springframework.ai.chat.memory.MessageWindowChatMemory;
-import org.springframework.ai.chat.model.ChatModel;
+import com.linpj.novel.create.config.gateway.LlmGateway;
+import com.linpj.novel.create.config.gateway.ModelTask;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -32,8 +33,8 @@ public class ChatClientConfig {
      * 现有 FAST 模式入口使用的 ChatClient（保持原有行为，老前端零改动）
      */
     @Bean
-    public ChatClient chatClientInit(ChatModel chatModel, MessageWindowChatMemory chatMemory) {
-        return ChatClient.builder(chatModel)
+    public ChatClient chatClientInit(LlmGateway gateway, MessageWindowChatMemory chatMemory) {
+        return ChatClient.builder(gateway.chatModel(ModelTask.PIPELINE))
                 .defaultAdvisors(MessageChatMemoryAdvisor.builder(chatMemory).build())
                 .build();
     }

@@ -17,7 +17,8 @@ import com.linpj.novel.create.utils.JsonUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.model.ChatModel;
+import com.linpj.novel.create.config.gateway.LlmGateway;
+import com.linpj.novel.create.config.gateway.ModelTask;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -55,7 +56,7 @@ public class PlannerL2Gateway {
     private final com.linpj.novel.create.worldstate.PendingAssertionService pendingAssertionService;
 
     @Autowired
-    public PlannerL2Gateway(ChatModel chatModel,
+    public PlannerL2Gateway(LlmGateway gateway,
                             ModelCallLog modelCallLog,
                             AgentRuntime agentRuntime,
                             AutonomyProperties autonomyProperties,
@@ -65,7 +66,7 @@ public class PlannerL2Gateway {
         this.autonomyProperties = autonomyProperties;
         this.plannerAgent = plannerAgent;
         this.pendingAssertionService = pendingAssertionService;
-        this.chatClient = ChatClient.builder(chatModel)
+        this.chatClient = ChatClient.builder(gateway.chatModel(ModelTask.PIPELINE))
                 .defaultAdvisors(new ModelCallRecorder("PLANNER-L2", modelCallLog))
                 .build();
     }

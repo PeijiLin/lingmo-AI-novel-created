@@ -1,6 +1,7 @@
 package com.linpj.novel.create.agent;
 
-import com.linpj.novel.create.config.BookChatModel;
+import com.linpj.novel.create.config.gateway.LlmGateway;
+import com.linpj.novel.create.config.gateway.ModelTask;
 import com.linpj.novel.create.pojo.pipeline.VolumeReviewContent;
 import com.linpj.novel.create.pojo.pipeline.VolumeReviewInput;
 import com.linpj.novel.create.utils.JsonUtil;
@@ -20,8 +21,8 @@ public class BookReviewAgent {
     private final ChatClient chat;
     private final BeanOutputConverter<VolumeReviewContent> converter = new BeanOutputConverter<>(VolumeReviewContent.class);
 
-    public BookReviewAgent(BookChatModel model, ModelCallLog log) {
-        this.chat = ChatClient.builder(model.model())
+    public BookReviewAgent(LlmGateway gateway, ModelCallLog log) {
+        this.chat = ChatClient.builder(gateway.chatModel(ModelTask.BOOK_LEDGER))
                 .defaultAdvisors(new ModelCallRecorder("BOOK_REVIEW", log)).build();
     }
 

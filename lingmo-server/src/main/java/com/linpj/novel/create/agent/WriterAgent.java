@@ -1,7 +1,8 @@
 package com.linpj.novel.create.agent;
 
 import com.linpj.novel.create.bookcreation.BookModelUsage;
-import com.linpj.novel.create.config.BookChatModel;
+import com.linpj.novel.create.config.gateway.LlmGateway;
+import com.linpj.novel.create.config.gateway.ModelTask;
 import com.linpj.novel.create.pojo.pipeline.NarrativeMode;
 import com.linpj.novel.create.pojo.pipeline.Scene;
 import com.linpj.novel.create.pojo.pipeline.WriterContext;
@@ -52,13 +53,13 @@ public class WriterAgent {
     private final ChatClient candidateClient;
     private final RagAdvisorFactory ragAdvisorFactory;
 
-    public WriterAgent(ChatModel chatModel, MessageWindowChatMemory chatMemory, RagAdvisorFactory ragAdvisorFactory,
-                       BookChatModel bookModel) {
-        // Agent 自建 ChatClient：仅 Writer 挂记忆（复用统一 ChatMemory 仓库，conversationId 前缀隔离）
-        this.chatClient = ChatClient.builder(chatModel)
+    public WriterAgent(LlmGateway gateway, MessageWindowChatMemory chatMemory, RagAdvisorFactory ragAdvisorFactory) {
+        // Agent 自建 ChatClient：仅 Writer 挂记忆（复用统一 ChatMemory 仓库，conversationId 前缀隔离）；
+        // 模型通道经网关按任务路由（主写 PIPELINE、冻结证据候选 BOOK_LEDGER）
+        this.chatClient = ChatClient.builder(gateway.chatModel(ModelTask.PIPELINE))
                 .defaultAdvisors(MessageChatMemoryAdvisor.builder(chatMemory).build())
                 .build();
-        this.candidateClient = ChatClient.builder(bookModel.model()).build();
+        this.candidateClient = ChatClient.builder(gateway.chatModel(ModelTask.BOOK_LEDGER)).build();
         this.ragAdvisorFactory = ragAdvisorFactory;
     }
 

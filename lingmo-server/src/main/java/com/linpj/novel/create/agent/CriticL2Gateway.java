@@ -23,7 +23,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.api.Advisor;
-import org.springframework.ai.chat.model.ChatModel;
+import com.linpj.novel.create.config.gateway.LlmGateway;
+import com.linpj.novel.create.config.gateway.ModelTask;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -75,7 +76,7 @@ public class CriticL2Gateway {
      * 引文校验依赖回执账/引文账（R1b）。多构造器场景显式标注注入点。
      */
     @org.springframework.beans.factory.annotation.Autowired
-    public CriticL2Gateway(ChatModel chatModel,
+    public CriticL2Gateway(LlmGateway gateway,
                            ModelCallLog modelCallLog,
                            AgentRuntime agentRuntime,
                            AutonomyProperties autonomyProperties,
@@ -93,7 +94,7 @@ public class CriticL2Gateway {
         this.citationLinkService = citationLinkService;
         this.pendingAssertionService = pendingAssertionService;
         this.chatClient = ChatClient.builder(
-                        CriticAgent.resolveCriticModel(chatModel, criticModelProperties, mainApiKey, mainBaseUrl))
+                        CriticAgent.resolveCriticModel(gateway.chatModel(ModelTask.PIPELINE), criticModelProperties, mainApiKey, mainBaseUrl))
                 .defaultAdvisors(new ModelCallRecorder("CRITIC-L2", modelCallLog))
                 .build();
     }

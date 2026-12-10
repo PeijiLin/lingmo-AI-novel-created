@@ -1,7 +1,8 @@
 package com.linpj.novel.create.agent;
 
 import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.model.ChatModel;
+import com.linpj.novel.create.config.gateway.LlmGateway;
+import com.linpj.novel.create.config.gateway.ModelTask;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
@@ -30,9 +31,9 @@ public class PolisherAgent {
 
     private final ChatClient chatClient;
 
-    public PolisherAgent(ChatModel chatModel) {
+    public PolisherAgent(LlmGateway gateway) {
         // 无记忆 ChatClient：润色是单次转换任务
-        this.chatClient = ChatClient.builder(chatModel).build();
+        this.chatClient = ChatClient.builder(gateway.chatModel(ModelTask.PIPELINE)).build();
     }
 
     /**

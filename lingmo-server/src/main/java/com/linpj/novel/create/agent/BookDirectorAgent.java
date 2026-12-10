@@ -18,7 +18,8 @@ import com.linpj.novel.create.pojo.pipeline.BookCreationDecisionContext;
 import com.linpj.novel.create.pojo.pipeline.BookDirectorDecision;
 import com.linpj.novel.create.utils.JsonUtil;
 import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.model.ChatModel;
+import com.linpj.novel.create.config.gateway.LlmGateway;
+import com.linpj.novel.create.config.gateway.ModelTask;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
@@ -52,9 +53,9 @@ public class BookDirectorAgent {
     private final BookBlackboardService blackboards;
 
     @Autowired
-    public BookDirectorAgent(ChatModel chatModel, ModelCallLog modelCallLog, AgentRuntime agentRuntime,
+    public BookDirectorAgent(LlmGateway gateway, ModelCallLog modelCallLog, AgentRuntime agentRuntime,
                              BookDirectorProperties properties, BookBlackboardService blackboards) {
-        this(ChatClient.builder(chatModel)
+        this(ChatClient.builder(gateway.chatModel(ModelTask.PIPELINE))
                         .defaultAdvisors(new ModelCallRecorder(NAME, modelCallLog)).build(),
                 agentRuntime, properties.getMaxSteps(), properties.getTokenBudget(), properties.getWallClockMs(),
                 blackboards);

@@ -2,7 +2,8 @@ package com.linpj.novel.create.agent;
 
 import com.linpj.novel.create.bookcreation.BookModelUsage;
 import com.linpj.novel.create.bookcreation.BookContinuity;
-import com.linpj.novel.create.config.BookChatModel;
+import com.linpj.novel.create.config.gateway.LlmGateway;
+import com.linpj.novel.create.config.gateway.ModelTask;
 import com.linpj.novel.create.pojo.pipeline.ChapterExtraction;
 import com.linpj.novel.create.pojo.pipeline.EventExtraction;
 import com.linpj.novel.create.utils.JsonUtil;
@@ -62,11 +63,11 @@ public class ExtractionAgent {
     private final BeanOutputConverter<BookContinuity.Draft> continuityConverter =
             new BeanOutputConverter<>(BookContinuity.Draft.class);
 
-    public ExtractionAgent(ChatModel chatModel, ModelCallLog modelCallLog, BookChatModel bookModel) {
-        this.chatClient = ChatClient.builder(chatModel)
+    public ExtractionAgent(LlmGateway gateway, ModelCallLog modelCallLog) {
+        this.chatClient = ChatClient.builder(gateway.chatModel(ModelTask.PIPELINE))
                 .defaultAdvisors(new ModelCallRecorder("EXTRACTION", modelCallLog))
                 .build();
-        this.bookClient = ChatClient.builder(bookModel.model())
+        this.bookClient = ChatClient.builder(gateway.chatModel(ModelTask.BOOK_LEDGER))
                 .defaultAdvisors(new ModelCallRecorder("EXTRACTION", modelCallLog)).build();
     }
 

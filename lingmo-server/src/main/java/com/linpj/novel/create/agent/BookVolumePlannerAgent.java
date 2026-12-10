@@ -1,6 +1,7 @@
 package com.linpj.novel.create.agent;
 
-import com.linpj.novel.create.config.BookChatModel;
+import com.linpj.novel.create.config.gateway.LlmGateway;
+import com.linpj.novel.create.config.gateway.ModelTask;
 import com.linpj.novel.create.pojo.entity.BookInfo;
 import com.linpj.novel.create.pojo.pipeline.BookPlanContent;
 import com.linpj.novel.create.pojo.pipeline.BookPlanContent.VolumeSummary;
@@ -26,8 +27,8 @@ public class BookVolumePlannerAgent {
     private final ChatClient chat;
     private final BeanOutputConverter<VolumePlanContent> converter = new BeanOutputConverter<>(VolumePlanContent.class);
 
-    public BookVolumePlannerAgent(BookChatModel model, ModelCallLog log) {
-        this.chat = ChatClient.builder(model.model())
+    public BookVolumePlannerAgent(LlmGateway gateway, ModelCallLog log) {
+        this.chat = ChatClient.builder(gateway.chatModel(ModelTask.BOOK_LEDGER))
                 .defaultAdvisors(new ModelCallRecorder("BOOK_VOLUME_PLANNING", log)).build();
     }
 

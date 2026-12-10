@@ -2,6 +2,8 @@ package com.linpj.novel.create.agent;
 
 import com.linpj.novel.create.config.BookChatModel;
 import com.linpj.novel.create.config.PipelineCriticModelProperties;
+import com.linpj.novel.create.config.gateway.LlmGateway;
+import com.linpj.novel.create.config.gateway.ModelTask;
 import com.linpj.novel.create.pojo.pipeline.CriticContext;
 import com.linpj.novel.create.pojo.pipeline.ChapterOutline;
 import com.linpj.novel.create.pojo.pipeline.ReviewReport;
@@ -62,17 +64,18 @@ public class CriticAgent {
      * @param mainApiKey            主配置 API Key（异源 key 未配置时继承）
      * @param mainBaseUrl           主配置 base-url（异源 base-url 未配置时继承）
      */
-    public CriticAgent(ChatModel chatModel, RagAdvisorFactory ragAdvisorFactory, ModelCallLog modelCallLog,
-                       PipelineCriticModelProperties criticModelProperties, BookChatModel bookModel,
+    public CriticAgent(LlmGateway gateway, RagAdvisorFactory ragAdvisorFactory, ModelCallLog modelCallLog,
+                       PipelineCriticModelProperties criticModelProperties,
                        @Value("${spring.ai.openai.chat.api-key:}") String mainApiKey,
                        @Value("${spring.ai.openai.chat.base-url:}") String mainBaseUrl) {
         // 无记忆 ChatClient：审查独立判定；录制 advisor 置于最低优先级，
-        // 记录 RAG 检索增强后的最终 prompt（回放确定性依赖此顺序）
+        // 记录 RAG 检索增强后的最终 prompt（回放确定性依赖此顺序）；
+        // 模型通道经网关按任务路由，异源覆盖仍由 resolveCriticModel 在网关模型之上决策
         this.chatClient = ChatClient.builder(
-                        resolveCriticModel(chatModel, criticModelProperties, mainApiKey, mainBaseUrl))
+                        resolveCriticModel(gateway.chatModel(ModelTask.PIPELINE), criticModelProperties, mainApiKey, mainBaseUrl))
                 .defaultAdvisors(new ModelCallRecorder("CRITIC", modelCallLog))
                 .build();
-        this.candidateClient = ChatClient.builder(resolveCriticModel(bookModel.model(), criticModelProperties,
+        this.candidateClient = ChatClient.builder(resolveCriticModel(gateway.chatModel(ModelTask.BOOK_LEDGER), criticModelProperties,
                         mainApiKey, mainBaseUrl, true))
                 .defaultAdvisors(new ModelCallRecorder("CRITIC", modelCallLog)).build();
         this.ragAdvisorFactory = ragAdvisorFactory;

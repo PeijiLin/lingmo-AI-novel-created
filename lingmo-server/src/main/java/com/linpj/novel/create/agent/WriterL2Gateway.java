@@ -21,7 +21,8 @@ import com.linpj.novel.create.worldstate.ToolReceiptService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.model.ChatModel;
+import com.linpj.novel.create.config.gateway.LlmGateway;
+import com.linpj.novel.create.config.gateway.ModelTask;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -75,7 +76,7 @@ public class WriterL2Gateway {
     private final com.linpj.novel.create.worldstate.PendingAssertionService pendingAssertionService;
 
     @Autowired
-    public WriterL2Gateway(ChatModel chatModel,
+    public WriterL2Gateway(LlmGateway gateway,
                            ModelCallLog modelCallLog,
                            AgentRuntime agentRuntime,
                            AutonomyProperties autonomyProperties,
@@ -90,7 +91,7 @@ public class WriterL2Gateway {
         this.citationLinkService = citationLinkService;
         this.pendingAssertionService = pendingAssertionService;
         // 主模型 + WRITER-L2 录制；不挂记忆/RAG（确定性 javadoc 语义）
-        this.chatClient = ChatClient.builder(chatModel)
+        this.chatClient = ChatClient.builder(gateway.chatModel(ModelTask.PIPELINE))
                 .defaultAdvisors(new ModelCallRecorder("WRITER-L2", modelCallLog))
                 .build();
     }

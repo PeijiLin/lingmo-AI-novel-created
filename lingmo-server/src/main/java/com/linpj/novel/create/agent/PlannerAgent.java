@@ -3,7 +3,8 @@ package com.linpj.novel.create.agent;
 import com.linpj.novel.create.pojo.pipeline.ChapterOutline;
 import com.linpj.novel.create.pojo.pipeline.PlannerContext;
 import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.model.ChatModel;
+import com.linpj.novel.create.config.gateway.LlmGateway;
+import com.linpj.novel.create.config.gateway.ModelTask;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.converter.BeanOutputConverter;
 import org.springframework.stereotype.Service;
@@ -29,9 +30,9 @@ public class PlannerAgent {
     private final ChatClient chatClient;
     private final BeanOutputConverter<ChapterOutline> converter = new BeanOutputConverter<>(ChapterOutline.class);
 
-    public PlannerAgent(ChatModel chatModel, ModelCallLog modelCallLog) {
+    public PlannerAgent(LlmGateway gateway, ModelCallLog modelCallLog) {
         // 无记忆 ChatClient + 调用录制（禁用录制时为直通透传）
-        this.chatClient = ChatClient.builder(chatModel)
+        this.chatClient = ChatClient.builder(gateway.chatModel(ModelTask.PIPELINE))
                 .defaultAdvisors(new ModelCallRecorder("PLANNER", modelCallLog))
                 .build();
     }
