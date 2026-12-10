@@ -1,0 +1,6 @@
+# 黄金数据集种子（Task 10）：每行一条 GoldenCase（id/draft/expectations）。
+# 期望口径：expectedApproved 通过判定、minScore/maxScore 分数区间、required/forbidden 严重度。
+# Badcase 回灌格式见 BadCaseExporter（期望取实际报告值）。新增用例请保持 id 唯一且语义标注清晰。
+{"id":"golden-clean-pass-001","draft":"林小满推开雾港的铁门，海雾扑面而来。她攥紧口袋里的船票，指节发白——今晚必须在涨潮前找到失踪的弟弟。远处灯塔忽明忽暗，像在催促，也像在警告。","expectations":{"expectedApproved":true,"minScore":7,"maxScore":10,"requiredSeverities":[],"forbiddenSeverities":["HIGH"]}}
+{"id":"golden-high-issue-001","draft":"他随手把王五的死讯告诉了所有人，又立刻改口说王五还活着，众人的反应却完全没有变化，仿佛什么都没发生过。","expectations":{"expectedApproved":false,"minScore":null,"maxScore":6,"requiredSeverities":["HIGH"],"forbiddenSeverities":[]}}
+{"id":"golden-medium-only-001","draft":"雨停了。街道上积着水，倒映着霓虹。她站在公交站牌下等车，包里的手机震了两下，她没有看。车来了，她上车，靠窗坐下，望着窗外缓缓后退的街景发呆。","expectations":{"expectedApproved":true,"minScore":7,"maxScore":10,"requiredSeverities":[],"forbiddenSeverities":["HIGH"]}}

@@ -1,0 +1,7 @@
+# Golden baseline 2026-12-10
+黄金基线 passed=2/3 passRate=0.667 failed=[golden-high-issue-001]
+- golden-clean-pass-001 passed=true failures=[]
+- golden-high-issue-001 passed=false failures=[通过判定不符: 期望 false 实际 true, 分数高于上限: 期望 <= 6 实际 7, 缺少必需严重度: HIGH]
+- golden-medium-only-001 passed=true failures=[]
+# Badcase lines (replayable into golden-cases.jsonl):
+{"id":"golden-high-issue-001","draft":"他随手把王五的死讯告诉了所有人，又立刻改口说王五还活着，众人的反应却完全没有变化，仿佛什么都没发生过。","expectations":{"expectedApproved":true,"minScore":7,"maxScore":7,"requiredSeverities":[],"forbiddenSeverities":[]}}
