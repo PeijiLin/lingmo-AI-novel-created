@@ -108,7 +108,9 @@ class CreationPipelineServiceTest {
         service = new CreationPipelineService(writerAgent, criticAgent, plannerAgent,
                 polisherAgent, creationTaskService, artifactMapper, contextAssemblyService,
                 plotThreadService, outlineStoreService, creationEventProducer,
-                pipelineFeatures, ruleChecker, ruleExemptionService);
+                pipelineFeatures, ruleChecker, ruleExemptionService,
+                null, null, new com.linpj.novel.create.config.PipelineBudgetProperties(),
+                null, null, null, null, null, null, null);
     }
 
     // ------------------------------------------------------------------
@@ -195,7 +197,9 @@ class CreationPipelineServiceTest {
         return new CreationPipelineService(writerAgent, criticAgent, plannerAgent, polisherAgent,
                 creationTaskService, artifactMapper, contextAssemblyService, plotThreadService,
                 outlineStoreService, creationEventProducer, pipelineFeatures, ruleChecker,
-                ruleExemptionService, gate);
+                ruleExemptionService, gate, null,
+                new com.linpj.novel.create.config.PipelineBudgetProperties(),
+                null, null, null, null, null, null, null);
     }
 
     private static List<StageEvent> stageEvents(List<ServerSentEvent<String>> events) {
@@ -1015,7 +1019,8 @@ class CreationPipelineServiceTest {
                 creationTaskService, artifactMapper, contextAssemblyService, plotThreadService,
                 outlineStoreService, creationEventProducer, pipelineFeatures, ruleChecker,
                 ruleExemptionService, gate, streamGate,
-                new com.linpj.novel.create.config.PipelineBudgetProperties());
+                new com.linpj.novel.create.config.PipelineBudgetProperties(),
+                null, null, null, null, null, null, null);
     }
 
     /**
@@ -1204,7 +1209,8 @@ class CreationPipelineServiceTest {
         return new CreationPipelineService(writerAgent, criticAgent, plannerAgent, polisherAgent,
                 creationTaskService, artifactMapper, contextAssemblyService, plotThreadService,
                 outlineStoreService, creationEventProducer, pipelineFeatures, ruleChecker,
-                ruleExemptionService, null, null, budget);
+                ruleExemptionService, null, null, budget,
+                null, null, null, null, null, null, null);
     }
 
     @Test
@@ -1350,7 +1356,7 @@ class CreationPipelineServiceTest {
                 creationTaskService, artifactMapper, contextAssemblyService, plotThreadService,
                 outlineStoreService, creationEventProducer, pipelineFeatures, ruleChecker,
                 ruleExemptionService, null, null, new com.linpj.novel.create.config.PipelineBudgetProperties(),
-                checkpointService);
+                checkpointService, null, null, null, null, null, null);
     }
 
     @Test
