@@ -1,0 +1,165 @@
+package com.linpj.novel.create.pipeline;
+
+import com.linpj.novel.create.agent.WriterAgent;
+import com.linpj.novel.create.bookcreation.BookCreationSnapshot;
+import com.linpj.novel.create.pojo.pipeline.ChapterOutline;
+import com.linpj.novel.create.pojo.pipeline.PipelineFinalResult.SafetyDisposition;
+import com.linpj.novel.create.pojo.pipeline.ReviewReport;
+import com.linpj.novel.create.pojo.pipeline.StageCode;
+import com.linpj.novel.create.pojo.pipeline.StageUsage;
+import com.linpj.novel.create.pojo.pipeline.WriterContext;
+import com.linpj.novel.create.security.FinalDraftGate;
+import com.linpj.novel.create.security.SensitiveTerms;
+import com.linpj.novel.create.utils.JsonUtil;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+
+import java.util.List;
+import java.util.Map;
+import java.util.function.Supplier;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+/**
+ * 候选安全关口簇（Task 8 自 CreationPipelineService 拆出）：无命中直通落 PASS；
+ * 命中优先恢复检查点修复稿（免重复生成且不重复落账）、未命中经安全修复改写；
+ * 修复后仍命中转人审拒绝；扫描故障包装为 CandidateRejected。
+ */
+class CandidateGateTest {
+
+    private static final int POST_GATE_ROUND = 95;
+    private static final String DRAFT = "含命中词的原稿正文";
+    private static final SensitiveTerms.Hit HIT = new SensitiveTerms.Hit("命中词", "TEST", 2);
+
+    private final FinalDraftGate finalDraftGate = mock(FinalDraftGate.class);
+    private final WriterAgent writerAgent = mock(WriterAgent.class);
+    private final BookCreationSnapshot snapshot = mock(BookCreationSnapshot.class);
+    private final ChapterOutline outline = new ChapterOutline();
+    private final ProgressEmitter emitter = mock(ProgressEmitter.class);
+
+    private CandidateGate gate() {
+        return new CandidateGate(finalDraftGate, new CandidateCheckpointStore(null),
+                new WriterRetryExecutor(writerAgent, null), POST_GATE_ROUND);
+    }
+
+    private CandidateSession sessionWith(StubJournal journal) {
+        when(snapshot.bookId()).thenReturn(7L);
+        when(snapshot.writer(any())).thenReturn(mock(WriterContext.class));
+        return new CandidateSession(snapshot, journal);
+    }
+
+    @Test
+    void cleanDraftPassesThroughWithPassRecord() {
+        when(finalDraftGate.scan(DRAFT)).thenReturn(List.of());
+        StageUsage usage = new StageUsage();
+
+        var gated = gate().gateCandidate(DRAFT, outline, sessionWith(new StubJournal()), emitter, usage, null, 42L);
+
+        assertEquals(DRAFT, gated.text());
+        assertFalse(gated.repaired());
+        assertEquals(SafetyDisposition.PASSED, gated.safetyDisposition());
+        assertEquals(0, usage.getStages());
+        verify(finalDraftGate).recordPass(7L, null, DRAFT.length());
+    }
+
+    @Test
+    void restoredRepairSkipsGenerationAndJournalWrite() {
+        String repairedText = "修复后的干净正文";
+        StubJournal journal = new StubJournal();
+        journal.recoverResult = new CreationPipelineService.CandidateCheckpoint(
+                JsonUtil.toJson(Map.of("text", repairedText)),
+                CandidateCheckpointStore.textHash(repairedText));
+        when(finalDraftGate.scan(DRAFT)).thenReturn(List.of(HIT));
+        when(finalDraftGate.scan(repairedText)).thenReturn(List.of());
+        StageUsage usage = new StageUsage();
+
+        var gated = gate().gateCandidate(DRAFT, outline, sessionWith(journal), emitter, usage, null, 42L);
+
+        assertEquals(repairedText, gated.text());
+        assertTrue(gated.repaired());
+        assertEquals(SafetyDisposition.REPAIRED, gated.safetyDisposition());
+        verify(writerAgent, never()).rewrite(any(), any(), any(), any(Integer.class), any());
+        assertTrue(journal.writes.stream().noneMatch(w -> w.round() == POST_GATE_ROUND),
+                "恢复稿不重复落账（恢复语义与拆分前一致）");
+    }
+
+    @Test
+    void freshRepairGeneratesCleansAndRecordsRewrite() {
+        StubJournal journal = new StubJournal();
+        when(finalDraftGate.scan(DRAFT)).thenReturn(List.of(HIT));
+        when(writerAgent.rewrite(any(), any(), any(ReviewReport.class), any(Integer.class), any()))
+                .then(inv -> new WriterAgent.WriteResult("修复<!--内部>-->后正文", 33L));
+        when(finalDraftGate.scan("修复后正文")).thenReturn(List.of());
+        StageUsage usage = new StageUsage();
+
+        var gated = gate().gateCandidate(DRAFT, outline, sessionWith(journal), emitter, usage, null, 42L);
+
+        assertEquals("修复后正文", gated.text());
+        assertEquals(33, usage.getTotalTokens());
+        assertEquals(1, usage.getStages());
+        verify(finalDraftGate).recordRewrite(7L, null, List.of(HIT), DRAFT.length());
+        assertTrue(journal.writes.stream().anyMatch(w -> w.round() == POST_GATE_ROUND
+                && String.valueOf(w.artifact()).contains(FinalDraftGate.ACTION_REWRITE)));
+    }
+
+    @Test
+    void remainingHitsAfterRepairRejectToManualReview() {
+        StubJournal journal = new StubJournal();
+        when(finalDraftGate.scan(DRAFT)).thenReturn(List.of(HIT));
+        when(writerAgent.rewrite(any(), any(), any(ReviewReport.class), any(Integer.class), any()))
+                .thenReturn(new WriterAgent.WriteResult("仍含命中词的修复稿", 5L));
+        when(finalDraftGate.scan("仍含命中词的修复稿")).thenReturn(List.of(HIT));
+
+        var e = assertThrows(CreationPipelineService.CandidateRejected.class,
+                () -> gate().gateCandidate(DRAFT, outline, sessionWith(journal), emitter, new StageUsage(), null, 42L));
+        assertEquals("候选终稿需要安全人审", e.getMessage());
+        verify(finalDraftGate).recordManualReview(eq(7L), eq(null), eq(List.of(HIT)), any(Integer.class));
+    }
+
+    @Test
+    void scanFailureWrappedAsCandidateRejected() {
+        when(finalDraftGate.scan(any())).thenThrow(new RuntimeException("wordlist down"));
+
+        var e = assertThrows(CreationPipelineService.CandidateRejected.class,
+                () -> gate().gateCandidate(DRAFT, outline, sessionWith(new StubJournal()), emitter, new StageUsage(), null, 42L));
+        assertEquals("候选安全校验无法完成", e.getMessage());
+    }
+
+    @Test
+    void writeCandidateRejectsEmptyAfterCleaning() {
+        StubJournal journal = new StubJournal();
+        when(writerAgent.write(any(), any())).thenReturn(new WriterAgent.WriteResult("<!--仅标记-->", 5L));
+
+        var e = assertThrows(CreationPipelineService.CandidateRejected.class,
+                () -> gate().writeCandidate(mock(WriterContext.class), emitter, null, null,
+                        sessionWith(journal), 1, "hash-1"));
+        assertEquals("未生成有效候选正文", e.getMessage());
+        assertTrue(journal.writes.stream().anyMatch(w -> w.round() == CandidateGate.EMPTY_CANDIDATE_ROUND));
+    }
+
+    /** 账本桩：model 走接口默认（直接执行 supplier），write/recover 可观测。 */
+    private static final class StubJournal implements CreationPipelineService.CandidateJournal {
+        CreationPipelineService.CandidateCheckpoint recoverResult;
+        final List<Write> writes = new java.util.ArrayList<>();
+
+        record Write(StageCode stage, int round, Object artifact, long tokens, String checkedText, String hash) { }
+
+        @Override public void renew() { }
+        @Override public void write(StageCode stage, int round, Object artifact, long tokens, String checkedText, String resumeInputHash) {
+            writes.add(new Write(stage, round, artifact, tokens, checkedText, resumeInputHash));
+        }
+        @Override public CreationPipelineService.CandidateCheckpoint recover(StageCode stage, int round, String inputHash) {
+            return recoverResult;
+        }
+        @Override public long recordedTokens() { return 0; }
+    }
+}
