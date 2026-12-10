@@ -1,19 +1,21 @@
 import { flushPromises, shallowMount } from '@vue/test-utils'
-import { defineComponent, h } from 'vue'
+import { defineComponent, h, nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ChapterDraft } from '@/api/types'
+import ChapterTree from '@/components/base/ChapterTree.vue'
 
 const api = vi.hoisted(() => ({
-  getBookInfo: vi.fn(), publishBook: vi.fn(), pageChapterDrafts: vi.fn(), updateChapter: vi.fn(),
+  getBookInfo: vi.fn(), publishBook: vi.fn(), pageChapterDrafts: vi.fn(), updateChapter: vi.fn(), updateBook: vi.fn(),
 }))
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), warning: vi.fn() }))
-vi.mock('@/api/books', async (original) => ({ ...await original<object>(), getBookInfo: api.getBookInfo, publishBook: api.publishBook }))
+vi.mock('@/api/books', async (original) => ({ ...await original<object>(), getBookInfo: api.getBookInfo, publishBook: api.publishBook, updateBook: api.updateBook }))
 vi.mock('@/api/chapters', async (original) => ({ ...await original<object>(), pageChapterDrafts: api.pageChapterDrafts, updateChapter: api.updateChapter }))
 vi.mock('@/api/wiki', () => ({ listWikiPages: vi.fn().mockResolvedValue([]) }))
 vi.mock('@/api/governance', () => ({ getReviewOverview: vi.fn().mockResolvedValue({ counts: {} }) }))
 vi.mock('vue-router', () => ({
   useRoute: () => ({ params: { id: '1' }, query: {} }),
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  onBeforeRouteLeave: () => {},
 }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => toast }))
 
@@ -52,7 +54,7 @@ function mountCreator() {
   return shallowMount(CreatorView, {
     global: {
       stubs: {
-        CreationShell: { template: '<main><slot name="title" /><slot name="actions" /><slot name="right" /><slot /></main>' },
+        CreationShell: { template: '<main><slot name="title" /><slot name="actions" /><slot name="left" /><slot name="right" /><slot /></main>' },
         DraftPaper: paper,
         PipelinePanel: PipelinePanelStub,
         Button: false,
@@ -174,5 +176,138 @@ describe('CreatorView · 保存后发布的实际点击流程', () => {
     await flushPromises()
 
     expect(toast.error).toHaveBeenCalledWith('AI 整稿自动保存失败', '内容仍在稿纸，请按 Ctrl+S 重试')
+  })
+})
+
+describe('CreatorView · A1 自动保存与未保存保护', () => {
+  let wrapper: ReturnType<typeof mountCreator> | undefined
+  const chapter2: ChapterDraft = { ...chapter, id: 12, number: 2, title: '第二章' }
+  const titleInput = () => wrapper!.find('input[aria-label="章节标题"]') as unknown as { element: HTMLInputElement }
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.clearAllMocks()
+    api.getBookInfo.mockResolvedValue({ id: 1, bookName: '测试作品' })
+    api.pageChapterDrafts.mockResolvedValue({ records: [chapter, chapter2], total: 2 })
+    api.updateChapter.mockResolvedValue(3)
+    api.publishBook.mockResolvedValue(undefined)
+  })
+  afterEach(() => {
+    wrapper?.unmount()
+    vi.clearAllTimers()
+    vi.useRealTimers()
+  })
+
+  it('停笔 30 秒自动落库，脏标记清零并显示已保存时间', async () => {
+    wrapper = mountCreator()
+    await flushPromises()
+    expect(wrapper.find('[data-save-hint]').exists()).toBe(false)
+
+    wrapper.findComponent(paper).vm.$emit('change')
+    await nextTick()
+    expect(wrapper.find('[data-save-hint]').text()).toBe('未保存')
+
+    vi.advanceTimersByTime(30_000)
+    await flushPromises()
+
+    expect(api.updateChapter).toHaveBeenCalledExactlyOnceWith({
+      id: 11, title: '第一章', content: doc, wordCount: 4, expectedContentRevision: 2,
+    })
+    expect(wrapper.find('[data-save-hint]').text()).toContain('已保存')
+  })
+
+  it('自动保存失败提示一次；恢复后手动保存可成功并清除错误态', async () => {
+    api.updateChapter.mockRejectedValueOnce(new Error('网络断开')).mockRejectedValueOnce(new Error('网络断开'))
+    wrapper = mountCreator()
+    await flushPromises()
+
+    wrapper.findComponent(paper).vm.$emit('change')
+    await nextTick()
+    vi.advanceTimersByTime(30_000)
+    await flushPromises()
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith('自动保存失败', '内容仍在稿纸，请检查网络后按 Ctrl+S 重试')
+    expect(wrapper.find('[data-save-hint]').text()).toBe('保存失败')
+
+    // 同一笔失败后的持续编辑：不再重复弹错
+    wrapper.findComponent(paper).vm.$emit('change')
+    await nextTick()
+    vi.advanceTimersByTime(30_000)
+    await flushPromises()
+    expect(toast.error).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('[data-save-hint]').text()).toBe('保存失败')
+
+    // 网络恢复后手动保存即可救回
+    await wrapper.get('[aria-label="保存草稿"]').trigger('click')
+    await flushPromises()
+    expect(toast.success).toHaveBeenCalledWith('草稿已保存', expect.any(String))
+    expect(wrapper.find('[data-save-hint]').text()).toContain('已保存')
+  })
+
+  it('有未保存修改时切章先确认：保存并继续 → 落库后切换成功', async () => {
+    wrapper = mountCreator()
+    await flushPromises()
+    wrapper.findComponent(paper).vm.$emit('change')
+    await nextTick()
+
+    wrapper.findComponent(ChapterTree).vm.$emit('select', chapter2)
+    await nextTick()
+    expect(wrapper.find('[data-unsaved-save]').exists()).toBe(true)
+    // 确认前不切换
+    expect(titleInput().element.value).toBe('第一章')
+
+    await wrapper.get('[data-unsaved-save]').trigger('click')
+    await flushPromises()
+    expect(api.updateChapter).toHaveBeenCalledExactlyOnceWith({
+      id: 11, title: '第一章', content: doc, wordCount: 4, expectedContentRevision: 2,
+    })
+    expect(titleInput().element.value).toBe('第二章')
+  })
+
+  it('切章选择放弃：不落库直接切换，脏标记清除', async () => {
+    wrapper = mountCreator()
+    await flushPromises()
+    wrapper.findComponent(paper).vm.$emit('change')
+    await nextTick()
+
+    wrapper.findComponent(ChapterTree).vm.$emit('select', chapter2)
+    await nextTick()
+    await wrapper.get('[data-unsaved-discard]').trigger('click')
+    await flushPromises()
+
+    expect(api.updateChapter).not.toHaveBeenCalled()
+    expect(titleInput().element.value).toBe('第二章')
+    expect(wrapper.find('[data-save-hint]').exists()).toBe(false)
+  })
+
+  it('切章选择留下：保持当前章，不发保存请求', async () => {
+    wrapper = mountCreator()
+    await flushPromises()
+    wrapper.findComponent(paper).vm.$emit('change')
+    await nextTick()
+
+    wrapper.findComponent(ChapterTree).vm.$emit('select', chapter2)
+    await nextTick()
+    await wrapper.get('[data-unsaved-cancel]').trigger('click')
+    await flushPromises()
+
+    expect(api.updateChapter).not.toHaveBeenCalled()
+    expect(titleInput().element.value).toBe('第一章')
+    expect(wrapper.find('[data-save-hint]').text()).toBe('未保存')
+  })
+
+  it('保存失败时保存并继续被拦截：停留在当前章节', async () => {
+    api.updateChapter.mockRejectedValueOnce(new Error('保存不可用'))
+    wrapper = mountCreator()
+    await flushPromises()
+    wrapper.findComponent(paper).vm.$emit('change')
+    await nextTick()
+
+    wrapper.findComponent(ChapterTree).vm.$emit('select', chapter2)
+    await nextTick()
+    await wrapper.get('[data-unsaved-save]').trigger('click')
+    await flushPromises()
+
+    expect(toast.error).toHaveBeenCalledWith('保存失败', '已停留在当前章节，未切换')
+    expect(titleInput().element.value).toBe('第一章')
   })
 })

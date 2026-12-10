@@ -87,6 +87,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   'selection-change': [payload: { from: number; to: number; empty: boolean; text: string }]
   'word-count-change': [count: number]
+  /** 用户改写正文（自动保存依据；程序化 setDoc 不触发） */
+  change: []
   adopt: [noteId: number]
   dismiss: [noteId: number]
 }>()
@@ -129,6 +131,7 @@ const editor = useEditor({
   onUpdate({ editor }) {
     wordCount.value = countWordsOf(editor)
     emit('word-count-change', wordCount.value)
+    emit('change')
     scheduleRecompute()
   },
   onSelectionUpdate({ editor }) {

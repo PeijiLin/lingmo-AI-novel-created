@@ -19,6 +19,7 @@ import com.linpj.novel.create.exception.ThrowsUtils;
 import com.linpj.novel.create.mapper.novel.BookInfoMapper;
 import com.linpj.novel.create.mapper.novel.CreateBookMapper;
 import com.linpj.novel.create.pojo.dto.BookCreateRequest;
+import com.linpj.novel.create.pojo.dto.BookInfoUpdateRequest;
 import com.linpj.novel.create.pojo.dto.BookPageRequest;
 import com.linpj.novel.create.pojo.dto.BookPublishRequest;
 import com.linpj.novel.create.pojo.entity.AuthorInfo;
@@ -179,6 +180,40 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo>
         // 清理首页列表缓存，确保新作品即时可见
         clearBookListCache();
         return convertToVo(bookInfo);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public BookInfoListVo updateBookInfo(BookInfoUpdateRequest request) {
+        ThrowsUtils.throwIf(request == null || request.getBookId() == null || request.getBookId() <= 0,
+                ErrorCode.PARAMS_ERROR, "无效的作品ID");
+        String bookName = request.getBookName();
+        ThrowsUtils.throwIf(bookName == null || bookName.isBlank(), ErrorCode.PARAMS_ERROR, "书名不能为空");
+        bookName = bookName.trim();
+        ThrowsUtils.throwIf(bookName.length() > 100, ErrorCode.PARAMS_ERROR, "书名不能超过 100 字");
+        String bookDesc = request.getBookDesc() == null ? "" : request.getBookDesc().trim();
+        ThrowsUtils.throwIf(bookDesc.length() > 5_000, ErrorCode.PARAMS_ERROR, "简介不能超过 5000 字");
+        String workDirection = request.getWorkDirection() == null ? "" : request.getWorkDirection().trim();
+
+        BookInfo bookInfo = this.getById(request.getBookId());
+        ThrowsUtils.throwIf(bookInfo == null, ErrorCode.NOT_FOUND_ERROR, "作品不存在");
+
+        // 只更新可编辑字段，避免覆盖统计/发布状态等只读列
+        BookInfo update = new BookInfo();
+        update.setId(bookInfo.getId());
+        update.setBookName(bookName);
+        update.setBookDesc(bookDesc);
+        if (!workDirection.isEmpty()) {
+            if (workDirection.length() > 20) {
+                throw new BusinessException(ErrorCode.PARAMS_ERROR, "作品方向不能超过 20 字");
+            }
+            update.setWorkDirection(workDirection);
+        }
+        update.setUpdateTime(new Date());
+        ThrowsUtils.throwIf(!this.updateById(update), ErrorCode.SYSTEM_ERROR, "更新作品信息失败");
+        // 清理首页列表缓存，确保改名即时可见
+        clearBookListCache();
+        return convertToVo(this.getById(request.getBookId()));
     }
 
     @Override

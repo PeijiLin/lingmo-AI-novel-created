@@ -3,6 +3,7 @@ package com.linpj.novel.create.service;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.IService;
 import com.linpj.novel.create.pojo.dto.BookCreateRequest;
+import com.linpj.novel.create.pojo.dto.BookInfoUpdateRequest;
 import com.linpj.novel.create.pojo.dto.BookPageRequest;
 import com.linpj.novel.create.pojo.dto.BookPublishRequest;
 import com.linpj.novel.create.pojo.entity.BookInfo;
@@ -30,6 +31,14 @@ public interface BookInfoService extends IService<BookInfo> {
      * @return 新作品 VO
      */
     BookInfoListVo createBook(BookCreateRequest request);
+
+    /**
+     * 更新作品信息（A2：书籍编辑）。
+     * 归属校验由控制器完成（ownership.requireOwnedBook），本方法只负责落库与缓存清理。
+     * @param request bookId + 可编辑字段
+     * @return 更新后的 VO
+     */
+    BookInfoListVo updateBookInfo(BookInfoUpdateRequest request);
 
     /**
      * 兼容旧调用，发布该书所有非空草稿。

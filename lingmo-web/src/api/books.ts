@@ -56,6 +56,19 @@ export function createBook(payload: {
 }
 
 /**
+ * 编辑作品信息（A2）：仅作者可改书名/简介/方向。
+ * 后端 PUT /book/update 已就绪：归属校验（他人书籍 403）与字段校验（书名 1-100 字）在服务端完成。
+ */
+export function updateBook(payload: {
+  bookId: number
+  bookName: string
+  bookDesc?: string
+  workDirection?: string | null
+}): Promise<BookInfoVo> {
+  return http.put<BookInfoVo>('/book/update', payload)
+}
+
+/**
  * 发布作品（create_book 草稿 → book_chapter + book_content，幂等）。
  * 后端 PUT /book/publish 已就绪。
  */

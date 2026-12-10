@@ -6,13 +6,14 @@
  * 采纳时才真正落笔——审阅过程不污染稿纸。
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { Sparkles, Save, Send, History, ShieldCheck, ListTree, Maximize2, Minimize2, BookOpen } from 'lucide-vue-next'
 import CreationShell from '@/layouts/CreationShell.vue'
 import { Button, Dialog, Sheet } from '@/components/ui'
 import ChapterTree from '@/components/base/ChapterTree.vue'
 import ChapterCreateDialog from '@/components/base/ChapterCreateDialog.vue'
 import ChapterInfoDialog from '@/components/base/ChapterInfoDialog.vue'
+import BookEditDialog from '@/components/base/BookEditDialog.vue'
 import DraftPaper from '@/components/base/DraftPaper.vue'
 import PipelinePanel from '@/components/base/PipelinePanel.vue'
 import PipelineRunInspector from '@/components/base/PipelineRunInspector.vue'
@@ -25,7 +26,7 @@ import { useChapters } from '@/composables/useChapters'
 import type { ChapterDraftInput } from '@/api/chapters'
 import { useAiCreation, type AiAction, type RunChannel, type VermilionNote as VermilionNoteData } from '@/composables/useAiCreation'
 import { useMotionPreference } from '@/composables/useMotionPreference'
-import { getBookInfo, publishBook, type ChapterPublishVersion } from '@/api/books'
+import { getBookInfo, publishBook, updateBook, type ChapterPublishVersion } from '@/api/books'
 import { listWikiPages } from '@/api/wiki'
 import type { BookInfoVo, ChapterDraft, CreationMode } from '@/api/types'
 import { countWords, tiptapDocToPlainText, textToTiptapDoc } from '@/utils/tiptap'
@@ -56,6 +57,32 @@ const paperRef = ref<InstanceType<typeof DraftPaper> | null>(null)
 const focusMode = ref(false)
 
 const currentChapter = computed<ChapterDraft | null>(() => chapters.currentChapter.value)
+
+/* ---------------- 自动保存与未保存保护（A1） ---------------- */
+
+/** 停笔 30 秒自动落库；切章/离开前另有强制保存与确认 */
+const AUTOSAVE_DELAY_MS = 30_000
+const dirty = ref(false)
+const saveState = ref<'idle' | 'saving' | 'saved' | 'error'>('idle')
+const lastSavedAt = ref<Date | null>(null)
+const lastSaveError = ref('')
+let changeSeq = 0
+let autoSaveTimer: ReturnType<typeof setTimeout> | null = null
+let autoSaveErrorNotified = false
+/** 手动/自动/采纳共用的保存队列：同一时刻只落一次库，避免互相顶版本号 */
+let saveChain: Promise<unknown> = Promise.resolve()
+
+const saveHint = computed(() => {
+  if (!currentChapter.value?.id) return ''
+  if (saveState.value === 'saving') return '保存中…'
+  if (saveState.value === 'error') return '保存失败'
+  if (dirty.value) return '未保存'
+  const savedAt = lastSavedAt.value
+  if (!savedAt) return ''
+  const hh = String(savedAt.getHours()).padStart(2, '0')
+  const mm = String(savedAt.getMinutes()).padStart(2, '0')
+  return `已保存 ${hh}:${mm}`
+})
 
 const canonPageCount = ref(0)
 
@@ -142,7 +169,7 @@ onMounted(() => {
   }
 })
 
-/* ---------------- 保存 / 发布 ---------------- */
+/* ---------------- 保存 / 自动保存 / 发布 ---------------- */
 
 const saving = computed(() => chapters.saving.value)
 const publishing = ref(false)
@@ -150,36 +177,99 @@ const publishDialogOpen = ref(false)
 const publishCandidates = ref<(ChapterPublishVersion & { title: string; number?: number })[]>([])
 const selectedPublishIds = ref<number[]>([])
 
-/** 返回是否保存成功：发布流程必须据此决定是否继续，不能吞掉失败。 */
-async function saveDraft(): Promise<boolean> {
+function clearAutoSaveTimer() {
+  if (autoSaveTimer) {
+    clearTimeout(autoSaveTimer)
+    autoSaveTimer = null
+  }
+}
+
+function scheduleAutoSave(delay = AUTOSAVE_DELAY_MS) {
+  clearAutoSaveTimer()
+  autoSaveTimer = setTimeout(() => {
+    void runAutoSave()
+  }, delay)
+}
+
+/** 编辑器每次落笔：置脏并重置自动保存倒计时 */
+function markDirty() {
+  dirty.value = true
+  changeSeq += 1
+  if (saveState.value !== 'saving') saveState.value = 'idle'
+  scheduleAutoSave()
+}
+
+function enqueueSave(task: () => Promise<unknown>): Promise<unknown> {
+  const next = saveChain.then(task, task)
+  saveChain = next.catch(() => undefined)
+  return next
+}
+
+/** 保存当前稿纸快照；返回是否成功。手动/自动/切章/离开/采纳共用。 */
+async function persistCurrent(): Promise<boolean> {
   const chapter = currentChapter.value
-  if (!chapter?.id || !paperRef.value) {
+  const paper = paperRef.value
+  if (!chapter?.id || !paper) return false
+  const seq = changeSeq
+  const doc = paper.getDoc() ?? { type: 'doc', content: [] }
+  const title = chapterTitle.value.trim() || `第${chapter.number ?? '?'}章`
+  // 与新建弹窗、章节树保持同一字数口径（Tiptap CharacterCount 会多算标点）
+  const wordCount = countWords(tiptapDocToPlainText(doc))
+  const chapterId = chapter.id
+  saveState.value = 'saving'
+  lastSaveError.value = ''
+  try {
+    await enqueueSave(() => chapters.save({ id: chapterId, title, wordCount, content: doc }))
+    lastSavedAt.value = new Date()
+    // 保存成功才重新武装失败提示：持续失败时不反复打扰（顶栏状态常驻提示）
+    autoSaveErrorNotified = false
+    if (seq === changeSeq && currentChapter.value?.id === chapterId) {
+      dirty.value = false
+      saveState.value = 'saved'
+      clearAutoSaveTimer()
+    } else {
+      // 保存期间又有新改动：保持脏标记并重新计时
+      saveState.value = 'idle'
+      scheduleAutoSave()
+    }
+    return true
+  } catch (err) {
+    lastSaveError.value = err instanceof Error ? err.message : ''
+    saveState.value = 'error'
+    return false
+  }
+}
+
+/** 30 秒无改动自动落库；失败只提示一次，避免打断写作 */
+async function runAutoSave() {
+  autoSaveTimer = null
+  if (!dirty.value) return
+  if (chapters.saving.value) {
+    scheduleAutoSave(5_000)
+    return
+  }
+  const ok = await persistCurrent()
+  if (!ok && !autoSaveErrorNotified) {
+    autoSaveErrorNotified = true
+    toast.error('自动保存失败', '内容仍在稿纸，请检查网络后按 Ctrl+S 重试')
+  }
+}
+
+/** 手动保存（按钮 / Ctrl+S / 发布前）：带明确反馈。返回是否成功，发布流程据此决定是否继续。 */
+async function saveDraft(): Promise<boolean> {
+  if (!currentChapter.value?.id || !paperRef.value) {
     toast.warning('请先选择或创建章节')
     return false
   }
-  try {
-    const doc = paperRef.value.getDoc() ?? { type: 'doc', content: [] }
-    await chapters.save({
-      id: chapter.id,
-      title: chapterTitle.value.trim() || `第${chapter.number ?? '?'}章`,
-      // 与新建弹窗、章节树保持同一字数口径（Tiptap CharacterCount 会多算标点）
-      wordCount: countWords(tiptapDocToPlainText(doc)),
-      content: doc,
-    })
-    toast.success('草稿已保存', '章节定稿后 Wiki 正典会异步沉淀，可在 Wiki 页查看')
-    return true
-  } catch (err) {
-    toast.error('保存失败', err instanceof Error ? err.message : undefined)
-    return false
-  }
+  const ok = await persistCurrent()
+  if (ok) toast.success('草稿已保存', '章节定稿后 Wiki 正典会异步沉淀，可在 Wiki 页查看')
+  else toast.error('保存失败', lastSaveError.value || undefined)
+  return ok
 }
 
 async function handleSave() {
   await saveDraft()
 }
-
-/** 采纳操作连续触发时串行落库，避免内容版本号冲突 */
-let adoptSaveChain: Promise<void> = Promise.resolve()
 
 /**
  * 采纳 AI 结果后自动落库：续写/润色/审校/整稿均复用。
@@ -193,16 +283,18 @@ async function persistAdopted(label: string): Promise<void> {
   const doc = paperRef.value.getDoc() ?? { type: 'doc', content: [] }
   const title = chapterTitle.value.trim() || `第${chapter?.number ?? '?'}章`
   const wordCount = countWords(tiptapDocToPlainText(doc))
-  const task = async () => {
-    try {
-      await chapters.save({ id: chapterId, title, wordCount, content: doc })
-      toast.success(`${label}已写入并自动保存`)
-    } catch {
-      toast.error(`${label}自动保存失败`, '内容仍在稿纸，请按 Ctrl+S 重试')
+  try {
+    await enqueueSave(() => chapters.save({ id: chapterId, title, wordCount, content: doc }))
+    if (currentChapter.value?.id === chapterId) {
+      dirty.value = false
+      lastSavedAt.value = new Date()
+      saveState.value = 'saved'
+      clearAutoSaveTimer()
     }
+    toast.success(`${label}已写入并自动保存`)
+  } catch {
+    toast.error(`${label}自动保存失败`, '内容仍在稿纸，请按 Ctrl+S 重试')
   }
-  adoptSaveChain = adoptSaveChain.then(task, task)
-  await adoptSaveChain
 }
 
 async function handlePublish() {
@@ -257,15 +349,105 @@ function onKeydown(e: KeyboardEvent) {
   }
 }
 
-onMounted(() => window.addEventListener('keydown', onKeydown))
-onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
+/* ---------------- 未保存保护：切章 / 新建 / 离开页面 ---------------- */
+
+type UnsavedChoice = 'save' | 'discard' | 'cancel'
+const switchPrompt = reactive<{
+  open: boolean
+  reason: string
+  resolve: ((choice: UnsavedChoice) => void) | null
+}>({ open: false, reason: '', resolve: null })
+
+function askUnsaved(reason: string): Promise<UnsavedChoice> {
+  return new Promise((resolve) => {
+    switchPrompt.open = true
+    switchPrompt.reason = reason
+    switchPrompt.resolve = resolve
+  })
+}
+
+function resolveSwitch(choice: UnsavedChoice) {
+  const resolve = switchPrompt.resolve
+  switchPrompt.open = false
+  switchPrompt.resolve = null
+  resolve?.(choice)
+}
+
+async function selectChapter(chapter: ChapterDraft) {
+  if (chapter.id === currentChapter.value?.id) return
+  if (!dirty.value) {
+    chapters.select(chapter)
+    return
+  }
+  const choice = await askUnsaved(`切换章节「${chapter.title || `第${chapter.number}章`}」`)
+  if (choice === 'cancel') return
+  if (choice === 'discard') {
+    dirty.value = false
+    saveState.value = 'idle'
+    clearAutoSaveTimer()
+    chapters.select(chapter)
+    return
+  }
+  if (!(await persistCurrent())) {
+    toast.error('保存失败', '已停留在当前章节，未切换')
+    return
+  }
+  chapters.select(chapter)
+}
+
+/** 窄屏抽屉选章：成功切换才收起抽屉（取消/保存失败时保持打开） */
+async function selectFromSheet(chapter: ChapterDraft) {
+  const previousId = currentChapter.value?.id
+  await selectChapter(chapter)
+  if (currentChapter.value?.id !== previousId) chapterSheetOpen.value = false
+}
+
+onBeforeRouteLeave(async () => {
+  if (!dirty.value) return true
+  const choice = await askUnsaved('离开创作台')
+  if (choice === 'cancel') return false
+  if (choice === 'discard') return true
+  if (await persistCurrent()) return true
+  toast.error('保存失败', '请重试保存，或确认放弃修改后再离开')
+  return false
+})
+
+function onBeforeUnload(event: BeforeUnloadEvent) {
+  if (!dirty.value) return
+  event.preventDefault()
+  event.returnValue = ''
+}
+
+/** 标签页切走时先抢存一把，降低半途关闭的损失 */
+function onVisibilityChange() {
+  if (document.visibilityState === 'hidden' && dirty.value && !chapters.saving.value) {
+    void persistCurrent()
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('keydown', onKeydown)
+  window.addEventListener('beforeunload', onBeforeUnload)
+  document.addEventListener('visibilitychange', onVisibilityChange)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKeydown)
+  window.removeEventListener('beforeunload', onBeforeUnload)
+  document.removeEventListener('visibilitychange', onVisibilityChange)
+  clearAutoSaveTimer()
+})
 
 /* ---------------- 章节操作 ---------------- */
 
 const createDialogOpen = ref(false)
 const creatingChapter = ref(false)
 
-function handleCreateChapter() {
+async function handleCreateChapter() {
+  // 新建会切到新章：先把当前未保存内容落库，失败则不打开弹窗
+  if (dirty.value && !(await persistCurrent())) {
+    toast.error('保存失败', '当前章节内容尚未保存，请重试后再新建')
+    return
+  }
   createDialogOpen.value = true
 }
 
@@ -274,6 +456,9 @@ async function handleCreateConfirm(payload: ChapterDraftInput) {
   try {
     const draft = await chapters.create(payload)
     createDialogOpen.value = false
+    dirty.value = false
+    saveState.value = 'idle'
+    clearAutoSaveTimer()
     toast.success(`已创建 ${draft.title || `第${draft.number}章`}`)
   } catch (err) {
     toast.error('新增章节失败', err instanceof Error ? err.message : undefined)
@@ -423,14 +608,20 @@ async function runWithNoteCapture(
     label,
     channel: channel.value,
     onAsyncCompleted: async () => {
-      // 整章任务完成：重载章节（后端已把终稿落库）
+      // 整章任务完成：重载章节（后端已把终稿落库）。
+      // 若用户此刻正在手写（未保存），保留稿纸不强制覆盖：终稿已在服务端，可稍后载入。
       await chapters.loadAll()
       const fresh = chapters.chapters.value.find((c) => c.id === request.chapterId)
-      if (fresh) {
+      if (fresh && !dirty.value) {
         chapters.select(fresh)
         applyChapter(fresh)
       }
-      toast.success('整章任务完成', '终稿已生成，请在朱批中采纳；采纳后会自动保存')
+      toast.success(
+        '整章任务完成',
+        fresh && dirty.value
+          ? '终稿已落库；检测到你正在编辑本章，已保留当前稿纸'
+          : '终稿已生成，请在朱批中采纳；采纳后会自动保存',
+      )
     },
   })
   const created = ai.notes.find((n) => !before.has(n.id))
@@ -553,18 +744,60 @@ const activeNotes = computed(() => ai.notes.filter((n) => n.status !== 'dismisse
 const pipelineSheetOpen = ref(false)
 const chapterSheetOpen = ref(false)
 const runInspectorOpen = ref(false)
+
+/* ---------------- 编辑作品信息（A2，入口在顶栏书名旁） ---------------- */
+
+const bookEditOpen = ref(false)
+const bookEditSaving = ref(false)
+
+async function handleBookEditSave(payload: {
+  bookId: number
+  bookName: string
+  bookDesc: string
+  workDirection: string | null
+}) {
+  bookEditSaving.value = true
+  try {
+    const updated = await updateBook(payload)
+    if (updated) book.value = { ...book.value, ...updated }
+    bookEditOpen.value = false
+    toast.success('作品信息已更新')
+  } catch (err) {
+    toast.error('更新失败', err instanceof Error ? err.message : undefined)
+  } finally {
+    bookEditSaving.value = false
+  }
+}
 </script>
 
 <template>
   <CreationShell :book-title="book?.bookName" :focus-mode="focusMode" @back="router.push('/workbench')">
     <template #title>
       <span class="font-book text-sm font-semibold text-ink">{{ book?.bookName || '未命名作品' }}</span>
+      <button
+        type="button"
+        class="ml-1 inline-flex size-6 shrink-0 items-center justify-center rounded-sm text-mist transition-colors hover:bg-paper hover:text-cinnabar focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+        aria-label="编辑作品信息"
+        data-edit-book
+        @click="bookEditOpen = true"
+      >
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
+        </svg>
+      </button>
       <input
         v-model="chapterTitle"
         class="ml-2 min-w-0 flex-1 rounded-sm border-none bg-transparent text-xs text-ink-secondary outline-none transition-colors placeholder:text-mist focus:bg-paper focus:px-1.5 focus:ring-1 focus:ring-ink-indigo/30"
         :placeholder="currentChapter ? '章节标题…' : '（尚未选择章节）'"
         aria-label="章节标题"
+        @input="markDirty"
       >
+      <span
+        v-if="saveHint"
+        data-save-hint
+        class="ml-2 shrink-0 text-[10px] leading-none"
+        :class="saveState === 'error' ? 'text-cinnabar' : 'text-mist'"
+      >{{ saveHint }}</span>
     </template>
 
     <template #actions>
@@ -626,7 +859,7 @@ const runInspectorOpen = ref(false)
         :chapters="chapters.chapters.value"
         :current-id="currentChapter?.id"
         :loading="chapters.loading.value"
-        @select="chapters.select"
+        @select="selectChapter"
         @create="handleCreateChapter"
         @info="openInfo"
       />
@@ -637,6 +870,7 @@ const runInspectorOpen = ref(false)
       ref="paperRef"
       :notes="ai.notes"
       margin-notes
+      @change="markDirty"
       @word-count-change="onWordCountChange"
       @selection-change="Object.assign(selection, $event)"
       @adopt="handleAdopt"
@@ -763,7 +997,7 @@ const runInspectorOpen = ref(false)
       :chapters="chapters.chapters.value"
       :current-id="currentChapter?.id"
       :loading="chapters.loading.value"
-      @select="(chapter) => { chapters.select(chapter); chapterSheetOpen = false }"
+      @select="selectFromSheet"
       @create="handleCreateChapter"
       @info="openInfo"
     />
@@ -774,6 +1008,15 @@ const runInspectorOpen = ref(false)
 
   <!-- 人审抽屉：保留稿纸编辑态 -->
   <ReviewSheet v-model:open="reviewSheetOpen" :book-id="bookId" />
+
+  <!-- 编辑作品信息（A2）：入口在顶栏书名旁 -->
+  <BookEditDialog
+    :open="bookEditOpen"
+    :book="book"
+    :saving="bookEditSaving"
+    @update:open="bookEditOpen = $event"
+    @save="handleBookEditSave"
+  />
 
 
   <Dialog
@@ -816,6 +1059,23 @@ const runInspectorOpen = ref(false)
     <template #footer>
       <Button variant="ghost" @click="reviewConfirm.open = false">取消</Button>
       <Button variant="cinnabar" data-confirm-review-adopt @click="confirmReviewAdopt">替换全章</Button>
+    </template>
+  </Dialog>
+
+  <!-- 未保存保护：切章/离开前确认（A1） -->
+  <Dialog
+    :open="switchPrompt.open"
+    title="当前章节尚未保存"
+    width="sm"
+    @update:open="(v) => !v && resolveSwitch('cancel')"
+  >
+    <p class="text-sm leading-6 text-ink-secondary">
+      {{ switchPrompt.reason }}前，检测到未保存的修改。保存后继续，还是放弃这些修改？
+    </p>
+    <template #footer>
+      <Button variant="ghost" data-unsaved-cancel @click="resolveSwitch('cancel')">留在这里</Button>
+      <Button variant="outline" data-unsaved-discard @click="resolveSwitch('discard')">放弃修改</Button>
+      <Button variant="cinnabar" data-unsaved-save @click="resolveSwitch('save')">保存并继续</Button>
     </template>
   </Dialog>
 </template>

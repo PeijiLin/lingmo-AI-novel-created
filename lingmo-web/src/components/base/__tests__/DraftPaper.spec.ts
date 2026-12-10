@@ -95,4 +95,24 @@ describe('DraftPaper 稿纸挂载', () => {
     expect(wrapper.vm.getPlainText()).toContain('暮色四合')
     wrapper.unmount()
   })
+
+  it('A1：落笔触发 change 事件，程序化 setDoc 不触发（自动保存脏标记依据）', async () => {
+    const wrapper = mount(DraftPaper, { props: { notes: [] }, attachTo: document.body })
+    await vi.waitFor(() => expect(wrapper.find('.paper-editor .ProseMirror').exists()).toBe(true))
+
+    // 程序化载入不置脏：切章/发布前 reload 不会误触发自动保存
+    wrapper.vm.setDoc({
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: '暮色四合' }] }],
+    })
+    await nextTick()
+    expect(wrapper.emitted('change')).toBeUndefined()
+
+    // 真实编辑路径（插入文本同用户落笔）触发 change
+    ;(wrapper.vm as unknown as { appendText: (text: string) => void }).appendText('续写一笔')
+    await nextTick()
+    expect(wrapper.emitted('change')).toBeTruthy()
+    expect(wrapper.emitted('change')?.length).toBeGreaterThanOrEqual(1)
+    wrapper.unmount()
+  })
 })

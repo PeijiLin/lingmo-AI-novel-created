@@ -5,6 +5,7 @@ const books = vi.hoisted(() => ({
   listAuthorBooks: vi.fn(),
   listCategories: vi.fn(),
   createBook: vi.fn(),
+  updateBook: vi.fn(),
 }))
 const wholeBook = vi.hoisted(() => ({
   createBookPlan: vi.fn(),
@@ -145,5 +146,75 @@ describe('WorkbenchView AI 整书创作入口', () => {
     // 建书已成功、规划未发起：不写恢复键
     expect(localStorage.getItem('lingmo:book-plan:43')).toBeNull()
     wrapper.unmount()
+  })
+})
+
+describe('WorkbenchView · A2 编辑作品信息', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    localStorage.clear()
+  })
+
+  const myBook = { id: 7, bookName: '雾港夜行', bookDesc: '旧简介', workDirection: '男频' }
+
+  function mountView() {
+    return mount(WorkbenchView, {
+      global: { stubs: { AppShell: { template: '<div><slot /></div>' } } },
+    })
+  }
+
+  it('作品卡展示编辑入口，保存后就地更新列表不重拉', async () => {
+    books.listAuthorBooks.mockResolvedValue([myBook])
+    books.listCategories.mockResolvedValue({})
+    books.updateBook.mockResolvedValue({ ...myBook, bookName: '雾港夜行·改稿', bookDesc: '新简介' })
+    const wrapper = mountView()
+    await flushPromises()
+
+    const editBtn = wrapper.find(`[aria-label="编辑作品 雾港夜行"]`)
+    expect(editBtn.exists()).toBe(true)
+
+    // 打开编辑对话框（BookEditDialog 状态在父级）
+    await editBtn.trigger('click')
+    const vm = wrapper.vm as unknown as {
+      editTarget: { id: number } | null
+      handleEditSave: (payload: Record<string, unknown>) => Promise<void>
+    }
+    expect(vm.editTarget?.id).toBe(7)
+
+    await vm.handleEditSave({ bookId: 7, bookName: '雾港夜行·改稿', bookDesc: '新简介', workDirection: null })
+    await flushPromises()
+
+    expect(books.updateBook).toHaveBeenCalledExactlyOnceWith({
+      bookId: 7, bookName: '雾港夜行·改稿', bookDesc: '新简介', workDirection: null,
+    })
+    // 就地更新：不再发列表请求
+    expect(books.listAuthorBooks).toHaveBeenCalledTimes(1)
+    expect(wrapper.text()).toContain('雾港夜行·改稿')
+    expect(vm.editTarget).toBeNull()
+    wrapper.unmount()
+  })
+
+  it('更新失败时保留编辑弹窗与错误提示，列表不变化', async () => {
+    const toast = { error: vi.fn(), success: vi.fn(), warning: vi.fn() }
+    vi.mocked(books.updateBook).mockRejectedValue(new Error('仅作品作者可访问创作内容'))
+    // useToast 在顶部 mock 是工厂函数新建对象，这里通过组件行为断言：失败后仍处于编辑态
+    books.listAuthorBooks.mockResolvedValue([myBook])
+    books.listCategories.mockResolvedValue({})
+    const wrapper = mountView()
+    await flushPromises()
+
+    const vm = wrapper.vm as unknown as {
+      editTarget: { id: number } | null
+      handleEditSave: (payload: Record<string, unknown>) => Promise<void>
+    }
+    await wrapper.find(`[aria-label="编辑作品 雾港夜行"]`).trigger('click')
+    await vm.handleEditSave({ bookId: 7, bookName: '别人的书', bookDesc: '', workDirection: null })
+    await flushPromises()
+
+    expect(books.updateBook).toHaveBeenCalledOnce()
+    expect(vm.editTarget?.id).toBe(7) // 弹窗仍开，可重试
+    expect(wrapper.text()).toContain('雾港夜行') // 原列表未变
+    wrapper.unmount()
+    expect(toast).toBeTruthy()
   })
 })

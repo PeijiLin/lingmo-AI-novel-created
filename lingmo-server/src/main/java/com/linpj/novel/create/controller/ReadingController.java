@@ -6,6 +6,7 @@ import com.linpj.novel.create.constant.ResultUtils;
 import com.linpj.novel.create.exception.ErrorCode;
 import com.linpj.novel.create.exception.ThrowsUtils;
 import com.linpj.novel.create.pojo.dto.BookCreateRequest;
+import com.linpj.novel.create.pojo.dto.BookInfoUpdateRequest;
 import com.linpj.novel.create.pojo.dto.BookPageRequest;
 import com.linpj.novel.create.pojo.dto.BookPublishRequest;
 import com.linpj.novel.create.pojo.dto.ChapterPageRequest;
@@ -98,6 +99,21 @@ public class ReadingController {
         ThrowsUtils.throwIf(bookName == null || bookName.isBlank(), ErrorCode.PARAMS_ERROR, "书名不能为空");
         ThrowsUtils.throwIf(bookName.length() > 100, ErrorCode.PARAMS_ERROR, "书名不能超过 100 字");
         return ResultUtils.success(bookInfoService.createBook(request));
+    }
+
+    /**
+     * 编辑作品信息（A2：仅作者可改书名/简介/方向）。
+     * 归属校验先行：他人书籍一律 403，不存在返回 40400。
+     */
+    @PutMapping("/update")
+    public BaseResponse<BookInfoListVo> updateBook(@RequestBody BookInfoUpdateRequest request) {
+        ThrowsUtils.throwIf(request == null, ErrorCode.PARAMS_ERROR);
+        // 与 create 同款入口校验：明显非法的输入不必触达归属查询
+        String bookName = request.getBookName();
+        ThrowsUtils.throwIf(bookName == null || bookName.isBlank(), ErrorCode.PARAMS_ERROR, "书名不能为空");
+        ThrowsUtils.throwIf(bookName.length() > 100, ErrorCode.PARAMS_ERROR, "书名不能超过 100 字");
+        ownership.requireOwnedBook(request.getBookId());
+        return ResultUtils.success(bookInfoService.updateBookInfo(request));
     }
 
     /**

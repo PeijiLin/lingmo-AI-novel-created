@@ -9,9 +9,10 @@ import { BookOpen, Feather, Plus, RefreshCw } from 'lucide-vue-next'
 import AppShell from '@/layouts/AppShell.vue'
 import { Button, Card, Combobox, Dialog, Input, Textarea, Skeleton } from '@/components/ui'
 import BookScrollCard from '@/components/base/BookScrollCard.vue'
+import BookEditDialog from '@/components/base/BookEditDialog.vue'
 import { useToast } from '@/composables/useToast'
 import { useAuth } from '@/composables/useAuth'
-import { createBook, listAuthorBooks, listCategories } from '@/api/books'
+import { createBook, listAuthorBooks, listCategories, updateBook } from '@/api/books'
 import { createBookPlan, isWholeBookUnavailable } from '@/api/wholeBook'
 import { planStorageKey } from '@/composables/useBookPlan'
 import { toCategoryOptions } from '@/utils/categoryOptions'
@@ -153,6 +154,40 @@ async function handleCreate() {
 function openCreator(book: BookInfoVo) {
   if (!book.id) return
   router.push(`/creator/${book.id}`)
+}
+
+/* ---------------- 编辑作品（A2） ---------------- */
+
+const editTarget = ref<BookInfoVo | null>(null)
+const editSaving = ref(false)
+
+function openEdit(book: BookInfoVo) {
+  editTarget.value = book
+}
+
+async function handleEditSave(payload: {
+  bookId: number
+  bookName: string
+  bookDesc: string
+  workDirection: string | null
+}) {
+  editSaving.value = true
+  try {
+    const updated = await updateBook(payload)
+    // 就地替换列表项：不整页重拉，保留滚动位置与其它卡状态
+    const idx = books.value.findIndex((b) => b.id === payload.bookId)
+    if (idx !== -1 && updated) {
+      books.value.splice(idx, 1, { ...books.value[idx], ...updated })
+    } else {
+      await loadBooks()
+    }
+    editTarget.value = null
+    toast.success('作品信息已更新')
+  } catch (err) {
+    toast.error('更新失败', err instanceof Error ? err.message : undefined)
+  } finally {
+    editSaving.value = false
+  }
 }
 
 /* ---------------- AI 整书创作（一站式：建书 + 发起规划 → 整书工作室） ---------------- */
@@ -316,7 +351,9 @@ async function handleWholeCreate() {
           v-for="book in books"
           :key="book.id"
           :book="book"
+          editable
           @open="openCreator"
+          @edit="openEdit"
         />
       </div>
 
@@ -449,5 +486,15 @@ async function handleWholeCreate() {
         <Button variant="cinnabar" :loading="creating" @click="handleCreate">立卷开笔</Button>
       </template>
     </Dialog>
+
+    <!-- 编辑作品信息（A2） -->
+    <BookEditDialog
+      :open="!!editTarget"
+      :book="editTarget"
+      :saving="editSaving"
+      :direction-options="directionOptions"
+      @update:open="(v) => !v && (editTarget = null)"
+      @save="handleEditSave"
+    />
   </AppShell>
 </template>
