@@ -17,6 +17,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
@@ -56,6 +57,7 @@ public class UserModelConfigService {
     private final java.util.concurrent.ConcurrentHashMap<Long, java.util.concurrent.Semaphore> testPermits =
             new java.util.concurrent.ConcurrentHashMap<>();
 
+    @Autowired
     public UserModelConfigService(UserModelConfigMapper mapper, UserModelCrypto crypto,
                                   UserModelConfigValidator validator) {
         this(mapper, crypto, validator, Duration.ofSeconds(15));
