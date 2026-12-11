@@ -138,6 +138,8 @@ describe('CreatorView · 保存后发布的实际点击流程', () => {
 
     expect(api.publishBook).toHaveBeenCalledExactlyOnceWith(1, [{ chapterId: 11, contentRevision: 3 }])
     expect(toast.success).toHaveBeenCalledWith('作品已发布', expect.any(String))
+    // 发布成功后重拉章节列表（刷新 publishedTime，菜单删除项立即置灰）
+    expect(api.pageChapterDrafts.mock.calls.length).toBeGreaterThanOrEqual(2)
     expect(wrapper.get('[aria-label="发布"]').attributes('disabled')).toBeUndefined()
   })
 

@@ -305,7 +305,9 @@ public class CreateBookServiceImpl extends ServiceImpl<CreateBookMapper, CreateB
                 .toList();
     }
 
-    /** 重排只改章号：patch 实体仅含 id/number/版本/更新时间，不触正文与结算事件。 */
+    /** 重排只改章号：patch 实体仅含 id/number/版本/更新时间，不触正文与结算事件。
+     *  @Version 乐观锁下每次 updateById 成功后 DB 版本 +1，须同步递增内存实体，
+     *  否则第二阶段改号仍用旧版本必然冲突（实测教训：单元打桩测不出，浏览器冒烟逮到）。 */
     private void patchNumber(CreateBook draft, int number, java.util.Date now) {
         CreateBook patch = new CreateBook();
         patch.setId(draft.getId());
@@ -313,6 +315,9 @@ public class CreateBookServiceImpl extends ServiceImpl<CreateBookMapper, CreateB
         patch.setContentRevision(draft.getContentRevision());
         patch.setUpdatedTime(now);
         ThrowsUtils.throwIf(!this.updateById(patch), ErrorCode.CONFLICT_ERROR, "章节已被更新，请刷新后重试");
+        if (draft.getContentRevision() != null) {
+            draft.setContentRevision(draft.getContentRevision() + 1);
+        }
     }
 
     public CreateBookVo convertToVo(CreateBook createBook) {

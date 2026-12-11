@@ -367,6 +367,9 @@ class CreateBookServiceImplTest {
         // 先写互不冲突的负号临时章号，再写最终章号，避免同书唯一索引在事务中途撞号
         java.util.List<Integer> patchNumbers = patches.stream().map(CreateBook::getNumber).toList();
         assertEquals(List.of(-1, -2, -3, 1, 2, 3), patchNumbers);
+        // @Version 乐观锁：第二阶段必须用递增后的版本（1→2），否则真实 DB 第二次 updateById 必然冲突
+        assertEquals(List.of(1L, 1L, 1L, 2L, 2L, 2L),
+                patches.stream().map(CreateBook::getContentRevision).toList());
     }
 
     @Test

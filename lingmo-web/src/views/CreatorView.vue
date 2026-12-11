@@ -341,6 +341,8 @@ async function confirmPublish() {
     publishDialogOpen.value = false
     toast.success('作品已发布', `已发布 ${selection.length} 章`)
     void loadBook()
+    // 刷新章节列表的 publishedTime：否则刚发布章节的菜单仍显示可删（服务端仍拦截，仅展示不一致）
+    void chapters.loadAll()
   } catch (err) {
     toast.error('发布失败', err instanceof Error ? err.message : undefined)
   } finally {
