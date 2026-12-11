@@ -240,11 +240,16 @@ function onScroll() {
   const el = document.documentElement
   const max = el.scrollHeight - el.clientHeight
   progress.value = max > 0 ? Math.min(1, window.scrollY / max) : 0
-  // 末章读到近底部：本地盖「读完」印，幂等且不影响正文
-  if (!hasNext.value && chapters.value.length > 0 && progress.value >= 0.9 && !bookFinished.value) {
+  // 末章读到近底部：本地盖「读完」印，幂等且不影响正文。
+  // 末章不足一屏时 max<=0 恒定 progress=0、永远触发不了，整章可见即视为已读完（浏览器冒烟实测短末章盖不上章）。
+  const reachedEnd = max <= 0 || progress.value >= 0.9
+  if (!hasNext.value && chapters.value.length > 0 && reachedEnd && !bookFinished.value) {
     finishedMap.value = markFinished(finishedMap.value, bookId)
     writeStorage(FINISHED_BOOKS_KEY, JSON.stringify(finishedMap.value))
+    // 首次打开末章即盖章时本地可能尚无进度条目：用当前章现场条目上行，
+    // 否则 finished 只能等切章/SPA 离开才同步（整页刷新/关闭会丢这次上行）
     const latest = getLatestEntry(progressMap.value, bookId)
+      ?? (current.value?.id ? makeReadingEntry(current.value.id, window.scrollY) : undefined)
     if (latest) scheduleProgressUpload(bookId, latest, true)
   }
 }

@@ -151,6 +151,22 @@ describe('ReaderView · 阅读侧签名', () => {
     wrapper.unmount()
   })
 
+  it('末章不足一屏（无滚动行程）时打开即盖读完印', async () => {
+    // jsdom 下 scrollHeight/clientHeight 均为 0 → max=0；短末章整章可见即应视为读完，
+    // 不能永远停在 progress=0 而触发不了盖章（真实浏览器短末章冒烟实测）
+    localStorage.setItem(
+      'novel_read_progress',
+      JSON.stringify({ '1:12': { chapterId: 12, scrollY: 0, updatedAt: 1 } }),
+    )
+    const wrapper = await mountReader()
+    window.dispatchEvent(new Event('scroll'))
+    await flushPromises()
+
+    expect(wrapper.find('[data-finish-seal]').text()).toBe('读完')
+    expect(JSON.parse(localStorage.getItem('novel_finished_books') || '{}')).toHaveProperty('1')
+    wrapper.unmount()
+  })
+
   it('历史章节里的内部标记不展示给读者', async () => {
     const wrapper = await mountReader('# 第一章　潮汐与邮筒\n潮水退去。<!--plot: 寄件人伏笔 -->')
     const article = wrapper.find('article').text()
