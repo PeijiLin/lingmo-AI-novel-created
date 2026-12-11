@@ -6,10 +6,11 @@ import ChapterTree from '@/components/base/ChapterTree.vue'
 
 const api = vi.hoisted(() => ({
   getBookInfo: vi.fn(), publishBook: vi.fn(), pageChapterDrafts: vi.fn(), updateChapter: vi.fn(), updateBook: vi.fn(),
+  deleteChapter: vi.fn(), reorderChapters: vi.fn(),
 }))
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), warning: vi.fn() }))
 vi.mock('@/api/books', async (original) => ({ ...await original<object>(), getBookInfo: api.getBookInfo, publishBook: api.publishBook, updateBook: api.updateBook }))
-vi.mock('@/api/chapters', async (original) => ({ ...await original<object>(), pageChapterDrafts: api.pageChapterDrafts, updateChapter: api.updateChapter }))
+vi.mock('@/api/chapters', async (original) => ({ ...await original<object>(), pageChapterDrafts: api.pageChapterDrafts, updateChapter: api.updateChapter, deleteChapter: api.deleteChapter, reorderChapters: api.reorderChapters }))
 vi.mock('@/api/wiki', () => ({ listWikiPages: vi.fn().mockResolvedValue([]) }))
 vi.mock('@/api/governance', () => ({ getReviewOverview: vi.fn().mockResolvedValue({ counts: {} }) }))
 vi.mock('vue-router', () => ({
@@ -309,5 +310,67 @@ describe('CreatorView · A1 自动保存与未保存保护', () => {
 
     expect(toast.error).toHaveBeenCalledWith('保存失败', '已停留在当前章节，未切换')
     expect(titleInput().element.value).toBe('第一章')
+  })
+})
+
+describe('CreatorView · A4 删除与重排章节', () => {
+  let wrapper: ReturnType<typeof mountCreator> | undefined
+  const chapter2: ChapterDraft = { ...chapter, id: 12, number: 2, title: '第二章' }
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.clearAllMocks()
+    api.getBookInfo.mockResolvedValue({ id: 1, bookName: '测试作品' })
+    api.pageChapterDrafts.mockResolvedValue({ records: [chapter, chapter2], total: 2 })
+    api.updateChapter.mockResolvedValue(3)
+    api.deleteChapter.mockResolvedValue(undefined)
+    api.reorderChapters.mockResolvedValue([])
+  })
+  afterEach(() => {
+    wrapper?.unmount()
+    vi.clearAllTimers()
+    vi.useRealTimers()
+  })
+
+  it('删除章节先二次确认，确认后才调删除接口', async () => {
+    wrapper = mountCreator()
+    await flushPromises()
+
+    wrapper.findComponent(ChapterTree).vm.$emit('delete', chapter2)
+    await nextTick()
+    expect(wrapper.find('[data-confirm-delete-chapter]').exists()).toBe(true)
+    expect(api.deleteChapter).not.toHaveBeenCalled()
+
+    await wrapper.get('[data-confirm-delete-chapter]').trigger('click')
+    await flushPromises()
+
+    expect(api.deleteChapter).toHaveBeenCalledExactlyOnceWith(12)
+    expect(toast.success).toHaveBeenCalledWith('已删除章节「第二章」')
+    expect(wrapper.find('[data-confirm-delete-chapter]').exists()).toBe(false)
+  })
+
+  it('删除失败时保留确认弹窗并提示错误原因', async () => {
+    api.deleteChapter.mockRejectedValue(new Error('该章节已发布，不能直接删除'))
+    wrapper = mountCreator()
+    await flushPromises()
+
+    wrapper.findComponent(ChapterTree).vm.$emit('delete', chapter2)
+    await nextTick()
+    await wrapper.get('[data-confirm-delete-chapter]').trigger('click')
+    await flushPromises()
+
+    expect(toast.error).toHaveBeenCalledWith('删除章节失败', '该章节已发布，不能直接删除')
+    expect(wrapper.find('[data-confirm-delete-chapter]').exists()).toBe(true)
+  })
+
+  it('重排事件把新 id 顺序提交给接口', async () => {
+    wrapper = mountCreator()
+    await flushPromises()
+
+    wrapper.findComponent(ChapterTree).vm.$emit('reorder', [12, 11])
+    await flushPromises()
+
+    expect(api.reorderChapters).toHaveBeenCalledExactlyOnceWith({ bookId: 1, chapterIds: [12, 11] })
+    expect(toast.success).toHaveBeenCalledWith('章节顺序已更新')
   })
 })

@@ -13,6 +13,7 @@ import com.linpj.novel.create.pojo.dto.ChapterPageRequest;
 import com.linpj.novel.create.pojo.vo.BookCategoryVo;
 import com.linpj.novel.create.pojo.vo.BookChapterVo;
 import com.linpj.novel.create.pojo.vo.BookContentVo;
+import com.linpj.novel.create.pojo.entity.BookInfo;
 import com.linpj.novel.create.pojo.vo.BookInfoListVo;
 import com.linpj.novel.create.service.BookCategoryService;
 import com.linpj.novel.create.service.BookChapterService;
@@ -22,6 +23,7 @@ import com.linpj.novel.create.service.BookOwnershipService;
 import com.linpj.novel.create.utils.JwtUtils;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 import java.util.Map;
@@ -48,6 +50,17 @@ public class ReadingController {
         this.bookChapterService = bookChapterService;
         this.ownership = ownership;
         this.jwtUtils = jwtUtils;
+    }
+
+    /** 书目搜索（C1，公开读）：按书名/作者模糊匹配分页 */
+    @GetMapping("/search")
+    public BaseResponse<Page<BookInfoListVo>> searchBooks(
+            @RequestParam(defaultValue = "") String keyword,
+            @RequestParam(defaultValue = "1") Long pageNum,
+            @RequestParam(defaultValue = "24") Long pageSize) {
+        long num = pageNum == null ? 1L : pageNum;
+        long size = pageSize == null ? 24L : pageSize;
+        return ResultUtils.success(bookInfoService.searchBooks(keyword, num, size));
     }
 
     /**
@@ -126,6 +139,43 @@ public class ReadingController {
         ownership.requireOwnedBook(bookId);
         bookInfoService.deleteBook(bookId);
         return ResultUtils.success(null, "作品已删除");
+    }
+
+    /**
+     * 上传/替换封面（B1：multipart 字段 file，jpg/png/webp ≤2MB，仅作者本人）。
+     * 归属校验先行：他人书籍 403；格式/大小校验在服务层。
+     */
+    @PostMapping("/{bookId}/cover")
+    public BaseResponse<String> uploadCover(@PathVariable("bookId") Long bookId,
+                                            @RequestParam("file") MultipartFile file) {
+        ThrowsUtils.throwIf(bookId == null || bookId <= 0, ErrorCode.PARAMS_ERROR, "无效的作品ID");
+        ownership.requireOwnedBook(bookId);
+        return ResultUtils.success(bookInfoService.uploadBookCover(bookId, file), "封面已更新");
+    }
+
+    /**
+     * 全书导出（B4，仅作者本人）：format=txt/md，source=published/draft，流式输出附件下载。
+     * 归属校验先行，他人书籍 403；文件名含书名与版本标注。
+     */
+    @GetMapping("/{bookId}/export")
+    public void exportBook(@PathVariable("bookId") Long bookId,
+                           @RequestParam(defaultValue = "txt") String format,
+                           @RequestParam(defaultValue = "published") String source,
+                           jakarta.servlet.http.HttpServletResponse response) throws java.io.IOException {
+        ThrowsUtils.throwIf(bookId == null || bookId <= 0, ErrorCode.PARAMS_ERROR, "无效的作品ID");
+        String fmt = format == null ? "txt" : format.trim().toLowerCase(java.util.Locale.ROOT);
+        ThrowsUtils.throwIf(!"txt".equals(fmt) && !"md".equals(fmt), ErrorCode.PARAMS_ERROR, "导出格式仅支持 txt 或 md");
+        String src = source == null ? "published" : source.trim().toLowerCase(java.util.Locale.ROOT);
+        ThrowsUtils.throwIf(!"published".equals(src) && !"draft".equals(src),
+                ErrorCode.PARAMS_ERROR, "导出来源仅支持 published 或 draft");
+        BookInfo book = ownership.requireOwnedBook(bookId);
+        String filename = (book.getBookName() == null ? "novel" : book.getBookName())
+                + ("draft".equals(src) ? "-草稿版" : "-发布版") + "." + fmt;
+        String encoded = java.net.URLEncoder.encode(filename, java.nio.charset.StandardCharsets.UTF_8)
+                .replace("+", "%20");
+        response.setContentType("md".equals(fmt) ? "text/markdown;charset=UTF-8" : "text/plain;charset=UTF-8");
+        response.setHeader("Content-Disposition", "attachment; filename*=UTF-8''" + encoded);
+        bookInfoService.exportBook(bookId, fmt, src, response.getOutputStream());
     }
 
     /**

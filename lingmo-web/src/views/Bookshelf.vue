@@ -10,7 +10,7 @@ import AppShell from '@/layouts/AppShell.vue'
 import { Button, Skeleton } from '@/components/ui'
 import BookScrollCard from '@/components/base/BookScrollCard.vue'
 import { useToast } from '@/composables/useToast'
-import { listShelfBooks } from '@/api/shelf'
+import { listShelfBooks, removeFromBookshelf } from '@/api/shelf'
 import type { BookInfoVo } from '@/api/types'
 import { FINISHED_BOOKS_KEY, isFinished, parseFinished, type FinishedMap } from '@/utils/readingFinish'
 import { countReadingBooks } from '@/utils/bookshelf'
@@ -47,6 +47,23 @@ async function loadBooks() {
 
 function open(book: BookInfoVo) {
   if (book.id) router.push(`/book/${book.id}`)
+}
+
+const removingId = ref<number | null>(null)
+
+/** 移出书架（A5）：只删本人书架行，书籍本身与阅读进度保留；成功后就地剔除不重拉 */
+async function removeBook(book: BookInfoVo) {
+  if (!book.id || removingId.value != null) return
+  removingId.value = book.id
+  try {
+    await removeFromBookshelf(book.id)
+    books.value = books.value.filter((b) => b.id !== book.id)
+    toast.success('已移出书架')
+  } catch (err) {
+    toast.error('移出书架失败', err instanceof Error ? err.message : undefined)
+  } finally {
+    removingId.value = null
+  }
 }
 
 const readingCount = computed(() => countReadingBooks(books.value, readProgress.value))
@@ -87,8 +104,10 @@ onMounted(() => {
           v-for="book in books"
           :key="book.id"
           :book="book"
+          removable
           :finished="book.id != null && isFinished(finishedMap, book.id)"
           @open="open"
+          @remove="removeBook"
         />
       </div>
     </section>

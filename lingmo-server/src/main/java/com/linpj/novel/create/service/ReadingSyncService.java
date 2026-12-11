@@ -1,0 +1,27 @@
+package com.linpj.novel.create.service;
+
+import com.linpj.novel.create.pojo.dto.AnnotationUpsertRequest;
+import com.linpj.novel.create.pojo.dto.ReadProgressPutRequest;
+import com.linpj.novel.create.pojo.vo.AnnotationVo;
+import com.linpj.novel.create.pojo.vo.ReadProgressVo;
+
+import java.util.List;
+
+/**
+ * 阅读进度/批注上云（C4）：进度按用户+书一行 upsert（finished 只进不退），
+ * 批注按 (userId, clientId) 幂等 upsert；所有操作只碰调用者自己的行。
+ *
+ * @author HL
+ */
+public interface ReadingSyncService {
+
+    ReadProgressVo getProgress(Long userId, Long bookId);
+
+    void saveProgress(Long userId, Long bookId, ReadProgressPutRequest request);
+
+    List<AnnotationVo> listAnnotations(Long userId, Long bookId);
+
+    void upsertAnnotation(Long userId, Long bookId, AnnotationUpsertRequest request);
+
+    void deleteAnnotation(Long userId, Long bookId, String clientId);
+}

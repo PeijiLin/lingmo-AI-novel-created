@@ -84,6 +84,12 @@ const router = createRouter({
       component: () => import('@/views/ProfileView.vue'),
     },
     {
+      path: '/author/:authorId',
+      name: 'authorPublic',
+      component: () => import('@/views/AuthorPublicView.vue'),
+      props: true,
+    },
+    {
       path: '/knowledgeBase/:id',
       name: 'knowledgeBase',
       component: () => import('@/views/KnowledgeBaseView.vue'),

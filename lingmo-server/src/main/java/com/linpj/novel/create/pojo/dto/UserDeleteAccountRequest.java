@@ -1,0 +1,20 @@
+package com.linpj.novel.create.pojo.dto;
+
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
+import com.linpj.novel.create.utils.StrictStringDeserializer;
+import jakarta.validation.constraints.NotNull;
+import lombok.Data;
+
+import java.io.Serializable;
+
+/**
+ * 账号注销请求（C5）：须以当前密码确认身份后才执行匿名化注销。
+ *
+ * @author HL
+ */
+@Data
+public class UserDeleteAccountRequest implements Serializable {
+    @NotNull
+    @JsonDeserialize(using = StrictStringDeserializer.class)
+    private String password;
+}

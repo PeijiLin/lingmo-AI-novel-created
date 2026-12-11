@@ -6,9 +6,11 @@
  */
 import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import {
+  Camera,
   Coins,
   Copy,
   Feather,
+  KeyRound,
   Library,
   Mail,
   MessageCircle,
@@ -20,25 +22,29 @@ import {
 } from 'lucide-vue-next'
 import AppShell from '@/layouts/AppShell.vue'
 import MyModelConfigCard from '@/components/base/MyModelConfigCard.vue'
-import { Badge, Button, Card, Combobox, Dialog, Input, Skeleton } from '@/components/ui'
+import { Badge, Button, Card, Combobox, Dialog, Input, Select, Skeleton } from '@/components/ui'
 import { useToast } from '@/composables/useToast'
 import { useAuth } from '@/composables/useAuth'
 import { listAuthorBooks } from '@/api/books'
 import {
+  changeMyPassword,
+  deleteMyAccount,
   getMyAuthorProfile,
   getMyProfile,
   updateMyAuthorProfile,
   updateMyProfile,
+  uploadAvatar,
 } from '@/api/user'
 import type { AuthorProfileVo, UserProfileVo } from '@/api/types'
 import {
   validateAuthorForm,
+  validatePasswordChangeForm,
   validateProfileForm,
   type FieldError,
 } from '@/utils/formValidation'
 
 const toast = useToast()
-const { store } = useAuth()
+const { store, logout } = useAuth()
 
 /* ---------------- 加载 ---------------- */
 
@@ -164,6 +170,108 @@ async function saveProfile() {
   }
 }
 
+/* ---------------- 修改密码（A6，仅登录态） ---------------- */
+
+const passwordOpen = ref(false)
+const passwordSaving = ref(false)
+const passwordForm = reactive({ oldPassword: '', newPassword: '', checkPassword: '' })
+const passwordErrors = ref<FieldError[]>([])
+const passwordSummary = ref<HTMLElement | null>(null)
+
+const passwordOldError = computed(() => errorFor(passwordErrors.value, 'oldPassword'))
+const passwordNewError = computed(() => errorFor(passwordErrors.value, 'newPassword'))
+const passwordCheckError = computed(() => errorFor(passwordErrors.value, 'checkPassword'))
+
+function openPasswordChange() {
+  passwordForm.oldPassword = ''
+  passwordForm.newPassword = ''
+  passwordForm.checkPassword = ''
+  passwordErrors.value = []
+  passwordOpen.value = true
+}
+
+async function savePassword() {
+  passwordErrors.value = validatePasswordChangeForm(passwordForm)
+  if (passwordErrors.value.length) {
+    await focusSummary(() => passwordSummary.value)
+    return
+  }
+  passwordSaving.value = true
+  try {
+    await changeMyPassword({ ...passwordForm })
+    passwordOpen.value = false
+    toast.success('密码已修改，请重新登录', '服务端已撤销全部登录令牌，所有设备均已下线')
+    // 服务端已撤销全部 Refresh Token：本机会话一并登出，避免拿着将失效的令牌继续操作
+    await logout()
+  } catch (err) {
+    toast.error('修改密码失败', err instanceof Error ? err.message : undefined)
+  } finally {
+    passwordSaving.value = false
+  }
+}
+
+/* ---------------- 头像上传（C5） ---------------- */
+
+const avatarInputRef = ref<HTMLInputElement | null>(null)
+const avatarUploading = ref(false)
+
+function pickAvatar() {
+  avatarInputRef.value?.click()
+}
+
+async function onAvatarChange(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  if (file.size > 2 * 1024 * 1024) {
+    toast.error('头像上传失败', '头像大小不能超过 2MB')
+    return
+  }
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+    toast.error('头像上传失败', '头像仅支持 jpg、png、webp 格式')
+    return
+  }
+  avatarUploading.value = true
+  try {
+    profile.value = await uploadAvatar(file)
+    toast.success('头像已更新')
+  } catch (err) {
+    toast.error('头像上传失败', err instanceof Error ? err.message : undefined)
+  } finally {
+    avatarUploading.value = false
+  }
+}
+
+/* ---------------- 注销账号（C5，匿名化） ---------------- */
+
+const deleteOpen = ref(false)
+const deletePassword = ref('')
+const deletingAccount = ref(false)
+
+function openDeleteAccount() {
+  deletePassword.value = ''
+  deleteOpen.value = true
+}
+
+async function confirmDeleteAccount() {
+  if (!deletePassword.value.trim()) {
+    toast.warning('请输入当前密码')
+    return
+  }
+  deletingAccount.value = true
+  try {
+    await deleteMyAccount(deletePassword.value)
+    deleteOpen.value = false
+    toast.success('账号已注销', '你的资料已匿名化，愿纸墨常伴')
+    await logout()
+  } catch (err) {
+    toast.error('注销失败', err instanceof Error ? err.message : undefined)
+  } finally {
+    deletingAccount.value = false
+  }
+}
+
 /* ---------------- 作者档案编辑 ---------------- */
 
 const authorOpen = ref(false)
@@ -266,19 +374,39 @@ async function copyInvite(code?: string | null) {
       <!-- 用户卡 -->
       <Card class="mt-6">
         <div class="flex flex-col gap-5 sm:flex-row sm:items-center">
-          <img
-            v-if="profile?.userPhoto"
-            :src="profile.userPhoto"
-            :alt="displayName"
-            class="size-16 shrink-0 rounded-full border border-mist-line object-cover"
-          />
-          <span
-            v-else
-            class="flex size-16 shrink-0 items-center justify-center rounded-full bg-ink-indigo/10 font-book text-2xl font-semibold text-ink-indigo"
-            aria-hidden="true"
-          >
-            {{ avatarChar }}
-          </span>
+          <div class="relative shrink-0">
+            <img
+              v-if="profile?.userPhoto"
+              :src="profile.userPhoto"
+              :alt="displayName"
+              class="size-16 shrink-0 rounded-full border border-mist-line object-cover"
+            />
+            <span
+              v-else
+              class="flex size-16 shrink-0 items-center justify-center rounded-full bg-ink-indigo/10 font-book text-2xl font-semibold text-ink-indigo"
+              aria-hidden="true"
+            >
+              {{ avatarChar }}
+            </span>
+            <button
+              type="button"
+              data-upload-avatar
+              aria-label="上传头像"
+              :disabled="avatarUploading"
+              class="absolute -bottom-1 -right-1 flex size-6 items-center justify-center rounded-full border border-mist-line bg-paper-surface text-ink-secondary shadow-card transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40 disabled:opacity-50"
+              @click="pickAvatar"
+            >
+              <Camera class="size-3.5" />
+            </button>
+            <input
+              ref="avatarInputRef"
+              type="file"
+              accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+              data-avatar-input
+              class="hidden"
+              @change="onAvatarChange"
+            />
+          </div>
           <div class="min-w-0 flex-1">
             <div class="flex flex-wrap items-center gap-2">
               <h2 class="font-book text-xl font-semibold text-ink">{{ displayName }}</h2>
@@ -341,6 +469,25 @@ async function copyInvite(code?: string | null) {
           </div>
         </Card>
       </div>
+
+      <!-- 账号安全（A6）：仅登录态修改密码；忘记密码待邮箱找回方案确认后另行接入 -->
+      <Card class="mt-4">
+        <template #title>账号安全</template>
+        <template #action>
+          <span class="flex items-center gap-2">
+            <Button variant="outline" size="sm" @click="openPasswordChange">
+              <KeyRound class="size-3.5" />
+              修改密码
+            </Button>
+            <Button variant="ghost" size="sm" class="text-cinnabar" data-delete-account-open @click="openDeleteAccount">
+              注销账号
+            </Button>
+          </span>
+        </template>
+        <p class="text-sm leading-6 text-ink-secondary">
+          修改密码后，服务端会撤销该账号的全部登录令牌，所有设备都需要用新密码重新登录。
+        </p>
+      </Card>
 
       <!-- 作者档案 -->
       <Card class="mt-4">
@@ -482,6 +629,105 @@ async function copyInvite(code?: string | null) {
       <template #footer>
         <Button variant="ghost" @click="profileOpen = false">取消</Button>
         <Button variant="cinnabar" :loading="profileSaving" @click="saveProfile">保存</Button>
+      </template>
+    </Dialog>
+
+    <!-- 修改密码对话框（A6） -->
+    <Dialog
+      v-model:open="passwordOpen"
+      title="修改密码"
+      description="验证旧密码后设置新密码（6-64 位）；成功后所有设备均需重新登录。"
+      width="sm"
+    >
+      <form class="space-y-4" @submit.prevent="savePassword">
+        <div
+          v-if="passwordErrors.length"
+          ref="passwordSummary"
+          role="alert"
+          tabindex="-1"
+          class="rounded-md border border-cinnabar-line bg-cinnabar-wash px-3 py-2 text-xs text-cinnabar focus-visible:outline-none"
+        >
+          <p class="font-medium">请修正以下问题：</p>
+          <ul class="mt-1 list-disc pl-4">
+            <li v-for="e in passwordErrors" :key="e.field">{{ e.message }}</li>
+          </ul>
+        </div>
+        <label class="block">
+          <span class="mb-1.5 block text-xs font-medium text-ink">旧密码 <span class="text-cinnabar">*</span></span>
+          <Input
+            v-model="passwordForm.oldPassword"
+            type="password"
+            autocomplete="current-password"
+            :aria-invalid="!!passwordOldError"
+            :aria-describedby="passwordOldError ? 'password-old-error' : undefined"
+          />
+          <p v-if="passwordOldError" id="password-old-error" class="mt-1 text-xs text-cinnabar">
+            {{ passwordOldError }}
+          </p>
+        </label>
+        <label class="block">
+          <span class="mb-1.5 block text-xs font-medium text-ink">新密码 <span class="text-cinnabar">*</span></span>
+          <Input
+            v-model="passwordForm.newPassword"
+            type="password"
+            autocomplete="new-password"
+            maxlength="64"
+            :aria-invalid="!!passwordNewError"
+            :aria-describedby="passwordNewError ? 'password-new-error' : undefined"
+          />
+          <p v-if="passwordNewError" id="password-new-error" class="mt-1 text-xs text-cinnabar">
+            {{ passwordNewError }}
+          </p>
+        </label>
+        <label class="block">
+          <span class="mb-1.5 block text-xs font-medium text-ink">确认新密码 <span class="text-cinnabar">*</span></span>
+          <Input
+            v-model="passwordForm.checkPassword"
+            type="password"
+            autocomplete="new-password"
+            maxlength="64"
+            :aria-invalid="!!passwordCheckError"
+            :aria-describedby="passwordCheckError ? 'password-check-error' : undefined"
+          />
+          <p v-if="passwordCheckError" id="password-check-error" class="mt-1 text-xs text-cinnabar">
+            {{ passwordCheckError }}
+          </p>
+        </label>
+      </form>
+      <template #footer>
+        <Button variant="ghost" :disabled="passwordSaving" @click="passwordOpen = false">取消</Button>
+        <Button variant="cinnabar" :loading="passwordSaving" @click="savePassword">确认修改</Button>
+      </template>
+    </Dialog>
+
+    <!-- 注销账号对话框（C5）：当前密码确认 + 匿名化后果明示，确认后强制登出 -->
+    <Dialog
+      v-model:open="deleteOpen"
+      title="注销账号"
+      description="此操作不可撤销。"
+      width="sm"
+    >
+      <div class="space-y-4">
+        <p class="rounded-md border border-cinnabar/30 bg-cinnabar/8 px-3 py-2 text-xs leading-5 text-ink">
+          注销后：账号名、昵称、笔名将被匿名化，头像与联系方式清除，账户余额清零，全部登录态撤销；
+          已发布的作品将保留并以匿名作者名义公开展示。如需彻底删除作品内容，请先在创作台处理后再注销。
+        </p>
+        <label class="block">
+          <span class="mb-1.5 block text-xs font-medium text-ink">当前密码 <span class="text-cinnabar">*</span></span>
+          <Input
+            v-model="deletePassword"
+            type="password"
+            autocomplete="current-password"
+            data-delete-password
+            aria-label="当前密码"
+          />
+        </label>
+      </div>
+      <template #footer>
+        <Button variant="ghost" :disabled="deletingAccount" @click="deleteOpen = false">取消</Button>
+        <Button variant="cinnabar" :loading="deletingAccount" data-confirm-delete-account @click="confirmDeleteAccount">
+          确认注销
+        </Button>
       </template>
     </Dialog>
 

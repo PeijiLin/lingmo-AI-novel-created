@@ -9,6 +9,8 @@ import com.linpj.novel.create.pojo.dto.BookPublishRequest;
 import com.linpj.novel.create.pojo.entity.BookInfo;
 import com.linpj.novel.create.pojo.vo.BookInfoListVo;
 
+import org.springframework.web.multipart.MultipartFile;
+
 import java.util.Collection;
 import java.util.List;
 
@@ -48,6 +50,23 @@ public interface BookInfoService extends IService<BookInfo> {
     void deleteBook(Long bookId);
 
     /**
+     * 上传/替换封面（B1）：校验格式（jpg/png/webp）与大小（≤2MB）后落存储并回写 picUrl，
+     * 替换成功后清理旧对象；落库失败时清理刚上传的新对象。归属校验由控制器完成。
+     *
+     * @param bookId 作品 id
+     * @param file   封面图片（表单字段 file）
+     * @return 新封面 URL
+     */
+    String uploadBookCover(Long bookId, MultipartFile file);
+
+    /**
+     * 全书导出（B4）：按章号升序流式拼装书头与章节正文写入 out。
+     * format：txt/md（缺省 txt）；source：published（发布章节）/draft（章节草稿，未发布章标「草稿」）。
+     * 归属校验由控制器完成。
+     */
+    void exportBook(Long bookId, String format, String source, java.io.OutputStream out);
+
+    /**
      * 兼容旧调用，发布该书所有非空草稿。
      */
     void publishBook(Long bookId);
@@ -68,6 +87,18 @@ public interface BookInfoService extends IService<BookInfo> {
      * @param limit 返回条数
      */
     List<BookInfoListVo> queryRanking(int limit);
+
+    /**
+     * 书名/作者模糊搜索（C1）：关键词空白返回空页不查库；通配符转义后匹配，
+     * 连载与完结均纳入（发现页的连载过滤不套用到搜索）。
+     */
+    Page<BookInfoListVo> searchBooks(String keyword, long pageNum, long pageSize);
+
+    /**
+     * 作者公开资料（C3）：笔名/方向 + 已发布作品（有可读章节的作品，无章节草稿不出现）。
+     * 作者档案不存在返回 40400。
+     */
+    com.linpj.novel.create.pojo.vo.AuthorPublicVo getAuthorPublicProfile(Long authorId);
 
     /**
      * 按 id 批量取书籍 VO（供书架等关联查询复用转换逻辑）

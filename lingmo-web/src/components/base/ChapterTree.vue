@@ -3,7 +3,7 @@
  * 章节树（创作台左栏）：章节列表 / 当前章高亮 / 选章 / 新建 / 章节信息
  * 对话框由父级承载，本组件只发事件。
  */
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { FileText, MoreHorizontal, Plus } from 'lucide-vue-next'
 import { Button, DropdownMenu, DropdownItem } from '@/components/ui'
 import { cn } from '@/utils/cn'
@@ -19,11 +19,42 @@ const emit = defineEmits<{
   select: [chapter: ChapterDraft]
   create: []
   info: [chapter: ChapterDraft]
+  delete: [chapter: ChapterDraft]
+  reorder: [chapterIds: number[]]
 }>()
 
 const sorted = computed(() =>
   [...props.chapters].sort((a, b) => (a.number ?? 0) - (b.number ?? 0)),
 )
+
+/* ---------------- 拖拽排序（A4，原生 HTML5 拖拽，不引入新依赖） ---------------- */
+
+const dragId = ref<number | null>(null)
+const dragOverId = ref<number | null>(null)
+
+function onDragStart(chapter: ChapterDraft) {
+  dragId.value = chapter.id ?? null
+}
+
+function onDragEnd() {
+  dragId.value = null
+  dragOverId.value = null
+}
+
+function onDrop(target: ChapterDraft) {
+  const fromId = dragId.value
+  const targetId = target.id
+  dragId.value = null
+  dragOverId.value = null
+  if (fromId == null || targetId == null || fromId === targetId) return
+  const ids = sorted.value.map((c) => c.id).filter((id): id is number => id != null)
+  const from = ids.indexOf(fromId)
+  const to = ids.indexOf(targetId)
+  if (from === -1 || to === -1) return
+  ids.splice(from, 1)
+  ids.splice(to, 0, fromId)
+  emit('reorder', ids)
+}
 </script>
 
 <template>
@@ -44,7 +75,13 @@ const sorted = computed(() =>
         <li
           v-for="chapter in sorted"
           :key="chapter.id"
+          draggable="true"
           class="group/chapter relative"
+          :class="dragOverId === chapter.id && dragId !== chapter.id ? 'rounded-md bg-ink-indigo/8' : ''"
+          @dragstart="onDragStart(chapter)"
+          @dragend="onDragEnd"
+          @dragover.prevent="dragOverId = chapter.id ?? null"
+          @drop.prevent="onDrop(chapter)"
         >
           <button
             type="button"
@@ -68,6 +105,13 @@ const sorted = computed(() =>
                 </Button>
               </template>
               <DropdownItem @select="emit('info', chapter)">章节信息</DropdownItem>
+              <DropdownItem
+                danger
+                :disabled="!!chapter.publishedTime"
+                @select="emit('delete', chapter)"
+              >
+                {{ chapter.publishedTime ? '删除章节（已发布）' : '删除章节' }}
+              </DropdownItem>
             </DropdownMenu>
           </div>
         </li>

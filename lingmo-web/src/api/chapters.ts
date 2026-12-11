@@ -28,6 +28,16 @@ export function updateChapterMeta(payload: { id: number; title: string; synopsis
   return http.put<number | void>('/creation/update', payload)
 }
 
+/** 删除章节草稿（A4：仅未发布草稿；已发布由服务端 409 拒绝） */
+export function deleteChapter(chapterId: number): Promise<void> {
+  return http.delete<void>(`/creation/chapter/${chapterId}`)
+}
+
+/** 章节重排（A4）：提交全书章节 id 的期望顺序，返回按新章号升序的章节列表 */
+export function reorderChapters(payload: { bookId: number; chapterIds: number[] }): Promise<ChapterDraft[]> {
+  return http.put<ChapterDraft[]>('/creation/chapter/reorder', payload)
+}
+
 /** 按 bookId 分页查询章节稿 */
 export function pageChapterDrafts(req: ChapterDraftPageRequest): Promise<Page<ChapterDraft>> {
   return http.post<Page<ChapterDraft>>('/creation/page/id', req)

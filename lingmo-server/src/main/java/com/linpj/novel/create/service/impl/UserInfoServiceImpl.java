@@ -7,14 +7,19 @@ import com.linpj.novel.create.exception.BusinessException;
 import com.linpj.novel.create.exception.ErrorCode;
 import com.linpj.novel.create.exception.ThrowsUtils;
 import com.linpj.novel.create.context.UserStatusContext;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.linpj.novel.create.mapper.novel.AuthorInfoMapper;
 import com.linpj.novel.create.mapper.novel.UserInfoMapper;
+import com.linpj.novel.create.pojo.dto.UserChangePasswordRequest;
 import com.linpj.novel.create.pojo.dto.UserLoginRequest;
 import com.linpj.novel.create.pojo.dto.UserProfileUpdateRequest;
 import com.linpj.novel.create.pojo.dto.UserRegisterRequest;
+import com.linpj.novel.create.pojo.entity.AuthorInfo;
 import com.linpj.novel.create.pojo.entity.UserInfo;
 import com.linpj.novel.create.pojo.vo.UserProfileVo;
 import com.linpj.novel.create.service.UserInfoService;
 import com.linpj.novel.create.utils.CommonHandle;
+import com.linpj.novel.create.utils.FileUtil;
 import com.linpj.novel.create.utils.JwtUtils;
 import com.linpj.novel.create.utils.PasswordUtil;
 import jakarta.annotation.Resource;
@@ -22,6 +27,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.HashMap;
@@ -48,6 +54,18 @@ public class UserInfoServiceImpl extends ServiceImpl<UserInfoMapper, UserInfo>
 
     @Resource
     private RedisTemplate<String, Object> redisTemplate;
+
+    @Resource
+    private FileUtil fileUtil;
+
+    @Resource
+    private AuthorInfoMapper authorInfoMapper;
+
+    /** C5 头像上限：2MB（与封面同款） */
+    private static final long MAX_AVATAR_BYTES = 2L * 1024 * 1024;
+    private static final java.util.Set<String> AVATAR_EXTENSIONS = java.util.Set.of("jpg", "jpeg", "png", "webp");
+    private static final java.util.Set<String> AVATAR_CONTENT_TYPES =
+            java.util.Set.of("image/jpeg", "image/png", "image/webp");
 
     private final JwtUtils jwtUtils;
 
@@ -236,21 +254,30 @@ public class UserInfoServiceImpl extends ServiceImpl<UserInfoMapper, UserInfo>
         String accessToken = authHeader.substring(7); // Bearer xxx
         String userId = jwtUtils.getUserIdFromToken(accessToken);
 
-        // 获取该用户所有 refresh_token，并删除
-        String userRefreshTokensKey = "user:refresh_tokens:" + userId;
-        Set<Object> tokens = redisTemplate.opsForSet().members(userRefreshTokensKey);
-
-        if (tokens != null && !tokens.isEmpty()) {
-            for (Object token : tokens) {
-                redisTemplate.delete("refresh_token:" + token);
-            }
-        }
-
-        redisTemplate.delete(userRefreshTokensKey);
+        revokeAllRefreshTokens(userId);
 
         // 将当前 access_token 加入黑名单（可选使用 BloomFilter）
         String blacklistKey = "blacklist:access_token:" + accessToken;
         redisTemplate.opsForValue().set(blacklistKey, "revoked", 30, TimeUnit.MINUTES);
+    }
+
+    /** 撤销该用户全部 Refresh Token（登出与改密共用）；Redis 不可用时只记警告，不反噬主流程 */
+    private void revokeAllRefreshTokens(Object userId) {
+        if (redisTemplate == null) {
+            return;
+        }
+        try {
+            String userRefreshTokensKey = "user:refresh_tokens:" + userId;
+            Set<Object> tokens = redisTemplate.opsForSet().members(userRefreshTokensKey);
+            if (tokens != null && !tokens.isEmpty()) {
+                for (Object token : tokens) {
+                    redisTemplate.delete("refresh_token:" + token);
+                }
+            }
+            redisTemplate.delete(userRefreshTokensKey);
+        } catch (Exception e) {
+            log.warn("撤销用户 Refresh Token 失败: userId={}, error={}", userId, e.getMessage());
+        }
     }
 
     @Override
@@ -278,6 +305,121 @@ public class UserInfoServiceImpl extends ServiceImpl<UserInfoMapper, UserInfo>
         boolean updated = this.updateById(user);
         ThrowsUtils.throwIf(!updated, ErrorCode.SYSTEM_ERROR, "资料更新失败");
         return toProfileVo(this.getById(user.getId()));
+    }
+
+    @Override
+    @Transactional
+    public void changePassword(UserChangePasswordRequest request) {
+        ThrowsUtils.throwIf(CommonHandle.isNull(request), ErrorCode.PARAMS_ERROR, "修改密码参数不能为空");
+        ThrowsUtils.throwIf(StringUtils.isAnyBlank(request.getOldPassword(), request.getNewPassword(),
+                request.getCheckPassword()), ErrorCode.PARAMS_ERROR, "旧密码、新密码与确认密码不能为空");
+        ThrowsUtils.throwIf(!Objects.equals(request.getNewPassword(), request.getCheckPassword()),
+                ErrorCode.PARAMS_ERROR, "两次输入的新密码不一致");
+
+        UserInfo user = requireCurrentUser();
+        // 与登录共用失败限流：防已登录会话被盗后暴力试旧密码
+        assertLoginNotLocked(user.getUsername());
+        if (!PasswordUtil.verifyPassword(request.getOldPassword(), user.getPassword())) {
+            recordLoginFailure(user.getUsername());
+            throw new BusinessException(ErrorCode.PASSWORD_ERROR, "旧密码错误");
+        }
+
+        int newLen = StringUtils.length(request.getNewPassword());
+        ThrowsUtils.throwIf(newLen < 6 || newLen > 64, ErrorCode.PARAMS_ERROR, "新密码长度须为 6-64 位");
+        ThrowsUtils.throwIf(PasswordUtil.verifyPassword(request.getNewPassword(), user.getPassword()),
+                ErrorCode.PARAMS_ERROR, "新密码不能与旧密码相同");
+
+        UserInfo patch = new UserInfo();
+        patch.setId(user.getId());
+        patch.setPassword(PasswordUtil.encryptPassword(request.getNewPassword()));
+        patch.setUpdateTime(java.time.LocalDateTime.now());
+        ThrowsUtils.throwIf(!this.updateById(patch), ErrorCode.SYSTEM_ERROR, "密码修改失败");
+
+        clearLoginFailures(user.getUsername());
+        // 改密即全端下线：旧 Refresh Token 全撤销，逼迫所有设备用新密码重新登录
+        revokeAllRefreshTokens(user.getId());
+    }
+
+    @Override
+    public UserProfileVo uploadAvatar(MultipartFile file) {
+        UserInfo user = requireCurrentUser();
+        ThrowsUtils.throwIf(file == null || file.isEmpty(), ErrorCode.PARAMS_ERROR, "头像文件不能为空");
+        ThrowsUtils.throwIf(file.getSize() > MAX_AVATAR_BYTES, ErrorCode.PARAMS_ERROR, "头像大小不能超过 2MB");
+        String filename = file.getOriginalFilename() == null ? "" : file.getOriginalFilename();
+        int dot = filename.lastIndexOf('.');
+        String extension = dot >= 0 ? filename.substring(dot + 1).toLowerCase(java.util.Locale.ROOT) : "";
+        ThrowsUtils.throwIf(!AVATAR_EXTENSIONS.contains(extension), ErrorCode.PARAMS_ERROR,
+                "头像仅支持 jpg、png、webp 格式");
+        String contentType = file.getContentType() == null ? "" : file.getContentType().toLowerCase(java.util.Locale.ROOT);
+        ThrowsUtils.throwIf(!AVATAR_CONTENT_TYPES.contains(contentType), ErrorCode.PARAMS_ERROR,
+                "头像类型不受支持，仅支持 jpg、png、webp 图片");
+
+        String oldPhoto = user.getUserPhoto();
+        String newPhoto = fileUtil.upload(file);
+        UserInfo patch = new UserInfo();
+        patch.setId(user.getId());
+        patch.setUserPhoto(newPhoto);
+        patch.setUpdateTime(java.time.LocalDateTime.now());
+        if (!this.updateById(patch)) {
+            deleteAvatarObjectQuietly(newPhoto);
+            throw new BusinessException(ErrorCode.SYSTEM_ERROR, "头像更新失败");
+        }
+        if (oldPhoto != null && !oldPhoto.isBlank()) {
+            deleteAvatarObjectQuietly(oldPhoto);
+        }
+        user.setUserPhoto(newPhoto);
+        return toProfileVo(user);
+    }
+
+    private void deleteAvatarObjectQuietly(String url) {
+        try {
+            fileUtil.deleteByUrl(url);
+        } catch (RuntimeException e) {
+            log.warn("头像对象清理失败: url={}, error={}", url, e.getMessage());
+        }
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void deleteAccount(String password) {
+        ThrowsUtils.throwIf(StringUtils.isBlank(password), ErrorCode.PARAMS_ERROR, "请输入当前密码");
+        UserInfo user = requireCurrentUser();
+        assertLoginNotLocked(user.getUsername());
+        if (!PasswordUtil.verifyPassword(password, user.getPassword())) {
+            recordLoginFailure(user.getUsername());
+            throw new BusinessException(ErrorCode.PASSWORD_ERROR, "当前密码错误");
+        }
+        clearLoginFailures(user.getUsername());
+
+        // 匿名化置空必须走 Wrapper（MP 默认跳过 null 列）：账号名/昵称/头像/性别清空，
+        // 密码重置为随机哈希（旧密不可再登录）、余额清零；已发布作品保留，挂匿名作者名下
+        String randomPassword = UUID.randomUUID().toString();
+        boolean updated = this.update(new LambdaUpdateWrapper<UserInfo>()
+                .eq(UserInfo::getId, user.getId())
+                .set(UserInfo::getUsername, "deleted_" + user.getId())
+                .set(UserInfo::getNickName, "已注销用户")
+                .set(UserInfo::getPassword, PasswordUtil.encryptPassword(randomPassword))
+                .set(UserInfo::getUserPhoto, null)
+                .set(UserInfo::getUserSex, null)
+                .set(UserInfo::getAccountBalance, 0L)
+                .set(UserInfo::getUpdateTime, java.time.LocalDateTime.now()));
+        ThrowsUtils.throwIf(!updated, ErrorCode.SYSTEM_ERROR, "账号注销失败");
+
+        if (authorInfoMapper != null) {
+            AuthorInfo author = authorInfoMapper.selectOne(new LambdaQueryWrapper<AuthorInfo>()
+                    .eq(AuthorInfo::getUserId, user.getId()));
+            if (author != null) {
+                authorInfoMapper.update(new LambdaUpdateWrapper<AuthorInfo>()
+                        .eq(AuthorInfo::getId, author.getId())
+                        .set(AuthorInfo::getPenName, "已注销作者")
+                        .set(AuthorInfo::getInviteCode, null)
+                        .set(AuthorInfo::getEmail, null)
+                        .set(AuthorInfo::getTelPhone, null)
+                        .set(AuthorInfo::getChatAccount, null)
+                        .set(AuthorInfo::getUpdateTime, new java.util.Date()));
+            }
+        }
+        revokeAllRefreshTokens(user.getId());
     }
 
     /**

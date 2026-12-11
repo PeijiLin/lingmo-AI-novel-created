@@ -1,5 +1,6 @@
 package com.linpj.novel.create.service.impl;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.linpj.novel.create.context.UserStatusContext;
@@ -108,6 +109,15 @@ public class UserBookshelfServiceImpl extends ServiceImpl<UserBookshelfMapper, U
         page.setRecords(ordered.subList(from, to));
         page.setPages((int) Math.ceil((double) ordered.size() / pSize));
         return page;
+    }
+
+    @Override
+    public boolean removeFromShelf(Long userId, Long bookId) {
+        ThrowsUtils.throwIf(userId == null || userId <= 0, ErrorCode.NOT_LOGIN_ERROR, "请先登录");
+        ThrowsUtils.throwIf(bookId == null || bookId <= 0, ErrorCode.PARAMS_ERROR, "书籍ID不合法");
+        return this.remove(new LambdaQueryWrapper<UserBookshelf>()
+                .eq(UserBookshelf::getUserId, userId)
+                .eq(UserBookshelf::getBookId, bookId));
     }
 }
 

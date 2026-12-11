@@ -26,7 +26,8 @@ import { useChapters } from '@/composables/useChapters'
 import type { ChapterDraftInput } from '@/api/chapters'
 import { useAiCreation, type AiAction, type RunChannel, type VermilionNote as VermilionNoteData } from '@/composables/useAiCreation'
 import { useMotionPreference } from '@/composables/useMotionPreference'
-import { getBookInfo, publishBook, updateBook, type ChapterPublishVersion } from '@/api/books'
+import { getBookInfo, listCategories, publishBook, updateBook, type ChapterPublishVersion } from '@/api/books'
+import { toCategorySelectOptions } from '@/utils/categoryOptions'
 import { listWikiPages } from '@/api/wiki'
 import type { BookInfoVo, ChapterDraft, CreationMode } from '@/api/types'
 import { countWords, tiptapDocToPlainText, textToTiptapDoc } from '@/utils/tiptap'
@@ -86,13 +87,18 @@ const saveHint = computed(() => {
 
 const canonPageCount = ref(0)
 
+/** 编辑作品弹窗的分类候选（B3）：与工作台同源拉取，失败时为空（不影响其余编辑） */
+const editCategoryOptions = ref<Array<{ label: string; value: string }>>([])
+
 async function loadBook() {
   try {
-    const [info, pages] = await Promise.all([
+    const [info, pages, categoryGroups] = await Promise.all([
       getBookInfo(bookId),
       listWikiPages(bookId).catch(() => []),
+      listCategories().catch(() => null),
     ])
     book.value = info
+    editCategoryOptions.value = toCategorySelectOptions(categoryGroups)
     canonPageCount.value = pages.length
   } catch (err) {
     toast.error('作品信息加载失败', err instanceof Error ? err.message : undefined)
@@ -486,6 +492,45 @@ async function confirmInfo(payload: { id: number; title: string; synopsis: strin
   }
 }
 
+/* ---------------- 删除 / 重排章节（A4） ---------------- */
+
+const deleteTarget = ref<ChapterDraft | null>(null)
+const deletingChapter = ref(false)
+
+function openDelete(chapter: ChapterDraft) {
+  deleteTarget.value = chapter
+}
+
+async function confirmDeleteChapter() {
+  const target = deleteTarget.value
+  if (!target?.id) return
+  deletingChapter.value = true
+  try {
+    // 删除当前章：未保存修改随章节一并放弃，不再自动保存到已删章节
+    if (target.id === currentChapter.value?.id) {
+      dirty.value = false
+      saveState.value = 'idle'
+      clearAutoSaveTimer()
+    }
+    await chapters.remove(target.id)
+    deleteTarget.value = null
+    toast.success(`已删除章节「${target.title || `第${target.number}章`}」`)
+  } catch (err) {
+    toast.error('删除章节失败', err instanceof Error ? err.message : undefined)
+  } finally {
+    deletingChapter.value = false
+  }
+}
+
+async function handleReorder(chapterIds: number[]) {
+  try {
+    await chapters.reorder(chapterIds)
+    toast.success('章节顺序已更新')
+  } catch (err) {
+    toast.error('章节排序失败', err instanceof Error ? err.message : undefined)
+  }
+}
+
 /** 稿纸字数变化即时同步本地章节列表，避免与章节树口径不一致。 */
 function onWordCountChange(count: number) {
   const id = currentChapter.value?.id
@@ -755,6 +800,9 @@ async function handleBookEditSave(payload: {
   bookName: string
   bookDesc: string
   workDirection: string | null
+  bookStatus: number
+  categoryId: number
+  tags: string[]
 }) {
   bookEditSaving.value = true
   try {
@@ -767,6 +815,14 @@ async function handleBookEditSave(payload: {
   } finally {
     bookEditSaving.value = false
   }
+}
+
+/** 封面上传成功（B1）：联动顶栏书籍对象的 picUrl，弹窗不关闭 */
+function handleCoverUploaded(payload: { bookId: number; picUrl: string }) {
+  if (book.value && payload.bookId === book.value.id) {
+    book.value = { ...book.value, picUrl: payload.picUrl }
+  }
+  toast.success('封面已更新')
 }
 </script>
 
@@ -862,6 +918,8 @@ async function handleBookEditSave(payload: {
         @select="selectChapter"
         @create="handleCreateChapter"
         @info="openInfo"
+        @delete="openDelete"
+        @reorder="handleReorder"
       />
     </template>
 
@@ -954,6 +1012,27 @@ async function handleBookEditSave(payload: {
     @save="confirmInfo"
   />
 
+  <!-- 删除章节确认（A4）：物理删除草稿、不可恢复，二次确认 -->
+  <Dialog
+    :open="!!deleteTarget"
+    title="删除章节"
+    width="sm"
+    @update:open="(v) => !v && (deleteTarget = null)"
+  >
+    <p class="text-sm leading-6 text-ink-secondary">
+      确定删除章节<strong class="text-ink">「{{ deleteTarget?.title || `第${deleteTarget?.number}章` }}」</strong>吗？
+    </p>
+    <p class="mt-2 rounded-md border border-cinnabar/30 bg-cinnabar/8 px-3 py-2 text-xs leading-5 text-ink">
+      删除后该章节草稿将不可恢复，其余章节章号保持不变（会出现跳号）。已发布的章节无法在此删除。
+    </p>
+    <template #footer>
+      <Button variant="ghost" :disabled="deletingChapter" @click="deleteTarget = null">取消</Button>
+      <Button variant="cinnabar" :loading="deletingChapter" data-confirm-delete-chapter @click="confirmDeleteChapter">
+        确认删除
+      </Button>
+    </template>
+  </Dialog>
+
   <!-- 窄屏：流水线 + 朱批抽屉 -->
   <Sheet v-model:open="pipelineSheetOpen" title="AI 流水线与朱批" width-class="w-[min(92vw,22rem)]">
     <PipelinePanel
@@ -1000,6 +1079,8 @@ async function handleBookEditSave(payload: {
       @select="selectFromSheet"
       @create="handleCreateChapter"
       @info="openInfo"
+      @delete="openDelete"
+      @reorder="handleReorder"
     />
   </Sheet>
 
@@ -1014,15 +1095,19 @@ async function handleBookEditSave(payload: {
     :open="bookEditOpen"
     :book="book"
     :saving="bookEditSaving"
+    :category-options="editCategoryOptions"
     @update:open="bookEditOpen = $event"
     @save="handleBookEditSave"
+    @cover-uploaded="handleCoverUploaded"
   />
 
 
   <Dialog
     :open="publishDialogOpen"
     title="选择发布章节"
-    description="勾选要公开的章节。其他章节保留原有发布状态。"
+    :description="book?.picUrl
+      ? '勾选要公开的章节。其他章节保留原有发布状态。'
+      : '勾选要公开的章节。其他章节保留原有发布状态。本书尚无封面，将以竖排书名书封展示，可在编辑作品中补上传封面。'"
     @update:open="(open) => !publishing && (publishDialogOpen = open)"
   >
     <fieldset class="max-h-[50vh] space-y-2 overflow-y-auto" :disabled="publishing">

@@ -1,6 +1,12 @@
 package com.linpj.novel.create.service.impl;
 
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.conditions.Wrapper;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.baomidou.mybatisplus.extension.conditions.query.LambdaQueryChainWrapper;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
+import org.junit.jupiter.api.BeforeAll;
 import com.linpj.novel.create.context.UserStatusContext;
 import com.linpj.novel.create.exception.BusinessException;
 import com.linpj.novel.create.exception.ErrorCode;
@@ -29,6 +35,13 @@ import static org.mockito.Mockito.when;
 class UserBookshelfServiceImplTest {
 
     private UserBookshelfServiceImpl service;
+
+    @BeforeAll
+    static void initEntityMetadata() {
+        // 无 Spring/MyBatis 环境时给实体注册 lambda 列缓存，否则 wrapper 条件静默落空（同 BUG-15 回归写法）
+        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""),
+                UserBookshelf.class);
+    }
 
     @BeforeEach
     @SuppressWarnings("unchecked")
@@ -74,5 +87,41 @@ class UserBookshelfServiceImplTest {
         BusinessException ex = assertThrows(BusinessException.class, () -> service.addBook(req));
         assertEquals(ErrorCode.NOT_LOGIN_ERROR.getCode(), ex.getCode());
         verify(service, never()).save(any(UserBookshelf.class));
+    }
+
+    /* ---------------- A5 书架移除 ---------------- */
+
+    @Test
+    void removeFromShelf只删除当前用户自己的书架行() {
+        doReturn(true).when(service).remove(any(Wrapper.class));
+
+        boolean removed = service.removeFromShelf(6L, 11L);
+
+        org.junit.jupiter.api.Assertions.assertTrue(removed);
+        ArgumentCaptor<Wrapper<UserBookshelf>> captor = ArgumentCaptor.forClass(Wrapper.class);
+        verify(service).remove(captor.capture());
+        @SuppressWarnings("unchecked")
+        LambdaQueryWrapper<UserBookshelf> wrapper = (LambdaQueryWrapper<UserBookshelf>) captor.getValue();
+        java.util.Collection<Object> params = wrapper.getParamNameValuePairs().values();
+        org.junit.jupiter.api.Assertions.assertTrue(wrapper.getSqlSegment().contains("user_id")
+                && params.stream().anyMatch(v -> "6".equals(String.valueOf(v))),
+                "删除条件必须限定当前用户，实际参数=" + wrapper.getParamNameValuePairs() + " sql=" + wrapper.getSqlSegment());
+        org.junit.jupiter.api.Assertions.assertTrue(params.stream().anyMatch(v -> "11".equals(String.valueOf(v))),
+                "删除条件必须限定目标书籍");
+    }
+
+    @Test
+    void removeFromShelf拒绝未登录与非法书籍ID() {
+        assertThrows(BusinessException.class, () -> service.removeFromShelf(null, 11L));
+        assertThrows(BusinessException.class, () -> service.removeFromShelf(0L, 11L));
+        assertThrows(BusinessException.class, () -> service.removeFromShelf(6L, 0L));
+        verify(service, never()).remove(any(Wrapper.class));
+    }
+
+    @Test
+    void removeFromShelf未在架时幂等返回false不抛错() {
+        doReturn(false).when(service).remove(any(Wrapper.class));
+
+        org.junit.jupiter.api.Assertions.assertFalse(service.removeFromShelf(6L, 99L));
     }
 }

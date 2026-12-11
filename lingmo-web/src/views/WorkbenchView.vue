@@ -3,7 +3,7 @@
  * 创作工作台聚合页（规范 4.1：登录后第一落点）
  * 我的作品陈列 + 新建作品引导；无作品时首屏即引导新建。
  */
-import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { BookOpen, Feather, Plus, RefreshCw } from 'lucide-vue-next'
 import AppShell from '@/layouts/AppShell.vue'
@@ -12,13 +12,15 @@ import BookScrollCard from '@/components/base/BookScrollCard.vue'
 import BookEditDialog from '@/components/base/BookEditDialog.vue'
 import { useToast } from '@/composables/useToast'
 import { useAuth } from '@/composables/useAuth'
-import { createBook, deleteBook as deleteBookApi, listAuthorBooks, listCategories, updateBook } from '@/api/books'
+import { createBook, deleteBook as deleteBookApi, exportBook as exportBookApi, listAuthorBooks, listCategories, updateBook } from '@/api/books'
+import { downloadBlobFile } from '@/utils/download'
 import { createBookPlan, isWholeBookUnavailable } from '@/api/wholeBook'
 import { planStorageKey } from '@/composables/useBookPlan'
-import { toCategoryOptions } from '@/utils/categoryOptions'
+import { toCategoryOptions, toCategorySelectOptions } from '@/utils/categoryOptions'
+import { parseTagsInput } from '@/utils/tags'
 import { isServiceUnavailable } from '@/utils/serviceStatus'
 import type { ComboboxOption } from '@/components/ui'
-import type { BookInfoVo } from '@/api/types'
+import type { BookCategoryVo, BookInfoVo } from '@/api/types'
 
 const router = useRouter()
 const toast = useToast()
@@ -28,6 +30,10 @@ const books = ref<BookInfoVo[]>([])
 const loading = ref(false)
 const creating = ref(false)
 const directionOptions = ref<ComboboxOption[]>([])
+/** B3 分类分组（方向 → 分类列表），建书/编辑的分类下拉同源 */
+const categoryGroups = ref<Record<string, BookCategoryVo[]>>({})
+/** 编辑弹窗的分类选项：全部分类摊平（方向前缀标注） */
+const editCategoryOptions = computed(() => toCategorySelectOptions(categoryGroups.value))
 
 /* ---------------- 服务连接态（后端未就绪/代理 500 时退避重试） ---------------- */
 
@@ -73,14 +79,35 @@ const createForm = reactive({
   bookName: '',
   bookDesc: '',
   workDirection: '',
+  /** B3 分类 id 字符串（'' = 不分类） */
+  categoryId: '',
+  /** B5 标签文本（逗号分隔，提交时解析为数组） */
+  tagsText: '',
   // M12：创建后直接进入整书规划（意图表单在创作台整书面板中填写）
   planAfterCreate: false,
 })
 
+/** 建书分类选项：随方向联动——方向命中分组时只列该方向分类 */
+const createCategoryOptions = computed(() =>
+  toCategorySelectOptions(categoryGroups.value, createForm.workDirection.trim() || undefined),
+)
+
+watch(
+  () => createForm.workDirection,
+  () => {
+    if (createForm.categoryId && !createCategoryOptions.value.some((o) => o.value === createForm.categoryId)) {
+      createForm.categoryId = ''
+    }
+  },
+)
+
 async function loadCategories() {
   try {
-    directionOptions.value = toCategoryOptions(await listCategories())
+    const groups = await listCategories()
+    categoryGroups.value = groups ?? {}
+    directionOptions.value = toCategoryOptions(groups)
   } catch (err) {
+    categoryGroups.value = {}
     directionOptions.value = []
     if (!isServiceUnavailable(err)) {
       toast.warning('分类列表加载失败，可手动输入方向', err instanceof Error ? err.message : undefined)
@@ -131,11 +158,15 @@ async function handleCreate() {
       bookName: name,
       bookDesc: createForm.bookDesc.trim(),
       workDirection: createForm.workDirection.trim() || null,
+      categoryId: createForm.categoryId ? Number(createForm.categoryId) : null,
+      tags: parseTagsInput(createForm.tagsText),
     })
     toast.success('作品已创建，进入创作台')
     createOpen.value = false
     createForm.bookName = ''
     createForm.bookDesc = ''
+    createForm.categoryId = ''
+    createForm.tagsText = ''
     const planAfterCreate = createForm.planAfterCreate
     createForm.planAfterCreate = false
     if (book?.id) {
@@ -169,6 +200,9 @@ async function handleEditSave(payload: {
   bookName: string
   bookDesc: string
   workDirection: string | null
+  bookStatus: number
+  categoryId: number
+  tags: string[]
 }) {
   editSaving.value = true
   try {
@@ -187,6 +221,36 @@ async function handleEditSave(payload: {
   } finally {
     editSaving.value = false
   }
+}
+
+/* ---------------- 全书导出（B4，默认发布版 TXT） ---------------- */
+
+const exportingId = ref<number | null>(null)
+
+async function handleExport(book: BookInfoVo) {
+  if (!book.id || exportingId.value != null) return
+  exportingId.value = book.id
+  try {
+    const blob = await exportBookApi(book.id, 'txt', 'published')
+    downloadBlobFile(blob, `${book.bookName}-发布版.txt`)
+    toast.success('全书已导出（发布版）')
+  } catch (err) {
+    toast.error('导出失败', err instanceof Error ? err.message : undefined)
+  } finally {
+    exportingId.value = null
+  }
+}
+
+/** 封面上传成功（B1）：就地更新列表项 picUrl，不整页重拉；弹窗不关闭，方便连续确认效果 */
+function handleCoverUploaded(payload: { bookId: number; picUrl: string }) {
+  const idx = books.value.findIndex((b) => b.id === payload.bookId)
+  if (idx !== -1) {
+    books.value.splice(idx, 1, { ...books.value[idx], picUrl: payload.picUrl })
+  }
+  if (editTarget.value?.id === payload.bookId) {
+    editTarget.value = { ...editTarget.value, picUrl: payload.picUrl }
+  }
+  toast.success('封面已更新')
 }
 
 /* ---------------- 删除作品（A3：软删除，二次确认） ---------------- */
@@ -381,9 +445,11 @@ async function handleWholeCreate() {
           :book="book"
           editable
           deletable
+          exportable
           @open="openCreator"
           @edit="openEdit"
           @delete="openDelete"
+          @export="handleExport"
         />
       </div>
 
@@ -497,6 +563,26 @@ async function handleWholeCreate() {
           />
         </label>
         <label class="block">
+          <span class="mb-1.5 block text-xs font-medium text-ink">作品分类</span>
+          <select
+            v-model="createForm.categoryId"
+            data-create-category
+            class="h-9 w-full rounded-md border border-mist-line bg-paper-surface px-3 text-sm text-ink focus:border-ink-indigo/50 focus:outline-none focus:ring-2 focus:ring-ink-indigo/20"
+          >
+            <option value="">不分类（之后可在编辑作品中补选）</option>
+            <option v-for="opt in createCategoryOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+          </select>
+        </label>
+        <label class="block">
+          <span class="mb-1.5 block text-xs font-medium text-ink">作品标签</span>
+          <Input
+            v-model="createForm.tagsText"
+            placeholder="多个标签以逗号分隔，如 悬疑，都市（最多 10 个，可留空）"
+            maxlength="210"
+            data-create-tags
+          />
+        </label>
+        <label class="block">
           <span class="mb-1.5 block text-xs font-medium text-ink">一句话简介</span>
           <Textarea v-model="createForm.bookDesc" :rows="3" placeholder="这本书讲什么？（可留空，之后在知识库完善世界观）" maxlength="200" />
         </label>
@@ -523,8 +609,10 @@ async function handleWholeCreate() {
       :book="editTarget"
       :saving="editSaving"
       :direction-options="directionOptions"
+      :category-options="editCategoryOptions"
       @update:open="(v) => !v && (editTarget = null)"
       @save="handleEditSave"
+      @cover-uploaded="handleCoverUploaded"
     />
 
     <!-- 删除作品确认（A3）：软删除，二次确认 -->

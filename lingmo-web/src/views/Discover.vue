@@ -2,23 +2,71 @@
 /**
  * 发现（规范 4.2 展示：分类书目纸面陈列）
  */
-import { onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { RefreshCw } from 'lucide-vue-next'
 import AppShell from '@/layouts/AppShell.vue'
-import { Button, Skeleton } from '@/components/ui'
+import { Button, Input, Skeleton } from '@/components/ui'
 import BookScrollCard from '@/components/base/BookScrollCard.vue'
 import { useToast } from '@/composables/useToast'
-import { listCategories, pageBooks } from '@/api/books'
+import { listCategories, pageBooks, searchBooks } from '@/api/books'
 import type { BookCategoryVo, BookInfoVo } from '@/api/types'
 
 const router = useRouter()
+const route = useRoute()
 const toast = useToast()
 
 const categories = ref<BookCategoryVo[]>([])
 const activeCategory = ref<number | null>(null) // null = 全部
 const books = ref<BookInfoVo[]>([])
 const loading = ref(false)
+/** B5 标签筛选：输入停顿 300ms 或回车后生效，空值表示不筛选 */
+const tagKeyword = ref('')
+let tagTimer: ReturnType<typeof setTimeout> | null = null
+
+function onTagInput() {
+  if (tagTimer) clearTimeout(tagTimer)
+  tagTimer = setTimeout(() => loadBooks(), 300)
+}
+
+function onTagEnter() {
+  if (tagTimer) clearTimeout(tagTimer)
+  tagTimer = null
+  void loadBooks()
+}
+
+onBeforeUnmount(() => {
+  if (tagTimer) clearTimeout(tagTimer)
+  if (searchTimer) clearTimeout(searchTimer)
+})
+
+/* ---------------- 关键词搜索（C1）：与标签筛选同款防抖，回车立即触发 */
+
+const searchKeyword = ref(typeof route.query.keyword === 'string' ? route.query.keyword : '')
+let searchTimer: ReturnType<typeof setTimeout> | null = null
+
+function onSearchInput() {
+  if (searchTimer) clearTimeout(searchTimer)
+  searchTimer = setTimeout(() => loadBooks(), 300)
+}
+
+function onSearchEnter() {
+  if (searchTimer) clearTimeout(searchTimer)
+  searchTimer = null
+  void loadBooks()
+}
+
+/** 顶栏搜索跳转到发现页时同步关键词（已在发现页时也要刷新结果） */
+watch(
+  () => route.query.keyword,
+  (value) => {
+    const next = typeof value === 'string' ? value : ''
+    if (next !== searchKeyword.value) {
+      searchKeyword.value = next
+      void loadBooks()
+    }
+  },
+)
 
 async function loadCategories() {
   try {
@@ -33,11 +81,15 @@ async function loadCategories() {
 async function loadBooks() {
   loading.value = true
   try {
-    const page = await pageBooks({
-      pageNum: 1,
-      pageSize: 24,
-      categoryId: activeCategory.value ?? undefined,
-    })
+    const keyword = searchKeyword.value.trim()
+    const page = keyword
+      ? await searchBooks(keyword, 1, 24)
+      : await pageBooks({
+          pageNum: 1,
+          pageSize: 24,
+          categoryId: activeCategory.value ?? undefined,
+          tag: tagKeyword.value.trim() || undefined,
+        })
     books.value = page.records ?? []
   } catch (err) {
     toast.error('书目加载失败', err instanceof Error ? err.message : undefined)
@@ -102,6 +154,32 @@ onMounted(async () => {
       </button>
     </nav>
 
+    <!-- 搜索（C1）+ 标签筛选（B5） -->
+    <div class="mt-3 flex flex-wrap gap-3">
+      <div class="w-64">
+        <Input
+          v-model="searchKeyword"
+          placeholder="搜书名或作者，如 雾港"
+          maxlength="50"
+          data-book-search
+          aria-label="搜索书名或作者"
+          @input="onSearchInput"
+          @keyup.enter="onSearchEnter"
+        />
+      </div>
+      <div class="w-64">
+        <Input
+          v-model="tagKeyword"
+          placeholder="按标签筛选，如 悬疑"
+          maxlength="20"
+          data-tag-filter
+          aria-label="按标签筛选"
+          @input="onTagInput"
+          @keyup.enter="onTagEnter"
+        />
+      </div>
+    </div>
+
     <!-- 书卷陈列 -->
     <section class="mt-6" aria-label="书目">
       <div v-if="loading" class="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
@@ -112,7 +190,7 @@ onMounted(async () => {
       </div>
 
       <p v-else-if="books.length === 0" class="py-16 text-center text-sm text-ink-secondary">
-        暂无书目，快去创作一部吧。
+        {{ searchKeyword.trim() ? '没有找到相关作品，换个关键词试试。' : '暂无书目，快去创作一部吧。' }}
       </p>
 
       <div v-else class="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">

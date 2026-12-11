@@ -3,7 +3,7 @@
  */
 import { ref } from 'vue'
 import type { ChapterDraft } from '@/api/types'
-import { addChapter, pageChapterDrafts, updateChapter, updateChapterMeta, type ChapterDraftInput } from '@/api/chapters'
+import { addChapter, deleteChapter, pageChapterDrafts, reorderChapters, updateChapter, updateChapterMeta, type ChapterDraftInput } from '@/api/chapters'
 import { fetchAllPages } from '@/utils/pagination'
 
 export function useChapters(bookId: number) {
@@ -116,6 +116,41 @@ export function useChapters(bookId: number) {
     }
   }
 
+  /**
+   * 删除章节（A4）：删后剩余章号不变（跳号，nextNumber 仍按 max+1 取，不撞号）。
+   * 删除当前章时同位下一章顺延为当前章，末尾则回落前一章；删空后当前章为空。
+   */
+  async function remove(id: number): Promise<void> {
+    await deleteChapter(id)
+    const idx = chapters.value.findIndex((c) => c.id === id)
+    if (idx === -1) return
+    const wasCurrent = currentChapter.value?.id === id
+    chapters.value.splice(idx, 1)
+    if (wasCurrent) {
+      const next = chapters.value[idx] ?? chapters.value[idx - 1] ?? null
+      currentChapter.value = next
+    }
+  }
+
+  /**
+   * 章节重排（A4）：把服务端返回的新顺序/新章号整体同步到本地列表。
+   * 当前章仅原地更新 number/contentRevision，不替换对象引用——
+   * CreatorView 监听引用变化会调 setDoc，重排绝不能覆盖用户未保存正文。
+   */
+  async function reorder(chapterIds: number[]): Promise<void> {
+    const ordered = await reorderChapters({ bookId, chapterIds })
+    const sorted = [...ordered].sort((a, b) => (a.number ?? 0) - (b.number ?? 0))
+    const currentId = currentChapter.value?.id
+    chapters.value = sorted
+    if (currentId != null) {
+      const fresh = sorted.find((c) => c.id === currentId)
+      if (fresh && currentChapter.value) {
+        currentChapter.value.number = fresh.number
+        currentChapter.value.contentRevision = fresh.contentRevision
+      }
+    }
+  }
+
   return {
     chapters,
     currentChapter,
@@ -126,6 +161,8 @@ export function useChapters(bookId: number) {
     create,
     save,
     saveMeta,
+    remove,
+    reorder,
     updateLocalWordCount,
     nextNumber,
   }

@@ -62,6 +62,8 @@ export interface BookPageRequest {
   pageSize?: number
   categoryId?: number
   workDirection?: string
+  /** B5 标签筛选（精确匹配单个标签） */
+  tag?: string
 }
 
 export interface ChapterPageRequest {
@@ -102,6 +104,8 @@ export interface ChapterDraft {
   authorId?: number
   /** 章节简介（映射到后端 create_book.notes） */
   synopsis?: string
+  /** 已发布章节（A4）：非空表示该草稿已有发布侧版本，禁删且章号不可重排 */
+  publishedTime?: string
   createTime?: string
   updateTime?: string
 }
@@ -202,6 +206,69 @@ export interface BookShelfAddRequest {
   userId?: number
 }
 
+/* ---------------- 书籍评论（C2） ---------------- */
+
+export interface BookCommentVo {
+  id?: number
+  userId?: number
+  authorName?: string
+  bookId?: number
+  chapterId?: number | null
+  content?: string
+  /** 评分 1-5（仅整书评论） */
+  score?: number | null
+  createTime?: string | number
+  mine?: boolean
+}
+
+export interface BookCommentAddRequest {
+  content: string
+  chapterId?: number | null
+  score?: number | null
+}
+
+/** 作者公开主页（C3）：笔名/方向 + 已发布作品 */
+export interface AuthorPublicVo {
+  authorId?: number
+  penName?: string
+  workDirection?: string
+  books?: BookInfoVo[]
+}
+
+/* ---------------- 阅读进度/批注上云（C4） ---------------- */
+
+/** 云端阅读进度：时间均为 epoch 毫秒，finishedAt 未读完时为 null */
+export interface ReadProgressVo {
+  bookId?: number
+  chapterId?: number
+  scrollY?: number
+  finishedAt?: number | null
+  updatedAt?: number
+}
+
+export interface ReadProgressPutRequest {
+  chapterId: number
+  scrollY: number
+  finished?: boolean
+}
+
+/** 云端批注：clientId 为本地批注 uuid（幂等键） */
+export interface CloudAnnotationVo {
+  clientId: string
+  bookId?: number
+  chapterId?: number
+  quote?: string
+  note?: string
+  createdAt?: number
+}
+
+export interface CloudAnnotationUpsertRequest {
+  clientId: string
+  chapterId: number
+  quote: string
+  note: string
+}
+
 /* ---------------- 个人主页 ---------------- */
 
 /** 用户资料（/user/me，不含密码） */
@@ -220,6 +287,13 @@ export interface UserProfileUpdateRequest {
   /** 传 null/undefined 表示不变更 */
   nickName?: string | null
   userSex?: number | null
+}
+
+/** 登录态改密请求（A6：PUT /user/password） */
+export interface UserChangePasswordRequest {
+  oldPassword: string
+  newPassword: string
+  checkPassword: string
 }
 
 /** 作者档案（/author/me，未开档时后端返回 null） */

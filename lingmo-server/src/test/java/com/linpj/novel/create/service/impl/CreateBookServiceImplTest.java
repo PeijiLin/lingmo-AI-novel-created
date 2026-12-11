@@ -6,7 +6,9 @@ import com.linpj.novel.create.pojo.dto.CreateBookAddRequest;
 import com.linpj.novel.create.pojo.entity.BookInfo;
 import com.linpj.novel.create.pojo.entity.CreateBook;
 import com.linpj.novel.create.pojo.vo.CreateBookVo;
+import com.linpj.novel.create.pojo.entity.BookChapter;
 import com.linpj.novel.create.producer.CreationEventProducer;
+import com.linpj.novel.create.service.BookChapterService;
 import com.linpj.novel.create.service.BookInfoService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -46,11 +48,14 @@ class CreateBookServiceImplTest {
     @Mock
     private CreationEventProducer creationEventProducer;
 
+    @Mock
+    private BookChapterService bookChapterService;
+
     private CreateBookServiceImpl service;
 
     @BeforeEach
     void setUp() {
-        service = spy(new CreateBookServiceImpl(redisTemplate, bookInfoService, creationEventProducer));
+        service = spy(new CreateBookServiceImpl(redisTemplate, bookInfoService, creationEventProducer, bookChapterService));
     }
 
     private BookInfo book() {
@@ -296,6 +301,114 @@ class CreateBookServiceImplTest {
         update.setTitle("   ");
 
         assertThrows(BusinessException.class, () -> service.updateCreateBook(update));
+        verify(service, never()).updateById(any(CreateBook.class));
+    }
+
+    /* ---------------- A4 章节删除 / 排序 ---------------- */
+
+    private CreateBook draft(long id, int number) {
+        CreateBook chapter = new CreateBook();
+        chapter.setId(id);
+        chapter.setBookId(6L);
+        chapter.setNumber(number);
+        chapter.setTitle("第" + number + "章");
+        chapter.setContentRevision(1L);
+        return chapter;
+    }
+
+    @Test
+    void 删除未发布章节直接移除且不重排其他章号() {
+        doReturn(true).when(service).removeById(11L);
+        CreateBook target = draft(11L, 2);
+
+        service.deleteChapter(target);
+
+        verify(service).removeById(11L);
+    }
+
+    @Test
+    void 已设发布时间的章节禁止删除() {
+        CreateBook target = draft(11L, 2);
+        target.setPublishedTime(new java.util.Date());
+
+        BusinessException error = assertThrows(BusinessException.class, () -> service.deleteChapter(target));
+
+        assertEquals(40900, error.getCode());
+        verify(service, never()).removeById(any(java.io.Serializable.class));
+    }
+
+    @Test
+    void 已生成发布章节的草稿禁止删除() {
+        when(bookChapterService.getOne(any(LambdaQueryWrapper.class))).thenReturn(new BookChapter());
+
+        BusinessException error = assertThrows(BusinessException.class, () -> service.deleteChapter(draft(11L, 2)));
+
+        assertEquals(40900, error.getCode());
+        verify(service, never()).removeById(any(java.io.Serializable.class));
+    }
+
+    @Test
+    void 重排未发布章节按提交顺序重新编号并先避让唯一索引() {
+        CreateBook a = draft(1L, 1);
+        CreateBook b = draft(2L, 2);
+        CreateBook c = draft(3L, 3);
+        doReturn(List.of(a, b, c)).when(service).list(any(LambdaQueryWrapper.class));
+        doReturn(true).when(service).updateById(any(CreateBook.class));
+        java.util.List<CreateBook> patches = new java.util.ArrayList<>();
+        org.mockito.Mockito.doAnswer(inv -> {
+            patches.add(inv.getArgument(0));
+            return true;
+        }).when(service).updateById(any(CreateBook.class));
+
+        java.util.List<CreateBookVo> result = service.reorderChapters(6L, List.of(3L, 1L, 2L));
+
+        assertEquals(List.of(3L, 1L, 2L), result.stream().map(CreateBookVo::getId).toList());
+        assertEquals(List.of(1, 2, 3), result.stream().map(CreateBookVo::getNumber).toList());
+        // 先写互不冲突的负号临时章号，再写最终章号，避免同书唯一索引在事务中途撞号
+        java.util.List<Integer> patchNumbers = patches.stream().map(CreateBook::getNumber).toList();
+        assertEquals(List.of(-1, -2, -3, 1, 2, 3), patchNumbers);
+    }
+
+    @Test
+    void 重排时已发布章节章号固定且不被改动() {
+        CreateBook a = draft(1L, 1);
+        a.setPublishedTime(new java.util.Date());
+        CreateBook b = draft(2L, 2);
+        CreateBook c = draft(3L, 3);
+        doReturn(List.of(a, b, c)).when(service).list(any(LambdaQueryWrapper.class));
+        java.util.List<CreateBook> patches = new java.util.ArrayList<>();
+        org.mockito.Mockito.doAnswer(inv -> {
+            patches.add(inv.getArgument(0));
+            return true;
+        }).when(service).updateById(any(CreateBook.class));
+
+        java.util.List<CreateBookVo> result = service.reorderChapters(6L, List.of(3L, 1L, 2L));
+
+        // 已发布章 a 必须留在第 1 章；未发布章 c/b 用空闲号位 2/3 保持相对顺序
+        assertEquals(List.of(1L, 3L, 2L), result.stream().map(CreateBookVo::getId).toList());
+        assertEquals(List.of(1, 2, 3), result.stream().map(CreateBookVo::getNumber).toList());
+        org.junit.jupiter.api.Assertions.assertTrue(patches.stream().noneMatch(p -> p.getId() == 1L && p.getNumber() > 0),
+                "已发布章节不应被写入新章号");
+    }
+
+    @Test
+    void 重排提交不完整或重复的章节列表被拒且不写库() {
+        doReturn(List.of(draft(1L, 1), draft(2L, 2), draft(3L, 3)))
+                .when(service).list(any(LambdaQueryWrapper.class));
+
+        assertThrows(BusinessException.class, () -> service.reorderChapters(6L, List.of(1L, 2L)));
+        assertThrows(BusinessException.class, () -> service.reorderChapters(6L, List.of(1L, 1L, 2L, 3L)));
+        assertThrows(BusinessException.class, () -> service.reorderChapters(6L, List.of()));
+        verify(service, never()).updateById(any(CreateBook.class));
+    }
+
+    @Test
+    void 重排顺序未变化时不写库() {
+        doReturn(List.of(draft(1L, 1), draft(2L, 2))).when(service).list(any(LambdaQueryWrapper.class));
+
+        java.util.List<CreateBookVo> result = service.reorderChapters(6L, List.of(1L, 2L));
+
+        assertEquals(List.of(1, 2), result.stream().map(CreateBookVo::getNumber).toList());
         verify(service, never()).updateById(any(CreateBook.class));
     }
 }

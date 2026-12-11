@@ -6,9 +6,12 @@ import com.linpj.novel.create.exception.ErrorCode;
 import com.linpj.novel.create.exception.ThrowsUtils;
 import com.linpj.novel.create.pojo.dto.AuthorInfoUpdateRequest;
 import com.linpj.novel.create.pojo.vo.AuthorProfileVo;
+import com.linpj.novel.create.pojo.vo.AuthorPublicVo;
 import com.linpj.novel.create.service.AuthorInfoService;
+import com.linpj.novel.create.service.BookInfoService;
 import com.linpj.novel.create.utils.CommonHandle;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -23,9 +26,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class AuthorProfileController {
 
     private final AuthorInfoService authorInfoService;
+    private final BookInfoService bookInfoService;
 
-    public AuthorProfileController(AuthorInfoService authorInfoService) {
+    public AuthorProfileController(AuthorInfoService authorInfoService, BookInfoService bookInfoService) {
         this.authorInfoService = authorInfoService;
+        this.bookInfoService = bookInfoService;
     }
 
     /**
@@ -35,6 +40,15 @@ public class AuthorProfileController {
     @GetMapping("/me")
     public BaseResponse<AuthorProfileVo> getMyAuthorProfile() {
         return ResultUtils.success(authorInfoService.getMyAuthorProfile());
+    }
+
+    /**
+     * 作者公开主页（C3，公开读）：笔名/方向 + 已发布作品；未发布作品不出现
+     */
+    @GetMapping("/{authorId}/public")
+    public BaseResponse<AuthorPublicVo> getPublicProfile(@PathVariable("authorId") Long authorId) {
+        ThrowsUtils.throwIf(authorId == null || authorId <= 0, ErrorCode.PARAMS_ERROR, "无效的作者ID");
+        return ResultUtils.success(bookInfoService.getAuthorPublicProfile(authorId));
     }
 
     /**

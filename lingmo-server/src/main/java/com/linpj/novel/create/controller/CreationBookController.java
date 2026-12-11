@@ -5,6 +5,7 @@ import com.linpj.novel.create.constant.BaseResponse;
 import com.linpj.novel.create.constant.ResultUtils;
 import com.linpj.novel.create.exception.ErrorCode;
 import com.linpj.novel.create.exception.ThrowsUtils;
+import com.linpj.novel.create.pojo.dto.ChapterReorderRequest;
 import com.linpj.novel.create.pojo.dto.CreateBookAddRequest;
 import com.linpj.novel.create.pojo.dto.CreateBookPageRequest;
 import com.linpj.novel.create.pojo.dto.CreateBookUpdateRequest;
@@ -79,6 +80,29 @@ public class CreationBookController {
         update.setContent(request.content());
         createBookService.updateCreateBook(update);
         return ResultUtils.success(update.getContentRevision(), "更新成功");
+    }
+
+    /**
+     * 删除章节草稿（A4：仅作者本人、仅未发布草稿；删后其余章号保持原样，不自动补位）。
+     * 归属校验先行：他人章节 403，不存在 40400。
+     */
+    @DeleteMapping("/chapter/{id}")
+    public BaseResponse<Void> deleteChapter(@PathVariable("id") Long id) {
+        CreateBook persisted = ownership.requireOwnedChapter(id);
+        createBookService.deleteChapter(persisted);
+        return ResultUtils.success(null, "章节已删除");
+    }
+
+    /**
+     * 章节重排（A4：提交全书章节 id 的期望顺序；已发布章节章号固定，拒绝不完整/重复列表）。
+     */
+    @PutMapping("/chapter/reorder")
+    public BaseResponse<List<CreateBookVo>> reorderChapters(@RequestBody ChapterReorderRequest request) {
+        ThrowsUtils.throwIf(request == null || request.bookId() == null || request.bookId() <= 0
+                || request.chapterIds() == null || request.chapterIds().isEmpty(),
+                ErrorCode.PARAMS_ERROR, "请选择要调整顺序的章节");
+        ownership.requireOwnedBook(request.bookId());
+        return ResultUtils.success(createBookService.reorderChapters(request.bookId(), request.chapterIds()));
     }
 
     @GetMapping("/book/author")

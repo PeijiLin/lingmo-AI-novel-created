@@ -3,6 +3,7 @@ import {
   validateAuthorForm,
   validateEmail,
   validateNickname,
+  validatePasswordChangeForm,
   validatePenName,
   validatePhone,
   validateProfileForm,
@@ -48,5 +49,30 @@ describe('form validators', () => {
   it('合法表单无错误', () => {
     expect(validateProfileForm({ nickName: '执墨君' })).toEqual([])
     expect(validateAuthorForm({ penName: '执墨君', email: '', telPhone: '' })).toEqual([])
+  })
+})
+
+describe('password change validator', () => {
+  it('空旧密码/空新密码/短新密码分别报错', () => {
+    expect(validatePasswordChangeForm({ oldPassword: '', newPassword: 'NewPass456!', checkPassword: 'NewPass456!' }))
+      .toEqual([{ field: 'oldPassword', message: '请输入旧密码' }])
+    expect(validatePasswordChangeForm({ oldPassword: 'OldPass123!', newPassword: '', checkPassword: '' })
+      .map((e) => e.field)).toContain('newPassword')
+    expect(validatePasswordChangeForm({ oldPassword: 'OldPass123!', newPassword: '短5位', checkPassword: '短5位' }))
+      .toEqual([{ field: 'newPassword', message: '新密码长度须为 6-64 位' }])
+    expect(validatePasswordChangeForm({ oldPassword: 'OldPass123!', newPassword: 'a'.repeat(65), checkPassword: 'a'.repeat(65) })
+      .map((e) => e.field)).toEqual(['newPassword'])
+  })
+
+  it('新密码与旧密码相同、确认不一致分别报错', () => {
+    expect(validatePasswordChangeForm({ oldPassword: 'OldPass123!', newPassword: 'OldPass123!', checkPassword: 'OldPass123!' }))
+      .toEqual([{ field: 'newPassword', message: '新密码不能与旧密码相同' }])
+    expect(validatePasswordChangeForm({ oldPassword: 'OldPass123!', newPassword: 'NewPass456!', checkPassword: 'OtherPass789!' }))
+      .toEqual([{ field: 'checkPassword', message: '两次输入的新密码不一致' }])
+  })
+
+  it('合法改密表单无错误', () => {
+    expect(validatePasswordChangeForm({ oldPassword: 'OldPass123!', newPassword: 'NewPass456!', checkPassword: 'NewPass456!' }))
+      .toEqual([])
   })
 })

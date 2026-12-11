@@ -4,8 +4,10 @@ import com.linpj.novel.create.constant.BaseResponse;
 import com.linpj.novel.create.constant.ResultUtils;
 import com.linpj.novel.create.exception.ErrorCode;
 import com.linpj.novel.create.exception.ThrowsUtils;
+import com.linpj.novel.create.pojo.dto.UserChangePasswordRequest;
 import com.linpj.novel.create.pojo.dto.UserLoginRequest;
 import com.linpj.novel.create.pojo.dto.UserProfileUpdateRequest;
+import com.linpj.novel.create.pojo.dto.UserDeleteAccountRequest;
 import com.linpj.novel.create.pojo.dto.UserRegisterRequest;
 import com.linpj.novel.create.pojo.vo.UserProfileVo;
 import com.linpj.novel.create.service.UserInfoService;
@@ -83,5 +85,29 @@ public class UserController {
         return ResultUtils.success(userInfoService.updateUserProfile(request));
     }
 
+    /**
+     * 登录态修改密码（A6）：旧密码校验与强度规则在服务层；成功后全部 Refresh Token 已撤销，
+     * 前端应强制重新登录。未登录由拦截器/服务层 NOT_LOGIN 拒绝。
+     */
+    @PutMapping("/password")
+    public BaseResponse<?> changePassword(@RequestBody UserChangePasswordRequest request) {
+        ThrowsUtils.throwIf(CommonHandle.isNull(request), ErrorCode.PARAMS_ERROR);
+        userInfoService.changePassword(request);
+        return ResultUtils.success(null, "密码已修改，请重新登录");
+    }
+
+    /** 上传/替换头像（C5）：multipart 字段 file，jpg/png/webp ≤2MB */
+    @PutMapping("/avatar")
+    public BaseResponse<UserProfileVo> uploadAvatar(@RequestParam("file") org.springframework.web.multipart.MultipartFile file) {
+        return ResultUtils.success(userInfoService.uploadAvatar(file), "头像已更新");
+    }
+
+    /** 注销账号（C5）：须以当前密码确认；成功后账号匿名化且全部登录态已撤销 */
+    @DeleteMapping("/account")
+    public BaseResponse<?> deleteAccount(@RequestBody UserDeleteAccountRequest request) {
+        ThrowsUtils.throwIf(CommonHandle.isNull(request), ErrorCode.PARAMS_ERROR);
+        userInfoService.deleteAccount(request.getPassword());
+        return ResultUtils.success(null, "账号已注销");
+    }
 
 }

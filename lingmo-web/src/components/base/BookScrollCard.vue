@@ -4,7 +4,7 @@
  * 成果以「书摊陈列」呈现而非数据表格；无封面时以竖排书名生成纸面书封。
  */
 import { computed } from 'vue'
-import { BookText, Pencil, Trash2 } from 'lucide-vue-next'
+import { BookText, Download, Pencil, Trash2, X } from 'lucide-vue-next'
 import { cn } from '@/utils/cn'
 import type { BookInfoVo } from '@/api/types'
 
@@ -19,14 +19,20 @@ const props = withDefaults(
     editable?: boolean
     /** 展示「删除作品」悬浮按钮（仅作者工作台；删除动作由父级弹窗确认） */
     deletable?: boolean
+    /** 展示「移出书架」悬浮按钮（仅书架页；移出动作由父级处理） */
+    removable?: boolean
+    /** 展示「导出全书」悬浮按钮（仅作者工作台；默认导出发布版 TXT） */
+    exportable?: boolean
   }>(),
-  { interactive: true, finished: false, editable: false, deletable: false },
+  { interactive: true, finished: false, editable: false, deletable: false, removable: false, exportable: false },
 )
 
 const emit = defineEmits<{
   open: [book: BookInfoVo]
   edit: [book: BookInfoVo]
   delete: [book: BookInfoVo]
+  remove: [book: BookInfoVo]
+  export: [book: BookInfoVo]
 }>()
 
 const hasCover = computed(() => !!props.book.picUrl)
@@ -37,6 +43,7 @@ const metaParts = computed(() => {
   if (props.book.categoryName) parts.push(props.book.categoryName)
   if (props.book.wordCount) parts.push(`${props.book.wordCount} 字`)
   if (props.book.bookStatus === 1) parts.push('已完结')
+  if (props.book.tags?.length) parts.push(props.book.tags.join(' · '))
   return parts
 })
 </script>
@@ -62,7 +69,7 @@ const metaParts = computed(() => {
       />
       <!-- 作者侧悬浮操作：编辑/删除（不影响阅读体验，仅 editable/deletable 时出现） -->
       <div
-        v-if="editable || deletable"
+        v-if="editable || deletable || removable || exportable"
         class="absolute right-2 top-2 z-10 flex gap-1.5 opacity-0 transition-opacity duration-150 ease-[var(--ease-paper)] focus-within:opacity-100 group-hover:opacity-100"
       >
         <button
@@ -83,9 +90,27 @@ const metaParts = computed(() => {
         >
           <Trash2 class="size-3.5" />
         </button>
+        <button
+          v-if="removable"
+          type="button"
+          class="inline-flex size-7 items-center justify-center rounded-full border border-mist-line bg-paper-surface/95 text-ink-secondary shadow-card transition-colors hover:text-cinnabar focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cinnabar/40"
+          :aria-label="`移出书架 ${book.bookName}`"
+          @click.stop="emit('remove', book)"
+        >
+          <X class="size-3.5" />
+        </button>
+        <button
+          v-if="exportable"
+          type="button"
+          class="inline-flex size-7 items-center justify-center rounded-full border border-mist-line bg-paper-surface/95 text-ink-secondary shadow-card transition-colors hover:text-ink-indigo focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+          :aria-label="`导出全书 ${book.bookName}`"
+          @click.stop="emit('export', book)"
+        >
+          <Download class="size-3.5" />
+        </button>
       </div>
-      <!-- 纸面生成书封：竖排书名 + 朱印 -->
-      <div v-else class="flex size-full flex-col items-center justify-center gap-3 px-4">
+      <!-- 纸面生成书封：竖排书名 + 朱印（与悬浮操作区独立：无封面时两者要同时在） -->
+      <div v-if="!hasCover" class="flex size-full flex-col items-center justify-center gap-3 px-4">
         <span class="cinnabar-seal flex size-8 items-center justify-center rounded-sm bg-cinnabar/90 font-book text-sm font-bold text-paper-surface" aria-hidden="true">书</span>
         <span class="vertical-title max-h-[70%] overflow-hidden font-book text-base leading-6 font-semibold text-ink" :title="book.bookName">
           {{ book.bookName }}

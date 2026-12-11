@@ -10,10 +10,12 @@ import com.linpj.novel.create.exception.ErrorCode;
 import com.linpj.novel.create.exception.ThrowsUtils;
 import com.linpj.novel.create.pojo.dto.CreateBookAddRequest;
 import com.linpj.novel.create.pojo.dto.CreateBookPageRequest;
+import com.linpj.novel.create.pojo.entity.BookChapter;
 import com.linpj.novel.create.pojo.entity.BookInfo;
 import com.linpj.novel.create.pojo.entity.CreateBook;
 import com.linpj.novel.create.pojo.pipeline.ChapterFinalizedMessage;
 import com.linpj.novel.create.pojo.vo.CreateBookVo;
+import com.linpj.novel.create.service.BookChapterService;
 import com.linpj.novel.create.service.BookInfoService;
 import com.linpj.novel.create.service.CreateBookService;
 import com.linpj.novel.create.mapper.novel.CreateBookMapper;
@@ -25,7 +27,14 @@ import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
 * @author HL
@@ -42,11 +51,14 @@ public class CreateBookServiceImpl extends ServiceImpl<CreateBookMapper, CreateB
 
     private final CreationEventProducer creationEventProducer;
 
+    private final BookChapterService bookChapterService;
+
     public CreateBookServiceImpl(RedisTemplate<String, Object> redisTemplate, BookInfoService bookInfoService,
-                                 CreationEventProducer creationEventProducer) {
+                                 CreationEventProducer creationEventProducer, BookChapterService bookChapterService) {
         this.redisTemplate = redisTemplate;
         this.bookInfoService = bookInfoService;
         this.creationEventProducer = creationEventProducer;
+        this.bookChapterService = bookChapterService;
     }
 
     /**
@@ -197,6 +209,110 @@ public class CreateBookServiceImpl extends ServiceImpl<CreateBookMapper, CreateB
             return list.stream().map(CreateBookServiceImpl::sanitizeContent).toList();
         }
         return content;
+    }
+
+    /** 草稿是否已有发布侧绑定：发布时间回写过，或存在以本草稿为来源的发布章节。 */
+    private boolean isPublished(CreateBook draft) {
+        if (draft.getPublishedTime() != null) {
+            return true;
+        }
+        return bookChapterService.getOne(new LambdaQueryWrapper<BookChapter>()
+                .eq(BookChapter::getSourceDraftId, draft.getId()).last("LIMIT 1")) != null;
+    }
+
+    @Override
+    @Transactional
+    public void deleteChapter(CreateBook chapter) {
+        ThrowsUtils.throwIf(chapter == null || chapter.getId() == null, ErrorCode.PARAMS_ERROR, "无效的章节ID");
+        // 已发布草稿与发布侧 book_chapter 以章号 + sourceDraftId 绑定身份，直接删草稿会留下孤儿发布章，故先禁删
+        ThrowsUtils.throwIf(isPublished(chapter), ErrorCode.CONFLICT_ERROR,
+                "该章节已发布，不能直接删除；请先撤回发布后再删除");
+        ThrowsUtils.throwIf(!this.removeById(chapter.getId()), ErrorCode.SYSTEM_ERROR, "删除章节失败");
+    }
+
+    @Override
+    @Transactional
+    public List<CreateBookVo> reorderChapters(Long bookId, List<Long> chapterIds) {
+        ThrowsUtils.throwIf(bookId == null || bookId <= 0, ErrorCode.PARAMS_ERROR, "无效的作品ID");
+        ThrowsUtils.throwIf(chapterIds == null || chapterIds.isEmpty(), ErrorCode.PARAMS_ERROR, "请至少选择一章调整顺序");
+        ThrowsUtils.throwIf(chapterIds.stream().anyMatch(id -> id == null || id <= 0),
+                ErrorCode.PARAMS_ERROR, "章节ID必须为正整数");
+        Set<Long> submitted = new HashSet<>(chapterIds);
+        ThrowsUtils.throwIf(submitted.size() != chapterIds.size(), ErrorCode.PARAMS_ERROR, "章节列表存在重复章节");
+
+        List<CreateBook> drafts = this.list(new LambdaQueryWrapper<CreateBook>()
+                .eq(CreateBook::getBookId, bookId)
+                .orderBy(true, true, CreateBook::getNumber));
+        Set<Long> persistedIds = new HashSet<>();
+        Map<Long, CreateBook> byId = new HashMap<>();
+        for (CreateBook draft : drafts) {
+            persistedIds.add(draft.getId());
+            byId.put(draft.getId(), draft);
+        }
+        ThrowsUtils.throwIf(!submitted.equals(persistedIds), ErrorCode.PARAMS_ERROR,
+                "章节列表不完整，请刷新章节目录后重试");
+
+        // 已发布章节章号是发布侧身份键的一部分，固定不动；未发布章节依次占用剩余空闲章号，
+        // 提交顺序决定它们之间的相对先后，但不能跨越已发布章节拖动
+        Set<Integer> fixedNumbers = new HashSet<>();
+        for (CreateBook draft : drafts) {
+            if (draft.getNumber() != null && draft.getNumber() > 0 && isPublished(draft)) {
+                fixedNumbers.add(draft.getNumber());
+            }
+        }
+        Deque<Integer> freeNumbers = new ArrayDeque<>();
+        for (int number = 1; number <= drafts.size(); number++) {
+            if (!fixedNumbers.contains(number)) {
+                freeNumbers.addLast(number);
+            }
+        }
+
+        Map<Long, Integer> targetById = new HashMap<>();
+        for (Long id : chapterIds) {
+            CreateBook draft = byId.get(id);
+            if (isPublished(draft)) {
+                continue;
+            }
+            targetById.put(id, freeNumbers.pollFirst());
+        }
+
+        List<CreateBook> changed = new ArrayList<>();
+        for (Long id : chapterIds) {
+            CreateBook draft = byId.get(id);
+            Integer target = targetById.get(id);
+            if (target != null && !target.equals(draft.getNumber())) {
+                changed.add(draft);
+            }
+        }
+        if (!changed.isEmpty()) {
+            // 两阶段改号：先落互不冲突的负号临时章号，再落最终章号，避免唯一索引在事务中途撞号
+            java.util.Date now = new java.util.Date();
+            int temp = 0;
+            for (CreateBook draft : changed) {
+                patchNumber(draft, --temp, now);
+            }
+            for (CreateBook draft : changed) {
+                patchNumber(draft, targetById.get(draft.getId()), now);
+                draft.setNumber(targetById.get(draft.getId()));
+            }
+        }
+
+        return drafts.stream()
+                .sorted((left, right) -> Integer.compare(
+                        left.getNumber() == null ? 0 : left.getNumber(),
+                        right.getNumber() == null ? 0 : right.getNumber()))
+                .map(this::convertToVo)
+                .toList();
+    }
+
+    /** 重排只改章号：patch 实体仅含 id/number/版本/更新时间，不触正文与结算事件。 */
+    private void patchNumber(CreateBook draft, int number, java.util.Date now) {
+        CreateBook patch = new CreateBook();
+        patch.setId(draft.getId());
+        patch.setNumber(number);
+        patch.setContentRevision(draft.getContentRevision());
+        patch.setUpdatedTime(now);
+        ThrowsUtils.throwIf(!this.updateById(patch), ErrorCode.CONFLICT_ERROR, "章节已被更新，请刷新后重试");
     }
 
     public CreateBookVo convertToVo(CreateBook createBook) {

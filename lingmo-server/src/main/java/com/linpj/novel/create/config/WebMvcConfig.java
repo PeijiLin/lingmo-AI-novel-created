@@ -51,11 +51,13 @@ public class WebMvcConfig implements WebMvcConfigurer {
         List<String> exclusions = new ArrayList<>(List.of(
                 // 公开读接口：书目/章节/内容/榜单/阅读上报
                 "/book/page",
+                "/book/search",
                 "/book/category/list",
                 "/book/chapter/page",
                 "/book/content",
                 "/book/ranking",
                 "/book/read/increment",
+                "/author/*/public",
                 // 认证接口
                 "/user/login",
                 "/user/register",

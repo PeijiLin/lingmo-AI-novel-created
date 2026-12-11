@@ -23,23 +23,27 @@ import com.linpj.novel.create.pojo.dto.BookInfoUpdateRequest;
 import com.linpj.novel.create.pojo.dto.BookPageRequest;
 import com.linpj.novel.create.pojo.dto.BookPublishRequest;
 import com.linpj.novel.create.pojo.entity.AuthorInfo;
+import com.linpj.novel.create.pojo.entity.BookCategory;
 import com.linpj.novel.create.pojo.entity.BookChapter;
 import com.linpj.novel.create.pojo.entity.BookContent;
 import com.linpj.novel.create.pojo.entity.BookInfo;
 import com.linpj.novel.create.pojo.entity.CreateBook;
 import com.linpj.novel.create.pojo.vo.BookInfoListVo;
 import com.linpj.novel.create.service.AuthorInfoService;
+import com.linpj.novel.create.service.BookCategoryService;
 import com.linpj.novel.create.service.BookChapterService;
 import com.linpj.novel.create.service.BookContentService;
 import com.linpj.novel.create.service.BookInfoService;
 import com.linpj.novel.create.utils.ChapterText;
 import com.linpj.novel.create.utils.CommonHandle;
+import com.linpj.novel.create.utils.FileUtil;
 import com.linpj.novel.create.utils.JsonUtil;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -64,6 +68,18 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo>
 
     @Resource
     private CreateBookMapper createBookMapper;
+
+    @Resource
+    private FileUtil fileUtil;
+
+    @Resource
+    private BookCategoryService bookCategoryService;
+
+    /** B1 封面上限：2MB */
+    private static final long MAX_COVER_BYTES = 2L * 1024 * 1024;
+    private static final java.util.Set<String> COVER_EXTENSIONS = java.util.Set.of("jpg", "jpeg", "png", "webp");
+    private static final java.util.Set<String> COVER_CONTENT_TYPES =
+            java.util.Set.of("image/jpeg", "image/png", "image/webp");
 
     public BookInfoServiceImpl(RedisTemplate<String, Object> redisTemplate,
                                AuthorInfoService authorInfoService,
@@ -106,6 +122,12 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo>
         if (bookPageRequest.getWorkDirection() != null) {
             wrapper.eq(BookInfo::getWorkDirection, bookPageRequest.getWorkDirection());
         }
+        if (StringUtils.isNotBlank(bookPageRequest.getTag())) {
+            // B5 标签筛选：tags 为 JSON 文本数组，按带引号的标签精确匹配；通配符须转义（同 BUG-15 范式）
+            String escaped = bookPageRequest.getTag().trim()
+                    .replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+            wrapper.apply("tags LIKE '%\"' || {0} || '\"%' ESCAPE '\\'", escaped);
+        }
 
         // 执行分页查询
         Page<BookInfo> result = this.page(page, wrapper);
@@ -140,6 +162,41 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo>
         return convertToVo(bookInfo);
     }
 
+    /**
+     * B5 标签归一：null 原样返回（调用方据此区分「不变更」与「清空」）；
+     * 非 null 时逐项 trim、丢弃空白、按序去重，并校验单项 ≤20 字、总数 ≤10。
+     */
+    private List<String> normalizeTags(List<String> tags) {
+        if (tags == null) {
+            return null;
+        }
+        List<String> normalized = new ArrayList<>();
+        for (String raw : tags) {
+            String tag = raw == null ? "" : raw.trim();
+            if (tag.isEmpty() || normalized.contains(tag)) {
+                continue;
+            }
+            ThrowsUtils.throwIf(tag.length() > 20, ErrorCode.PARAMS_ERROR, "单个标签不能超过 20 字");
+            normalized.add(tag);
+        }
+        ThrowsUtils.throwIf(normalized.size() > 10, ErrorCode.PARAMS_ERROR, "标签最多 10 个");
+        return normalized;
+    }
+
+    /**
+     * B3 分类解析：null/0 表示不选分类返回 null；负数或查无此分类拒绝。
+     * 调用方保证 categoryId 已通过非负校验（update 入口单独校验后传入正数）。
+     */
+    private BookCategory resolveCategory(Long categoryId) {
+        if (categoryId == null || categoryId == 0) {
+            return null;
+        }
+        ThrowsUtils.throwIf(categoryId < 0, ErrorCode.PARAMS_ERROR, "分类ID不合法");
+        BookCategory category = bookCategoryService.getById(categoryId);
+        ThrowsUtils.throwIf(category == null, ErrorCode.PARAMS_ERROR, "所选分类不存在");
+        return category;
+    }
+
     @Override
     @Transactional(rollbackFor = Exception.class)
     public BookInfoListVo createBook(BookCreateRequest request) {
@@ -163,8 +220,20 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo>
         BookInfo bookInfo = new BookInfo();
         bookInfo.setBookName(request.getBookName().trim());
         bookInfo.setBookDesc(request.getBookDesc());
-        bookInfo.setWorkDirection(StringUtils.isNotBlank(request.getWorkDirection())
-                ? request.getWorkDirection().trim() : "男频");
+        // B3：选定分类时分类为准（落 categoryId/categoryName 且方向取分类所属方向）；不选则沿用自由文本方向
+        BookCategory category = resolveCategory(request.getCategoryId());
+        if (category != null) {
+            bookInfo.setCategoryId(category.getId());
+            bookInfo.setCategoryName(category.getName());
+            bookInfo.setWorkDirection(category.getWorkDirection());
+        } else {
+            bookInfo.setWorkDirection(StringUtils.isNotBlank(request.getWorkDirection())
+                    ? request.getWorkDirection().trim() : "男频");
+        }
+        List<String> createTags = normalizeTags(request.getTags());
+        if (createTags != null) {
+            bookInfo.setTags(JsonUtil.toJson(createTags));
+        }
         bookInfo.setAuthorId(authorInfo.getId());
         bookInfo.setAuthorName(StringUtils.isNotBlank(authorName) ? authorName : request.getBookName().trim());
         bookInfo.setBookStatus(0); // 连载中
@@ -198,19 +267,44 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo>
         BookInfo bookInfo = this.getById(request.getBookId());
         ThrowsUtils.throwIf(bookInfo == null, ErrorCode.NOT_FOUND_ERROR, "作品不存在");
 
-        // 只更新可编辑字段，避免覆盖统计/发布状态等只读列
+        // 只更新可编辑字段；bookStatus（B2）为显式可编辑项，须先通过 0/1 取值校验
+        Integer bookStatus = request.getBookStatus();
+        ThrowsUtils.throwIf(bookStatus != null && bookStatus != 0 && bookStatus != 1,
+                ErrorCode.PARAMS_ERROR, "完结状态取值无效");
         BookInfo update = new BookInfo();
         update.setId(bookInfo.getId());
         update.setBookName(bookName);
         update.setBookDesc(bookDesc);
-        if (!workDirection.isEmpty()) {
+        if (bookStatus != null) {
+            update.setBookStatus(bookStatus);
+        }
+        // B3 分类：null 不变更；正数设为该分类（方向以分类为准）；0 清空（主 patch 的 null 列会被 MP 跳过，单独走 wrapper 置空）
+        Long categoryId = request.getCategoryId();
+        ThrowsUtils.throwIf(categoryId != null && categoryId < 0, ErrorCode.PARAMS_ERROR, "分类ID不合法");
+        BookCategory category = categoryId != null && categoryId > 0 ? resolveCategory(categoryId) : null;
+        if (category != null) {
+            update.setCategoryId(category.getId());
+            update.setCategoryName(category.getName());
+            update.setWorkDirection(category.getWorkDirection());
+        } else if (!workDirection.isEmpty()) {
             if (workDirection.length() > 20) {
                 throw new BusinessException(ErrorCode.PARAMS_ERROR, "作品方向不能超过 20 字");
             }
             update.setWorkDirection(workDirection);
         }
+        // B5 标签：null 不变更；空列表清空为 []；非空经归一（trim/去重/限长限量）后以 JSON 写入
+        List<String> normalizedTags = normalizeTags(request.getTags());
+        if (normalizedTags != null) {
+            update.setTags(JsonUtil.toJson(normalizedTags));
+        }
         update.setUpdateTime(new Date());
         ThrowsUtils.throwIf(!this.updateById(update), ErrorCode.SYSTEM_ERROR, "更新作品信息失败");
+        if (categoryId != null && categoryId == 0) {
+            this.update(new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<BookInfo>()
+                    .eq(BookInfo::getId, bookInfo.getId())
+                    .set(BookInfo::getCategoryId, null)
+                    .set(BookInfo::getCategoryName, null));
+        }
         // 清理首页列表缓存，确保改名即时可见
         clearBookListCache();
         return convertToVo(this.getById(request.getBookId()));
@@ -227,6 +321,131 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo>
         ThrowsUtils.throwIf(!removed, ErrorCode.SYSTEM_ERROR, "删除作品失败");
         clearBookListCache();
         clearStatusChangeCaches(bookId);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public String uploadBookCover(Long bookId, MultipartFile file) {
+        ThrowsUtils.throwIf(file == null || file.isEmpty(), ErrorCode.PARAMS_ERROR, "封面文件不能为空");
+        ThrowsUtils.throwIf(file.getSize() > MAX_COVER_BYTES, ErrorCode.PARAMS_ERROR, "封面大小不能超过 2MB");
+        String filename = file.getOriginalFilename() == null ? "" : file.getOriginalFilename();
+        int dot = filename.lastIndexOf('.');
+        String extension = dot >= 0 ? filename.substring(dot + 1).toLowerCase(java.util.Locale.ROOT) : "";
+        ThrowsUtils.throwIf(!COVER_EXTENSIONS.contains(extension), ErrorCode.PARAMS_ERROR,
+                "封面仅支持 jpg、png、webp 格式");
+        String contentType = file.getContentType() == null ? "" : file.getContentType().toLowerCase(java.util.Locale.ROOT);
+        ThrowsUtils.throwIf(!COVER_CONTENT_TYPES.contains(contentType), ErrorCode.PARAMS_ERROR,
+                "封面类型不受支持，仅支持 jpg、png、webp 图片");
+
+        BookInfo bookInfo = this.getById(bookId);
+        ThrowsUtils.throwIf(bookInfo == null, ErrorCode.NOT_FOUND_ERROR, "作品不存在");
+        String oldPicUrl = bookInfo.getPicUrl();
+
+        String newPicUrl = fileUtil.upload(file);
+        BookInfo update = new BookInfo();
+        update.setId(bookInfo.getId());
+        update.setPicUrl(newPicUrl);
+        update.setUpdateTime(new Date());
+        if (!this.updateById(update)) {
+            // 落库失败：清理刚上传的新对象，避免存储孤儿；旧封面保持不动
+            deleteCoverObjectQuietly(newPicUrl);
+            throw new BusinessException(ErrorCode.SYSTEM_ERROR, "封面更新失败");
+        }
+        // 替换成功后才清理旧对象；清理失败只记警告，不反噬已成功的替换
+        if (oldPicUrl != null && !oldPicUrl.isBlank()) {
+            deleteCoverObjectQuietly(oldPicUrl);
+        }
+        clearBookListCache();
+        return newPicUrl;
+    }
+
+    @Override
+    public void exportBook(Long bookId, String format, String source, java.io.OutputStream out) {
+        String fmt = format == null || format.isBlank() ? "txt" : format.trim().toLowerCase(java.util.Locale.ROOT);
+        ThrowsUtils.throwIf(!"txt".equals(fmt) && !"md".equals(fmt),
+                ErrorCode.PARAMS_ERROR, "导出格式仅支持 txt 或 md");
+        String src = source == null || source.isBlank() ? "published" : source.trim().toLowerCase(java.util.Locale.ROOT);
+        ThrowsUtils.throwIf(!"published".equals(src) && !"draft".equals(src),
+                ErrorCode.PARAMS_ERROR, "导出来源仅支持 published 或 draft");
+        BookInfo bookInfo = this.getById(bookId);
+        ThrowsUtils.throwIf(bookInfo == null, ErrorCode.NOT_FOUND_ERROR, "作品不存在");
+        boolean markdown = "md".equals(fmt);
+        try (java.io.BufferedWriter writer = new java.io.BufferedWriter(
+                new java.io.OutputStreamWriter(out, java.nio.charset.StandardCharsets.UTF_8))) {
+            writeExportHeader(writer, bookInfo, markdown);
+            if ("draft".equals(src)) {
+                writeDraftExport(writer, bookInfo.getId(), markdown);
+            } else {
+                writePublishedExport(writer, bookInfo.getId(), markdown);
+            }
+            writer.flush();
+        } catch (java.io.IOException e) {
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "全书导出失败");
+        }
+    }
+
+    private void writeExportHeader(java.io.BufferedWriter writer, BookInfo bookInfo, boolean markdown) throws java.io.IOException {
+        String author = StringUtils.isBlank(bookInfo.getAuthorName()) ? "佚名" : bookInfo.getAuthorName();
+        String desc = StringUtils.isBlank(bookInfo.getBookDesc()) ? "（无简介）" : bookInfo.getBookDesc().trim();
+        if (markdown) {
+            writer.write("# 《" + bookInfo.getBookName() + "》\n\n");
+            writer.write("作者：" + author + "\n\n");
+            writer.write("简介：" + desc + "\n\n");
+        } else {
+            writer.write("《" + bookInfo.getBookName() + "》\n");
+            writer.write("作者：" + author + "\n");
+            writer.write("简介：" + desc + "\n\n");
+        }
+    }
+
+    private void writePublishedExport(java.io.BufferedWriter writer, Long bookId, boolean markdown) throws java.io.IOException {
+        List<BookChapter> chapters = new ArrayList<>(bookChapterService.list(new LambdaQueryWrapper<BookChapter>()
+                .eq(BookChapter::getBookId, bookId)
+                .orderBy(true, true, BookChapter::getChapterNum)));
+        chapters.sort(java.util.Comparator.comparing(c -> c.getChapterNum() == null ? Integer.MAX_VALUE : c.getChapterNum()));
+        Map<Long, String> contentByChapterId = new HashMap<>();
+        if (!chapters.isEmpty()) {
+            List<Long> ids = chapters.stream().map(BookChapter::getId).toList();
+            for (BookContent content : bookContentService.list(new LambdaQueryWrapper<BookContent>()
+                    .in(BookContent::getChapterId, ids))) {
+                contentByChapterId.put(content.getChapterId(), content.getContent());
+            }
+        }
+        for (BookChapter chapter : chapters) {
+            writeExportChapter(writer, markdown, chapter.getChapterNum(), chapter.getChapterName(), null,
+                    contentByChapterId.getOrDefault(chapter.getId(), ""));
+        }
+    }
+
+    private void writeDraftExport(java.io.BufferedWriter writer, Long bookId, boolean markdown) throws java.io.IOException {
+        List<CreateBook> drafts = new ArrayList<>(createBookMapper.selectList(new LambdaQueryWrapper<CreateBook>()
+                .eq(CreateBook::getBookId, bookId)
+                .orderBy(true, true, CreateBook::getNumber)));
+        drafts.sort(java.util.Comparator.comparing(d -> d.getNumber() == null ? Integer.MAX_VALUE : d.getNumber()));
+        for (CreateBook draft : drafts) {
+            // 未发布的草稿在导出件中显式标注，与发布版可区分
+            String suffix = draft.getPublishedTime() == null ? "（草稿）" : null;
+            writeExportChapter(writer, markdown, draft.getNumber(), draft.getTitle(), suffix,
+                    ChapterText.plainText(draft.getContent()));
+        }
+    }
+
+    private void writeExportChapter(java.io.BufferedWriter writer, boolean markdown, Integer number,
+                                     String title, String suffix, String content) throws java.io.IOException {
+        String heading = "第" + (number == null ? "?" : number) + "章 " + (title == null ? "" : title)
+                + (suffix == null ? "" : suffix);
+        writer.write(markdown ? "## " + heading + "\n\n" : heading + "\n");
+        writer.write(content == null ? "" : content.trim());
+        writer.write("\n\n");
+    }
+
+    /** 封面对象清理是尽力而为：失败记警告（存储侧孤儿可后续巡检），不抛出影响主流程 */
+    private void deleteCoverObjectQuietly(String url) {
+        try {
+            fileUtil.deleteByUrl(url);
+        } catch (RuntimeException e) {
+            log.warn("封面对象清理失败: url={}, error={}", url, e.getMessage());
+        }
     }
 
     @Override
@@ -297,7 +516,7 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo>
         update.setLastChapterId(lastChapter.getId());
         update.setLastChapterName(lastChapter.getChapterName());
         update.setLastChapterUpdateTime(lastChapter.getUpdateTime());
-        update.setBookStatus(0);
+        // B2：发布不再重置完结状态——已标记完结的作品追加发布章节后仍为已完结
         update.setUpdateTime(now);
         ThrowsUtils.throwIf(!this.updateById(update), ErrorCode.SYSTEM_ERROR, "更新作品发布统计失败");
 
@@ -456,12 +675,63 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo>
         }
     }
 
+    @Override
+    public Page<BookInfoListVo> searchBooks(String keyword, long pageNum, long pageSize) {
+        long pNum = Math.max(pageNum, 1);
+        long pSize = Math.min(Math.max(pageSize, 1), 100);
+        Page<BookInfoListVo> page = new Page<>(pNum, pSize);
+        if (StringUtils.isBlank(keyword)) {
+            page.setTotal(0);
+            page.setRecords(List.of());
+            return page;
+        }
+        // LIKE 通配符转义（同 BUG-15 范式）：用户输入的 %/_ 只按字面匹配
+        String escaped = keyword.trim().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+        String pattern = "%" + escaped + "%";
+        LambdaQueryWrapper<BookInfo> wrapper = new LambdaQueryWrapper<BookInfo>()
+                .and(w -> w.apply("book_name LIKE {0} ESCAPE '\\'", pattern)
+                        .or()
+                        .apply("author_name LIKE {0} ESCAPE '\\'", pattern))
+                .orderByDesc(BookInfo::getVisitCount)
+                .orderByDesc(BookInfo::getCreateTime);
+        Page<BookInfo> result = this.page(new Page<>(pNum, pSize), wrapper);
+        page.setTotal(result.getTotal());
+        page.setPages(result.getPages());
+        page.setRecords(result.getRecords().stream().map(this::convertToVo).toList());
+        return page;
+    }
+
+    @Override
+    public com.linpj.novel.create.pojo.vo.AuthorPublicVo getAuthorPublicProfile(Long authorId) {
+        ThrowsUtils.throwIf(authorId == null || authorId <= 0, ErrorCode.PARAMS_ERROR, "无效的作者ID");
+        AuthorInfo author = authorInfoService.getById(authorId);
+        ThrowsUtils.throwIf(author == null, ErrorCode.NOT_FOUND_ERROR, "作者不存在");
+        List<BookInfo> books = this.list(new LambdaQueryWrapper<BookInfo>()
+                .eq(BookInfo::getAuthorId, authorId)
+                .orderByDesc(BookInfo::getUpdateTime));
+        // 可见性口径与详情页一致：存在可读（已发布）章节才在他人视角出现
+        List<BookInfoListVo> published = books.stream()
+                .filter(book -> {
+                    List<BookChapter> readable = bookChapterService.listReadable(book.getId());
+                    return readable != null && !readable.isEmpty();
+                })
+                .map(this::convertToVo)
+                .toList();
+        com.linpj.novel.create.pojo.vo.AuthorPublicVo vo = new com.linpj.novel.create.pojo.vo.AuthorPublicVo();
+        vo.setAuthorId(author.getId());
+        vo.setPenName(author.getPenName());
+        vo.setWorkDirection(author.getWorkDirection());
+        vo.setBooks(published);
+        return vo;
+    }
+
     // 提取缓存 key 构建逻辑
     private String buildCacheKey(BookPageRequest request) {
-        return String.format("%s:%s:%s:%s:%s",
+        return String.format("%s:%s:%s:%s:%s:%s",
                 CacheConsts.REDIS_CACHE_PREFIX,
                 request.getCategoryId() != null ? request.getCategoryId() : "all",
                 request.getWorkDirection() != null ? request.getWorkDirection() : "all",
+                StringUtils.isBlank(request.getTag()) ? "all" : request.getTag().trim(),
                 request.getPageNum(),
                 request.getPageSize());
     }

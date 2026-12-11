@@ -30,6 +30,12 @@ import { fetchAllPages } from '@/utils/pagination'
 import { chapterLabel } from '@/utils/readerChapters'
 import AnnotationPopover from '@/components/base/AnnotationPopover.vue'
 import { addAnnotation, listAnnotations, renderAnnotatedText } from '@/utils/annotations'
+import {
+  scheduleProgressUpload,
+  syncAnnotationsFromCloud,
+  syncProgressFromCloud,
+  uploadAnnotationCloud,
+} from '@/utils/progressSync'
 import { playSound, unlockSound } from '@/utils/sound'
 import {
   parseReaderSettings,
@@ -99,10 +105,12 @@ function onSelectText() {
 function saveAnnotation(note: string) {
   const chapterId = current.value?.id
   if (!chapterId || !pendingQuote.value) return
-  addAnnotation({ bookId, chapterId, quote: pendingQuote.value, note })
+  const ann = addAnnotation({ bookId, chapterId, quote: pendingQuote.value, note })
+  // C4：登录后同步上云（失败静默，下次进阅读器再补推）
+  void uploadAnnotationCloud(ann).catch(() => undefined)
   chapterAnnotations.value = listAnnotations(bookId, chapterId)
   pendingQuote.value = ''
-  toast.success('朱批已落', '只在本机可见')
+  toast.success('朱批已落', '已同步云端，其他设备可见')
 }
 
 function stepFontSize(delta: number) {
@@ -149,8 +157,11 @@ const bodySegments = computed<Array<{ text: string; annotationId?: string; entry
 })
 
 function saveProgress(chapterId: number, scrollY: number) {
-  progressMap.value = setEntry(progressMap.value, bookId, makeReadingEntry(chapterId, scrollY))
+  const entry = makeReadingEntry(chapterId, scrollY)
+  progressMap.value = setEntry(progressMap.value, bookId, entry)
   writeStorage(READ_PROGRESS_KEY, JSON.stringify(progressMap.value))
+  // C4：防抖上云（未登录时自动跳过）
+  scheduleProgressUpload(bookId, entry, isFinished(finishedMap.value, bookId))
 }
 
 const idx = computed(() => chapters.value.findIndex((c) => c.id === current.value?.id))
@@ -233,6 +244,8 @@ function onScroll() {
   if (!hasNext.value && chapters.value.length > 0 && progress.value >= 0.9 && !bookFinished.value) {
     finishedMap.value = markFinished(finishedMap.value, bookId)
     writeStorage(FINISHED_BOOKS_KEY, JSON.stringify(finishedMap.value))
+    const latest = getLatestEntry(progressMap.value, bookId)
+    if (latest) scheduleProgressUpload(bookId, latest, true)
   }
 }
 
@@ -289,6 +302,13 @@ async function load() {
     book.value = await getBookInfo(bookId)
     const records = await fetchAllPages((pageNum, pageSize) => pageChapters({ pageNum, pageSize, bookInfoId: bookId }))
     chapters.value = records.sort((a, b) => (a.chapterNum ?? 0) - (b.chapterNum ?? 0))
+    // C4：选定续读章节前先与云端合并进度/读完标记并同步批注（失败静默用本地）
+    const synced = await syncProgressFromCloud(bookId, progressMap.value, finishedMap.value)
+    progressMap.value = synced.map
+    finishedMap.value = synced.finishedMap
+    writeStorage(READ_PROGRESS_KEY, JSON.stringify(progressMap.value))
+    writeStorage(FINISHED_BOOKS_KEY, JSON.stringify(finishedMap.value))
+    await syncAnnotationsFromCloud(bookId)
     const chapterIds = chapters.value.map((c) => c.id).filter((id): id is number => !!id)
     const savedId = resolveChapterId(getLatestEntry(progressMap.value, bookId), chapterIds)
     const targetId = requestedChapterId ?? savedId

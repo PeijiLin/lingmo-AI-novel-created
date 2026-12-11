@@ -45,6 +45,26 @@ export function validateProfileForm(form: { nickName: string; userSex?: string }
   return errors
 }
 
+export function validatePasswordChangeForm(form: {
+  oldPassword: string
+  newPassword: string
+  checkPassword: string
+}): FieldError[] {
+  const errors: FieldError[] = []
+  if (!form.oldPassword) errors.push({ field: 'oldPassword', message: '请输入旧密码' })
+  if (!form.newPassword) {
+    errors.push({ field: 'newPassword', message: '请输入新密码' })
+  } else if (form.newPassword.length < 6 || form.newPassword.length > 64) {
+    errors.push({ field: 'newPassword', message: '新密码长度须为 6-64 位' })
+  } else if (form.newPassword === form.oldPassword) {
+    errors.push({ field: 'newPassword', message: '新密码不能与旧密码相同' })
+  }
+  if (form.newPassword && form.checkPassword !== form.newPassword) {
+    errors.push({ field: 'checkPassword', message: '两次输入的新密码不一致' })
+  }
+  return errors
+}
+
 export function validateAuthorForm(form: {
   penName: string
   email: string

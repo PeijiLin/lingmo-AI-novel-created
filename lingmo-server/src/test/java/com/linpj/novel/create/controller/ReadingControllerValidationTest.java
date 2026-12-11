@@ -12,9 +12,14 @@ import com.linpj.novel.create.service.BookOwnershipService;
 import com.linpj.novel.create.utils.JwtUtils;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import com.linpj.novel.create.pojo.entity.BookInfo;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.web.multipart.MultipartFile;
 
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -113,5 +118,88 @@ class ReadingControllerValidationTest {
 
         verify(ownership).requireOwnedBook(1L);
         verify(books).deleteBook(1L);
+    }
+
+    /* ---------------- B1：封面上传 ---------------- */
+
+    private static MultipartFile coverFile() {
+        return new MockMultipartFile("file", "cover.png", "image/png", new byte[16]);
+    }
+
+    @Test
+    void uploadCoverVerifiesOwnershipBeforeService() {
+        when(ownership.requireOwnedBook(1L))
+                .thenThrow(new BusinessException(ErrorCode.FORBIDDEN_ERROR, "仅作品作者可访问创作内容"));
+
+        assertThrows(BusinessException.class, () -> controller.uploadCover(1L, coverFile()));
+        verify(ownership).requireOwnedBook(1L);
+        verify(books, never()).uploadBookCover(any(), any());
+    }
+
+    @Test
+    void uploadCoverDelegatesAfterOwnershipPasses() {
+        MultipartFile file = coverFile();
+        when(books.uploadBookCover(1L, file)).thenReturn("http://minio/bucket/cover.png");
+
+        controller.uploadCover(1L, file);
+
+        verify(ownership).requireOwnedBook(1L);
+        verify(books).uploadBookCover(1L, file);
+    }
+
+    @Test
+    void uploadCoverRejectsInvalidIdBeforeOwnershipCheck() {
+        assertThrows(BusinessException.class, () -> controller.uploadCover(0L, coverFile()));
+        verify(ownership, never()).requireOwnedBook(any());
+        verify(books, never()).uploadBookCover(any(), any());
+    }
+
+    /* ---------------- B4：全书导出 ---------------- */
+
+    @Test
+    void exportBookVerifiesOwnershipBeforeService() throws Exception {
+        when(ownership.requireOwnedBook(1L))
+                .thenThrow(new BusinessException(ErrorCode.FORBIDDEN_ERROR, "仅作品作者可访问创作内容"));
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        assertThrows(BusinessException.class, () -> controller.exportBook(1L, "txt", "published", response));
+        verify(books, never()).exportBook(any(), any(), any(), any());
+    }
+
+    @Test
+    void exportBookDelegatesAndSetsAttachmentHeaders() throws Exception {
+        BookInfo book = new BookInfo();
+        book.setId(1L);
+        book.setBookName("雾港夜行");
+        when(ownership.requireOwnedBook(1L)).thenReturn(book);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        controller.exportBook(1L, "md", "draft", response);
+
+        verify(books).exportBook(eq(1L), eq("md"), eq("draft"), any());
+        org.junit.jupiter.api.Assertions.assertTrue(
+                response.getHeader("Content-Disposition").contains("attachment"), response.getHeader("Content-Disposition"));
+        org.junit.jupiter.api.Assertions.assertTrue(
+                response.getContentType().contains("text/markdown"), response.getContentType());
+    }
+
+    @Test
+    void exportBookRejectsInvalidIdBeforeOwnershipCheck() throws Exception {
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        assertThrows(BusinessException.class, () -> controller.exportBook(0L, "txt", "published", response));
+        verify(ownership, never()).requireOwnedBook(any());
+        verify(books, never()).exportBook(any(), any(), any(), any());
+    }
+
+    /* ---------------- C1：书目搜索 ---------------- */
+
+    @Test
+    void searchBooksDelegatesToService() {
+        when(books.searchBooks("雾港", 1L, 24L)).thenReturn(new com.baomidou.mybatisplus.extension.plugins.pagination.Page<>(1, 24));
+
+        controller.searchBooks("雾港", 1L, 24L);
+
+        verify(books).searchBooks("雾港", 1L, 24L);
     }
 }

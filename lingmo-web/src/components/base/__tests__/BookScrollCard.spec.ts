@@ -12,6 +12,26 @@ describe('BookScrollCard · 读完奖励', () => {
     wrapper.unmount()
   })
 
+  it('removable 时悬浮移出按钮发出 remove 且不触发 open', async () => {
+    const wrapper = mount(BookScrollCard, {
+      props: { book: { id: 1, bookName: '墨卷' }, removable: true },
+    })
+
+    await wrapper.get('[aria-label="移出书架 墨卷"]').trigger('click')
+
+    expect(wrapper.emitted('remove')).toEqual([[{ id: 1, bookName: '墨卷' }]])
+    expect(wrapper.emitted('open')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('默认不展示移出按钮', () => {
+    const wrapper = mount(BookScrollCard, {
+      props: { book: { id: 1, bookName: '墨卷' } },
+    })
+    expect(wrapper.find('[aria-label="移出书架 墨卷"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('读完后书封盖章并露出书签丝带', () => {
     const wrapper = mount(BookScrollCard, {
       props: { book: { id: 1, bookName: '墨卷' }, finished: true },

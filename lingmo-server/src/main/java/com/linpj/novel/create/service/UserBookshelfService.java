@@ -18,4 +18,12 @@ public interface UserBookshelfService extends IService<UserBookshelf> {
 
     /** 当前用户书架分页列表（按最近加入优先） */
     Page<BookInfoListVo> listShelfBooks(Long userId, long pageNum, long pageSize);
+
+    /**
+     * 移出书架（A5）：只删 (userId, bookId) 本人行，不影响他人书架与书籍本身；
+     * 不在架时幂等返回 false。userId 只认登录态传入值。
+     *
+     * @return 是否实际删除了书架行
+     */
+    boolean removeFromShelf(Long userId, Long bookId);
 }

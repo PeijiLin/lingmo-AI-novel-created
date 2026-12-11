@@ -51,6 +51,21 @@ export function removeAnnotation(id: string): void {
   writeAll(readAll().filter((a) => a.id !== id))
 }
 
+/** 并入云端批注（C4）：仅加入本地尚缺的 id，返回实际新增数（重复合并幂等） */
+export function mergeCloudAnnotations(incoming: Annotation[]): number {
+  const list = readAll()
+  const existing = new Set(list.map((a) => a.id))
+  let added = 0
+  for (const ann of incoming) {
+    if (!ann || typeof ann.id !== 'string' || existing.has(ann.id)) continue
+    list.push(ann)
+    existing.add(ann.id)
+    added++
+  }
+  if (added > 0) writeAll(list)
+  return added
+}
+
 export function renderAnnotatedText(text: string, annotations: Annotation[]): Array<{ text: string; annotationId?: string }> {
   const out: Array<{ text: string; annotationId?: string }> = []
   let cursor = 0

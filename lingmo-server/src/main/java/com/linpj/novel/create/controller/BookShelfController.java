@@ -10,7 +10,9 @@ import com.linpj.novel.create.pojo.dto.BookShelfAddRequest;
 import com.linpj.novel.create.pojo.vo.BookInfoListVo;
 import com.linpj.novel.create.service.UserBookshelfService;
 import com.linpj.novel.create.utils.CommonHandle;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -53,6 +55,18 @@ public class BookShelfController {
         Long userId = UserStatusContext.getCurrentUserId();
         ThrowsUtils.throwIf(userId == null || userId <= 0, ErrorCode.NOT_LOGIN_ERROR, "请先登录");
         return ResultUtils.success(userBookshelfService.listShelfBooks(userId, pageNum, pageSize));
+    }
+
+    /**
+     * 移出书架（A5）：userId 只取当前登录态，只删本人该行；不在架时幂等成功（前端据此刷新列表）。
+     */
+    @DeleteMapping("/{bookId}")
+    public BaseResponse<?> removeBook(@PathVariable("bookId") Long bookId) {
+        ThrowsUtils.throwIf(bookId == null || bookId <= 0, ErrorCode.PARAMS_ERROR, "书籍ID不合法");
+        Long userId = UserStatusContext.getCurrentUserId();
+        ThrowsUtils.throwIf(userId == null || userId <= 0, ErrorCode.NOT_LOGIN_ERROR, "请先登录");
+        userBookshelfService.removeFromShelf(userId, bookId);
+        return ResultUtils.success(null, "已移出书架");
     }
 
 }

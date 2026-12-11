@@ -2,14 +2,18 @@
 /**
  * 作品详情（规范 4.2 阅读入口：封面 + 目录 + 开始阅读 + 参与创作）
  */
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { BookOpen, Feather, Plus } from 'lucide-vue-next'
+import { BookOpen, Download, Feather, Plus, Star, Trash2 } from 'lucide-vue-next'
 import AppShell from '@/layouts/AppShell.vue'
-import { Button, Skeleton } from '@/components/ui'
+import { Button, Skeleton, Textarea } from '@/components/ui'
 import { useToast } from '@/composables/useToast'
+import { useAuth } from '@/composables/useAuth'
 import { addToBookshelf } from '@/api/shelf'
-import { getBookInfo, pageChapters } from '@/api/books'
+import { addBookComment, deleteBookComment, listBookComments } from '@/api/comments'
+import type { BookCommentAddRequest, BookCommentVo } from '@/api/types'
+import { exportBook, getBookInfo, pageChapters } from '@/api/books'
+import { downloadBlobFile } from '@/utils/download'
 import type { BookChapterVo, BookInfoVo } from '@/api/types'
 import {
   getLatestEntry,
@@ -22,6 +26,27 @@ import { fetchAllPages } from '@/utils/pagination'
 const route = useRoute()
 const router = useRouter()
 const toast = useToast()
+const { store } = useAuth()
+
+/** 仅作者本人可见导出入口（服务端仍以归属校验为准，前端只是不给读者添乱） */
+const isOwnBook = computed(() =>
+  !!book.value && store.isLoggedIn && store.authorId != null && store.authorId === book.value.authorId,
+)
+const exporting = ref(false)
+
+async function handleExport(format: 'txt' | 'md', source: 'published' | 'draft') {
+  if (!book.value?.id || exporting.value) return
+  exporting.value = true
+  try {
+    const blob = await exportBook(book.value.id, format, source)
+    downloadBlobFile(blob, `${book.value.bookName}-${source === 'draft' ? '草稿版' : '发布版'}.${format}`)
+    toast.success('全书已导出')
+  } catch (err) {
+    toast.error('导出失败', err instanceof Error ? err.message : undefined)
+  } finally {
+    exporting.value = false
+  }
+}
 
 const bookId = Number(route.params.id)
 const book = ref<BookInfoVo | null>(null)
@@ -58,6 +83,65 @@ function startReading(chapterId?: number) {
   router.push(chapterId ? `/reader/${bookId}?chapterId=${chapterId}` : `/reader/${bookId}`)
 }
 
+/* ---------------- 评论+评分（C2） ---------------- */
+
+const comments = ref<BookCommentVo[]>([])
+const commentText = ref('')
+const selectedScore = ref(0)
+const submittingComment = ref(false)
+
+async function loadComments() {
+  try {
+    const page = await listBookComments(bookId, 1, 20)
+    comments.value = page.records ?? []
+  } catch {
+    comments.value = []
+  }
+}
+
+function pickScore(value: number) {
+  selectedScore.value = selectedScore.value === value ? 0 : value
+}
+
+async function handleSubmitComment() {
+  const content = commentText.value.trim()
+  if (!content) {
+    toast.warning('请先写几句评论')
+    return
+  }
+  if (submittingComment.value) return
+  submittingComment.value = true
+  try {
+    const payload: BookCommentAddRequest = { content }
+    if (selectedScore.value) payload.score = selectedScore.value
+    await addBookComment(bookId, payload)
+    commentText.value = ''
+    selectedScore.value = 0
+    toast.success('评论已发表')
+    await Promise.all([loadComments(), load()])
+  } catch (err) {
+    toast.error('发表评论失败', err instanceof Error ? err.message : undefined)
+  } finally {
+    submittingComment.value = false
+  }
+}
+
+async function handleDeleteComment(id?: number) {
+  if (!id) return
+  try {
+    await deleteBookComment(id)
+    toast.success('评论已删除')
+    await Promise.all([loadComments(), load()])
+  } catch (err) {
+    toast.error('删除评论失败', err instanceof Error ? err.message : undefined)
+  }
+}
+
+function formatCommentTime(v?: string | number): string {
+  if (v == null) return ''
+  return String(v).replace('T', ' ').slice(0, 16)
+}
+
 async function joinShelf() {
   try {
     await addToBookshelf({ bookId, userId: undefined })
@@ -67,7 +151,10 @@ async function joinShelf() {
   }
 }
 
-onMounted(load)
+onMounted(() => {
+  void load()
+  void loadComments()
+})
 </script>
 
 <template>
@@ -96,7 +183,17 @@ onMounted(load)
       <!-- 信息 -->
       <div class="min-w-0 flex-1">
         <h1 class="font-book text-2xl font-semibold text-ink">{{ book.bookName }}</h1>
-        <p class="mt-1 text-sm text-ink-secondary">{{ book.authorName || '佚名' }}</p>
+        <p class="mt-1 text-sm text-ink-secondary">
+          <RouterLink
+            v-if="book.authorId"
+            :to="`/author/${book.authorId}`"
+            data-author-public-link
+            class="rounded-sm transition-colors hover:text-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+          >
+            {{ book.authorName || '佚名' }}
+          </RouterLink>
+          <span v-else>{{ book.authorName || '佚名' }}</span>
+        </p>
         <p class="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-mist">
           <span v-if="book.workDirection?.trim()">{{ book.workDirection.trim() }}</span>
           <span v-if="book.categoryName">{{ book.categoryName }}</span>
@@ -132,6 +229,22 @@ onMounted(load)
             </Button>
           </RouterLink>
         </div>
+
+        <div v-if="isOwnBook" class="mt-4 flex flex-wrap items-center gap-3">
+          <span class="text-xs text-mist">导出全书（仅作者）：</span>
+          <Button variant="outline" size="sm" :loading="exporting" data-export-published-txt @click="handleExport('txt', 'published')">
+            <Download class="size-3.5" />
+            发布版 TXT
+          </Button>
+          <Button variant="outline" size="sm" :loading="exporting" data-export-published-md @click="handleExport('md', 'published')">
+            <Download class="size-3.5" />
+            发布版 MD
+          </Button>
+          <Button variant="outline" size="sm" :loading="exporting" data-export-draft-txt @click="handleExport('txt', 'draft')">
+            <Download class="size-3.5" />
+            草稿版 TXT
+          </Button>
+        </div>
       </div>
     </div>
 
@@ -152,6 +265,83 @@ onMounted(load)
           </button>
         </li>
       </ul>
+    </section>
+
+    <!-- 评论+评分（C2）：score 为总分 10 制，真实均分 = score/2（五星） -->
+    <section class="mt-10" aria-label="评论">
+      <div class="flex flex-wrap items-baseline gap-3">
+        <h2 class="font-book text-base font-semibold text-ink">评论</h2>
+        <span v-if="book && book.score" class="text-xs text-mist">
+          评分 {{ (book.score / 2).toFixed(1) }} / 5 · 共 {{ book.commentCount ?? comments.length }} 条评论
+        </span>
+      </div>
+
+      <div class="mt-4 space-y-4">
+        <div>
+          <Textarea
+            v-model="commentText"
+            :rows="3"
+            maxlength="1000"
+            placeholder="写下你的读后感（最多 1000 字）"
+            data-comment-input
+            aria-label="评论内容"
+          />
+          <div class="mt-2 flex flex-wrap items-center gap-3">
+            <div class="flex items-center gap-1" aria-label="给本书评分">
+              <button
+                v-for="star in [1, 2, 3, 4, 5]"
+                :key="star"
+                type="button"
+                :data-score-value="star"
+                :aria-label="`评分为 ${star} 星`"
+                class="rounded-sm p-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+                @click="pickScore(star)"
+              >
+                <Star
+                  class="size-5"
+                  :class="star <= selectedScore ? 'fill-cinnabar text-cinnabar' : 'text-mist'"
+                />
+              </button>
+              <span v-if="selectedScore" class="text-xs text-mist">{{ selectedScore }} 星</span>
+            </div>
+            <Button variant="cinnabar" size="sm" :loading="submittingComment" data-submit-comment @click="handleSubmitComment">
+              发表评论
+            </Button>
+          </div>
+        </div>
+
+        <p v-if="comments.length === 0" class="py-8 text-center text-sm text-ink-secondary">
+          还没有评论，来写第一条。
+        </p>
+        <ul v-else class="space-y-3">
+          <li
+            v-for="comment in comments"
+            :key="comment.id"
+            class="rounded-lg border border-mist-line bg-paper-surface px-4 py-3"
+          >
+            <div class="flex items-center gap-2 text-xs text-mist">
+              <span class="font-medium text-ink-secondary">{{ comment.authorName || '佚名' }}</span>
+              <span v-if="comment.score" class="inline-flex items-center gap-0.5 text-cinnabar">
+                <Star class="size-3 fill-cinnabar" />
+                {{ comment.score }} 星
+              </span>
+              <span>{{ formatCommentTime(comment.createTime) }}</span>
+              <button
+                v-if="comment.mine && comment.id"
+                type="button"
+                :data-delete-comment="comment.id"
+                :aria-label="`删除评论 ${comment.id}`"
+                class="ml-auto inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-mist transition-colors hover:text-cinnabar focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cinnabar/40"
+                @click="handleDeleteComment(comment.id)"
+              >
+                <Trash2 class="size-3.5" />
+                删除
+              </button>
+            </div>
+            <p class="mt-1.5 whitespace-pre-wrap text-sm leading-6 text-ink">{{ comment.content }}</p>
+          </li>
+        </ul>
+      </div>
     </section>
   </AppShell>
 </template>

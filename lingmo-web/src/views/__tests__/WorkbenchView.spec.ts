@@ -7,6 +7,7 @@ const books = vi.hoisted(() => ({
   createBook: vi.fn(),
   updateBook: vi.fn(),
   deleteBook: vi.fn(),
+  exportBook: vi.fn(),
 }))
 const wholeBook = vi.hoisted(() => ({
   createBookPlan: vi.fn(),
@@ -259,6 +260,82 @@ describe('WorkbenchView · A2 编辑作品信息', () => {
     await flushPromises()
 
     expect(wrapper.find('[aria-label="删除作品 雾港夜行"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+})
+
+describe('WorkbenchView · B3 分类贯通', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    localStorage.clear()
+  })
+
+  function mountView() {
+    return mount(WorkbenchView, {
+      global: { stubs: { AppShell: { template: '<div><slot /></div>' } } },
+    })
+  }
+
+  it('新建作品选定分类后 payload 带对应 categoryId', async () => {
+    books.listAuthorBooks.mockResolvedValue([])
+    books.listCategories.mockResolvedValue({
+      男频: [{ id: 21, categoryName: '悬疑' }],
+      女频: [{ id: 31, categoryName: '古代言情' }],
+    })
+    books.createBook.mockResolvedValue({ id: 9, bookName: '雾港夜行' })
+    const wrapper = mountView()
+    await flushPromises()
+
+    const vm = wrapper.vm as unknown as {
+      createForm: { bookName: string; bookDesc: string; workDirection: string; categoryId: string; planAfterCreate: boolean }
+      handleCreate: () => Promise<void>
+    }
+    vm.createForm.bookName = '雾港夜行'
+    vm.createForm.workDirection = '男频'
+    vm.createForm.categoryId = '21'
+    await vm.handleCreate()
+    await flushPromises()
+
+    expect(books.createBook).toHaveBeenCalledWith(expect.objectContaining({
+      bookName: '雾港夜行',
+      workDirection: '男频',
+      categoryId: 21,
+    }))
+    wrapper.unmount()
+  })
+
+  it('作品卡导出按钮调导出接口并触发文件下载', async () => {
+    books.listAuthorBooks.mockResolvedValue([{ id: 7, bookName: '雾港夜行', bookDesc: '旧简介', workDirection: '男频' }])
+    books.listCategories.mockResolvedValue({})
+    books.exportBook.mockResolvedValue(new Blob(['全书正文'], { type: 'text/plain;charset=utf-8' }))
+    Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:mock'), revokeObjectURL: vi.fn() })
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    const wrapper = mountView()
+    await flushPromises()
+
+    await wrapper.get('[aria-label="导出全书 雾港夜行"]').trigger('click')
+    await flushPromises()
+
+    expect(books.exportBook).toHaveBeenCalledExactlyOnceWith(7, 'txt', 'published')
+    wrapper.unmount()
+  })
+
+  it('未选分类时 payload 的 categoryId 为 null', async () => {
+    books.listAuthorBooks.mockResolvedValue([])
+    books.listCategories.mockResolvedValue({})
+    books.createBook.mockResolvedValue({ id: 10, bookName: '无分类书' })
+    const wrapper = mountView()
+    await flushPromises()
+
+    const vm = wrapper.vm as unknown as {
+      createForm: { bookName: string; bookDesc: string; workDirection: string; categoryId: string; planAfterCreate: boolean }
+      handleCreate: () => Promise<void>
+    }
+    vm.createForm.bookName = '无分类书'
+    await vm.handleCreate()
+    await flushPromises()
+
+    expect(books.createBook).toHaveBeenCalledWith(expect.objectContaining({ categoryId: null }))
     wrapper.unmount()
   })
 })

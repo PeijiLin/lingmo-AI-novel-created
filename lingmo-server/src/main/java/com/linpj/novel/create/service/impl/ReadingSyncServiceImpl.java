@@ -1,0 +1,192 @@
+package com.linpj.novel.create.service.impl;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.linpj.novel.create.exception.BusinessException;
+import com.linpj.novel.create.exception.ErrorCode;
+import com.linpj.novel.create.exception.ThrowsUtils;
+import com.linpj.novel.create.mapper.novel.UserAnnotationMapper;
+import com.linpj.novel.create.mapper.novel.UserReadProgressMapper;
+import com.linpj.novel.create.pojo.dto.AnnotationUpsertRequest;
+import com.linpj.novel.create.pojo.dto.ReadProgressPutRequest;
+import com.linpj.novel.create.pojo.entity.BookChapter;
+import com.linpj.novel.create.pojo.entity.UserAnnotation;
+import com.linpj.novel.create.pojo.entity.UserReadProgress;
+import com.linpj.novel.create.pojo.vo.AnnotationVo;
+import com.linpj.novel.create.pojo.vo.ReadProgressVo;
+import com.linpj.novel.create.service.BookChapterService;
+import com.linpj.novel.create.service.BookInfoService;
+import com.linpj.novel.create.service.ReadingSyncService;
+import org.apache.commons.lang3.StringUtils;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.Date;
+import java.util.List;
+
+/**
+ * @author HL
+ * @description 阅读进度/批注上云服务实现（C4，双表独立 Mapper，不走单表 IService）
+ */
+@Service
+public class ReadingSyncServiceImpl implements ReadingSyncService {
+
+    private static final int MAX_QUOTE_LENGTH = 500;
+    private static final int MAX_NOTE_LENGTH = 500;
+    private static final int MAX_CLIENT_ID_LENGTH = 64;
+
+    private final UserReadProgressMapper progressMapper;
+    private final UserAnnotationMapper annotationMapper;
+    private final BookInfoService bookInfoService;
+    private final BookChapterService bookChapterService;
+
+    public ReadingSyncServiceImpl(UserReadProgressMapper progressMapper, UserAnnotationMapper annotationMapper,
+                                  BookInfoService bookInfoService, BookChapterService bookChapterService) {
+        this.progressMapper = progressMapper;
+        this.annotationMapper = annotationMapper;
+        this.bookInfoService = bookInfoService;
+        this.bookChapterService = bookChapterService;
+    }
+
+    private void requireUserAndBook(Long userId, Long bookId) {
+        ThrowsUtils.throwIf(userId == null || userId <= 0, ErrorCode.NOT_LOGIN_ERROR, "请先登录");
+        ThrowsUtils.throwIf(bookId == null || bookId <= 0, ErrorCode.PARAMS_ERROR, "无效的作品ID");
+        ThrowsUtils.throwIf(bookInfoService.getById(bookId) == null, ErrorCode.NOT_FOUND_ERROR, "作品不存在");
+    }
+
+    @Override
+    public ReadProgressVo getProgress(Long userId, Long bookId) {
+        requireUserAndBook(userId, bookId);
+        UserReadProgress row = progressMapper.selectOne(progressQuery(userId, bookId));
+        if (row == null) {
+            return null;
+        }
+        ReadProgressVo vo = new ReadProgressVo();
+        vo.setBookId(row.getBookId());
+        vo.setChapterId(row.getChapterId());
+        vo.setScrollY(row.getScrollY());
+        vo.setFinishedAt(row.getFinishedAt() == null ? null : row.getFinishedAt().getTime());
+        vo.setUpdatedAt(row.getUpdateTime() == null ? null : row.getUpdateTime().getTime());
+        return vo;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void saveProgress(Long userId, Long bookId, ReadProgressPutRequest request) {
+        requireUserAndBook(userId, bookId);
+        ThrowsUtils.throwIf(request == null || request.getChapterId() == null || request.getChapterId() <= 0,
+                ErrorCode.PARAMS_ERROR, "进度章节不能为空");
+        long scrollY = request.getScrollY() == null ? 0L : request.getScrollY();
+        ThrowsUtils.throwIf(scrollY < 0, ErrorCode.PARAMS_ERROR, "滚动位置不能为负");
+        BookChapter chapter = bookChapterService.getById(request.getChapterId());
+        ThrowsUtils.throwIf(chapter == null || !bookId.equals(chapter.getBookId()),
+                ErrorCode.PARAMS_ERROR, "章节不属于该作品");
+
+        Date now = new Date();
+        UserReadProgress existing = progressMapper.selectOne(progressQuery(userId, bookId));
+        if (existing == null) {
+            UserReadProgress row = new UserReadProgress();
+            row.setUserId(userId);
+            row.setBookId(bookId);
+            row.setChapterId(request.getChapterId());
+            row.setScrollY(scrollY);
+            row.setFinishedAt(Boolean.TRUE.equals(request.getFinished()) ? now : null);
+            row.setCreateTime(now);
+            row.setUpdateTime(now);
+            ThrowsUtils.throwIf(progressMapper.insert(row) != 1, ErrorCode.SYSTEM_ERROR, "进度保存失败");
+        } else {
+            existing.setChapterId(request.getChapterId());
+            existing.setScrollY(scrollY);
+            if (Boolean.TRUE.equals(request.getFinished()) && existing.getFinishedAt() == null) {
+                existing.setFinishedAt(now);
+            }
+            existing.setUpdateTime(now);
+            ThrowsUtils.throwIf(progressMapper.updateById(existing) != 1, ErrorCode.SYSTEM_ERROR, "进度保存失败");
+        }
+    }
+
+    @Override
+    public List<AnnotationVo> listAnnotations(Long userId, Long bookId) {
+        requireUserAndBook(userId, bookId);
+        List<UserAnnotation> rows = annotationMapper.selectList(new LambdaQueryWrapper<UserAnnotation>()
+                .eq(UserAnnotation::getUserId, userId)
+                .eq(UserAnnotation::getBookId, bookId)
+                .orderByAsc(UserAnnotation::getCreateTime));
+        return rows.stream().map(row -> {
+            AnnotationVo vo = new AnnotationVo();
+            vo.setClientId(row.getClientId());
+            vo.setBookId(row.getBookId());
+            vo.setChapterId(row.getChapterId());
+            vo.setQuote(row.getQuote());
+            vo.setNote(row.getNote());
+            vo.setCreatedAt(row.getCreateTime() == null ? 0L : row.getCreateTime().getTime());
+            return vo;
+        }).toList();
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void upsertAnnotation(Long userId, Long bookId, AnnotationUpsertRequest request) {
+        requireUserAndBook(userId, bookId);
+        ThrowsUtils.throwIf(request == null || StringUtils.isBlank(request.getClientId()),
+                ErrorCode.PARAMS_ERROR, "批注标识不能为空");
+        String clientId = request.getClientId().trim();
+        ThrowsUtils.throwIf(clientId.length() > MAX_CLIENT_ID_LENGTH,
+                ErrorCode.PARAMS_ERROR, "批注标识过长");
+        ThrowsUtils.throwIf(StringUtils.isBlank(request.getQuote()),
+                ErrorCode.PARAMS_ERROR, "批注引文不能为空");
+        String quote = request.getQuote().trim();
+        ThrowsUtils.throwIf(quote.length() > MAX_QUOTE_LENGTH,
+                ErrorCode.PARAMS_ERROR, "批注引文不能超过 500 字");
+        String note = request.getNote() == null ? "" : request.getNote().trim();
+        ThrowsUtils.throwIf(note.length() > MAX_NOTE_LENGTH,
+                ErrorCode.PARAMS_ERROR, "批注内容不能超过 500 字");
+        ThrowsUtils.throwIf(request.getChapterId() == null || request.getChapterId() <= 0,
+                ErrorCode.PARAMS_ERROR, "批注章节不能为空");
+        BookChapter chapter = bookChapterService.getById(request.getChapterId());
+        ThrowsUtils.throwIf(chapter == null || !bookId.equals(chapter.getBookId()),
+                ErrorCode.PARAMS_ERROR, "章节不属于该作品");
+
+        Date now = new Date();
+        UserAnnotation existing = annotationMapper.selectOne(new LambdaQueryWrapper<UserAnnotation>()
+                .eq(UserAnnotation::getUserId, userId)
+                .eq(UserAnnotation::getClientId, clientId)
+                .last("LIMIT 1"));
+        if (existing == null) {
+            UserAnnotation row = new UserAnnotation();
+            row.setUserId(userId);
+            row.setClientId(clientId);
+            row.setBookId(bookId);
+            row.setChapterId(request.getChapterId());
+            row.setQuote(quote);
+            row.setNote(note);
+            row.setCreateTime(now);
+            row.setUpdateTime(now);
+            ThrowsUtils.throwIf(annotationMapper.insert(row) != 1, ErrorCode.SYSTEM_ERROR, "批注同步失败");
+        } else {
+            existing.setBookId(bookId);
+            existing.setChapterId(request.getChapterId());
+            existing.setQuote(quote);
+            existing.setNote(note);
+            existing.setUpdateTime(now);
+            ThrowsUtils.throwIf(annotationMapper.updateById(existing) != 1, ErrorCode.SYSTEM_ERROR, "批注同步失败");
+        }
+    }
+
+    @Override
+    public void deleteAnnotation(Long userId, Long bookId, String clientId) {
+        ThrowsUtils.throwIf(userId == null || userId <= 0, ErrorCode.NOT_LOGIN_ERROR, "请先登录");
+        ThrowsUtils.throwIf(bookId == null || bookId <= 0, ErrorCode.PARAMS_ERROR, "无效的作品ID");
+        ThrowsUtils.throwIf(StringUtils.isBlank(clientId), ErrorCode.PARAMS_ERROR, "批注标识不能为空");
+        annotationMapper.delete(new LambdaQueryWrapper<UserAnnotation>()
+                .eq(UserAnnotation::getUserId, userId)
+                .eq(UserAnnotation::getBookId, bookId)
+                .eq(UserAnnotation::getClientId, clientId.trim()));
+    }
+
+    private LambdaQueryWrapper<UserReadProgress> progressQuery(Long userId, Long bookId) {
+        return new LambdaQueryWrapper<UserReadProgress>()
+                .eq(UserReadProgress::getUserId, userId)
+                .eq(UserReadProgress::getBookId, bookId)
+                .last("LIMIT 1");
+    }
+}

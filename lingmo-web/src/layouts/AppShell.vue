@@ -3,7 +3,7 @@
  * 门户壳（AppShell）：主导航「创作第一」（规范 4.1）
  * 创作工作台为主入口；书架/发现/知识库为创作成果的展示与辅助入口。
  */
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { BookOpen, CircleUserRound, Feather, Library, Search, LogOut } from 'lucide-vue-next'
 import { DropdownMenu, DropdownItem, Button } from '@/components/ui'
@@ -39,6 +39,23 @@ const navItems = [
 ]
 
 const activeItem = computed(() => navItems.find((item) => item.match.test(route.path)))
+
+/* ---------------- 顶栏搜索（C1）：回车跳发现页并带关键词 */
+
+const shellKeyword = ref('')
+
+watch(
+  () => route.query.keyword,
+  (value) => {
+    shellKeyword.value = typeof value === 'string' ? value : ''
+  },
+  { immediate: true },
+)
+
+function submitShellSearch() {
+  const keyword = shellKeyword.value.trim()
+  void router.push(keyword ? `/discover?keyword=${encodeURIComponent(keyword)}` : '/discover')
+}
 </script>
 
 <template>
@@ -69,6 +86,21 @@ const activeItem = computed(() => navItems.find((item) => item.match.test(route.
             {{ item.label }}
           </RouterLink>
         </nav>
+
+        <form class="ml-4 hidden min-w-0 flex-1 sm:block sm:max-w-[220px]" @submit.prevent="submitShellSearch">
+          <div class="relative">
+            <Search class="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-mist" />
+            <input
+              v-model="shellKeyword"
+              type="search"
+              placeholder="搜书名或作者"
+              maxlength="50"
+              data-shell-search
+              aria-label="搜索书名或作者"
+              class="h-9 w-full rounded-md border border-mist-line bg-paper-surface pl-8 pr-3 text-sm text-ink placeholder:text-mist focus:border-ink-indigo/50 focus:outline-none focus:ring-2 focus:ring-ink-indigo/20"
+            />
+          </div>
+        </form>
 
         <div class="ml-auto flex items-center gap-2">
           <RouterLink to="/workbench">
