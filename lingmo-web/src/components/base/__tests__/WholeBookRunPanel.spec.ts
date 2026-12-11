@@ -495,6 +495,75 @@ describe('WholeBookRunPanel 整书任务面板 · M13', () => {
     wrapper.unmount()
   })
 
+  it('已取消任务重启默认走工作流，质量档沿用原任务', async () => {
+    runState.run = runDetail('CANCELLED', [], [chapter(1, 'CANCELLED')])
+    ;(runState.run as { run: Record<string, unknown> }).run.policy = { executionMode: 'AUTONOMOUS', mode: 'REFINED' }
+    const wrapper = await mountPanel()
+
+    expect(wrapper.find('[data-run-cancelled]').exists()).toBe(true)
+    expect(wrapper.find('[data-restart-plan-hint]').exists()).toBe(false)
+    expect((wrapper.find('[data-restart-mode-workflow]').element as HTMLInputElement).checked).toBe(true)
+
+    await wrapper.find('[data-restart-run]').trigger('click')
+    await flushPromises()
+
+    expect(runState.create).toHaveBeenCalledWith(21, {
+      planVersion: 2,
+      trialEnabled: true,
+      executionMode: 'WORKFLOW',
+      mode: 'REFINED',
+    })
+    wrapper.unmount()
+  })
+
+  it('已取消任务可切换为自主导演重启', async () => {
+    runState.run = runDetail('CANCELLED', [], [chapter(1, 'CANCELLED')])
+    const wrapper = await mountPanel()
+
+    await wrapper.find('[data-restart-mode-autonomous]').setValue()
+    await wrapper.find('[data-restart-run]').trigger('click')
+    await flushPromises()
+
+    expect(runState.create).toHaveBeenCalledWith(21, expect.objectContaining({
+      executionMode: 'AUTONOMOUS',
+      mode: 'STANDARD',
+    }))
+    wrapper.unmount()
+  })
+
+  it('已取消任务基于旧规划时提示按当前新版规划重启', async () => {
+    runState.run = runDetail('CANCELLED', [], [])
+    const wrapper = await mountPanel(999)
+
+    const hint = wrapper.find('[data-restart-plan-hint]')
+    expect(hint.exists()).toBe(true)
+    expect(hint.text()).toContain('第 2 版')
+
+    await wrapper.find('[data-restart-run]').trigger('click')
+    await flushPromises()
+    expect(runState.create).toHaveBeenCalledWith(999, expect.objectContaining({ planVersion: 2 }))
+    wrapper.unmount()
+  })
+
+  it('取消任务先弹二次确认，确认后才调用取消接口', async () => {
+    runState.run = runDetail('RUNNING', ['pause', 'cancel'], [chapter(1, 'RUNNING')])
+    const wrapper = await mountPanel()
+
+    await wrapper.find('[data-run-cancel]').trigger('click')
+    expect(runState.cancel).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-cancel-dialog]').exists()).toBe(true)
+
+    await wrapper.find('[data-cancel-dismiss]').trigger('click')
+    expect(wrapper.find('[data-cancel-dialog]').exists()).toBe(false)
+    expect(runState.cancel).not.toHaveBeenCalled()
+
+    await wrapper.find('[data-run-cancel]').trigger('click')
+    await wrapper.find('[data-cancel-confirm]').trigger('click')
+    await flushPromises()
+    expect(runState.cancel).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
   it('未全部采用时不展示下一卷入口', async () => {
     runState.run = runDetail('READY', [], [chapter(1, 'ADOPTED'), chapter(2, 'READY')])
     wb.getBookPlan.mockResolvedValue({

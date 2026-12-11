@@ -136,9 +136,44 @@ async function handlePause() {
   }
 }
 
-async function handleCancel() {
+/* ---------------- 取消确认 + 已取消任务重启 ---------------- */
+
+/** 取消是终结态：先二次确认，避免误点把未交付章节一次性作废 */
+const cancelConfirmOpen = ref(false)
+
+function openCancelConfirm() {
+  cancelConfirmOpen.value = true
+}
+
+function dismissCancelConfirm() {
+  cancelConfirmOpen.value = false
+}
+
+async function confirmCancel() {
   try {
     await cancel()
+    cancelConfirmOpen.value = false
+  } catch (err) {
+    emit('error', err)
+  }
+}
+
+const isCancelled = computed(() => detail.value?.run.status === 'CANCELLED')
+
+/** 重启默认走工作流（不经过导演回合），可手动切回自主导演；质量档沿用原任务 */
+const restartMode = ref<BookExecutionMode>('WORKFLOW')
+
+/** 已取消任务不可恢复；在当前确认规划上重新启动，执行模式由作者选择，质量档沿用原任务 */
+async function handleRestart() {
+  if (!props.confirmedPlanId) return
+  const policy = detail.value?.run.policy
+  try {
+    await create(props.confirmedPlanId, {
+      planVersion: props.confirmedPlanVersion ?? undefined,
+      trialEnabled: true,
+      executionMode: restartMode.value,
+      mode: (policy?.mode as CreationMode | undefined) ?? 'STANDARD',
+    })
   } catch (err) {
     emit('error', err)
   }
@@ -728,11 +763,49 @@ async function confirmSwitchRun() {
           <RotateCcw class="size-3.5" />
           重试失败章
         </Button>
-        <Button v-if="can('cancel')" variant="ghost" size="sm" :loading="busy" data-run-cancel @click="handleCancel">
+        <Button v-if="can('cancel')" variant="ghost" size="sm" :loading="busy" data-run-cancel @click="openCancelConfirm">
           <Ban class="size-3.5" />
           取消任务
         </Button>
       </div>
+
+      <!-- 取消确认：取消为终结态，未确认不调接口 -->
+      <section v-if="cancelConfirmOpen" class="rounded border border-cinnabar-line bg-cinnabar-wash/50 p-3" data-cancel-dialog>
+        <h4 class="text-xs font-semibold text-ink">确认取消整书任务？</h4>
+        <p class="mt-1 text-xs leading-5 text-ink-secondary">
+          取消后不可恢复：未交付与未就绪的章节会作废，已采用的正文保留。之后可在当前确认规划上重新启动。
+        </p>
+        <div class="mt-2 flex justify-end gap-2">
+          <Button variant="ghost" size="sm" data-cancel-dismiss @click="dismissCancelConfirm">继续任务</Button>
+          <Button variant="cinnabar" size="sm" :loading="busy" data-cancel-confirm @click="confirmCancel">确认取消</Button>
+        </div>
+      </section>
+
+      <!-- 已取消：不可恢复，但给出基于当前确认规划的重启出口 -->
+      <section v-if="isCancelled" class="rounded border border-mist-line bg-paper/60 p-3" data-run-cancelled>
+        <h4 class="text-xs font-semibold text-ink">任务已取消</h4>
+        <p class="mt-1 text-xs leading-5 text-ink-secondary">
+          已取消任务不可恢复，未交付章节已作废；已采用的正文保留。
+        </p>
+        <p v-if="!planMatches && confirmedPlanId" class="mt-1 text-xs leading-5 text-cinnabar" data-restart-plan-hint>
+          当前确认规划已是第 {{ confirmedPlanVersion }} 版，重新启动将基于当前新版规划。
+        </p>
+        <div class="mt-2 flex flex-wrap items-center gap-3">
+          <span class="text-[10px] text-mist">执行模式</span>
+          <label class="flex items-center gap-1.5 text-xs text-ink-secondary">
+            <input v-model="restartMode" type="radio" value="WORKFLOW" data-restart-mode-workflow />
+            工作流（逐章推进，默认）
+          </label>
+          <label class="flex items-center gap-1.5 text-xs text-ink-secondary">
+            <input v-model="restartMode" type="radio" value="AUTONOMOUS" data-restart-mode-autonomous />
+            自主导演
+          </label>
+        </div>
+        <Button class="mt-2 w-full" variant="cinnabar" :loading="creating" data-restart-run @click="handleRestart">
+          <RefreshCw class="size-4" />
+          基于当前确认规划重新启动
+        </Button>
+      </section>
 
       <!-- A6 章末切换模式：来源任务已结束，创建后继并复用已采用前缀 -->
       <section v-if="canSwitchRun" class="rounded border border-mist-line bg-paper/60 p-3" data-switch-run>
