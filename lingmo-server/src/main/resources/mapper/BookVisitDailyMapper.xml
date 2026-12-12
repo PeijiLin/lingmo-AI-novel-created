@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.linpj.novel.create.mapper.novel.BookVisitDailyMapper">
+
+    <!-- T9/终审：当日计数原子自增，并发首读走 ON CONFLICT 不撞唯一键 -->
+    <insert id="upsertDaily">
+        INSERT INTO book_visit_daily(book_id, stat_date, visit_count)
+        VALUES (#{bookId}, #{statDate}, 1)
+        ON CONFLICT (book_id, stat_date)
+        DO UPDATE SET visit_count = book_visit_daily.visit_count + 1
+    </insert>
+</mapper>

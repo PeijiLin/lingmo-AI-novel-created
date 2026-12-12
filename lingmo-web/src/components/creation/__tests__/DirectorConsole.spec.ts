@@ -13,6 +13,9 @@ const api = vi.hoisted(() => ({
 }))
 vi.mock('@/api/wholeBook', () => api)
 
+const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), warning: vi.fn() }))
+vi.mock('@/composables/useToast', () => ({ useToast: () => toast }))
+
 import DirectorConsole from '../DirectorConsole.vue'
 
 function summary(overrides: Record<string, unknown> = {}) {
@@ -69,8 +72,8 @@ const PROPOSAL = {
   createdAt: '',
 }
 
-async function mountConsole() {
-  const wrapper = mount(DirectorConsole, { props: { bookId: 8 } })
+async function mountConsole(extraProps: Record<string, unknown> = {}) {
+  const wrapper = mount(DirectorConsole, { props: { bookId: 8, ...extraProps } })
   await flushPromises()
   return wrapper
 }
@@ -149,6 +152,25 @@ describe('DirectorConsole · A6 导演工作区', () => {
     expect(wrapper.text()).toContain('第 2 拍')
     expect(wrapper.text()).toContain('细化章卡')
     expect(wrapper.text()).toContain('收紧本章冲突')
+    wrapper.unmount()
+  })
+
+  it('通知深链的卡点已失效时明确提示而非静默（终审 Important-3）', async () => {
+    api.getBookRun.mockResolvedValue(detail({ authorRequest: QUESTION, planProposal: null }))
+    const wrapper = await mountConsole({ focusRequestId: 'stale-request-id' })
+
+    expect(toast.warning).toHaveBeenCalledWith(
+      expect.stringContaining('已处理或已失效'),
+      expect.anything(),
+    )
+    wrapper.unmount()
+  })
+
+  it('通知深链命中当前卡点时不误报失效', async () => {
+    api.getBookRun.mockResolvedValue(detail({ authorRequest: QUESTION, planProposal: null }))
+    const wrapper = await mountConsole({ focusRequestId: 'r1' })
+
+    expect(toast.warning).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 })

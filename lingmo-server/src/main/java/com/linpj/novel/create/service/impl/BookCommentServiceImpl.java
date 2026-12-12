@@ -116,6 +116,13 @@ public class BookCommentServiceImpl extends ServiceImpl<BookCommentMapper, BookC
     @Override
     public Page<BookCommentVo> listComments(Long bookId, Long chapterId, long pageNum, long pageSize, Long currentUserId) {
         ThrowsUtils.throwIf(bookId == null || bookId <= 0, ErrorCode.PARAMS_ERROR, "无效的作品ID");
+        // T20 游客可读列表的前提：匿名仅能看已发布（有可读章节）作品的评论，与详情守卫同口径；
+        // 登录用户维持既有行为（作者可看自己未发布作品的评论区）。
+        if (currentUserId == null) {
+            BookInfo book = bookInfoService.getById(bookId);
+            ThrowsUtils.throwIf(book == null || bookChapterService.listReadable(bookId).isEmpty(),
+                    ErrorCode.NOT_FOUND_ERROR, "作品不存在");
+        }
         long pNum = Math.max(pageNum, 1);
         long pSize = Math.min(Math.max(pageSize, 1), 100);
         LambdaQueryWrapper<BookComment> wrapper = new LambdaQueryWrapper<BookComment>()

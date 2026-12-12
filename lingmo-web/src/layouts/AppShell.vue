@@ -124,6 +124,11 @@ watch(
   { immediate: true },
 )
 
+/** ⌘K 徽标可点击：派发全局快捷键事件唤起命令面板（与键盘通道同一入口） */
+function openCommandPalette() {
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }))
+}
+
 function submitShellSearch() {
   const keyword = shellKeyword.value.trim()
   mobileSearchOpen.value = false
@@ -172,11 +177,13 @@ function submitShellSearch() {
               aria-label="搜索书名或作者"
               class="h-9 w-full rounded-md border border-mist-line bg-paper-surface pl-8 pr-10 text-sm text-ink placeholder:text-mist focus:border-ink-indigo/50 focus:outline-none focus:ring-2 focus:ring-ink-indigo/20"
             />
-            <span
-              class="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 rounded border border-mist-line bg-paper px-1 py-px text-[9px] leading-tight text-mist"
-              aria-hidden="true"
+            <button
+              type="button"
+              class="absolute right-2 top-1/2 -translate-y-1/2 rounded border border-mist-line bg-paper px-1 py-px text-[9px] leading-tight text-mist transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+              aria-label="打开命令面板"
               title="命令面板快捷键"
-            >⌘K</span>
+              @click="openCommandPalette"
+            >⌘K</button>
           </div>
         </form>
 

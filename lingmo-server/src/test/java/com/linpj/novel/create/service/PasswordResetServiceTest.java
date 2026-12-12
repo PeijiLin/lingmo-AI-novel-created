@@ -91,6 +91,21 @@ class PasswordResetServiceTest {
     }
 
     @Test
+    void 并发提交撞唯一键时回查既有待处理单编号() {
+        when(userInfoMapper.selectOne(any(Wrapper.class))).thenReturn(existingUser());
+        PasswordResetRequest raced = new PasswordResetRequest();
+        raced.setRequestNo("EXISTING9");
+        raced.setUsername("alice");
+        raced.setStatus("PENDING");
+        // 先查无待处理 → insert 撞部分唯一索引 → 回查到并发落库的既有单
+        when(requestMapper.selectOne(any(Wrapper.class))).thenReturn(null, raced);
+        when(requestMapper.insert(any(PasswordResetRequest.class)))
+                .thenThrow(new org.springframework.dao.DuplicateKeyException("dup"));
+
+        assertEquals("EXISTING9", service.apply("alice", "qq12345"));
+    }
+
+    @Test
     void 状态查询按编号返回状态或UNKNOWN() {
         PasswordResetRequest row = new PasswordResetRequest();
         row.setRequestNo("NO123");

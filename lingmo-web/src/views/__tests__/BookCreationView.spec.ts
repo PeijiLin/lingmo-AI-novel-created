@@ -9,7 +9,11 @@ const wholeBook = vi.hoisted(() => ({
 }))
 vi.mock('@/api/books', () => books)
 vi.mock('@/api/wholeBook', () => wholeBook)
-vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
+const routeQuery = vi.hoisted(() => ({ query: {} as Record<string, string> }))
+vi.mock('vue-router', () => ({
+  useRouter: () => ({ push: vi.fn() }),
+  useRoute: () => routeQuery,
+}))
 vi.mock('@/composables/useToast', () => ({
   useToast: () => ({ error: vi.fn(), success: vi.fn(), warning: vi.fn() }),
 }))
@@ -19,6 +23,7 @@ import BookCreationView from '../BookCreationView.vue'
 describe('BookCreationView · A6 整书创作工作室', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    routeQuery.query = {}
     books.getBookInfo.mockResolvedValue({ id: 8, bookName: '长夜孤城', bookDesc: '一段想说的话' })
     wholeBook.listBookRuns.mockResolvedValue([])
   })
@@ -111,6 +116,25 @@ describe('BookCreationView · A6 整书创作工作室', () => {
         stubs: {
           WholeBookPanel: { template: '<div data-plan-stub />' },
           DirectorConsole: { template: '<div data-director-stub />' },
+          RouterLink: { template: '<a><slot /></a>' },
+        },
+      },
+    })
+    await flushPromises()
+
+    const directorTab = wrapper.findAll('[role="tab"]').find((t) => t.text().includes('导演'))
+    expect(directorTab?.attributes('aria-selected')).toBe('true')
+    wrapper.unmount()
+  })
+
+  it('通知深链带 authorRequest 时直达导演页签', async () => {
+    routeQuery.query = { authorRequest: 'r-1' }
+    const wrapper = mount(BookCreationView, {
+      props: { id: '8' },
+      global: {
+        stubs: {
+          WholeBookPanel: { template: '<div data-plan-stub />' },
+          DirectorConsole: { props: ['bookId', 'focusRequestId'], template: '<div data-director-stub />' },
           RouterLink: { template: '<a><slot /></a>' },
         },
       },

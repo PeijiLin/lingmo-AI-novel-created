@@ -111,6 +111,8 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo>
         bookPageRequest.setPageNum((int) Math.min(Math.max(1, pageNumRaw), Integer.MAX_VALUE));
         bookPageRequest.setPageSize((int) Math.min(pageSizeRaw, Integer.MAX_VALUE));
         ThrowsUtils.throwIf(CommonHandle.isReptile(bookPageRequest.getPageSize()), ErrorCode.REPTILE_ERROR);
+        // 终审 Minor：排序先归一并回写，再建缓存键（键与查询同口径，非法值不碎片化缓存）
+        bookPageRequest.setSortMode(normalizeSort(bookPageRequest.getSortMode()));
         String cacheKey = buildCacheKey(bookPageRequest);
 
         // 尝试从缓存获取
@@ -661,21 +663,8 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo>
 
     private void incrementDailyVisit(Long bookId) {
         if (bookVisitDailyMapper == null) return;
-        java.time.LocalDate today = java.time.LocalDate.now();
-        BookVisitDaily existing = bookVisitDailyMapper.selectOne(new LambdaQueryWrapper<BookVisitDaily>()
-                .eq(BookVisitDaily::getBookId, bookId)
-                .eq(BookVisitDaily::getStatDate, today)
-                .last("LIMIT 1"));
-        if (existing == null) {
-            BookVisitDaily row = new BookVisitDaily();
-            row.setBookId(bookId);
-            row.setStatDate(today);
-            row.setVisitCount(1);
-            bookVisitDailyMapper.insert(row);
-        } else {
-            existing.setVisitCount((existing.getVisitCount() == null ? 0 : existing.getVisitCount()) + 1);
-            bookVisitDailyMapper.updateById(existing);
-        }
+        // 原子 upsert（终审 Important-2）：并发首读走 ON CONFLICT 不再先查后写撞唯一键
+        bookVisitDailyMapper.upsertDaily(bookId, java.time.LocalDate.now());
     }
 
     @Override

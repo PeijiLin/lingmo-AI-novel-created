@@ -9,6 +9,7 @@ import com.linpj.novel.create.mapper.novel.AuthorInfoMapper;
 import com.linpj.novel.create.pojo.entity.AuthorFollow;
 import com.linpj.novel.create.pojo.entity.AuthorInfo;
 import com.linpj.novel.create.pojo.vo.AuthorFollowStatusVo;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 
 import java.util.Date;
@@ -37,7 +38,11 @@ public class AuthorFollowService {
             row.setFollowerUserId(userId);
             row.setAuthorId(authorId);
             row.setCreateTime(new Date());
-            followMapper.insert(row);
+            try {
+                followMapper.insert(row);
+            } catch (DuplicateKeyException e) {
+                // 终审 Minor：并发双击/多标签页已抢先落库，按幂等返回当前状态
+            }
         }
         return statusOf(userId, authorId);
     }

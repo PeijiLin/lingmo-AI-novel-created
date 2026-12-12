@@ -21,6 +21,19 @@ class JwtUtilsOptionalUserTest {
     }
 
     @Test
+    void 已登出黑名单令牌回null() {
+        java.util.Map<String, Object> claims = new java.util.HashMap<>();
+        claims.put("userId", 7L);
+        String token = jwtUtils.generateJwt(claims);
+        org.springframework.data.redis.core.StringRedisTemplate redis =
+                org.mockito.Mockito.mock(org.springframework.data.redis.core.StringRedisTemplate.class);
+        jwtUtils.setStringRedisTemplate(redis);
+        org.mockito.Mockito.when(redis.hasKey("blacklist:access_token:" + token)).thenReturn(true);
+
+        assertNull(jwtUtils.getOptionalUserId("Bearer " + token));
+    }
+
+    @Test
     void 缺失或非法令牌回null() {
         assertNull(jwtUtils.getOptionalUserId(null));
         assertNull(jwtUtils.getOptionalUserId(""));

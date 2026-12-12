@@ -111,7 +111,8 @@ function saveAnnotation(note: string) {
   void uploadAnnotationCloud(ann).catch(() => undefined)
   chapterAnnotations.value = listAnnotations(bookId, chapterId)
   pendingQuote.value = ''
-  toast.success('朱批已落', '已同步云端，其他设备可见')
+  // 终审 Minor：游客批注只存本地，文案如实区分（progressSync 对游客已门控上云）
+  toast.success('朱批已落', isAuthenticated() ? '已同步云端，其他设备可见' : '仅保存在本页，登录后可同步')
 }
 
 function stepFontSize(delta: number) {
@@ -537,7 +538,7 @@ onBeforeUnmount(() => {
           <AnnotationPopover
             v-if="pendingQuote"
             :quote="pendingQuote"
-            class="fixed bottom-6 left-1/2 z-40 w-72 -translate-x-1/2"
+            class="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] left-1/2 z-50 w-72 -translate-x-1/2 sm:bottom-6"
             @save="saveAnnotation"
             @cancel="pendingQuote = ''"
           />

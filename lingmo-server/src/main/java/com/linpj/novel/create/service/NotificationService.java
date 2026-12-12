@@ -9,7 +9,11 @@ import com.linpj.novel.create.pojo.entity.AuthorInfo;
 import com.linpj.novel.create.pojo.entity.BookInfo;
 import com.linpj.novel.create.pojo.entity.UserNotification;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Date;
 import java.util.List;
@@ -36,6 +40,23 @@ public class NotificationService {
         this.authorInfoMapper = authorInfoMapper;
     }
 
+    /** 自身代理（终审修复）：内部调用 notify 必须走代理使 REQUIRES_NEW 生效。 */
+    private NotificationService self;
+
+    @Autowired
+    public void setSelf(@Lazy NotificationService self) {
+        this.self = self;
+    }
+
+    private NotificationService delegate() {
+        return self != null ? self : this;
+    }
+
+    /**
+     * 独立新事务写入（终审 Important-1）：卡点/推进事务内调用时挂起外层事务单独提交，
+     * PG 中途失败只回滚通知自身，不把外层事务打成 aborted 连带丢弃卡点与状态推进。
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void notify(Long userId, String type, String title, String content, String link) {
         if (userId == null || userId <= 0 || title == null || title.isBlank()) {
             return;
@@ -53,14 +74,15 @@ public class NotificationService {
         notificationMapper.insert(row);
     }
 
-    /** 按书找作者投递（卡点/待处理事件）；书籍或作者缺失时静默跳过。 */
+    /** 按书找作者投递（卡点/待处理事件）；书籍或作者缺失时静默跳过。整体走独立新事务（见 notify）。 */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void notifyBookAuthor(Long bookId, String type, String title, String content, String link) {
         if (bookId == null) return;
         BookInfo book = bookInfoMapper.selectById(bookId);
         if (book == null || book.getAuthorId() == null) return;
         AuthorInfo author = authorInfoMapper.selectById(book.getAuthorId());
         if (author == null || author.getUserId() == null) return;
-        notify(author.getUserId(), type, title, content, link);
+        delegate().notify(author.getUserId(), type, title, content, link);
     }
 
     public List<UserNotification> listMine(Long userId, int limit) {

@@ -9,8 +9,13 @@ import { computed, onMounted, ref } from 'vue'
 import { Check, RefreshCw, X } from 'lucide-vue-next'
 import { Badge, Button, Textarea } from '@/components/ui'
 import { useBookDirector } from '@/composables/useBookDirector'
+import { useToast } from '@/composables/useToast'
 
-const props = defineProps<{ bookId: number }>()
+const props = withDefaults(defineProps<{ bookId: number; focusRequestId?: string }>(), {
+  focusRequestId: undefined,
+})
+
+const toast = useToast()
 
 const emit = defineEmits<{ (e: 'error', err: unknown): void }>()
 
@@ -33,6 +38,11 @@ const {
 onMounted(async () => {
   try {
     await load()
+    // 终审 Important-3：通知深链带卡点标识，加载后不一致说明该卡点已被处理/失效，
+    // 明确提示而不是静默落到当前状态——过期答复的版本拒绝在卡点卡上本身仍生效。
+    if (props.focusRequestId && pendingRequest.value?.requestId !== props.focusRequestId) {
+      toast.warning('该卡点已处理或已失效', '当前显示的是最新待处理状态（如有），请核对后再答复')
+    }
   } catch (err) {
     emit('error', err)
   }

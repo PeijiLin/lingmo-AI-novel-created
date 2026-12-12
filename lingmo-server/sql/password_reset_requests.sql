@@ -29,3 +29,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_password_reset_request_no
 
 CREATE INDEX IF NOT EXISTS ix_password_reset_request_username_status
     ON password_reset_request (username, status);
+
+-- 终审 Minor：每账号同时至多一张待处理单（并发提交由唯一索引收敛，服务层捕获后返既有编号）
+CREATE UNIQUE INDEX IF NOT EXISTS ux_password_reset_request_pending
+    ON password_reset_request (username) WHERE status = 'PENDING';

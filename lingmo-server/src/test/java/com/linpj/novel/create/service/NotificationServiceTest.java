@@ -55,6 +55,17 @@ class NotificationServiceTest {
     }
 
     @Test
+    void 通知写入走独立新事务() throws NoSuchMethodException {
+        // 终审 Important-1：PG 事务 aborted 后 catch 无效，写入必须 REQUIRES_NEW 与外层隔离
+        var notify = NotificationService.class.getMethod("notify", Long.class, String.class, String.class, String.class, String.class);
+        assertEquals(org.springframework.transaction.annotation.Propagation.REQUIRES_NEW,
+                notify.getAnnotation(org.springframework.transaction.annotation.Transactional.class).propagation());
+        var byAuthor = NotificationService.class.getMethod("notifyBookAuthor", Long.class, String.class, String.class, String.class, String.class);
+        assertEquals(org.springframework.transaction.annotation.Propagation.REQUIRES_NEW,
+                byAuthor.getAnnotation(org.springframework.transaction.annotation.Transactional.class).propagation());
+    }
+
+    @Test
     void notify落库未读行() {
         when(notificationMapper.insert(any(UserNotification.class))).thenReturn(1);
 

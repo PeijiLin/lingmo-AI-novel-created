@@ -6,7 +6,7 @@
  * 左右布局：主区 Tab（规划与生成 / 导演），右栏为模式说明与快捷入口（xl+）。
  */
 import { computed, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { Feather, Gavel, ScrollText } from 'lucide-vue-next'
 import { Badge, Button } from '@/components/ui'
 import { getBookInfo } from '@/api/books'
@@ -20,6 +20,14 @@ const props = defineProps<{ id: string }>()
 
 const bookId = Number(props.id)
 const router = useRouter()
+const route = useRoute()
+
+/** 通知深链携带的卡点标识（T7 通知点击落点）：存在时直达导演页签并由导演台核对有效性 */
+const focusRequestId = computed(() =>
+  typeof route.query.authorRequest === 'string' && route.query.authorRequest
+    ? route.query.authorRequest
+    : undefined,
+)
 const toast = useToast()
 const book = ref<BookInfoVo | null>(null)
 const wholeBookDisabled = ref(false)
@@ -31,6 +39,7 @@ const tabs = computed(() => [
 ])
 
 onMounted(async () => {
+  if (focusRequestId.value) activeTab.value = 'director'
   try {
     book.value = await getBookInfo(bookId)
   } catch (err) {
@@ -158,7 +167,7 @@ function onDirectorError(err: unknown) {
           />
         </div>
         <div v-show="activeTab === 'director'" role="tabpanel" aria-label="导演" class="mt-4">
-          <DirectorConsole :book-id="bookId" @error="onDirectorError" />
+          <DirectorConsole :book-id="bookId" :focus-request-id="focusRequestId" @error="onDirectorError" />
         </div>
       </main>
 

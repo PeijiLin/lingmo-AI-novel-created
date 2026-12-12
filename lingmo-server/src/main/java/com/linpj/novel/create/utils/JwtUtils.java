@@ -4,7 +4,9 @@ import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.SignatureAlgorithm;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
 import java.util.Date;
@@ -30,6 +32,14 @@ public class JwtUtils {
                     @Value("${novel.jwt.expire-millis:1800000}") long expireMillis) {
         this.signKey = signKey;
         this.expireMillis = expireMillis;
+    }
+
+    /** 登出黑名单校验（终审 Minor：可选解析须与拦截器同一不变量；setter 注入，存量构造不受影响）。 */
+    private StringRedisTemplate stringRedisTemplate;
+
+    @Autowired(required = false)
+    public void setStringRedisTemplate(StringRedisTemplate stringRedisTemplate) {
+        this.stringRedisTemplate = stringRedisTemplate;
     }
 
     /**
@@ -70,8 +80,20 @@ public class JwtUtils {
         if (authHeader == null || !authHeader.startsWith("Bearer ")) {
             return null;
         }
+        String token = authHeader.substring("Bearer ".length()).trim();
+        if (token.isEmpty()) return null;
+        // 登出黑名单（与拦截器同一键、同一 fail-open 策略）：已登出令牌在白名单路径上也不认登录态
+        if (stringRedisTemplate != null) {
+            try {
+                if (Boolean.TRUE.equals(stringRedisTemplate.hasKey("blacklist:access_token:" + token))) {
+                    return null;
+                }
+            } catch (Exception e) {
+                log.warn("可选登录黑名单校验失败，放行本次解析: {}", e.getMessage());
+            }
+        }
         try {
-            String userId = getUserIdFromToken(authHeader.substring("Bearer ".length()).trim());
+            String userId = getUserIdFromToken(token);
             return Long.valueOf(userId);
         } catch (Exception e) {
             return null;

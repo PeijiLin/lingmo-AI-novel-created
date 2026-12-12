@@ -162,6 +162,13 @@ public class CreationBookController {
         if (bookChapterService.listReadable(bookId).isEmpty()) {
             Long userId = resolveOptionalUserId(request);
             if (userId == null) {
+                // 终审 Minor：带令牌但解析失败（多为过期）回 NOT_LOGIN 触发前端刷新重放，
+                // 作者预览未发布作品在续期后恢复；完全匿名仍回 404 不泄露存在性。
+                String header = request == null ? null : request.getHeader("Authorization");
+                if (header != null && !header.isBlank()) {
+                    throw new com.linpj.novel.create.exception.BusinessException(
+                            ErrorCode.NOT_LOGIN_ERROR, "登录已过期");
+                }
                 throw new com.linpj.novel.create.exception.BusinessException(
                         ErrorCode.NOT_FOUND_ERROR, "作品不存在");
             }

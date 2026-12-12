@@ -142,6 +142,40 @@ class ChapterOwnershipControllerTest {
     }
 
     @Test
+    void loggedInNonOwnerUnpublishedStillHidden() {
+        com.linpj.novel.create.context.UserStatusContext.set("userId", 7L);
+        try {
+            BookInfoListVo vo = new BookInfoListVo();
+            vo.setId(5L);
+            when(books.queryBookInfoById(5L)).thenReturn(vo);
+            when(bookChapters.listReadable(5L)).thenReturn(java.util.List.of());
+            when(ownership.requireOwnedBook(5L, 7L)).thenThrow(new BusinessException(ErrorCode.FORBIDDEN_ERROR));
+
+            BusinessException ex = assertThrows(BusinessException.class, () -> controller.queryBookInfoById(5L, null));
+
+            assertEquals(ErrorCode.NOT_FOUND_ERROR.getCode(), ex.getCode());
+        } finally {
+            com.linpj.novel.create.context.UserStatusContext.clear();
+        }
+    }
+
+    @Test
+    void expiredTokenOnUnpublishedSignalsNotLoginForRefreshReplay() {
+        BookInfoListVo vo = new BookInfoListVo();
+        vo.setId(5L);
+        when(books.queryBookInfoById(5L)).thenReturn(vo);
+        when(bookChapters.listReadable(5L)).thenReturn(java.util.List.of());
+        controller.setJwtUtils(jwtUtils);
+        when(jwtUtils.getOptionalUserId("Bearer expired-token")).thenReturn(null);
+        HttpServletRequest request = mock(HttpServletRequest.class);
+        when(request.getHeader("Authorization")).thenReturn("Bearer expired-token");
+
+        BusinessException ex = assertThrows(BusinessException.class, () -> controller.queryBookInfoById(5L, request));
+
+        assertEquals(ErrorCode.NOT_LOGIN_ERROR.getCode(), ex.getCode());
+    }
+
+    @Test
     void missingBookInfoIsNotFound() {
         when(books.queryBookInfoById(999L)).thenReturn(null);
 

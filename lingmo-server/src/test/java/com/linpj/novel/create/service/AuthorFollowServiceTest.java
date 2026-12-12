@@ -103,6 +103,24 @@ class AuthorFollowServiceTest {
     }
 
     @Test
+    void 并发关注撞唯一键时幂等返回已关注() {
+        when(authorInfoMapper.selectById(5L)).thenReturn(author(5L, 99L));
+        AuthorFollow raced = new AuthorFollow();
+        raced.setFollowerUserId(7L);
+        raced.setAuthorId(5L);
+        // 先查无 → 并发另一请求先落库 → 本次 insert 撞键 → 状态查询查到行
+        when(followMapper.selectOne(any(Wrapper.class))).thenReturn(null, raced);
+        when(followMapper.insert(any(AuthorFollow.class)))
+                .thenThrow(new org.springframework.dao.DuplicateKeyException("dup"));
+        when(followMapper.selectCount(any(Wrapper.class))).thenReturn(4L);
+
+        var status = service.follow(7L, 5L);
+
+        assertTrue(status.isFollowing());
+        assertEquals(4L, status.getFollowerCount());
+    }
+
+    @Test
     void 作者不存在时关注被拒() {
         when(authorInfoMapper.selectById(404L)).thenReturn(null);
 

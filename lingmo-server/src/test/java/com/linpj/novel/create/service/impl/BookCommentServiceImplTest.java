@@ -231,4 +231,28 @@ class BookCommentServiceImplTest {
         assertFalse(result.getRecords().get(1).getMine());
         assertEquals("bob", result.getRecords().get(1).getAuthorName());
     }
+
+    @Test
+    void 游客看已发布作品评论正常返回() {
+        when(bookChapterService.listReadable(6L)).thenReturn(List.of(new BookChapter()));
+        Page<BookComment> page = new Page<>(1, 20);
+        page.setTotal(1);
+        page.setRecords(List.of(comment(1L, 7L, null)));
+        doReturn(page).when(service).page(any(Page.class), any(LambdaQueryWrapper.class));
+
+        Page<BookCommentVo> result = service.listComments(6L, null, 1, 20, null);
+
+        assertEquals(1, result.getTotal());
+        assertFalse(result.getRecords().get(0).getMine());
+    }
+
+    @Test
+    void 游客看未发布作品评论被拒404() {
+        when(bookChapterService.listReadable(6L)).thenReturn(List.of());
+
+        BusinessException error = assertThrows(BusinessException.class,
+                () -> service.listComments(6L, null, 1, 20, null));
+
+        assertEquals(ErrorCode.NOT_FOUND_ERROR.getCode(), error.getCode());
+    }
 }

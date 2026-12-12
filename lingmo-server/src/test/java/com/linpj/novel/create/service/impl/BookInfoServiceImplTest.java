@@ -192,18 +192,13 @@ class BookInfoServiceImplTest {
 
         com.linpj.novel.create.mapper.novel.BookVisitDailyMapper dailyMapper =
                 org.mockito.Mockito.mock(com.linpj.novel.create.mapper.novel.BookVisitDailyMapper.class);
-        when(dailyMapper.selectOne(any())).thenReturn(null);
-        when(dailyMapper.insert(any(com.linpj.novel.create.pojo.entity.BookVisitDaily.class))).thenReturn(1);
+        when(dailyMapper.upsertDaily(any(), any())).thenReturn(1);
         ReflectionTestUtils.setField(service, "bookVisitDailyMapper", dailyMapper);
 
         service.incrementReadingCount(11L);
 
-        ArgumentCaptor<com.linpj.novel.create.pojo.entity.BookVisitDaily> captor =
-                ArgumentCaptor.forClass(com.linpj.novel.create.pojo.entity.BookVisitDaily.class);
-        verify(dailyMapper).insert(captor.capture());
-        assertEquals(11L, captor.getValue().getBookId());
-        assertEquals(java.time.LocalDate.now(), captor.getValue().getStatDate());
-        assertEquals(1, captor.getValue().getVisitCount());
+        // 终审 Important-2：当日统计走原子 ON CONFLICT upsert（不再先查后写）
+        verify(dailyMapper).upsertDaily(11L, java.time.LocalDate.now());
     }
 
     @Test

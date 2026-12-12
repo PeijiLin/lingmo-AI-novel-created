@@ -128,6 +128,32 @@ class AuthorRequestServiceTest {
         assertEquals("可以", reply.text());
     }
 
+    @Test
+    void directorQuestionNotifiesAuthorWithRequestLink() throws Exception {
+        var notifications = mock(com.linpj.novel.create.service.NotificationService.class);
+        service.setNotificationService(notifications);
+        var payload = new com.google.gson.JsonObject();
+        payload.addProperty("question", "主角动机如何处理？");
+        var proposal = new com.linpj.novel.create.pojo.pipeline.BookDirectorDecision(
+                com.linpj.novel.create.pojo.pipeline.BookCreationAction.ASK_AUTHOR,
+                null, null, null, 7L, "fp", payload, "理由", java.util.List.of());
+        // ApprovedAction 构造器私有，用反射按其单参提案构造（sealed 接口不可 mock）
+        var ctor = BookCreationActionValidator.ApprovedAction.class.getDeclaredConstructor(
+                java.util.UUID.class, long.class,
+                com.linpj.novel.create.pojo.pipeline.BookDirectorDecision.class,
+                com.linpj.novel.create.pojo.pipeline.BookCreationDecisionContext.ChapterSlot.class);
+        ctor.setAccessible(true);
+        ValidatedCreationAction action = ctor.newInstance(java.util.UUID.randomUUID(), RUN_ID, proposal, null);
+        when(requests.insert(any())).thenReturn(77L);
+
+        service.createFromDirector(run("RUNNING", null), 99L, 55L, 1, action, "fp");
+
+        var linkCaptor = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(notifications).notifyBookAuthor(org.mockito.ArgumentMatchers.eq(8L),
+                org.mockito.ArgumentMatchers.eq("QUESTION"), anyString(), anyString(), linkCaptor.capture());
+        assertEquals(true, linkCaptor.getValue().startsWith("/creation/8?authorRequest="), linkCaptor.getValue());
+    }
+
     private static Run run(String status, String wait) {
         return new Run(RUN_ID, 8, 12, 3, null, "AUTONOMOUS", "STANDARD", 1, 3, "{}", "{}", status, 4L,
                 true, true, wait, null, "fingerprint", null, 7L);

@@ -68,11 +68,13 @@ public class AuthorRequestService {
         this.notificationService = notificationService;
     }
 
-    private void notifyAuthorQuestion(long bookId, String type, String question) {
+    private void notifyAuthorQuestion(long bookId, String type, String question, String requestId) {
         if (notificationService == null) return;
         try {
             String title = QUESTION.equals(type) ? "导演需要你的答复" : "需要你的重写授权";
-            notificationService.notifyBookAuthor(bookId, type, title, question, "/creation/" + bookId);
+            // 终审 Important-3：链接携带卡点请求标识，落页后可核对是否已失效
+            String link = "/creation/" + bookId + "?authorRequest=" + requestId;
+            notificationService.notifyBookAuthor(bookId, type, title, question, link);
         } catch (RuntimeException e) {
             log.warn("卡点通知写入失败（不阻断卡点事务）: bookId={}, type={}, error={}", bookId, type, e.getMessage());
         }
@@ -111,7 +113,7 @@ public class AuthorRequestService {
             }
             return existing.id();
         }
-        notifyAuthorQuestion(run.bookId(), type, question);
+        notifyAuthorQuestion(run.bookId(), type, question, requestId);
         return id;
     }
 

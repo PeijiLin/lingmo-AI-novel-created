@@ -5,6 +5,7 @@ import com.linpj.novel.create.mapper.novel.PasswordResetRequestMapper;
 import com.linpj.novel.create.mapper.novel.UserInfoMapper;
 import com.linpj.novel.create.pojo.entity.PasswordResetRequest;
 import com.linpj.novel.create.pojo.entity.UserInfo;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 
 import java.util.Date;
@@ -58,7 +59,17 @@ public class PasswordResetService {
         row.setContact(contact == null || contact.isBlank() ? null : contact.trim());
         row.setStatus(STATUS_PENDING);
         row.setCreateTime(new Date());
-        requestMapper.insert(row);
+        try {
+            requestMapper.insert(row);
+        } catch (DuplicateKeyException e) {
+            // 终审 Minor：并发提交由部分唯一索引拦下，回查既有待处理单返回其编号
+            PasswordResetRequest raced = requestMapper.selectOne(new LambdaQueryWrapper<PasswordResetRequest>()
+                    .eq(PasswordResetRequest::getUsername, account)
+                    .eq(PasswordResetRequest::getStatus, STATUS_PENDING)
+                    .orderByDesc(PasswordResetRequest::getCreateTime)
+                    .last("LIMIT 1"));
+            return raced != null && raced.getRequestNo() != null ? raced.getRequestNo() : requestNo;
+        }
         return requestNo;
     }
 
