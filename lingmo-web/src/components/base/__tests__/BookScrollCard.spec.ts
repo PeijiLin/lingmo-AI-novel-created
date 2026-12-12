@@ -32,6 +32,26 @@ describe('BookScrollCard · 读完奖励', () => {
     wrapper.unmount()
   })
 
+  it('governable 时悬浮治理按钮发出 govern 且不触发 open', async () => {
+    const wrapper = mount(BookScrollCard, {
+      props: { book: { id: 7, bookName: '墨卷' }, governable: true },
+    })
+
+    await wrapper.get('[aria-label="成本与治理 墨卷"]').trigger('click')
+
+    expect(wrapper.emitted('govern')).toEqual([[{ id: 7, bookName: '墨卷' }]])
+    expect(wrapper.emitted('open')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('默认不展示治理按钮', () => {
+    const wrapper = mount(BookScrollCard, {
+      props: { book: { id: 1, bookName: '墨卷' } },
+    })
+    expect(wrapper.find('[aria-label="成本与治理 墨卷"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('读完后书封盖章并露出书签丝带', () => {
     const wrapper = mount(BookScrollCard, {
       props: { book: { id: 1, bookName: '墨卷' }, finished: true },

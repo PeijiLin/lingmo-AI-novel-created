@@ -196,10 +196,10 @@ class ReadingControllerValidationTest {
 
     @Test
     void searchBooksDelegatesToService() {
-        when(books.searchBooks("雾港", 1L, 24L)).thenReturn(new com.baomidou.mybatisplus.extension.plugins.pagination.Page<>(1, 24));
+        when(books.searchBooks("雾港", 1L, 24L, "LATEST")).thenReturn(new com.baomidou.mybatisplus.extension.plugins.pagination.Page<>(1, 24));
 
-        controller.searchBooks("雾港", 1L, 24L);
+        controller.searchBooks("雾港", 1L, 24L, "LATEST");
 
-        verify(books).searchBooks("雾港", 1L, 24L);
+        verify(books).searchBooks("雾港", 1L, 24L, "LATEST");
     }
 }

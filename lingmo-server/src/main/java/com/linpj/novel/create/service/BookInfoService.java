@@ -89,10 +89,19 @@ public interface BookInfoService extends IService<BookInfo> {
     List<BookInfoListVo> queryRanking(int limit);
 
     /**
+     * 分榜（T9）：period=TOTAL 累计阅读 / DAY 今日 / WEEK 近7天（按日统计求和），
+     * categoryId 非空时仅该分类；0 阅读与测试书不入榜。非法 period 归一 TOTAL。
+     */
+    List<BookInfoListVo> queryRanking(int limit, String period, Long categoryId);
+
+    /**
      * 书名/作者模糊搜索（C1）：关键词空白返回空页不查库；通配符转义后匹配，
      * 连载与完结均纳入（发现页的连载过滤不套用到搜索）。
      */
     Page<BookInfoListVo> searchBooks(String keyword, long pageNum, long pageSize);
+
+    /** 带排序的书目搜索（T8）：sort 取 LATEST/HOTTEST/WORD_COUNT，非法值归一 LATEST。 */
+    Page<BookInfoListVo> searchBooks(String keyword, long pageNum, long pageSize, String sort);
 
     /**
      * 作者公开资料（C3）：笔名/方向 + 已发布作品（有可读章节的作品，无章节草稿不出现）。

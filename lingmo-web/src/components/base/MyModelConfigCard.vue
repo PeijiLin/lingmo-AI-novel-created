@@ -1,3 +1,33 @@
+<script lang="ts">
+import { listMyModelConfigs as fetchModelConfigsOnce } from '@/api/user'
+import type { UserModelConfigVo as SharedConfigVo } from '@/api/types'
+
+/**
+ * 模块级在途请求共享：开发环境重挂载/多实例并发时只发一发列表请求，
+ * 且同一在途请求失败只提示一次（审计实测同页双「模型配置加载失败」路径）。
+ */
+let sharedListPromise: Promise<SharedConfigVo[]> | null = null
+const toastedLoadPromises = new WeakSet<Promise<SharedConfigVo[]>>()
+
+function fetchModelConfigsShared(): Promise<SharedConfigVo[]> {
+  if (!sharedListPromise) {
+    const p = fetchModelConfigsOnce()
+    sharedListPromise = p
+    const clear = () => {
+      if (sharedListPromise === p) sharedListPromise = null
+    }
+    p.then(clear, clear)
+  }
+  return sharedListPromise
+}
+
+function shouldToastLoadError(p: Promise<SharedConfigVo[]>): boolean {
+  if (toastedLoadPromises.has(p)) return false
+  toastedLoadPromises.add(p)
+  return true
+}
+</script>
+
 <script setup lang="ts">
 /**
  * 「我的大模型」：按四档创作模式配置各自的 OpenAI 兼容接口（baseUrl + apiKey + 模型名）。
@@ -10,7 +40,6 @@ import { Badge, Button, Card, Dialog, Input, Skeleton } from '@/components/ui'
 import { useToast } from '@/composables/useToast'
 import {
   deleteMyModelConfig,
-  listMyModelConfigs,
   saveMyModelConfig,
   testMyModelConfig,
 } from '@/api/user'
@@ -48,6 +77,8 @@ const PRESETS: Preset[] = [
 ]
 
 const loading = ref(true)
+/** 加载失败态：与「全部未配置」严格分离，避免失败时伪装成平台默认。 */
+const loadFailed = ref(false)
 const configs = ref<UserModelConfigVo[]>(
   TIERS.map((t) => ({ tier: t.mode, configured: false })),
 )
@@ -64,12 +95,17 @@ function errorText(err: unknown): string {
 
 async function load() {
   loading.value = true
+  const request = fetchModelConfigsShared()
   try {
-    const list = await listMyModelConfigs()
+    const list = await request
+    loadFailed.value = false
     const serverMap = new Map(list.map((i) => [i.tier, i]))
     configs.value = TIERS.map((t) => serverMap.get(t.mode) ?? { tier: t.mode, configured: false })
   } catch (err) {
-    toast.error('模型配置加载失败', errorText(err))
+    loadFailed.value = true
+    if (shouldToastLoadError(request)) {
+      toast.error('模型配置加载失败', errorText(err))
+    }
   } finally {
     loading.value = false
   }
@@ -173,6 +209,19 @@ async function removeConfig(mode: CreationMode) {
     </template>
 
     <Skeleton v-if="loading" class="h-28 w-full rounded-lg" />
+    <div
+      v-else-if="loadFailed"
+      class="flex flex-wrap items-center gap-3 rounded-lg border border-mist-line bg-paper px-4 py-3"
+      data-model-load-failed
+    >
+      <p class="min-w-0 flex-1 text-xs leading-5 text-ink-secondary">
+        <span class="font-medium text-ink">配置状态未知</span>：加载失败，可能是服务端暂不可用；已保存的配置不会丢失。
+      </p>
+      <Button variant="outline" size="sm" :loading="loading" @click="load">
+        <RefreshCw class="size-3.5" />
+        重试
+      </Button>
+    </div>
     <div v-else class="divide-y divide-mist-line">
       <div
         v-for="tier in TIERS"

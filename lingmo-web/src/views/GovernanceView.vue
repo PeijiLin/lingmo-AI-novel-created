@@ -19,7 +19,8 @@ import { useToast } from '@/composables/useToast'
 import { useCost } from '@/composables/useCost'
 import { useRuleExemption } from '@/composables/useRuleExemption'
 import { getBookInfo } from '@/api/books'
-import type { BookInfoVo, NovelRuleExemption } from '@/api/types'
+import { listRuleCatalog } from '@/api/governance'
+import type { BookInfoVo, NovelRuleExemption, RuleCatalogVo } from '@/api/types'
 import { isValidDate, parsePositiveInt } from '@/utils/validation'
 import { formatCostCell } from '@/utils/cost'
 
@@ -35,7 +36,18 @@ const activeTab = ref('cost')
 const cost = useCost(bookId)
 const exemption = useRuleExemption(bookId)
 
+/** 规则目录（T14 下拉数据源）：加载失败时模板回退手填输入，不阻断登记 */
+const ruleCatalog = ref<RuleCatalogVo[]>([])
+async function loadRuleCatalog() {
+  try {
+    ruleCatalog.value = await listRuleCatalog()
+  } catch {
+    ruleCatalog.value = []
+  }
+}
+
 onMounted(async () => {
+  void loadRuleCatalog()
   void cost.load()
   try {
     book.value = await getBookInfo(bookId)
@@ -71,7 +83,7 @@ const form = reactive({
 async function handleExempt() {
   const ruleId = form.ruleId.trim()
   if (!ruleId) {
-    toast.warning('请填写规则 ID')
+    toast.warning('请选择要豁免的规则')
     return
   }
   const hasFrom = form.chapterFrom.trim().length > 0
@@ -227,8 +239,19 @@ async function handleRevoke(row: NovelRuleExemption) {
           </p>
           <div class="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             <label class="flex flex-col gap-1 text-xs text-ink-secondary">
-              规则 ID
-              <Input v-model="form.ruleId" placeholder="如 WORLD_RULE_3" maxlength="80" />
+              规则
+              <select
+                v-if="ruleCatalog.length"
+                v-model="form.ruleId"
+                aria-label="规则"
+                class="h-9 w-full rounded-md border border-mist-line bg-paper-surface px-2 text-sm text-ink focus:border-ink-indigo/50 focus:outline-none focus:ring-2 focus:ring-ink-indigo/20"
+              >
+                <option value="" disabled>选择规则</option>
+                <option v-for="rule in ruleCatalog" :key="rule.id" :value="rule.id">
+                  {{ rule.id }} · {{ rule.description }}
+                </option>
+              </select>
+              <Input v-else v-model="form.ruleId" placeholder="如 RC-W1（目录加载失败时手填）" maxlength="80" />
             </label>
             <label class="flex flex-col gap-1 text-xs text-ink-secondary">
               原因

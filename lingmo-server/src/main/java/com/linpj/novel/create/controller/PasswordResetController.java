@@ -1,0 +1,66 @@
+package com.linpj.novel.create.controller;
+
+import com.linpj.novel.create.constant.BaseResponse;
+import com.linpj.novel.create.constant.ResultUtils;
+import com.linpj.novel.create.exception.ErrorCode;
+import com.linpj.novel.create.exception.ThrowsUtils;
+import com.linpj.novel.create.service.PasswordResetService;
+import lombok.Data;
+import org.apache.commons.lang3.StringUtils;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.io.Serializable;
+
+/**
+ * 找回密码申请单（T6 降级版）：匿名提交 + 编号查状态，公开端点（见 WebMvcConfig 白名单）。
+ * 实际重置由运维按 sql/password_reset_requests.sql 头注释手册线下执行。
+ */
+@RestController
+@RequestMapping("/user/password-reset")
+public class PasswordResetController {
+
+    private final PasswordResetService passwordResetService;
+
+    public PasswordResetController(PasswordResetService passwordResetService) {
+        this.passwordResetService = passwordResetService;
+    }
+
+    @Data
+    public static class ApplyRequest implements Serializable {
+        private String username;
+        private String contact;
+    }
+
+    @Data
+    public static class ApplyResult implements Serializable {
+        private String requestNo;
+    }
+
+    @Data
+    public static class StatusResult implements Serializable {
+        private String status;
+    }
+
+    @PostMapping("/apply")
+    public BaseResponse<ApplyResult> apply(@RequestBody ApplyRequest request) {
+        ThrowsUtils.throwIf(request == null || StringUtils.isBlank(request.getUsername()),
+                ErrorCode.PARAMS_ERROR, "请输入账号");
+        ThrowsUtils.throwIf(request.getContact() != null && request.getContact().trim().length() > 100,
+                ErrorCode.PARAMS_ERROR, "联系方式过长");
+        ApplyResult result = new ApplyResult();
+        result.setRequestNo(passwordResetService.apply(request.getUsername(), request.getContact()));
+        return ResultUtils.success(result);
+    }
+
+    @GetMapping("/status/{requestNo}")
+    public BaseResponse<StatusResult> status(@PathVariable("requestNo") String requestNo) {
+        StatusResult result = new StatusResult();
+        result.setStatus(passwordResetService.statusOf(requestNo));
+        return ResultUtils.success(result);
+    }
+}

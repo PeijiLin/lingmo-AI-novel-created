@@ -41,6 +41,8 @@ export interface BookInfoVo {
   score?: number
   bookStatus?: number
   visitCount?: number
+  /** T9 窗口阅读量（日/周榜回填，缺失时回退展示 visitCount） */
+  periodVisits?: number
   wordCount?: number
   commentCount?: number
   lastChapterId?: number
@@ -64,6 +66,8 @@ export interface BookPageRequest {
   workDirection?: string
   /** B5 标签筛选（精确匹配单个标签） */
   tag?: string
+  /** T8 排序模式：LATEST 最新 / HOTTEST 最热 / WORD_COUNT 字数最多（后端白名单归一） */
+  sortMode?: string
 }
 
 export interface ChapterPageRequest {
@@ -227,12 +231,22 @@ export interface BookCommentAddRequest {
   score?: number | null
 }
 
-/** 作者公开主页（C3）：笔名/方向 + 已发布作品 */
+/** 作者公开主页（C3）：笔名/方向 + 已发布作品；T11 增统计条字段与本人判定 */
 export interface AuthorPublicVo {
   authorId?: number
+  userId?: number
   penName?: string
   workDirection?: string
+  totalWordCount?: number
+  totalVisits?: number
+  followerCount?: number
   books?: BookInfoVo[]
+}
+
+/** 作者关注状态（T11） */
+export interface AuthorFollowStatusVo {
+  following: boolean
+  followerCount: number
 }
 
 /* ---------------- 阅读进度/批注上云（C4） ---------------- */
@@ -250,6 +264,40 @@ export interface ReadProgressPutRequest {
   chapterId: number
   scrollY: number
   finished?: boolean
+}
+
+/** 「继续阅读」云端条目：进度行回填书名/封面/章节名（T4） */
+export interface ContinueReadingVo {
+  bookId: number
+  bookName?: string | null
+  picUrl?: string | null
+  authorName?: string | null
+  chapterId?: number | null
+  chapterName?: string | null
+  chapterNum?: number | null
+  finishedAt?: number | null
+  updatedAt?: number | null
+}
+
+/** 规则目录条目（T14，服务端 RuleChecker 注册表同源下发） */
+export interface RuleCatalogVo {
+  id: string
+  description?: string
+  severity?: string
+  stages?: string[]
+}
+
+/** 站内通知（T7）：link 为站内前端路由 */
+export interface NotificationVo {
+  id: number
+  userId?: number
+  type?: string
+  title: string
+  content?: string | null
+  link?: string | null
+  isRead?: number
+  readAt?: string | null
+  createTime?: string | null
 }
 
 /** 云端批注：clientId 为本地批注 uuid（幂等键） */

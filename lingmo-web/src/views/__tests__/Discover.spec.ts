@@ -66,7 +66,7 @@ describe('Discover · B5 标签筛选', () => {
     await vi.advanceTimersByTimeAsync(300)
     await flushPromises()
 
-    expect(booksApi.searchBooks).toHaveBeenCalledWith('雾港', 1, 24)
+    expect(booksApi.searchBooks).toHaveBeenCalledWith('雾港', 1, 24, 'LATEST')
     expect(wrapper.text()).toContain('没有找到相关作品')
     wrapper.unmount()
   })
@@ -81,7 +81,42 @@ describe('Discover · B5 标签筛选', () => {
     await wrapper.get('input[data-book-search]').trigger('keyup.enter')
     await flushPromises()
 
-    expect(booksApi.searchBooks).toHaveBeenCalledWith('雾', 1, 24)
+    expect(booksApi.searchBooks).toHaveBeenCalledWith('雾', 1, 24, 'LATEST')
+    wrapper.unmount()
+  })
+
+  it('「加载更多」翻到第二页追加书目，全部显示后不再提供翻页', async () => {
+    booksApi.pageBooks
+      .mockResolvedValueOnce({ records: [{ id: 1, bookName: '甲书' }], total: 2 })
+      .mockResolvedValueOnce({ records: [{ id: 2, bookName: '乙书' }], total: 2 })
+    const wrapper = mount(Discover, {
+      global: { stubs: { AppShell: { template: '<div><slot /></div>' } } },
+    })
+    await flushPromises()
+    expect(wrapper.text()).toContain('甲书')
+    expect(wrapper.text()).not.toContain('乙书')
+
+    await wrapper.findAll('button').find((b) => b.text().includes('加载更多'))!.trigger('click')
+    await flushPromises()
+
+    expect(booksApi.pageBooks).toHaveBeenLastCalledWith(expect.objectContaining({ pageNum: 2, pageSize: 24 }))
+    expect(wrapper.text()).toContain('甲书')
+    expect(wrapper.text()).toContain('乙书')
+    expect(wrapper.text()).toContain('已显示全部')
+    wrapper.unmount()
+  })
+
+  it('切换排序后按新排序重新拉取第一页', async () => {
+    const wrapper = mount(Discover, {
+      global: { stubs: { AppShell: { template: '<div><slot /></div>' } } },
+    })
+    await flushPromises()
+    expect(booksApi.pageBooks).toHaveBeenLastCalledWith(expect.objectContaining({ sortMode: 'LATEST', pageNum: 1 }))
+
+    await wrapper.get('select[aria-label="排序方式"]').setValue('HOTTEST')
+    await flushPromises()
+
+    expect(booksApi.pageBooks).toHaveBeenLastCalledWith(expect.objectContaining({ sortMode: 'HOTTEST', pageNum: 1 }))
     wrapper.unmount()
   })
 })

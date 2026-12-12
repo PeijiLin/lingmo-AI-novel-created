@@ -176,6 +176,85 @@ class BookInfoServiceImplTest {
         verify(service, org.mockito.Mockito.times(1)).updateById(any(BookInfo.class));
     }
 
+    /* ---------------- T9 排行分榜（日统计） ---------------- */
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void 阅读计数同步写入当日统计行() {
+        ValueOperations<String, Object> values = org.mockito.Mockito.mock(ValueOperations.class);
+        when(redisTemplate.opsForValue()).thenReturn(values);
+        when(values.setIfAbsent(any(), any(), org.mockito.ArgumentMatchers.<Duration>any())).thenReturn(true);
+        BookInfo book = new BookInfo();
+        book.setId(11L);
+        book.setVisitCount(5L);
+        doReturn(book).when(service).getById(11L);
+        doReturn(true).when(service).updateById(any(BookInfo.class));
+
+        com.linpj.novel.create.mapper.novel.BookVisitDailyMapper dailyMapper =
+                org.mockito.Mockito.mock(com.linpj.novel.create.mapper.novel.BookVisitDailyMapper.class);
+        when(dailyMapper.selectOne(any())).thenReturn(null);
+        when(dailyMapper.insert(any(com.linpj.novel.create.pojo.entity.BookVisitDaily.class))).thenReturn(1);
+        ReflectionTestUtils.setField(service, "bookVisitDailyMapper", dailyMapper);
+
+        service.incrementReadingCount(11L);
+
+        ArgumentCaptor<com.linpj.novel.create.pojo.entity.BookVisitDaily> captor =
+                ArgumentCaptor.forClass(com.linpj.novel.create.pojo.entity.BookVisitDaily.class);
+        verify(dailyMapper).insert(captor.capture());
+        assertEquals(11L, captor.getValue().getBookId());
+        assertEquals(java.time.LocalDate.now(), captor.getValue().getStatDate());
+        assertEquals(1, captor.getValue().getVisitCount());
+    }
+
+    @Test
+    void 总榜排除零阅读书籍() {
+        doReturn(java.util.List.of()).when(service).list(any(Wrapper.class));
+
+        service.queryRanking(20);
+
+        ArgumentCaptor<Wrapper<BookInfo>> captor = ArgumentCaptor.forClass(Wrapper.class);
+        verify(service).list(captor.capture());
+        String sql = captor.getValue().getSqlSegment();
+        org.junit.jupiter.api.Assertions.assertTrue(sql.contains("visit_count"), sql);
+        org.junit.jupiter.api.Assertions.assertTrue(
+                ((LambdaQueryWrapper<?>) captor.getValue()).getParamNameValuePairs().values().stream()
+                        .anyMatch(v -> "0".equals(String.valueOf(v))));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void 周榜按窗口阅读量排序并回填periodVisits() {
+        com.linpj.novel.create.mapper.novel.BookVisitDailyMapper dailyMapper =
+                org.mockito.Mockito.mock(com.linpj.novel.create.mapper.novel.BookVisitDailyMapper.class);
+        ReflectionTestUtils.setField(service, "bookVisitDailyMapper", dailyMapper);
+        com.linpj.novel.create.pojo.entity.BookVisitDaily agg7 = new com.linpj.novel.create.pojo.entity.BookVisitDaily();
+        agg7.setBookId(7L);
+        agg7.setVisitCount(9);
+        com.linpj.novel.create.pojo.entity.BookVisitDaily agg6 = new com.linpj.novel.create.pojo.entity.BookVisitDaily();
+        agg6.setBookId(6L);
+        agg6.setVisitCount(5);
+        when(dailyMapper.selectList(any())).thenReturn(java.util.List.of(agg7, agg6));
+
+        BookInfo book6 = new BookInfo();
+        book6.setId(6L);
+        book6.setBookName("雾港来信");
+        book6.setIsDeleted(0);
+        book6.setIsTest(0);
+        BookInfo book7 = new BookInfo();
+        book7.setId(7L);
+        book7.setBookName("雾中灯塔");
+        book7.setIsDeleted(0);
+        book7.setIsTest(0);
+        doReturn(java.util.List.of(book6, book7)).when(service).listByIds(any(java.util.Collection.class));
+
+        var result = service.queryRanking(20, "WEEK", null);
+
+        assertEquals(2, result.size());
+        assertEquals("雾中灯塔", result.get(0).getBookName());
+        assertEquals(9L, result.get(0).getPeriodVisits());
+        assertEquals(5L, result.get(1).getPeriodVisits());
+    }
+
     /* ---------------- B2 完结标记 ---------------- */
 
     private BookInfoUpdateRequest updateRequest(Integer bookStatus) {
@@ -580,6 +659,111 @@ class BookInfoServiceImplTest {
         assertEquals(0, result.getTotal());
         org.junit.jupiter.api.Assertions.assertTrue(result.getRecords().isEmpty());
         verify(service, never()).page(any(Page.class), any(LambdaQueryWrapper.class));
+    }
+
+    /* ---------------- T5 测试书展示治理（is_test） ---------------- */
+
+    @Test
+    void 发现分页查询排除测试书() {
+        ValueOperations<String, Object> values = org.mockito.Mockito.mock(ValueOperations.class);
+        when(redisTemplate.opsForValue()).thenReturn(values);
+        when(values.get(any())).thenReturn(null);
+        Page<BookInfo> empty = new Page<>(1, 10);
+        empty.setTotal(0);
+        doReturn(empty).when(service).page(any(Page.class), any(LambdaQueryWrapper.class));
+
+        BookPageRequest req = new BookPageRequest();
+        req.setPageNum(1);
+        req.setPageSize(10);
+        service.pageBookList(req);
+
+        ArgumentCaptor<LambdaQueryWrapper<BookInfo>> captor = ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(service).page(any(Page.class), captor.capture());
+        String sql = captor.getValue().getSqlSegment();
+        org.junit.jupiter.api.Assertions.assertTrue(sql.contains("is_test"), sql);
+    }
+
+    @Test
+    void 搜索查询排除测试书() {
+        Page<BookInfo> empty = new Page<>(1, 10);
+        empty.setTotal(0);
+        doReturn(empty).when(service).page(any(Page.class), any(LambdaQueryWrapper.class));
+
+        service.searchBooks("雾港", 1, 10);
+
+        ArgumentCaptor<LambdaQueryWrapper<BookInfo>> captor = ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(service).page(any(Page.class), captor.capture());
+        String sql = captor.getValue().getSqlSegment();
+        org.junit.jupiter.api.Assertions.assertTrue(sql.contains("is_test"), sql);
+    }
+
+    @Test
+    void 排行查询排除测试书() {
+        doReturn(java.util.List.of()).when(service).list(any(Wrapper.class));
+
+        service.queryRanking(20);
+
+        ArgumentCaptor<Wrapper<BookInfo>> captor = ArgumentCaptor.forClass(Wrapper.class);
+        verify(service).list(captor.capture());
+        String sql = captor.getValue().getSqlSegment();
+        org.junit.jupiter.api.Assertions.assertTrue(sql.contains("is_test"), sql);
+    }
+
+    /* ---------------- T8 发现分页排序 ---------------- */
+
+    private String capturePageSql(BookPageRequest req) {
+        ValueOperations<String, Object> values = org.mockito.Mockito.mock(ValueOperations.class);
+        when(redisTemplate.opsForValue()).thenReturn(values);
+        when(values.get(any())).thenReturn(null);
+        Page<BookInfo> empty = new Page<>(1, 10);
+        empty.setTotal(0);
+        doReturn(empty).when(service).page(any(Page.class), any(LambdaQueryWrapper.class));
+        req.setPageNum(1);
+        req.setPageSize(10);
+        service.pageBookList(req);
+        ArgumentCaptor<LambdaQueryWrapper<BookInfo>> captor = ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(service).page(any(Page.class), captor.capture());
+        return captor.getValue().getSqlSegment();
+    }
+
+    @Test
+    void 发现分页最热排序按阅读量且包含已完结书() {
+        BookPageRequest req = new BookPageRequest();
+        req.setSortMode("HOTTEST");
+        String sql = capturePageSql(req);
+        org.junit.jupiter.api.Assertions.assertTrue(sql.contains("visit_count"), sql);
+        org.junit.jupiter.api.Assertions.assertFalse(sql.contains("book_status"), sql);
+    }
+
+    @Test
+    void 发现分页字数排序按总字数() {
+        BookPageRequest req = new BookPageRequest();
+        req.setSortMode("WORD_COUNT");
+        String sql = capturePageSql(req);
+        org.junit.jupiter.api.Assertions.assertTrue(sql.contains("word_count"), sql);
+    }
+
+    @Test
+    void 发现分页非法排序值回退最新排序() {
+        BookPageRequest req = new BookPageRequest();
+        req.setSortMode("DROP TABLE");
+        String sql = capturePageSql(req);
+        org.junit.jupiter.api.Assertions.assertTrue(sql.contains("create_time"), sql);
+        org.junit.jupiter.api.Assertions.assertFalse(sql.contains("visit_count"), sql);
+    }
+
+    @Test
+    void 搜索按字数排序() {
+        Page<BookInfo> empty = new Page<>(1, 10);
+        empty.setTotal(0);
+        doReturn(empty).when(service).page(any(Page.class), any(LambdaQueryWrapper.class));
+
+        service.searchBooks("雾港", 1, 10, "WORD_COUNT");
+
+        ArgumentCaptor<LambdaQueryWrapper<BookInfo>> captor = ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(service).page(any(Page.class), captor.capture());
+        String sql = captor.getValue().getSqlSegment();
+        org.junit.jupiter.api.Assertions.assertTrue(sql.contains("word_count"), sql);
     }
 
     /* ---------------- C3 作者公开主页 ---------------- */

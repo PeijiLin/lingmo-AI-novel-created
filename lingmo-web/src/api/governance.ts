@@ -13,6 +13,7 @@ import type {
   ReviewDecision,
   ReviewOverview,
   ReviewType,
+  RuleCatalogVo,
 } from './types'
 
 const BASE = '/api/book'
@@ -50,6 +51,11 @@ export function resolveReviewItem(
 }
 
 /* ---------------- 规则豁免 / 叙诡保护区 ---------------- */
+
+/** 规则目录（治理页豁免下拉数据源）：GET /api/book/rule-exemption/catalog/rules */
+export function listRuleCatalog(): Promise<RuleCatalogVo[]> {
+  return http.get<RuleCatalogVo[]>(`${BASE}/rule-exemption/catalog/rules`)
+}
 
 /** 无章节区间 = 整本豁免；填 chapterFrom/chapterTo = 保护区 */
 export function addExemption(request: ExemptRequest): Promise<boolean> {

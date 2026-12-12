@@ -17,6 +17,7 @@ import com.linpj.novel.create.exception.BusinessException;
 import com.linpj.novel.create.exception.ErrorCode;
 import com.linpj.novel.create.exception.ThrowsUtils;
 import com.linpj.novel.create.mapper.novel.BookInfoMapper;
+import com.linpj.novel.create.mapper.novel.BookVisitDailyMapper;
 import com.linpj.novel.create.mapper.novel.CreateBookMapper;
 import com.linpj.novel.create.pojo.dto.BookCreateRequest;
 import com.linpj.novel.create.pojo.dto.BookInfoUpdateRequest;
@@ -27,6 +28,7 @@ import com.linpj.novel.create.pojo.entity.BookCategory;
 import com.linpj.novel.create.pojo.entity.BookChapter;
 import com.linpj.novel.create.pojo.entity.BookContent;
 import com.linpj.novel.create.pojo.entity.BookInfo;
+import com.linpj.novel.create.pojo.entity.BookVisitDaily;
 import com.linpj.novel.create.pojo.entity.CreateBook;
 import com.linpj.novel.create.pojo.vo.BookInfoListVo;
 import com.linpj.novel.create.service.AuthorInfoService;
@@ -68,6 +70,14 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo>
 
     @Resource
     private CreateBookMapper createBookMapper;
+
+    /** T9 按日阅读统计（字段注入独立于构造器，存量单测构造不受影响） */
+    @Resource
+    private BookVisitDailyMapper bookVisitDailyMapper;
+
+    /** T11 粉丝计数（字段注入；未注入时公开主页粉丝数按 0 容错） */
+    @Resource
+    private com.linpj.novel.create.mapper.novel.AuthorFollowMapper authorFollowMapper;
 
     @Resource
     private FileUtil fileUtil;
@@ -111,10 +121,13 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo>
         // 创建分页对象
         Page<BookInfo> page = new Page<>(bookPageRequest.getPageNum(), bookPageRequest.getPageSize());
 
-        // 创建查询条件
+        // 创建查询条件（T8：排序归一后回写请求对象，供缓存键与查询共用同一口径）
+        String sort = normalizeSort(bookPageRequest.getSortMode());
+        bookPageRequest.setSortMode(sort);
         LambdaQueryWrapper<BookInfo> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(BookInfo::getBookStatus, 0); // 连载中的书籍
-        wrapper.orderByDesc(BookInfo::getCreateTime); // 按创建时间倒序
+        excludeTestBooks(wrapper);
+        // 不再按 bookStatus 过滤：已完结（1）书目与连载中（0）一同在发现页陈列
+        applyBookSort(wrapper, sort);
         if (bookPageRequest.getCategoryId() != null) {
             wrapper.eq(BookInfo::getCategoryId, bookPageRequest.getCategoryId());
         }
@@ -638,20 +651,108 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo>
         long visit = bookInfo.getVisitCount() == null ? 0L : bookInfo.getVisitCount();
         bookInfo.setVisitCount(visit + 1);
         this.updateById(bookInfo);
+        // T9：同步当日统计（与累计值同事务；统计表不可用绝不阻断阅读计数主链路）
+        try {
+            incrementDailyVisit(bookId);
+        } catch (RuntimeException e) {
+            log.warn("当日阅读统计写入失败（不阻断计数）: bookId={}, error={}", bookId, e.getMessage());
+        }
+    }
+
+    private void incrementDailyVisit(Long bookId) {
+        if (bookVisitDailyMapper == null) return;
+        java.time.LocalDate today = java.time.LocalDate.now();
+        BookVisitDaily existing = bookVisitDailyMapper.selectOne(new LambdaQueryWrapper<BookVisitDaily>()
+                .eq(BookVisitDaily::getBookId, bookId)
+                .eq(BookVisitDaily::getStatDate, today)
+                .last("LIMIT 1"));
+        if (existing == null) {
+            BookVisitDaily row = new BookVisitDaily();
+            row.setBookId(bookId);
+            row.setStatDate(today);
+            row.setVisitCount(1);
+            bookVisitDailyMapper.insert(row);
+        } else {
+            existing.setVisitCount((existing.getVisitCount() == null ? 0 : existing.getVisitCount()) + 1);
+            bookVisitDailyMapper.updateById(existing);
+        }
     }
 
     @Override
     public List<BookInfoListVo> queryRanking(int limit) {
+        return queryRanking(limit, "TOTAL", null);
+    }
+
+    @Override
+    public List<BookInfoListVo> queryRanking(int limit, String period, Long categoryId) {
         if (limit <= 0 || limit > 100) {
             limit = 20;
         }
-        List<BookInfo> list = this.list(new LambdaQueryWrapper<BookInfo>()
-                .orderByDesc(BookInfo::getVisitCount)
-                .last("LIMIT " + limit));
-        return list.stream().map(this::convertToVo).toList();
+        String normalizedPeriod = period == null ? "TOTAL" : period.trim().toUpperCase(java.util.Locale.ROOT);
+        if (!"DAY".equals(normalizedPeriod) && !"WEEK".equals(normalizedPeriod)) {
+            normalizedPeriod = "TOTAL";
+        }
+        if ("TOTAL".equals(normalizedPeriod)) {
+            LambdaQueryWrapper<BookInfo> rankingWrapper = new LambdaQueryWrapper<>();
+            excludeTestBooks(rankingWrapper);
+            rankingWrapper.gt(BookInfo::getVisitCount, 0);
+            if (categoryId != null) {
+                rankingWrapper.eq(BookInfo::getCategoryId, categoryId);
+            }
+            rankingWrapper.orderByDesc(BookInfo::getVisitCount)
+                    .last("LIMIT " + limit);
+            List<BookInfo> list = this.list(rankingWrapper);
+            return list.stream().map(this::convertToVo).toList();
+        }
+        // 日/周榜：按日统计窗口求和；分类过滤在载入书籍后收窄（聚合池放宽到 500 防分类饿死）
+        if (bookVisitDailyMapper == null) {
+            return List.of();
+        }
+        java.time.LocalDate since = "DAY".equals(normalizedPeriod)
+                ? java.time.LocalDate.now()
+                : java.time.LocalDate.now().minusDays(6);
+        int aggLimit = categoryId == null ? limit : 500;
+        List<BookVisitDaily> aggregates = bookVisitDailyMapper.selectList(new com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<BookVisitDaily>()
+                .select("book_id AS book_id", "SUM(visit_count) AS visit_count")
+                .ge("stat_date", since)
+                .groupBy("book_id")
+                .orderByDesc("visit_count")
+                .last("LIMIT " + aggLimit));
+        if (aggregates.isEmpty()) {
+            return List.of();
+        }
+        List<BookVisitDaily> sortedAggregates = new ArrayList<>(aggregates);
+        sortedAggregates.sort((a, b) -> Integer.compare(
+                b.getVisitCount() == null ? 0 : b.getVisitCount(),
+                a.getVisitCount() == null ? 0 : a.getVisitCount()));
+        List<Long> ids = sortedAggregates.stream().map(BookVisitDaily::getBookId).filter(java.util.Objects::nonNull).toList();
+        Map<Long, BookInfo> byId = new HashMap<>();
+        for (BookInfo book : listByIds(ids)) {
+            byId.put(book.getId(), book);
+        }
+        List<BookInfoListVo> result = new ArrayList<>();
+        for (BookVisitDaily agg : sortedAggregates) {
+            BookInfo book = byId.get(agg.getBookId());
+            if (book == null || Integer.valueOf(1).equals(book.getIsDeleted())) continue;
+            if (Integer.valueOf(1).equals(book.getIsTest())) continue;
+            if (categoryId != null && !categoryId.equals(book.getCategoryId())) continue;
+            BookInfoListVo vo = convertToVo(book);
+            vo.setPeriodVisits(agg.getVisitCount() == null ? 0L : agg.getVisitCount().longValue());
+            result.add(vo);
+            if (result.size() >= limit) break;
+        }
+        return result;
     }
 
     // ---------- 私有辅助 ----------
+
+    /**
+     * 展示侧排除测试书（T5）：NULL 视作正式书（列上线前的存量行容错）；
+     * 作者工作台/个人书架等本人视角不调用本方法，不受影响。
+     */
+    private void excludeTestBooks(LambdaQueryWrapper<BookInfo> wrapper) {
+        wrapper.and(w -> w.isNull(BookInfo::getIsTest).or().eq(BookInfo::getIsTest, 0));
+    }
 
     /**
      * 解析作者：委托 AuthorInfoService 统一实现（无档案时按需创建）。
@@ -675,8 +776,32 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo>
         }
     }
 
+    /** 展示排序白名单（T8）：仅三值，其余归一 LATEST，排序列永不来自客户端原文。 */
+    private String normalizeSort(String sort) {
+        if (sort == null) return "LATEST";
+        return switch (sort.trim().toUpperCase(java.util.Locale.ROOT)) {
+            case "HOTTEST" -> "HOTTEST";
+            case "WORD_COUNT" -> "WORD_COUNT";
+            default -> "LATEST";
+        };
+    }
+
+    private void applyBookSort(LambdaQueryWrapper<BookInfo> wrapper, String normalizedSort) {
+        switch (normalizedSort) {
+            case "HOTTEST" -> wrapper.orderByDesc(BookInfo::getVisitCount).orderByDesc(BookInfo::getCreateTime);
+            case "WORD_COUNT" -> wrapper.orderByDesc(BookInfo::getWordCount).orderByDesc(BookInfo::getCreateTime);
+            default -> wrapper.orderByDesc(BookInfo::getCreateTime);
+        }
+    }
+
     @Override
     public Page<BookInfoListVo> searchBooks(String keyword, long pageNum, long pageSize) {
+        // 旧三参签名保留：沿用既有「热度优先」默认排序（T8 前端改走四参显式排序）
+        return searchBooks(keyword, pageNum, pageSize, "HOTTEST");
+    }
+
+    @Override
+    public Page<BookInfoListVo> searchBooks(String keyword, long pageNum, long pageSize, String sort) {
         long pNum = Math.max(pageNum, 1);
         long pSize = Math.min(Math.max(pageSize, 1), 100);
         Page<BookInfoListVo> page = new Page<>(pNum, pSize);
@@ -691,9 +816,9 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo>
         LambdaQueryWrapper<BookInfo> wrapper = new LambdaQueryWrapper<BookInfo>()
                 .and(w -> w.apply("book_name LIKE {0} ESCAPE '\\'", pattern)
                         .or()
-                        .apply("author_name LIKE {0} ESCAPE '\\'", pattern))
-                .orderByDesc(BookInfo::getVisitCount)
-                .orderByDesc(BookInfo::getCreateTime);
+                        .apply("author_name LIKE {0} ESCAPE '\\'", pattern));
+        applyBookSort(wrapper, normalizeSort(sort));
+        excludeTestBooks(wrapper);
         Page<BookInfo> result = this.page(new Page<>(pNum, pSize), wrapper);
         page.setTotal(result.getTotal());
         page.setPages(result.getPages());
@@ -706,9 +831,11 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo>
         ThrowsUtils.throwIf(authorId == null || authorId <= 0, ErrorCode.PARAMS_ERROR, "无效的作者ID");
         AuthorInfo author = authorInfoService.getById(authorId);
         ThrowsUtils.throwIf(author == null, ErrorCode.NOT_FOUND_ERROR, "作者不存在");
-        List<BookInfo> books = this.list(new LambdaQueryWrapper<BookInfo>()
+        LambdaQueryWrapper<BookInfo> publicBooksQuery = new LambdaQueryWrapper<BookInfo>()
                 .eq(BookInfo::getAuthorId, authorId)
-                .orderByDesc(BookInfo::getUpdateTime));
+                .orderByDesc(BookInfo::getUpdateTime);
+        excludeTestBooks(publicBooksQuery);
+        List<BookInfo> books = this.list(publicBooksQuery);
         // 可见性口径与详情页一致：存在可读（已发布）章节才在他人视角出现
         List<BookInfoListVo> published = books.stream()
                 .filter(book -> {
@@ -719,21 +846,34 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo>
                 .toList();
         com.linpj.novel.create.pojo.vo.AuthorPublicVo vo = new com.linpj.novel.create.pojo.vo.AuthorPublicVo();
         vo.setAuthorId(author.getId());
+        vo.setUserId(author.getUserId());
         vo.setPenName(author.getPenName());
         vo.setWorkDirection(author.getWorkDirection());
         vo.setBooks(published);
+        // T11 统计条：字数/阅读为已发布作品汇总，粉丝数读关注表（未注入时按 0 容错）
+        vo.setTotalWordCount(published.stream().mapToLong(b -> b.getWordCount() == null ? 0L : b.getWordCount()).sum());
+        vo.setTotalVisits(published.stream().mapToLong(b -> b.getVisitCount() == null ? 0L : b.getVisitCount()).sum());
+        long followers = 0L;
+        if (authorFollowMapper != null) {
+            Long count = authorFollowMapper.selectCount(new LambdaQueryWrapper<com.linpj.novel.create.pojo.entity.AuthorFollow>()
+                    .eq(com.linpj.novel.create.pojo.entity.AuthorFollow::getAuthorId, authorId));
+            followers = count == null ? 0L : count;
+        }
+        vo.setFollowerCount(followers);
         return vo;
     }
 
     // 提取缓存 key 构建逻辑
     private String buildCacheKey(BookPageRequest request) {
-        return String.format("%s:%s:%s:%s:%s:%s",
+        // v2：T5 起展示查询排除测试书，旧版本缓存（30 分钟）直接失效不等自然过期
+        return String.format("%s:v2:%s:%s:%s:%s:%s:%s",
                 CacheConsts.REDIS_CACHE_PREFIX,
                 request.getCategoryId() != null ? request.getCategoryId() : "all",
                 request.getWorkDirection() != null ? request.getWorkDirection() : "all",
                 StringUtils.isBlank(request.getTag()) ? "all" : request.getTag().trim(),
                 request.getPageNum(),
-                request.getPageSize());
+                request.getPageSize(),
+                request.getSortMode() != null ? request.getSortMode() : "LATEST");
     }
 
     @Override

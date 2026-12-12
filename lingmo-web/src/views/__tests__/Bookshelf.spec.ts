@@ -2,9 +2,14 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const shelf = vi.hoisted(() => ({ listShelfBooks: vi.fn(), removeFromBookshelf: vi.fn() }))
+const progressApi = vi.hoisted(() => ({ listMyBookProgress: vi.fn() }))
+const booksApi = vi.hoisted(() => ({ getBookInfo: vi.fn() }))
+const routerPush = vi.hoisted(() => vi.fn())
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), warning: vi.fn() }))
 vi.mock('@/api/shelf', () => shelf)
-vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
+vi.mock('@/api/progress', () => progressApi)
+vi.mock('@/api/books', () => booksApi)
+vi.mock('vue-router', () => ({ useRouter: () => ({ push: routerPush }) }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => toast }))
 
 import Bookshelf from '../Bookshelf.vue'
@@ -15,16 +20,36 @@ describe('Bookshelf 书架状态', () => {
     vi.clearAllMocks()
     shelf.listShelfBooks.mockResolvedValue({ records: [] })
     shelf.removeFromBookshelf.mockResolvedValue(undefined)
+    progressApi.listMyBookProgress.mockResolvedValue([])
+    booksApi.getBookInfo.mockImplementation((id: number) => Promise.resolve({ id, bookName: `书${id}` }))
   })
 
-  it('书架为空时不显示本地残留的“在读”计数', async () => {
+  it('书架为空但有本地进度时显示继续阅读区（不再把在读藏起来）', async () => {
     localStorage.setItem('novel_read_progress', JSON.stringify({ 3: 120 }))
+    booksApi.getBookInfo.mockResolvedValue({ id: 3, bookName: '残卷' })
     const wrapper = mount(Bookshelf, {
       global: { stubs: { AppShell: { template: '<div><slot /></div>' } } },
     })
     await flushPromises()
-    expect(wrapper.text()).not.toContain('在读')
+    expect(wrapper.text()).toContain('继续阅读')
+    expect(wrapper.text()).toContain('残卷')
+    expect(wrapper.text()).toContain('在读 1 本')
     expect(wrapper.text()).toContain('书架上还没有书')
+    wrapper.unmount()
+  })
+
+  it('云端进度渲染到继续阅读并直达阅读器对应章节', async () => {
+    progressApi.listMyBookProgress.mockResolvedValue([
+      { bookId: 6, bookName: '雾中灯塔', chapterId: 31, chapterName: '雾里的名字', chapterNum: 2, finishedAt: null, updatedAt: 2000 },
+    ])
+    const wrapper = mount(Bookshelf, {
+      global: { stubs: { AppShell: { template: '<div><slot /></div>' } } },
+    })
+    await flushPromises()
+    expect(wrapper.text()).toContain('雾中灯塔')
+    expect(wrapper.text()).toContain('雾里的名字')
+    await wrapper.findAll('button').find((b) => b.text().includes('继续阅读'))!.trigger('click')
+    expect(routerPush).toHaveBeenCalledWith('/reader/6?chapterId=31')
     wrapper.unmount()
   })
 

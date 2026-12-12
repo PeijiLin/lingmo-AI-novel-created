@@ -2,7 +2,7 @@
 /**
  * 发现（规范 4.2 展示：分类书目纸面陈列）
  */
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { RefreshCw } from 'lucide-vue-next'
 import AppShell from '@/layouts/AppShell.vue'
@@ -78,24 +78,43 @@ async function loadCategories() {
   }
 }
 
-async function loadBooks() {
+/* ---------------- T8 分页与排序：筛选条件变化回第一页，「加载更多」追加下一页 ---------------- */
+
+const PAGE_SIZE = 24
+const pageNum = ref(1)
+const totalBooks = ref(0)
+const sortMode = ref<'LATEST' | 'HOTTEST' | 'WORD_COUNT'>('LATEST')
+const hasMore = computed(() => books.value.length < totalBooks.value)
+
+async function loadBooks(append = false) {
+  if (!append) pageNum.value = 1
   loading.value = true
   try {
     const keyword = searchKeyword.value.trim()
     const page = keyword
-      ? await searchBooks(keyword, 1, 24)
+      ? await searchBooks(keyword, pageNum.value, PAGE_SIZE, sortMode.value)
       : await pageBooks({
-          pageNum: 1,
-          pageSize: 24,
+          pageNum: pageNum.value,
+          pageSize: PAGE_SIZE,
           categoryId: activeCategory.value ?? undefined,
           tag: tagKeyword.value.trim() || undefined,
+          sortMode: sortMode.value,
         })
-    books.value = page.records ?? []
+    const records = page.records ?? []
+    books.value = append ? [...books.value, ...records] : records
+    totalBooks.value = page.total ?? records.length
   } catch (err) {
     toast.error('书目加载失败', err instanceof Error ? err.message : undefined)
+    if (append) pageNum.value -= 1
   } finally {
     loading.value = false
   }
+}
+
+function loadMore() {
+  if (loading.value || !hasMore.value) return
+  pageNum.value += 1
+  void loadBooks(true)
 }
 
 function pickCategory(id: number | null) {
@@ -178,6 +197,19 @@ onMounted(async () => {
           @keyup.enter="onTagEnter"
         />
       </div>
+      <label class="flex items-center gap-2 text-xs text-ink-secondary">
+        排序
+        <select
+          v-model="sortMode"
+          aria-label="排序方式"
+          class="h-9 rounded-md border border-mist-line bg-paper-surface px-2 text-sm text-ink focus:border-ink-indigo/50 focus:outline-none focus:ring-2 focus:ring-ink-indigo/20"
+          @change="loadBooks()"
+        >
+          <option value="LATEST">最新</option>
+          <option value="HOTTEST">最热</option>
+          <option value="WORD_COUNT">字数最多</option>
+        </select>
+      </label>
     </div>
 
     <!-- 书卷陈列 -->
@@ -195,6 +227,11 @@ onMounted(async () => {
 
       <div v-else class="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
         <BookScrollCard v-for="book in books" :key="book.id" :book="book" @open="openBook" />
+      </div>
+
+      <div v-if="books.length > 0" class="mt-8 flex flex-col items-center gap-2">
+        <Button v-if="hasMore" variant="outline" size="sm" :loading="loading" @click="loadMore">加载更多</Button>
+        <p v-else class="text-xs text-mist">已显示全部 {{ totalBooks }} 本</p>
       </div>
     </section>
   </AppShell>

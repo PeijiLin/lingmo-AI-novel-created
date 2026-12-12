@@ -2,8 +2,8 @@ import type { BookInfoVo } from '@/api/types'
 
 /** 榜单响应清洗与阅读量展示格式化。 */
 
-export function clampRankLimit(value: number): 20 | 50 {
-  return value === 50 ? 50 : 20
+export function clampRankLimit(value: number): 20 | 50 | 100 {
+  return value === 100 ? 100 : value === 50 ? 50 : 20
 }
 
 export function sanitizeRanking(data: unknown): BookInfoVo[] {

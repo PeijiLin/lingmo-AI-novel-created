@@ -21,8 +21,9 @@ vi.mock('vue-router', () => ({
   useRoute: () => ({ params: { id: '6' }, query: {} }),
   useRouter: () => ({ push: vi.fn() }),
 }))
+const authStore = vi.hoisted(() => ({ isLoggedIn: true, userId: 7, authorId: null as number | null }))
 vi.mock('@/composables/useAuth', () => ({
-  useAuth: () => ({ store: { isLoggedIn: true, userId: 7, authorId: null }, logout: vi.fn() }),
+  useAuth: () => ({ store: authStore, logout: vi.fn() }),
 }))
 
 import BookDetailView from '../BookDetailView.vue'
@@ -44,6 +45,7 @@ function mountDetail() {
 describe('BookDetailView · C2 评论+评分', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    authStore.authorId = null
     booksApi.getBookInfo.mockResolvedValue({
       id: 6,
       bookName: '雾港夜行',
@@ -128,6 +130,71 @@ describe('BookDetailView · C2 评论+评分', () => {
 
     expect(commentsApi.deleteBookComment).toHaveBeenCalledExactlyOnceWith(1)
     expect(commentsApi.listBookComments).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
+  })
+
+  it('无评分时评分汇总显示「暂无评分」且评论数仍可见', async () => {
+    booksApi.getBookInfo.mockResolvedValue({
+      id: 6, bookName: '雾港夜行', authorName: '执墨君', authorId: 5, score: 0, commentCount: 2,
+    })
+    const wrapper = mountDetail()
+    await flushPromises()
+    expect(wrapper.text()).toContain('暂无评分')
+    expect(wrapper.text()).toContain('共 2 条评论')
+    wrapper.unmount()
+  })
+
+  it('非作者不显示参与创作与整书创作入口，作者本人可见', async () => {
+    booksApi.getBookInfo.mockResolvedValue({
+      id: 6, bookName: '雾港夜行', authorName: '执墨君', authorId: 5, score: 8, commentCount: 2,
+    })
+    const visitor = mountDetail()
+    await flushPromises()
+    expect(visitor.find('a[href="/creator/6"]').exists()).toBe(false)
+    expect(visitor.find('a[href="/creation/6"]').exists()).toBe(false)
+    visitor.unmount()
+
+    authStore.authorId = 5
+    const owner = mountDetail()
+    await flushPromises()
+    expect(owner.find('a[href="/creator/6"]').exists()).toBe(true)
+    expect(owner.find('a[href="/creation/6"]').exists()).toBe(true)
+    owner.unmount()
+  })
+
+  it('元信息展示章节数与最近更新时间', async () => {
+    booksApi.getBookInfo.mockResolvedValue({
+      id: 6, bookName: '雾港夜行', authorName: '执墨君', authorId: 5, score: 8, commentCount: 2,
+      lastChapterUpdateTime: '2026-12-02T03:35:36.281+00:00',
+    })
+    booksApi.pageChapters.mockResolvedValue({
+      records: [
+        { id: 61, chapterName: '第一章', wordCount: 100 },
+        { id: 62, chapterName: '第二章', wordCount: 200 },
+      ],
+      total: 2,
+    })
+    const wrapper = mountDetail()
+    await flushPromises()
+    expect(wrapper.text()).toContain('2 章')
+    expect(wrapper.text()).toContain('最近更新')
+    expect(wrapper.text()).toContain('2026-12-02')
+    wrapper.unmount()
+  })
+
+  it('作者可见草稿版 MD 导出且调用正确参数', async () => {
+    authStore.authorId = 5
+    booksApi.getBookInfo.mockResolvedValue({
+      id: 6, bookName: '雾港夜行', authorName: '执墨君', authorId: 5, score: 8, commentCount: 2,
+    })
+    booksApi.exportBook.mockResolvedValue(new Blob(['正文'], { type: 'text/markdown;charset=utf-8' }))
+    const wrapper = mountDetail()
+    await flushPromises()
+
+    await wrapper.get('[data-export-draft-md]').trigger('click')
+    await flushPromises()
+
+    expect(booksApi.exportBook).toHaveBeenCalledExactlyOnceWith(6, 'md', 'draft')
     wrapper.unmount()
   })
 })

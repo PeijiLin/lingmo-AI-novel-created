@@ -1,0 +1,104 @@
+package com.linpj.novel.create.service;
+
+import com.baomidou.mybatisplus.core.conditions.Wrapper;
+import com.linpj.novel.create.mapper.novel.PasswordResetRequestMapper;
+import com.linpj.novel.create.mapper.novel.UserInfoMapper;
+import com.linpj.novel.create.pojo.entity.PasswordResetRequest;
+import com.linpj.novel.create.pojo.entity.UserInfo;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.junit.jupiter.MockitoSettings;
+import org.mockito.quality.Strictness;
+
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+/** T6 找回密码申请单（降级版）：防枚举（恒返编号）、重复待处理去重、状态查询。 */
+@ExtendWith(MockitoExtension.class)
+@MockitoSettings(strictness = Strictness.LENIENT)
+class PasswordResetServiceTest {
+
+    @Mock
+    private PasswordResetRequestMapper requestMapper;
+    @Mock
+    private UserInfoMapper userInfoMapper;
+
+    private PasswordResetService service;
+
+    @BeforeEach
+    void setUp() {
+        service = new PasswordResetService(requestMapper, userInfoMapper);
+    }
+
+    private UserInfo existingUser() {
+        UserInfo user = new UserInfo();
+        user.setId(7L);
+        user.setUsername("alice");
+        return user;
+    }
+
+    @Test
+    void 真实用户申请落库待处理并返回编号() {
+        when(userInfoMapper.selectOne(any(Wrapper.class))).thenReturn(existingUser());
+        when(requestMapper.selectOne(any(Wrapper.class))).thenReturn(null);
+        when(requestMapper.insert(any(PasswordResetRequest.class))).thenReturn(1);
+
+        String requestNo = service.apply("alice", "qq12345");
+
+        assertNotNull(requestNo);
+        ArgumentCaptor<PasswordResetRequest> captor = ArgumentCaptor.forClass(PasswordResetRequest.class);
+        verify(requestMapper, times(1)).insert(captor.capture());
+        assertEquals("alice", captor.getValue().getUsername());
+        assertEquals("PENDING", captor.getValue().getStatus());
+        assertEquals(requestNo, captor.getValue().getRequestNo());
+    }
+
+    @Test
+    void 不存在的账号也返回编号但不落库_防枚举() {
+        when(userInfoMapper.selectOne(any(Wrapper.class))).thenReturn(null);
+
+        String requestNo = service.apply("ghost-user", null);
+
+        assertNotNull(requestNo);
+        verify(requestMapper, never()).insert(any(PasswordResetRequest.class));
+    }
+
+    @Test
+    void 已有待处理申请时不重复落库() {
+        when(userInfoMapper.selectOne(any(Wrapper.class))).thenReturn(existingUser());
+        PasswordResetRequest pending = new PasswordResetRequest();
+        pending.setRequestNo("EXISTING123");
+        pending.setUsername("alice");
+        pending.setStatus("PENDING");
+        when(requestMapper.selectOne(any(Wrapper.class))).thenReturn(pending);
+
+        String requestNo = service.apply("alice", "qq12345");
+
+        assertEquals("EXISTING123", requestNo);
+        verify(requestMapper, never()).insert(any(PasswordResetRequest.class));
+    }
+
+    @Test
+    void 状态查询按编号返回状态或UNKNOWN() {
+        PasswordResetRequest row = new PasswordResetRequest();
+        row.setRequestNo("NO123");
+        row.setStatus("PROCESSED");
+        when(requestMapper.selectOne(any(Wrapper.class))).thenReturn(row, null);
+
+        assertEquals("PROCESSED", service.statusOf("NO123"));
+        assertEquals("UNKNOWN", service.statusOf("NO404"));
+        assertTrue(List.of("PENDING", "PROCESSED", "REJECTED", "UNKNOWN").contains(service.statusOf("NO123")));
+    }
+}

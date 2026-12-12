@@ -71,6 +71,11 @@ public class BookInfoListVo implements Serializable {
     private Long visitCount;
 
     /**
+     * 窗口内阅读量（T9 日/周榜专用，总榜为 null，前端回退展示 visitCount）
+     */
+    private Long periodVisits;
+
+    /**
      * 字数统计
      */
     private Integer wordCount;

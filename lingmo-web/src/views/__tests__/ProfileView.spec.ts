@@ -15,8 +15,11 @@ const auth = vi.hoisted(() => ({
   store: { userId: 6, username: 'alice' },
   logout: vi.fn(),
 }))
+const progressApi = vi.hoisted(() => ({ listMyBookProgress: vi.fn() }))
+const booksApi = vi.hoisted(() => ({ listAuthorBooks: vi.fn() }))
 vi.mock('@/api/user', () => userApi)
-vi.mock('@/api/books', () => ({ listAuthorBooks: vi.fn().mockResolvedValue([]) }))
+vi.mock('@/api/progress', () => progressApi)
+vi.mock('@/api/books', () => booksApi)
 vi.mock('@/composables/useToast', () => ({ useToast: () => toast }))
 vi.mock('@/composables/useAuth', () => ({ useAuth: () => auth }))
 
@@ -27,6 +30,10 @@ function mountProfile() {
     global: {
       stubs: {
         AppShell: { template: '<div><slot /></div>' },
+        RouterLink: {
+          props: ['to'],
+          template: '<a :href="typeof to === \'string\' ? to : to.path"><slot /></a>',
+        },
         MyModelConfigCard: true,
         Dialog: {
           props: ['open'],
@@ -40,6 +47,9 @@ function mountProfile() {
 describe('ProfileView · A6 修改密码', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    localStorage.clear()
+    progressApi.listMyBookProgress.mockResolvedValue([])
+    booksApi.listAuthorBooks.mockResolvedValue([])
     userApi.getMyProfile.mockResolvedValue({ id: 6, username: 'alice', nickName: 'Alice' })
     userApi.getMyAuthorProfile.mockResolvedValue(null)
     userApi.changeMyPassword.mockResolvedValue(undefined)
@@ -165,6 +175,38 @@ describe('ProfileView · A6 修改密码', () => {
 
     expect(userApi.changeMyPassword).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('新密码长度须为 6-64 位')
+    wrapper.unmount()
+  })
+
+  it('在读之书按合并口径计数（云端未读完 + 本地独有，已读完不计）', async () => {
+    localStorage.setItem('novel_read_progress', JSON.stringify({
+      '9:91': { chapterId: 91, scrollY: 0, updatedAt: 100 },
+    }))
+    progressApi.listMyBookProgress.mockResolvedValue([
+      { bookId: 6, chapterId: 31, finishedAt: null, updatedAt: 200 },
+      { bookId: 7, chapterId: 41, finishedAt: 150, updatedAt: 300 },
+    ])
+    const wrapper = mountProfile()
+    await flushPromises()
+    const label = wrapper.findAll('p').find((p) => p.text() === '在读之书')
+    expect(label).toBeTruthy()
+    // 云端在读(6) + 本地独有(9) = 2；已读完(7)不计
+    expect(label!.element.parentElement?.textContent).toContain('2在读之书')
+    wrapper.unmount()
+  })
+
+  it('余额区给出充值未开放说明与成本账本入口；邀请码带说明文案', async () => {
+    booksApi.listAuthorBooks.mockResolvedValue([{ id: 9, bookName: '墨卷' }])
+    userApi.getMyAuthorProfile.mockResolvedValue({ penName: '执墨君', inviteCode: 'ABC123XYZ' })
+    const wrapper = mountProfile()
+    await flushPromises()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('充值未开放')
+    const costLink = wrapper.find('a[href="/governance/9"]')
+    expect(costLink.exists()).toBe(true)
+    expect(costLink.text()).toContain('查看成本账本')
+    expect(wrapper.text()).toContain('即将开放')
     wrapper.unmount()
   })
 })

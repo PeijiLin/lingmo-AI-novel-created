@@ -254,4 +254,57 @@ class ReadingSyncServiceImplTest {
         BusinessException error = assertThrows(BusinessException.class, () -> service.getProgress(null, 6L));
         assertEquals(ErrorCode.NOT_LOGIN_ERROR.getCode(), error.getCode());
     }
+
+    private UserReadProgress progressRow(long userId, long bookId, long chapterId, long updatedAt) {
+        UserReadProgress row = new UserReadProgress();
+        row.setUserId(userId);
+        row.setBookId(bookId);
+        row.setChapterId(chapterId);
+        row.setUpdateTime(new java.util.Date(updatedAt));
+        return row;
+    }
+
+    @Test
+    void 我的进度列表回填书名与章节名并跳过已删书() {
+        BookInfo book6 = new BookInfo();
+        book6.setId(6L);
+        book6.setBookName("雾中灯塔");
+        book6.setAuthorName("qa_novel");
+        book6.setIsDeleted(0);
+        when(bookInfoService.getById(6L)).thenReturn(book6);
+        BookChapter chapter31 = new BookChapter();
+        chapter31.setId(31L);
+        chapter31.setBookId(6L);
+        chapter31.setChapterNum(2);
+        chapter31.setChapterName("雾里的名字");
+        when(bookChapterService.getById(31L)).thenReturn(chapter31);
+
+        BookInfo deleted = new BookInfo();
+        deleted.setId(9L);
+        deleted.setBookName("已删书");
+        deleted.setIsDeleted(1);
+        when(bookInfoService.getById(9L)).thenReturn(deleted);
+
+        // selectList 由 DB 按 update_time 倒序返回（wrapper 保证），此处按序喂入
+        when(progressMapper.selectList(any(Wrapper.class))).thenReturn(List.of(
+                progressRow(7L, 6L, 31L, 1_700_000_200_000L),
+                progressRow(7L, 9L, 91L, 1_700_000_100_000L)));
+
+        var list = service.listMyProgress(7L);
+
+        assertEquals(1, list.size());
+        assertEquals(6L, list.get(0).getBookId());
+        assertEquals("雾中灯塔", list.get(0).getBookName());
+        assertEquals("雾里的名字", list.get(0).getChapterName());
+        assertEquals(2, list.get(0).getChapterNum());
+        assertEquals(1_700_000_200_000L, list.get(0).getUpdatedAt());
+    }
+
+    @Test
+    void 我的进度列表无记录时返回空列表且未登录被拒() {
+        when(progressMapper.selectList(any(Wrapper.class))).thenReturn(List.of());
+        assertEquals(0, service.listMyProgress(7L).size());
+        BusinessException error = assertThrows(BusinessException.class, () -> service.listMyProgress(null));
+        assertEquals(ErrorCode.NOT_LOGIN_ERROR.getCode(), error.getCode());
+    }
 }

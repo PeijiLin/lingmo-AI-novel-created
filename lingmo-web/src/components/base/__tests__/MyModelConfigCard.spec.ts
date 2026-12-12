@@ -9,8 +9,9 @@ const userApi = vi.hoisted(() => ({
 }))
 vi.mock('@/api/user', () => userApi)
 
+const toastSpies = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), warning: vi.fn() }))
 vi.mock('@/composables/useToast', () => ({
-  useToast: () => ({ error: vi.fn(), success: vi.fn(), warning: vi.fn() }),
+  useToast: () => toastSpies,
 }))
 
 import MyModelConfigCard from '../MyModelConfigCard.vue'
@@ -116,6 +117,57 @@ describe('MyModelConfigCard · 四档模型配置', () => {
     expect(wrapper.text()).toContain('连接成功')
     expect(wrapper.text()).toContain('120')
     wrapper.unmount()
+  })
+
+  it('加载失败时显示状态未知而非伪装成平台默认，并可重试恢复', async () => {
+    userApi.listMyModelConfigs.mockRejectedValueOnce(new Error('系统异常，请稍后重试'))
+    const wrapper = mount(MyModelConfigCard, {
+      global: {
+        stubs: {
+          Dialog: {
+            props: ['open', 'title', 'description'],
+            template: '<div v-if="open"><slot /><slot name="footer" /></div>',
+          },
+        },
+      },
+    })
+    await flushPromises()
+    expect(wrapper.text()).toContain('状态未知')
+    // 档位行（含平台默认徽标）不应在加载失败时渲染；以行内描述文案唯一判定
+    expect(wrapper.text()).not.toContain('单链路直写')
+    // 重试：第二次请求成功后档位行恢复（未配档位此时合法地显示平台默认）
+    userApi.listMyModelConfigs.mockResolvedValueOnce([
+      unconfigured('FAST'), unconfigured('STANDARD'), unconfigured('REFINED'), unconfigured('PRECISE'),
+    ])
+    await buttonByText(wrapper, '重试')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('单链路直写')
+    expect(wrapper.text()).not.toContain('状态未知')
+    wrapper.unmount()
+  })
+
+  it('双实例并发挂载时共享在途请求且只提示一次加载失败（审计双 toast 路径）', async () => {
+    let rejectList: (e: Error) => void = () => {}
+    userApi.listMyModelConfigs.mockImplementation(
+      () => new Promise<UserModelConfigVo[]>((_res, rej) => { rejectList = rej }),
+    )
+    const stubs = {
+      Dialog: {
+        props: ['open', 'title', 'description'],
+        template: '<div v-if="open"><slot /><slot name="footer" /></div>',
+      },
+    }
+    const a = mount(MyModelConfigCard, { global: { stubs } })
+    const b = mount(MyModelConfigCard, { global: { stubs } })
+    rejectList(new Error('系统异常，请稍后重试'))
+    await flushPromises()
+    expect(userApi.listMyModelConfigs).toHaveBeenCalledTimes(1)
+    const loadFailToasts = toastSpies.error.mock.calls.filter((c) => String(c[0]).includes('模型配置加载失败'))
+    expect(loadFailToasts).toHaveLength(1)
+    expect(a.text()).toContain('状态未知')
+    expect(b.text()).toContain('状态未知')
+    a.unmount()
+    b.unmount()
   })
 
   it('删除已配档位恢复平台默认', async () => {

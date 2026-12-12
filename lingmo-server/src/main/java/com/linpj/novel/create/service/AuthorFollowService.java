@@ -1,0 +1,81 @@
+package com.linpj.novel.create.service;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.linpj.novel.create.exception.BusinessException;
+import com.linpj.novel.create.exception.ErrorCode;
+import com.linpj.novel.create.exception.ThrowsUtils;
+import com.linpj.novel.create.mapper.novel.AuthorFollowMapper;
+import com.linpj.novel.create.mapper.novel.AuthorInfoMapper;
+import com.linpj.novel.create.pojo.entity.AuthorFollow;
+import com.linpj.novel.create.pojo.entity.AuthorInfo;
+import com.linpj.novel.create.pojo.vo.AuthorFollowStatusVo;
+import org.springframework.stereotype.Service;
+
+import java.util.Date;
+
+/**
+ * 作者关注服务（T11）：关注/取关幂等，防自关注，只认登录态当前用户。
+ */
+@Service
+public class AuthorFollowService {
+
+    private final AuthorFollowMapper followMapper;
+    private final AuthorInfoMapper authorInfoMapper;
+
+    public AuthorFollowService(AuthorFollowMapper followMapper, AuthorInfoMapper authorInfoMapper) {
+        this.followMapper = followMapper;
+        this.authorInfoMapper = authorInfoMapper;
+    }
+
+    public AuthorFollowStatusVo follow(Long userId, Long authorId) {
+        AuthorInfo author = requireAuthor(authorId);
+        ThrowsUtils.throwIf(userId != null && userId.equals(author.getUserId()),
+                ErrorCode.PARAMS_ERROR, "不能关注自己");
+        AuthorFollow existing = find(userId, authorId);
+        if (existing == null) {
+            AuthorFollow row = new AuthorFollow();
+            row.setFollowerUserId(userId);
+            row.setAuthorId(authorId);
+            row.setCreateTime(new Date());
+            followMapper.insert(row);
+        }
+        return statusOf(userId, authorId);
+    }
+
+    public AuthorFollowStatusVo unfollow(Long userId, Long authorId) {
+        requireAuthor(authorId);
+        followMapper.delete(new LambdaQueryWrapper<AuthorFollow>()
+                .eq(AuthorFollow::getFollowerUserId, userId)
+                .eq(AuthorFollow::getAuthorId, authorId));
+        return statusOf(userId, authorId);
+    }
+
+    public AuthorFollowStatusVo statusOf(Long userId, Long authorId) {
+        AuthorFollowStatusVo vo = new AuthorFollowStatusVo();
+        vo.setFollowing(userId != null && find(userId, authorId) != null);
+        vo.setFollowerCount(countByAuthor(authorId));
+        return vo;
+    }
+
+    public long countByAuthor(Long authorId) {
+        if (authorId == null) return 0L;
+        Long count = followMapper.selectCount(new LambdaQueryWrapper<AuthorFollow>()
+                .eq(AuthorFollow::getAuthorId, authorId));
+        return count == null ? 0L : count;
+    }
+
+    private AuthorInfo requireAuthor(Long authorId) {
+        ThrowsUtils.throwIf(authorId == null || authorId <= 0, ErrorCode.PARAMS_ERROR, "无效的作者ID");
+        AuthorInfo author = authorInfoMapper.selectById(authorId);
+        ThrowsUtils.throwIf(author == null, ErrorCode.NOT_FOUND_ERROR, "作者不存在");
+        return author;
+    }
+
+    private AuthorFollow find(Long userId, Long authorId) {
+        if (userId == null || authorId == null) return null;
+        return followMapper.selectOne(new LambdaQueryWrapper<AuthorFollow>()
+                .eq(AuthorFollow::getFollowerUserId, userId)
+                .eq(AuthorFollow::getAuthorId, authorId)
+                .last("LIMIT 1"));
+    }
+}

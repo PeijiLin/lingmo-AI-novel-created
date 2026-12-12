@@ -7,7 +7,9 @@ import { onMounted, reactive, ref, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { PenLine, Plus, Trash } from 'lucide-vue-next'
 import AppShell from '@/layouts/AppShell.vue'
-import { Button, Card, Dialog, Input, Skeleton, Textarea } from '@/components/ui'
+import { Button, Card, Dialog, Input, Skeleton, Tabs, TabsList, TabsPane, TabsTrigger, Textarea } from '@/components/ui'
+import WikiPanel from '@/components/base/WikiPanel.vue'
+import GraphPanel from '@/components/base/GraphPanel.vue'
 import { useToast } from '@/composables/useToast'
 import { explainAiError } from '@/utils/aiError'
 import {
@@ -32,6 +34,8 @@ const router = useRouter()
 const toast = useToast()
 
 const bookId = Number(route.params.id)
+/** T10 知识单入口：角色卡 / 世界观素材 / 正典 / 关系谱四页签（正典与关系谱内嵌面板不再整页跳走） */
+const activeKbTab = ref('characters')
 const characters = ref<CharacterCardVo[]>([])
 const loading = ref(false)
 const kbId = ref<number | null>(null)
@@ -307,8 +311,6 @@ onMounted(async () => {
         <p class="mt-1 text-xs text-ink-secondary">角色卡与世界观素材，供 AI 续写时检索。</p>
       </div>
       <div class="flex items-center gap-2">
-        <Button variant="outline" size="sm" @click="router.push(`/wiki/${bookId}`)">Wiki 正典</Button>
-        <Button variant="outline" size="sm" @click="router.push(`/graph/${bookId}`)">关系谱</Button>
         <Button variant="cinnabar" size="sm" @click="openCreate">
           <Plus class="size-3.5" />
           新建角色卡
@@ -316,9 +318,17 @@ onMounted(async () => {
       </div>
     </div>
 
-    <!-- 角色卡 -->
-    <section class="mt-6" aria-label="角色卡">
-      <h2 class="font-book text-base font-semibold text-ink">角色卡</h2>
+    <Tabs v-model="activeKbTab" class="mt-5">
+      <TabsList>
+        <TabsTrigger value="characters">角色卡</TabsTrigger>
+        <TabsTrigger value="materials">世界观素材</TabsTrigger>
+        <TabsTrigger value="wiki">正典</TabsTrigger>
+        <TabsTrigger value="graph">关系谱</TabsTrigger>
+      </TabsList>
+
+      <!-- 角色卡 -->
+      <TabsPane value="characters">
+        <section class="mt-5" aria-label="角色卡">
       <div v-if="loading" class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <Skeleton v-for="i in 3" :key="i" class="h-40 rounded-lg" />
       </div>
@@ -358,9 +368,11 @@ onMounted(async () => {
       </div>
     </section>
 
-    <!-- 世界观素材 -->
-    <section class="mt-8" aria-label="世界观素材">
-      <h2 class="font-book text-base font-semibold text-ink">世界观素材</h2>
+      </TabsPane>
+
+      <!-- 世界观素材 -->
+      <TabsPane value="materials">
+        <section class="mt-5" aria-label="世界观素材">
       <div class="mt-3 rounded-lg border border-mist-line bg-paper-surface p-4 shadow-card">
         <Textarea v-model="material" :rows="3" placeholder="写下一段世界观设定或剧情素材，入库后与 AI 续写时检索…" />
         <p
@@ -405,6 +417,23 @@ onMounted(async () => {
         </ul>
       </div>
     </section>
+
+      </TabsPane>
+
+      <!-- 正典（内嵌面板，与创作台抽屉共用同一组件） -->
+      <TabsPane value="wiki">
+        <div class="mt-4 h-[34rem] overflow-hidden rounded-lg border border-mist-line">
+          <WikiPanel :book-id="bookId" />
+        </div>
+      </TabsPane>
+
+      <!-- 关系谱（内嵌面板） -->
+      <TabsPane value="graph">
+        <div class="mt-4 h-[36rem] overflow-hidden rounded-lg border border-mist-line">
+          <GraphPanel :book-id="bookId" />
+        </div>
+      </TabsPane>
+    </Tabs>
 
     <!-- 角色卡编辑 -->
     <Dialog

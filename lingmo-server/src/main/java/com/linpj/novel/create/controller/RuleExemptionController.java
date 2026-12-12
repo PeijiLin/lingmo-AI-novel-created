@@ -5,6 +5,8 @@ import com.linpj.novel.create.constant.ResultUtils;
 import com.linpj.novel.create.exception.ErrorCode;
 import com.linpj.novel.create.exception.ThrowsUtils;
 import com.linpj.novel.create.pojo.entity.NovelRuleExemption;
+import com.linpj.novel.create.pojo.vo.RuleCatalogVo;
+import com.linpj.novel.create.rule.RuleChecker;
 import com.linpj.novel.create.rule.RuleExemptionService;
 import com.linpj.novel.create.service.BookOwnershipService;
 import lombok.Data;
@@ -33,10 +35,13 @@ public class RuleExemptionController {
 
     private final RuleExemptionService ruleExemptionService;
     private final BookOwnershipService ownership;
+    private final RuleChecker ruleChecker;
 
-    public RuleExemptionController(RuleExemptionService ruleExemptionService, BookOwnershipService ownership) {
+    public RuleExemptionController(RuleExemptionService ruleExemptionService, BookOwnershipService ownership,
+                                   RuleChecker ruleChecker) {
         this.ruleExemptionService = ruleExemptionService;
         this.ownership = ownership;
+        this.ruleChecker = ruleChecker;
     }
 
     /** 误报标记 / 保护区声明请求体 */
@@ -81,6 +86,12 @@ public class RuleExemptionController {
                         request.getChapterFrom(), request.getChapterTo(), request.getReviewAt(), request.getReason())
                 : ruleExemptionService.exempt(request.getBookId(), request.getRuleId().trim(), request.getReason());
         return ok ? ResultUtils.success(Boolean.TRUE) : ResultUtils.error(ErrorCode.SYSTEM_ERROR, "豁免失败，请重试");
+    }
+
+    /** 规则目录（T14）：全部已注册一致性规则，供治理页豁免表单下拉选择（双段路径避开 /{bookId} 冲突）。 */
+    @GetMapping("/catalog/rules")
+    public BaseResponse<List<RuleCatalogVo>> listRuleCatalog() {
+        return ResultUtils.success(ruleChecker.listCatalog());
     }
 
     /** 本书豁免/保护区清单（作者核对 + 回归集导出数据源） */

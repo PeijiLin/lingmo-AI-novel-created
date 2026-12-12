@@ -32,9 +32,9 @@ const emit = defineEmits<{
         <span aria-hidden="true">←</span>
         <span class="hidden sm:inline">工作台</span>
       </button>
-      <div class="min-w-0 flex-1">
+      <div class="flex min-w-0 flex-1 items-center">
         <slot name="title">
-          <span class="font-book text-sm font-semibold text-ink">{{ bookTitle || '未命名作品' }}</span>
+          <span class="max-w-40 shrink-0 truncate font-book text-sm font-semibold text-ink">{{ bookTitle || '未命名作品' }}</span>
           <span v-if="chapterTitle" class="ml-2 hidden text-xs text-ink-secondary sm:inline">{{ chapterTitle }}</span>
         </slot>
       </div>

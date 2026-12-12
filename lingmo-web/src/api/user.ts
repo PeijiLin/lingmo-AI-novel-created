@@ -4,6 +4,7 @@
 import { http } from '@/utils/http'
 import type {
   AuthorProfileUpdateRequest,
+  AuthorFollowStatusVo,
   AuthorProfileVo,
   AuthorPublicVo,
   CreationMode,
@@ -34,6 +35,21 @@ export function changeMyPassword(payload: UserChangePasswordRequest): Promise<vo
 /** 作者公开主页（C3，公开读：仅已发布作品） */
 export function getAuthorPublic(authorId: number): Promise<AuthorPublicVo> {
   return http.get<AuthorPublicVo>(`/author/${authorId}/public`)
+}
+
+/** 关注作者（T11，幂等）：返回最新关注状态与粉丝数 */
+export function followAuthor(authorId: number): Promise<AuthorFollowStatusVo> {
+  return http.post<AuthorFollowStatusVo>(`/author/${authorId}/follow`)
+}
+
+/** 取关作者（T11，幂等） */
+export function unfollowAuthor(authorId: number): Promise<AuthorFollowStatusVo> {
+  return http.delete<AuthorFollowStatusVo>(`/author/${authorId}/follow`)
+}
+
+/** 当前用户对该作者的关注状态（T11） */
+export function getAuthorFollowStatus(authorId: number): Promise<AuthorFollowStatusVo> {
+  return http.get<AuthorFollowStatusVo>(`/author/${authorId}/follow-status`)
 }
 
 /** 上传/替换头像（C5：multipart 字段 file，返回更新后的用户资料） */

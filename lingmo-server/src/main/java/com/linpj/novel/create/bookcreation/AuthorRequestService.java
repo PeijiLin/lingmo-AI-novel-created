@@ -13,6 +13,9 @@ import com.linpj.novel.create.pojo.pipeline.BookCreationAction;
 import com.linpj.novel.create.pojo.pipeline.BookCreationDecisionContext.AuthorReply;
 import com.linpj.novel.create.pojo.pipeline.BookCreationDecisionContext.ReplyType;
 import com.linpj.novel.create.pojo.vo.BookCreationAuthorRequestVo;
+import com.linpj.novel.create.service.NotificationService;
+import org.springframework.beans.factory.annotation.Autowired;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -33,6 +36,7 @@ import static com.linpj.novel.create.bookcreation.BookRunAdvancer.requireWrite;
  * <p>答复只经专用接口生效（普通 /resume 不构成授权）；答复与应用在同一事务校验任务状态、
  * 请求版本、候选/尝试/快照；重复答复幂等返回，过期答复拒绝。
  */
+@Slf4j
 @Service
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class AuthorRequestService {
@@ -54,6 +58,24 @@ public class AuthorRequestService {
         this.runs = runs;
         this.executions = executions;
         this.wakeup = wakeup;
+    }
+
+    /** T7 站内通知（setter 注入；未注入时跳过，不影响卡点事务） */
+    private NotificationService notificationService;
+
+    @Autowired
+    public void setNotificationService(NotificationService notificationService) {
+        this.notificationService = notificationService;
+    }
+
+    private void notifyAuthorQuestion(long bookId, String type, String question) {
+        if (notificationService == null) return;
+        try {
+            String title = QUESTION.equals(type) ? "导演需要你的答复" : "需要你的重写授权";
+            notificationService.notifyBookAuthor(bookId, type, title, question, "/creation/" + bookId);
+        } catch (RuntimeException e) {
+            log.warn("卡点通知写入失败（不阻断卡点事务）: bookId={}, type={}, error={}", bookId, type, e.getMessage());
+        }
     }
 
     /** 导演回合停车时创建卡点（与决策同事务）。 */
@@ -89,6 +111,7 @@ public class AuthorRequestService {
             }
             return existing.id();
         }
+        notifyAuthorQuestion(run.bookId(), type, question);
         return id;
     }
 

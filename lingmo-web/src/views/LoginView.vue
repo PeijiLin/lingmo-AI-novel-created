@@ -80,6 +80,11 @@ onMounted(() => {
             </button>
           </div>
         </label>
+        <div class="flex justify-end">
+          <RouterLink to="/forgot-password" class="text-xs text-ink-secondary transition-colors hover:text-ink-indigo">
+            忘记密码？
+          </RouterLink>
+        </div>
         <Button type="submit" variant="cinnabar" class="w-full" size="lg" :loading="submitting">
           <template v-if="!submitting"><Feather class="size-4" />登录</template>
         </Button>

@@ -35,7 +35,11 @@ import {
   updateMyProfile,
   uploadAvatar,
 } from '@/api/user'
-import type { AuthorProfileVo, UserProfileVo } from '@/api/types'
+import { listMyBookProgress } from '@/api/progress'
+import type { AuthorProfileVo, ContinueReadingVo, UserProfileVo } from '@/api/types'
+import { parseReadingProgress, READ_PROGRESS_KEY } from '@/utils/readingProgress'
+import { parseFinished, FINISHED_BOOKS_KEY } from '@/utils/readingFinish'
+import { countUnfinishedReading, mergeContinueReading } from '@/utils/bookshelf'
 import {
   validateAuthorForm,
   validatePasswordChangeForm,
@@ -63,13 +67,23 @@ const directionText = computed(() =>
   author.value?.workDirection?.trim() || '方向未设',
 )
 
-/** 在读数：与阅读器约定的本地进度账本（novel_read_progress） */
+/**
+ * 在读数：云端进度与本地账本合并后的未读完书目数（与书架页「继续阅读」同源；
+ * 云端拉取失败时回退本地账本，保证统计不因网络抖动归零）。
+ */
 const readingCount = ref(0)
 
-function loadReadingCount() {
+async function loadReadingCount() {
   try {
-    const progress = JSON.parse(localStorage.getItem('novel_read_progress') || '{}')
-    readingCount.value = Object.values(progress).filter(Boolean).length
+    const local = parseReadingProgress(localStorage.getItem(READ_PROGRESS_KEY) || '{}')
+    const finished = parseFinished(localStorage.getItem(FINISHED_BOOKS_KEY))
+    let cloud: ContinueReadingVo[] = []
+    try {
+      cloud = await listMyBookProgress()
+    } catch {
+      cloud = []
+    }
+    readingCount.value = countUnfinishedReading(mergeContinueReading(cloud, local, finished))
   } catch {
     readingCount.value = 0
   }
@@ -85,10 +99,14 @@ async function loadAll() {
     ])
     profile.value = me
     author.value = myAuthor ?? null
-    loadReadingCount()
+    void loadReadingCount()
     if (store.userId) {
       listAuthorBooks(store.userId)
-        .then((books) => (worksCount.value = (books ?? []).length))
+        .then((books) => {
+          worksCount.value = (books ?? []).length
+          // T14：成本账本是书级的，余额区入口落到首本书的治理页
+          firstBookId.value = books?.[0]?.id ?? null
+        })
         .catch(() => undefined)
     }
   } catch (err) {
@@ -99,6 +117,8 @@ async function loadAll() {
 }
 
 const worksCount = ref(0)
+/** 成本账本入口的落点（首本书 id；无作品时为空，模板只显示说明） */
+const firstBookId = ref<number | null>(null)
 
 onMounted(loadAll)
 
@@ -465,6 +485,15 @@ async function copyInvite(code?: string | null) {
                 {{ (profile?.accountBalance ?? 0).toLocaleString() }}
               </p>
               <p class="mt-0.5 text-[11px] text-mist">账户余额</p>
+              <p class="mt-0.5 text-[10px] leading-tight text-mist">
+                充值未开放 ·
+                <RouterLink
+                  v-if="firstBookId"
+                  :to="`/governance/${firstBookId}`"
+                  class="underline decoration-mist underline-offset-2 transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+                >查看成本账本</RouterLink>
+                <span v-else>创作后可见 AI 消耗</span>
+              </p>
             </div>
           </div>
         </Card>
@@ -551,6 +580,9 @@ async function copyInvite(code?: string | null) {
                 </div>
                 <p v-if="clipboardFailed && author.inviteCode" class="mt-1 text-[11px] text-cinnabar">
                   请手动选中复制：<span class="select-all font-book tracking-wider">{{ author.inviteCode }}</span>
+                </p>
+                <p class="mt-1 text-[11px] leading-4 text-mist">
+                  分享给朋友即可；注册时填写邀请码的功能即将开放。
                 </p>
               </div>
             </div>

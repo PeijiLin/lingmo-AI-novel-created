@@ -18,7 +18,10 @@ import com.linpj.novel.create.pojo.pipeline.BookDirectorTaskParams;
 import com.linpj.novel.create.pojo.pipeline.BookExecutionMode;
 import com.linpj.novel.create.pojo.pipeline.CreationMode;
 import com.linpj.novel.create.pojo.pipeline.CreationTaskKind;
+import com.linpj.novel.create.service.NotificationService;
 import com.linpj.novel.create.utils.ChapterText;
+import org.springframework.beans.factory.annotation.Autowired;
+import lombok.extern.slf4j.Slf4j;
 import com.linpj.novel.create.utils.JsonUtil;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
@@ -32,9 +35,18 @@ import java.util.UUID;
 
 import static com.linpj.novel.create.bookcreation.BookCreationContextService.conflict;
 
+@Slf4j
 @Service
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class BookRunAdvancer {
+
+    /** T7 站内通知（setter 注入，存量单测构造不受影响；未注入则跳过通知） */
+    private NotificationService notificationService;
+
+    @Autowired
+    public void setNotificationService(NotificationService notificationService) {
+        this.notificationService = notificationService;
+    }
     private final BookCreationRunMapper runs;
     private final WorkflowStrategy workflow;
     private final BookCreationActionValidator validator;
@@ -348,6 +360,26 @@ public class BookRunAdvancer {
 
     private void transition(Run run, String status, String reason, String detail) {
         requireWrite(runs.transition(run.id(), run.version(), status, reason, detail));
+        notifyStateChanged(run, status, detail);
+    }
+
+    /** T7：进入待处理/等待确认是作者必须行动的状态，落站内通知（失败不阻断推进）。 */
+    private void notifyStateChanged(Run run, String status, String detail) {
+        if (notificationService == null || status.equals(run.status())) return;
+        try {
+            if ("NEEDS_ATTENTION".equals(status)) {
+                notificationService.notifyBookAuthor(run.bookId(), "RUN_ATTENTION", "整书任务需要处理",
+                        detail != null && !detail.isBlank() ? detail : "任务已停在待处理状态，请到整书创作台核对。",
+                        "/creation/" + run.bookId());
+            } else if ("WAITING_CONFIRMATION".equals(status)) {
+                notificationService.notifyBookAuthor(run.bookId(), "RUN_WAITING", "整书任务等待你的确认",
+                        detail != null && !detail.isBlank() ? detail : "试写章节或导演问题已就绪，请到整书创作台处理。",
+                        "/creation/" + run.bookId());
+            }
+        } catch (RuntimeException e) {
+            log.warn("整书状态通知写入失败（不阻断推进）: runId={}, status={}, error={}",
+                    run.id(), status, e.getMessage());
+        }
     }
 
     static void requireWrite(int count) {

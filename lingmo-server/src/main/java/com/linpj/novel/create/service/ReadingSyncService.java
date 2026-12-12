@@ -3,6 +3,7 @@ package com.linpj.novel.create.service;
 import com.linpj.novel.create.pojo.dto.AnnotationUpsertRequest;
 import com.linpj.novel.create.pojo.dto.ReadProgressPutRequest;
 import com.linpj.novel.create.pojo.vo.AnnotationVo;
+import com.linpj.novel.create.pojo.vo.MyProgressVo;
 import com.linpj.novel.create.pojo.vo.ReadProgressVo;
 
 import java.util.List;
@@ -16,6 +17,9 @@ import java.util.List;
 public interface ReadingSyncService {
 
     ReadProgressVo getProgress(Long userId, Long bookId);
+
+    /** 本人全部云端进度（按更新时间倒序，已删书籍跳过），供「继续阅读」合并列表。 */
+    List<MyProgressVo> listMyProgress(Long userId);
 
     void saveProgress(Long userId, Long bookId, ReadProgressPutRequest request);
 

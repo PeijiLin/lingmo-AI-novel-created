@@ -57,10 +57,11 @@ public class ReadingController {
     public BaseResponse<Page<BookInfoListVo>> searchBooks(
             @RequestParam(defaultValue = "") String keyword,
             @RequestParam(defaultValue = "1") Long pageNum,
-            @RequestParam(defaultValue = "24") Long pageSize) {
+            @RequestParam(defaultValue = "24") Long pageSize,
+            @RequestParam(defaultValue = "LATEST") String sort) {
         long num = pageNum == null ? 1L : pageNum;
         long size = pageSize == null ? 24L : pageSize;
-        return ResultUtils.success(bookInfoService.searchBooks(keyword, num, size));
+        return ResultUtils.success(bookInfoService.searchBooks(keyword, num, size, sort));
     }
 
     /**
@@ -108,10 +109,16 @@ public class ReadingController {
     @PostMapping("/create")
     public BaseResponse<BookInfoListVo> createBook(@RequestBody BookCreateRequest request) {
         ThrowsUtils.throwIf(request == null, ErrorCode.PARAMS_ERROR);
-        String bookName = request.getBookName();
+        requireValidBookName(request.getBookName());
+        return ResultUtils.success(bookInfoService.createBook(request));
+    }
+
+    /** 书名入口校验（创建/编辑共用）：非空、≤100 字、不得含标记符号（T5 治理探针式标题落库）。 */
+    private void requireValidBookName(String bookName) {
         ThrowsUtils.throwIf(bookName == null || bookName.isBlank(), ErrorCode.PARAMS_ERROR, "书名不能为空");
         ThrowsUtils.throwIf(bookName.length() > 100, ErrorCode.PARAMS_ERROR, "书名不能超过 100 字");
-        return ResultUtils.success(bookInfoService.createBook(request));
+        ThrowsUtils.throwIf(bookName.contains("<") || bookName.contains(">"),
+                ErrorCode.PARAMS_ERROR, "书名不能包含 < > 符号");
     }
 
     /**
@@ -122,9 +129,7 @@ public class ReadingController {
     public BaseResponse<BookInfoListVo> updateBook(@RequestBody BookInfoUpdateRequest request) {
         ThrowsUtils.throwIf(request == null, ErrorCode.PARAMS_ERROR);
         // 与 create 同款入口校验：明显非法的输入不必触达归属查询
-        String bookName = request.getBookName();
-        ThrowsUtils.throwIf(bookName == null || bookName.isBlank(), ErrorCode.PARAMS_ERROR, "书名不能为空");
-        ThrowsUtils.throwIf(bookName.length() > 100, ErrorCode.PARAMS_ERROR, "书名不能超过 100 字");
+        requireValidBookName(request.getBookName());
         ownership.requireOwnedBook(request.getBookId());
         return ResultUtils.success(bookInfoService.updateBookInfo(request));
     }
@@ -213,9 +218,12 @@ public class ReadingController {
      * 轻量榜单：按阅读量倒序
      */
     @GetMapping("/ranking")
-    public BaseResponse<List<BookInfoListVo>> queryRanking(@RequestParam(value = "limit", required = false) Integer limit) {
+    public BaseResponse<List<BookInfoListVo>> queryRanking(
+            @RequestParam(value = "limit", required = false) Integer limit,
+            @RequestParam(value = "period", required = false) String period,
+            @RequestParam(value = "categoryId", required = false) Long categoryId) {
         int n = limit == null ? 20 : limit;
-        return ResultUtils.success(bookInfoService.queryRanking(n));
+        return ResultUtils.success(bookInfoService.queryRanking(n, period, categoryId));
     }
 
     private Long toLong(Object value) {

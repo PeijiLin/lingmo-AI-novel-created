@@ -25,9 +25,10 @@ describe('formatVisitCount', () => {
 })
 
 describe('clampRankLimit', () => {
-  it('仅接受 20 或 50', () => {
+  it('仅接受 20、50 或 100，其余回退 20', () => {
     expect(clampRankLimit(50)).toBe(50)
     expect(clampRankLimit(20)).toBe(20)
+    expect(clampRankLimit(100)).toBe(100)
     expect(clampRankLimit(7)).toBe(20)
   })
 })

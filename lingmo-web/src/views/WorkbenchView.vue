@@ -187,6 +187,12 @@ function openCreator(book: BookInfoVo) {
   router.push(`/creator/${book.id}`)
 }
 
+/** 成本账本与规则豁免（质量治理页）：此前无站内入口，只能直输 URL。 */
+function openGovernance(book: BookInfoVo) {
+  if (!book.id) return
+  router.push(`/governance/${book.id}`)
+}
+
 /* ---------------- 编辑作品（A2） ---------------- */
 
 const editTarget = ref<BookInfoVo | null>(null)
@@ -223,17 +229,27 @@ async function handleEditSave(payload: {
   }
 }
 
-/* ---------------- 全书导出（B4，默认发布版 TXT） ---------------- */
+/* ---------------- 全书导出（B4/T13：四选项统一，发布/草稿 × TXT/MD） ---------------- */
 
 const exportingId = ref<number | null>(null)
+const exportTarget = ref<BookInfoVo | null>(null)
+const exportOpen = ref(false)
 
-async function handleExport(book: BookInfoVo) {
-  if (!book.id || exportingId.value != null) return
+function handleExport(book: BookInfoVo) {
+  if (!book.id) return
+  exportTarget.value = book
+  exportOpen.value = true
+}
+
+async function confirmExport(format: 'txt' | 'md', source: 'published' | 'draft') {
+  const book = exportTarget.value
+  if (!book?.id || exportingId.value != null) return
   exportingId.value = book.id
   try {
-    const blob = await exportBookApi(book.id, 'txt', 'published')
-    downloadBlobFile(blob, `${book.bookName}-发布版.txt`)
-    toast.success('全书已导出（发布版）')
+    const blob = await exportBookApi(book.id, format, source)
+    downloadBlobFile(blob, `${book.bookName}-${source === 'draft' ? '草稿版' : '发布版'}.${format}`)
+    toast.success(`全书已导出（${source === 'draft' ? '草稿版' : '发布版'}）`)
+    exportOpen.value = false
   } catch (err) {
     toast.error('导出失败', err instanceof Error ? err.message : undefined)
   } finally {
@@ -446,10 +462,12 @@ async function handleWholeCreate() {
           editable
           deletable
           exportable
+          governable
           @open="openCreator"
           @edit="openEdit"
           @delete="openDelete"
           @export="handleExport"
+          @govern="openGovernance"
         />
       </div>
 
@@ -614,6 +632,32 @@ async function handleWholeCreate() {
       @save="handleEditSave"
       @cover-uploaded="handleCoverUploaded"
     />
+
+    <!-- 导出全书（T13）：格式 × 版本四选项，与详情页导出入口口径一致 -->
+    <Dialog
+      v-model:open="exportOpen"
+      title="导出全书"
+      description="发布版仅含已发布章节；草稿版含全部章节草稿。TXT 适合纯文本阅读，MD 保留章节标题标记。"
+      width="sm"
+    >
+      <div class="grid grid-cols-2 gap-2">
+        <Button variant="outline" :disabled="exportingId != null" data-export-option="txt-published" @click="confirmExport('txt', 'published')">
+          发布版 TXT
+        </Button>
+        <Button variant="outline" :disabled="exportingId != null" data-export-option="md-published" @click="confirmExport('md', 'published')">
+          发布版 MD
+        </Button>
+        <Button variant="outline" :disabled="exportingId != null" data-export-option="txt-draft" @click="confirmExport('txt', 'draft')">
+          草稿版 TXT
+        </Button>
+        <Button variant="outline" :disabled="exportingId != null" data-export-option="md-draft" @click="confirmExport('md', 'draft')">
+          草稿版 MD
+        </Button>
+      </div>
+      <template #footer>
+        <Button variant="ghost" @click="exportOpen = false">取消</Button>
+      </template>
+    </Dialog>
 
     <!-- 删除作品确认（A3）：软删除，二次确认 -->
     <Dialog

@@ -1,6 +1,7 @@
 package com.linpj.novel.create.rule;
 
 import com.linpj.novel.create.config.PipelineRulesProperties;
+import com.linpj.novel.create.pojo.vo.RuleCatalogVo;
 import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -42,6 +43,22 @@ public class RuleChecker {
         rules.forEach(rule -> registered.add(rule.id()));
         properties.validateAgainst(registered);
         log.info("RuleChecker 就绪: 注册规则 {} 条 {}", rules.size(), registered);
+    }
+
+    /** 规则目录（T14 治理页豁免下拉）：按 ID 排序，含说明/严重级/适用时机。 */
+    public List<RuleCatalogVo> listCatalog() {
+        return rules.stream()
+                .sorted(java.util.Comparator.comparing(ConsistencyRule::id))
+                .map(rule -> {
+                    RuleCatalogVo vo = new RuleCatalogVo();
+                    vo.setId(rule.id());
+                    vo.setDescription(rule.description());
+                    vo.setSeverity(rule.severity() == null ? null : rule.severity().name());
+                    vo.setStages(rule.stages() == null ? List.of()
+                            : rule.stages().stream().map(Enum::name).toList());
+                    return vo;
+                })
+                .toList();
     }
 
     /** 批量执行（按规则状态分档） */

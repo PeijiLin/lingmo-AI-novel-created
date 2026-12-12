@@ -26,4 +26,12 @@ public class BookPageRequest extends PageRequest implements Serializable {
     @Setter
     private String tag;
 
+    /**
+     * 排序模式（T8）：LATEST 最新 / HOTTEST 最热（阅读量）/ WORD_COUNT 字数最多；
+     * 空或非法值由服务层归一为 LATEST（白名单，禁止直拼 SQL）。
+     * 命名避开父类 PageRequest.sort(Boolean)。
+     */
+    @Setter
+    private String sortMode;
+
 }

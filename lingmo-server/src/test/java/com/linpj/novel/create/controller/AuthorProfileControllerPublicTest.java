@@ -2,6 +2,7 @@ package com.linpj.novel.create.controller;
 
 import com.linpj.novel.create.exception.BusinessException;
 import com.linpj.novel.create.pojo.vo.AuthorPublicVo;
+import com.linpj.novel.create.service.AuthorFollowService;
 import com.linpj.novel.create.service.AuthorInfoService;
 import com.linpj.novel.create.service.BookInfoService;
 import org.junit.jupiter.api.BeforeEach;
@@ -32,7 +33,8 @@ class AuthorProfileControllerPublicTest {
 
     @BeforeEach
     void setUp() {
-        controller = new AuthorProfileController(authorInfoService, bookInfoService);
+        controller = new AuthorProfileController(authorInfoService, bookInfoService,
+                org.mockito.Mockito.mock(AuthorFollowService.class));
     }
 
     @Test

@@ -198,7 +198,9 @@ onMounted(() => {
           <span v-if="book.workDirection?.trim()">{{ book.workDirection.trim() }}</span>
           <span v-if="book.categoryName">{{ book.categoryName }}</span>
           <span v-if="book.wordCount">{{ book.wordCount }} 字</span>
+          <span v-if="chapters.length">{{ chapters.length }} 章</span>
           <span v-if="book.visitCount">{{ book.visitCount }} 阅读</span>
+          <span v-if="book.lastChapterUpdateTime">最近更新 {{ formatCommentTime(book.lastChapterUpdateTime) }}</span>
           <span v-if="book.bookStatus === 1">已完结</span>
         </p>
         <p v-if="book.bookDesc" class="mt-4 max-w-xl text-sm leading-relaxed text-ink-secondary">{{ book.bookDesc }}</p>
@@ -216,13 +218,14 @@ onMounted(() => {
             <Plus class="size-4" />
             加入书架
           </Button>
-          <RouterLink :to="`/creator/${bookId}`">
+          <!-- 创作类入口仅作者本人可见（访客点了只会撞归属校验，白白困惑） -->
+          <RouterLink v-if="isOwnBook" :to="`/creator/${bookId}`">
             <Button variant="ghost">
               <Feather class="size-4 text-cinnabar" />
               参与创作
             </Button>
           </RouterLink>
-          <RouterLink :to="`/creation/${bookId}`">
+          <RouterLink v-if="isOwnBook" :to="`/creation/${bookId}`">
             <Button variant="ghost" data-book-creation-entry>
               <BookOpen class="size-4 text-cinnabar" />
               整书创作
@@ -243,6 +246,10 @@ onMounted(() => {
           <Button variant="outline" size="sm" :loading="exporting" data-export-draft-txt @click="handleExport('txt', 'draft')">
             <Download class="size-3.5" />
             草稿版 TXT
+          </Button>
+          <Button variant="outline" size="sm" :loading="exporting" data-export-draft-md @click="handleExport('md', 'draft')">
+            <Download class="size-3.5" />
+            草稿版 MD
           </Button>
         </div>
       </div>
@@ -271,8 +278,10 @@ onMounted(() => {
     <section class="mt-10" aria-label="评论">
       <div class="flex flex-wrap items-baseline gap-3">
         <h2 class="font-book text-base font-semibold text-ink">评论</h2>
-        <span v-if="book && book.score" class="text-xs text-mist">
-          评分 {{ (book.score / 2).toFixed(1) }} / 5 · 共 {{ book.commentCount ?? comments.length }} 条评论
+        <span v-if="book" class="text-xs text-mist">
+          <template v-if="book.score">评分 {{ (book.score / 2).toFixed(1) }} / 5</template>
+          <template v-else>暂无评分</template>
+          · 共 {{ book.commentCount ?? comments.length }} 条评论
         </span>
       </div>
 

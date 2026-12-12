@@ -304,7 +304,7 @@ describe('WorkbenchView · B3 分类贯通', () => {
     wrapper.unmount()
   })
 
-  it('作品卡导出按钮调导出接口并触发文件下载', async () => {
+  it('作品卡导出先弹格式选择，选草稿版 MD 后才调导出接口', async () => {
     books.listAuthorBooks.mockResolvedValue([{ id: 7, bookName: '雾港夜行', bookDesc: '旧简介', workDirection: '男频' }])
     books.listCategories.mockResolvedValue({})
     books.exportBook.mockResolvedValue(new Blob(['全书正文'], { type: 'text/plain;charset=utf-8' }))
@@ -315,8 +315,18 @@ describe('WorkbenchView · B3 分类贯通', () => {
 
     await wrapper.get('[aria-label="导出全书 雾港夜行"]').trigger('click')
     await flushPromises()
+    // 弹窗四选项齐全，且未选格式前不发请求（reka Portal 内容挂载为异步，等其出现）
+    expect(books.exportBook).not.toHaveBeenCalled()
+    await vi.waitFor(() => {
+      for (const opt of ['txt-published', 'md-published', 'txt-draft', 'md-draft']) {
+        expect(document.querySelector(`[data-export-option="${opt}"]`)).toBeTruthy()
+      }
+    })
 
-    expect(books.exportBook).toHaveBeenCalledExactlyOnceWith(7, 'txt', 'published')
+    ;(document.querySelector('[data-export-option="md-draft"]') as HTMLElement).click()
+    await flushPromises()
+
+    expect(books.exportBook).toHaveBeenCalledExactlyOnceWith(7, 'md', 'draft')
     wrapper.unmount()
   })
 

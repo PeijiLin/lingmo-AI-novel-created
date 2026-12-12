@@ -1,0 +1,34 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import router from '@/router'
+
+function readSrc(rel: string): string {
+  // vitest 在 jsdom 环境下 import.meta.url 非 file URL；以项目根（lingmo-web）解析
+  return readFileSync(join(process.cwd(), 'src', rel), 'utf-8')
+}
+
+/**
+ * 路由可达性绊线：审计发现 /ranking 与 /governance/:id 曾无任何站内入口。
+ * 新增路由时必须同步补入口，并在此登记例外（公开页/重定向页可豁免并注明原因）。
+ */
+describe('路由可达性 · 每条业务路由都有站内入口', () => {
+  const paths = router.getRoutes().map((r) => r.path)
+
+  it('排行路由存在且 AppShell 主导航引用 /ranking', () => {
+    expect(paths).toContain('/ranking')
+    expect(readSrc('layouts/AppShell.vue')).toContain("to: '/ranking'")
+  })
+
+  it('治理路由存在且工作台书卡提供成本与治理入口', () => {
+    expect(paths).toContain('/governance/:id')
+    expect(readSrc('views/WorkbenchView.vue')).toContain('@govern')
+    expect(readSrc('components/base/BookScrollCard.vue')).toContain('governable')
+  })
+
+  it('其余核心路由继续存在（防误删）', () => {
+    for (const p of ['/workbench', '/bookshelf', '/discover', '/profile', '/knowledgeBaseList', '/login', '/register']) {
+      expect(paths).toContain(p)
+    }
+  })
+})

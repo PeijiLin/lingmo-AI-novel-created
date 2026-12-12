@@ -17,9 +17,14 @@ export function pageBooks(req: BookPageRequest): Promise<Page<BookInfoVo>> {
   return http.post<Page<BookInfoVo>>('/book/page', req)
 }
 
-/** 书目搜索（C1：按书名/作者模糊匹配） */
-export function searchBooks(keyword: string, pageNum = 1, pageSize = 24): Promise<Page<BookInfoVo>> {
-  return http.get<Page<BookInfoVo>>('/book/search', { params: { keyword, pageNum, pageSize } })
+/** 书目搜索（C1：按书名/作者模糊匹配；sortMode 见 BookPageRequest） */
+export function searchBooks(
+  keyword: string,
+  pageNum = 1,
+  pageSize = 24,
+  sortMode = 'LATEST',
+): Promise<Page<BookInfoVo>> {
+  return http.get<Page<BookInfoVo>>('/book/search', { params: { keyword, pageNum, pageSize, sort: sortMode } })
 }
 
 /** 小说类型（作品方向 → 分类列表） */
@@ -129,6 +134,10 @@ export function reportChapterRead(chapterId: number, bookId?: number): Promise<u
  * 轻量榜单（按阅读量排序）。
  * 后端 GET /book/ranking 已就绪，直接使用服务端排序。
  */
-export function listRanking(limit?: number): Promise<BookInfoVo[]> {
-  return http.get<BookInfoVo[]>('/book/ranking', { params: { limit } })
+export type RankingPeriod = 'TOTAL' | 'WEEK' | 'DAY'
+
+export function listRanking(limit = 20, period: RankingPeriod = 'TOTAL', categoryId?: number): Promise<BookInfoVo[]> {
+  return http.get<BookInfoVo[]>('/book/ranking', {
+    params: { limit, period, ...(categoryId != null ? { categoryId } : {}) },
+  })
 }

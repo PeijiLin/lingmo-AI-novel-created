@@ -293,4 +293,20 @@ class RuleCheckerTest {
         assertTrue(result.hasBlockingHigh(), "区间外必须恢复拦截，否则保护区变成事实上的整本关闭");
         assertTrue(result.getShadow().isEmpty());
     }
+
+    @Test
+    void 规则目录按ID排序回填说明与严重级() {
+        RuleChecker checker = checkerOf(
+                new StubRule("RC-W1", RuleSeverity.MEDIUM, List.of(RuleStage.DRAFT)),
+                new StubRule("RC-01", RuleSeverity.HIGH, List.of(RuleStage.OUTLINE, RuleStage.DRAFT)));
+
+        var catalog = checker.listCatalog();
+
+        assertEquals(2, catalog.size());
+        assertEquals("RC-01", catalog.get(0).getId());
+        assertEquals("测试规则", catalog.get(0).getDescription());
+        assertEquals("HIGH", catalog.get(0).getSeverity());
+        assertEquals(List.of("OUTLINE", "DRAFT"), catalog.get(0).getStages());
+        assertEquals("RC-W1", catalog.get(1).getId());
+    }
 }

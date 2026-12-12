@@ -5,9 +5,15 @@ import { http } from '@/utils/http'
 import type {
   CloudAnnotationUpsertRequest,
   CloudAnnotationVo,
+  ContinueReadingVo,
   ReadProgressPutRequest,
   ReadProgressVo,
 } from './types'
+
+/** 本人全部云端进度（继续阅读列表，按更新时间倒序，已删书已过滤） */
+export function listMyBookProgress(): Promise<ContinueReadingVo[]> {
+  return http.get<ContinueReadingVo[]>('/book/progress/my')
+}
 
 /** 拉云端进度（无记录时 data 为 null） */
 export function getBookProgress(bookId: number): Promise<ReadProgressVo | null> {

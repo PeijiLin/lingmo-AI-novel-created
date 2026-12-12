@@ -4,14 +4,19 @@ import com.linpj.novel.create.constant.BaseResponse;
 import com.linpj.novel.create.constant.ResultUtils;
 import com.linpj.novel.create.exception.ErrorCode;
 import com.linpj.novel.create.exception.ThrowsUtils;
+import com.linpj.novel.create.context.UserStatusContext;
 import com.linpj.novel.create.pojo.dto.AuthorInfoUpdateRequest;
+import com.linpj.novel.create.pojo.vo.AuthorFollowStatusVo;
 import com.linpj.novel.create.pojo.vo.AuthorProfileVo;
 import com.linpj.novel.create.pojo.vo.AuthorPublicVo;
+import com.linpj.novel.create.service.AuthorFollowService;
 import com.linpj.novel.create.service.AuthorInfoService;
 import com.linpj.novel.create.service.BookInfoService;
 import com.linpj.novel.create.utils.CommonHandle;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -27,10 +32,19 @@ public class AuthorProfileController {
 
     private final AuthorInfoService authorInfoService;
     private final BookInfoService bookInfoService;
+    private final AuthorFollowService authorFollowService;
 
-    public AuthorProfileController(AuthorInfoService authorInfoService, BookInfoService bookInfoService) {
+    public AuthorProfileController(AuthorInfoService authorInfoService, BookInfoService bookInfoService,
+                                   AuthorFollowService authorFollowService) {
         this.authorInfoService = authorInfoService;
         this.bookInfoService = bookInfoService;
+        this.authorFollowService = authorFollowService;
+    }
+
+    private Long requireCurrentUserId() {
+        Long userId = UserStatusContext.getCurrentUserId();
+        ThrowsUtils.throwIf(userId == null || userId <= 0, ErrorCode.NOT_LOGIN_ERROR, "请先登录");
+        return userId;
     }
 
     /**
@@ -49,6 +63,27 @@ public class AuthorProfileController {
     public BaseResponse<AuthorPublicVo> getPublicProfile(@PathVariable("authorId") Long authorId) {
         ThrowsUtils.throwIf(authorId == null || authorId <= 0, ErrorCode.PARAMS_ERROR, "无效的作者ID");
         return ResultUtils.success(bookInfoService.getAuthorPublicProfile(authorId));
+    }
+
+    /** 关注作者（T11）：幂等，重复关注返回当前状态。 */
+    @PostMapping("/{authorId}/follow")
+    public BaseResponse<AuthorFollowStatusVo> follow(@PathVariable("authorId") Long authorId) {
+        ThrowsUtils.throwIf(authorId == null || authorId <= 0, ErrorCode.PARAMS_ERROR, "无效的作者ID");
+        return ResultUtils.success(authorFollowService.follow(requireCurrentUserId(), authorId));
+    }
+
+    /** 取关作者（T11）：幂等。 */
+    @DeleteMapping("/{authorId}/follow")
+    public BaseResponse<AuthorFollowStatusVo> unfollow(@PathVariable("authorId") Long authorId) {
+        ThrowsUtils.throwIf(authorId == null || authorId <= 0, ErrorCode.PARAMS_ERROR, "无效的作者ID");
+        return ResultUtils.success(authorFollowService.unfollow(requireCurrentUserId(), authorId));
+    }
+
+    /** 关注状态（T11）：当前用户是否已关注 + 粉丝总数。 */
+    @GetMapping("/{authorId}/follow-status")
+    public BaseResponse<AuthorFollowStatusVo> followStatus(@PathVariable("authorId") Long authorId) {
+        ThrowsUtils.throwIf(authorId == null || authorId <= 0, ErrorCode.PARAMS_ERROR, "无效的作者ID");
+        return ResultUtils.success(authorFollowService.statusOf(requireCurrentUserId(), authorId));
     }
 
     /**

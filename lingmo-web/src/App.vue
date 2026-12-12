@@ -28,6 +28,7 @@ const paletteCommands = [
   { id: 'home', label: '书架', hint: '回到书架', run: () => router.push('/bookshelf') },
   { id: 'workbench', label: '创作台', hint: '进入创作工作台', run: () => router.push('/workbench') },
   { id: 'discover', label: '发现', hint: '发现与排行', run: () => router.push('/discover') },
+  { id: 'ranking', label: '排行', hint: '按阅读量看热门作品', run: () => router.push('/ranking') },
 ]
 
 /** 一级页面之间切换才铺一张纸；详情页来回不打断写作 */

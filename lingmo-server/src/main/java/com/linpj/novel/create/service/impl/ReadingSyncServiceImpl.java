@@ -9,9 +9,11 @@ import com.linpj.novel.create.mapper.novel.UserReadProgressMapper;
 import com.linpj.novel.create.pojo.dto.AnnotationUpsertRequest;
 import com.linpj.novel.create.pojo.dto.ReadProgressPutRequest;
 import com.linpj.novel.create.pojo.entity.BookChapter;
+import com.linpj.novel.create.pojo.entity.BookInfo;
 import com.linpj.novel.create.pojo.entity.UserAnnotation;
 import com.linpj.novel.create.pojo.entity.UserReadProgress;
 import com.linpj.novel.create.pojo.vo.AnnotationVo;
+import com.linpj.novel.create.pojo.vo.MyProgressVo;
 import com.linpj.novel.create.pojo.vo.ReadProgressVo;
 import com.linpj.novel.create.service.BookChapterService;
 import com.linpj.novel.create.service.BookInfoService;
@@ -67,6 +69,37 @@ public class ReadingSyncServiceImpl implements ReadingSyncService {
         vo.setFinishedAt(row.getFinishedAt() == null ? null : row.getFinishedAt().getTime());
         vo.setUpdatedAt(row.getUpdateTime() == null ? null : row.getUpdateTime().getTime());
         return vo;
+    }
+
+    @Override
+    public List<MyProgressVo> listMyProgress(Long userId) {
+        ThrowsUtils.throwIf(userId == null || userId <= 0, ErrorCode.NOT_LOGIN_ERROR, "请先登录");
+        List<UserReadProgress> rows = progressMapper.selectList(new LambdaQueryWrapper<UserReadProgress>()
+                .eq(UserReadProgress::getUserId, userId)
+                .orderByDesc(UserReadProgress::getUpdateTime));
+        List<MyProgressVo> result = new java.util.ArrayList<>();
+        for (UserReadProgress row : rows) {
+            BookInfo book = row.getBookId() == null ? null : bookInfoService.getById(row.getBookId());
+            // 已删/不存在的书籍在"继续阅读"里消失（进度行保留，恢复书籍后自然复现）
+            if (book == null || Integer.valueOf(1).equals(book.getIsDeleted())) {
+                continue;
+            }
+            MyProgressVo vo = new MyProgressVo();
+            vo.setBookId(row.getBookId());
+            vo.setBookName(book.getBookName());
+            vo.setPicUrl(book.getPicUrl());
+            vo.setAuthorName(book.getAuthorName());
+            vo.setChapterId(row.getChapterId());
+            BookChapter chapter = row.getChapterId() == null ? null : bookChapterService.getById(row.getChapterId());
+            if (chapter != null) {
+                vo.setChapterName(chapter.getChapterName());
+                vo.setChapterNum(chapter.getChapterNum());
+            }
+            vo.setFinishedAt(row.getFinishedAt() == null ? null : row.getFinishedAt().getTime());
+            vo.setUpdatedAt(row.getUpdateTime() == null ? null : row.getUpdateTime().getTime());
+            result.add(vo);
+        }
+        return result;
     }
 
     @Override

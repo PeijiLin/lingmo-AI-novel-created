@@ -19,6 +19,7 @@ import PipelinePanel from '@/components/base/PipelinePanel.vue'
 import PipelineRunInspector from '@/components/base/PipelineRunInspector.vue'
 import VermilionNote from '@/components/base/VermilionNote.vue'
 import ReviewSheet from '@/components/base/ReviewSheet.vue'
+import WikiPanel from '@/components/base/WikiPanel.vue'
 import { useToast } from '@/composables/useToast'
 import { useReviewQueue } from '@/composables/useReviewQueue'
 import { explainAiError } from '@/utils/aiError'
@@ -127,6 +128,8 @@ watch(
 
 const review = useReviewQueue(bookId)
 const reviewSheetOpen = ref(false)
+/** T10 正典抽屉：站内面板不再整页跳走丢编辑上下文，全屏页保留为深链 */
+const canonOpen = ref(false)
 
 const pendingReviewCount = computed(() => {
   const counts = review.overview.value?.counts
@@ -831,7 +834,7 @@ function handleCoverUploaded(payload: { bookId: number; picUrl: string }) {
 <template>
   <CreationShell :book-title="book?.bookName" :focus-mode="focusMode" @back="router.push('/workbench')">
     <template #title>
-      <span class="font-book text-sm font-semibold text-ink">{{ book?.bookName || '未命名作品' }}</span>
+      <span class="max-w-28 shrink-0 truncate font-book text-sm font-semibold text-ink sm:max-w-64" :title="book?.bookName">{{ book?.bookName || '未命名作品' }}</span>
       <button
         type="button"
         class="ml-1 inline-flex size-6 shrink-0 items-center justify-center rounded-sm text-mist transition-colors hover:bg-paper hover:text-cinnabar focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
@@ -845,7 +848,7 @@ function handleCoverUploaded(payload: { bookId: number; picUrl: string }) {
       </button>
       <input
         v-model="chapterTitle"
-        class="ml-2 min-w-0 flex-1 rounded-sm border-none bg-transparent text-xs text-ink-secondary outline-none transition-colors placeholder:text-mist focus:bg-paper focus:px-1.5 focus:ring-1 focus:ring-ink-indigo/30"
+        class="ml-2 min-w-0 flex-1 basis-0 rounded-sm border-none bg-transparent text-xs text-ink-secondary outline-none transition-colors placeholder:text-mist focus:bg-paper focus:px-1.5 focus:ring-1 focus:ring-ink-indigo/30"
         :placeholder="currentChapter ? '章节标题…' : '（尚未选择章节）'"
         aria-label="章节标题"
         @input="markDirty"
@@ -859,7 +862,7 @@ function handleCoverUploaded(payload: { bookId: number; picUrl: string }) {
     </template>
 
     <template #actions>
-      <div class="ml-auto flex shrink-0 items-center gap-1">
+      <div class="ml-auto flex max-w-[44vw] min-w-0 items-center gap-1 overflow-x-auto sm:max-w-none [&>*]:shrink-0">
         <!-- 窄屏：章节树抽屉（顶栏空间有限，按钮只留图标） -->
         <Button
           variant="ghost"
@@ -883,7 +886,7 @@ function handleCoverUploaded(payload: { bookId: number; picUrl: string }) {
           <span class="hidden sm:inline">{{ focusMode ? '退出专注' : '专注' }}</span>
         </Button>
         <!-- 正典设定：AI 写作的权威来源 -->
-        <Button variant="ghost" size="sm" aria-label="正典设定" @click="router.push(`/wiki/${bookId}`)">
+        <Button variant="ghost" size="sm" aria-label="正典设定" @click="canonOpen = true">
           <span class="hidden sm:inline">正典</span>
         </Button>
         <!-- 整书创作：独立工作室页面（规划/生成/导演） -->
@@ -901,11 +904,11 @@ function handleCoverUploaded(payload: { bookId: number; picUrl: string }) {
           <Sparkles class="size-3.5 text-cinnabar" />
           <span class="hidden sm:inline">流水线</span>
         </Button>
-        <Button variant="outline" size="sm" aria-label="保存草稿" :loading="saving" @click="handleSave">
+        <Button variant="outline" size="sm" class="max-sm:order-first" aria-label="保存草稿" :loading="saving" @click="handleSave">
           <Save class="size-3.5" />
           <span class="hidden sm:inline">保存草稿</span>
         </Button>
-        <Button variant="cinnabar" size="sm" aria-label="发布" :loading="publishing" :disabled="saving" @click="handlePublish">
+        <Button variant="cinnabar" size="sm" class="max-sm:order-first" aria-label="发布" :loading="publishing" :disabled="saving" @click="handlePublish">
           <Send class="size-3.5" />
           <span class="hidden sm:inline">发布</span>
         </Button>
@@ -947,7 +950,7 @@ function handleCoverUploaded(payload: { bookId: number; picUrl: string }) {
             type="button"
             class="ml-1 text-[10px] text-cinnabar hover:underline"
             title="未加载任何 Wiki 正典设定，AI 可能自由发挥"
-            @click="router.push(`/wiki/${bookId}`)"
+            @click="canonOpen = true"
           >
             未加载正典设定 · 去补充
           </button>
@@ -1091,6 +1094,17 @@ function handleCoverUploaded(payload: { bookId: number; picUrl: string }) {
 
   <!-- 人审抽屉：保留稿纸编辑态 -->
   <ReviewSheet v-model:open="reviewSheetOpen" :book-id="bookId" />
+
+  <!-- 正典抽屉（T10）：站内面板不丢编辑上下文，全屏页保留为深链 -->
+  <Sheet v-model:open="canonOpen" title="正典设定" width-class="w-[min(96vw,64rem)]">
+    <div class="h-full min-h-0">
+      <WikiPanel v-if="canonOpen" :book-id="bookId" />
+    </div>
+    <template #footer>
+      <Button variant="ghost" size="sm" @click="router.push(`/wiki/${bookId}`)">全屏打开</Button>
+      <Button variant="outline" size="sm" @click="canonOpen = false">关闭</Button>
+    </template>
+  </Sheet>
 
   <!-- 编辑作品信息（A2）：入口在顶栏书名旁 -->
   <BookEditDialog

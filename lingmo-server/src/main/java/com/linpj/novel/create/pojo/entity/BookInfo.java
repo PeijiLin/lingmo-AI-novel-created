@@ -135,6 +135,13 @@ public class BookInfo implements Serializable {
     @TableLogic
     private Integer isDeleted;
 
+    /**
+     * 测试标记：0-正式 1-测试数据（T5 展示治理：发现/搜索/排行/作者公开页默认排除；
+     * 作者工作台、详情直达与个人书架不受影响，NULL 按正式书容错）
+     */
+    @TableField("is_test")
+    private Integer isTest;
+
 
     @TableField(exist = false)
     private static final long serialVersionUID = 1L;

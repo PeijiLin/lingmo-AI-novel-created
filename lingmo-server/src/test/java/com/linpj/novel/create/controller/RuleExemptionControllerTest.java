@@ -2,6 +2,7 @@ package com.linpj.novel.create.controller;
 
 import com.linpj.novel.create.exception.BusinessException;
 import com.linpj.novel.create.exception.ErrorCode;
+import com.linpj.novel.create.rule.RuleChecker;
 import com.linpj.novel.create.rule.RuleExemptionService;
 import com.linpj.novel.create.service.BookOwnershipService;
 import org.junit.jupiter.api.BeforeEach;
@@ -21,13 +22,15 @@ class RuleExemptionControllerTest {
 
     private RuleExemptionService ruleExemptionService;
     private BookOwnershipService ownership;
+    private RuleChecker ruleChecker;
     private RuleExemptionController controller;
 
     @BeforeEach
     void setUp() {
         ruleExemptionService = mock(RuleExemptionService.class);
         ownership = mock(BookOwnershipService.class);
-        controller = new RuleExemptionController(ruleExemptionService, ownership);
+        ruleChecker = mock(RuleChecker.class);
+        controller = new RuleExemptionController(ruleExemptionService, ownership, ruleChecker);
     }
 
     private RuleExemptionController.ExemptRequest request() {
