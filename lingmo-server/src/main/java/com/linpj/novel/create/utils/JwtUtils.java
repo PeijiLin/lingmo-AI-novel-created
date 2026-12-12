@@ -61,4 +61,20 @@ public class JwtUtils {
         Claims claims = parseJwt(accessToken);
         return String.valueOf(claims.get("userId"));
     }
+
+    /**
+     * 可选解析登录用户（T20 公开白名单路径专用）：无令牌/格式不对/令牌非法一律回 null 不抛异常。
+     * 白名单路径不走 AuthInterceptor，登录用户仍需凭请求头拿到上下文（如评论的 mine 标记、未发布作品的作者校验）。
+     */
+    public Long getOptionalUserId(String authHeader) {
+        if (authHeader == null || !authHeader.startsWith("Bearer ")) {
+            return null;
+        }
+        try {
+            String userId = getUserIdFromToken(authHeader.substring("Bearer ".length()).trim());
+            return Long.valueOf(userId);
+        } catch (Exception e) {
+            return null;
+        }
+    }
 }

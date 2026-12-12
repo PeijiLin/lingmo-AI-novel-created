@@ -108,10 +108,8 @@ async function decide(type: ReviewType, id: number | undefined, accept: boolean)
     width-class="w-[min(92vw,52rem)]"
     @update:open="emit('update:open', $event)"
   >
-    <div class="flex flex-wrap items-center gap-1.5">
-      <Badge v-for="opt in typeOptions" :key="opt.value" variant="outline">
-        {{ opt.label }} {{ countOf(opt.value) }}
-      </Badge>
+    <!-- T17：计数只保留页签一处（下方 TabsTrigger 已带计数），这里只放刷新 -->
+    <div class="flex items-center">
       <Button variant="ghost" size="sm" class="ml-auto" :loading="queue.loading.value" @click="queue.load(true)">
         <RefreshCw class="size-3.5" />
         刷新

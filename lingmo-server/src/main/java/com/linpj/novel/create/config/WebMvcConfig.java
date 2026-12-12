@@ -57,7 +57,10 @@ public class WebMvcConfig implements WebMvcConfigurer {
                 "/book/content",
                 "/book/ranking",
                 "/book/read/increment",
+                "/book/*/comments",
                 "/author/*/public",
+                // 详情直读（T20 游客）：未发布守卫在 CreationBookController 内按可选登录态判断
+                "/creation/bookInfo/id",
                 // 认证接口
                 "/user/login",
                 "/user/register",

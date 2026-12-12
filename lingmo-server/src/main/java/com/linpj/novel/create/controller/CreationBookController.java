@@ -15,8 +15,12 @@ import com.linpj.novel.create.pojo.vo.CreateBookVo;
 import com.linpj.novel.create.service.BookChapterService;
 import com.linpj.novel.create.service.BookInfoService;
 import com.linpj.novel.create.service.BookOwnershipService;
+import com.linpj.novel.create.context.UserStatusContext;
 import com.linpj.novel.create.service.CreateBookService;
 import com.linpj.novel.create.utils.CommonHandle;
+import com.linpj.novel.create.utils.JwtUtils;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -39,6 +43,23 @@ public class CreationBookController {
         this.bookInfoService = bookInfoService;
         this.ownership = ownership;
         this.bookChapterService = bookChapterService;
+    }
+
+    /** T20：白名单路径的可选登录解析（setter 注入，存量单测构造不受影响） */
+    private JwtUtils jwtUtils;
+
+    @Autowired
+    public void setJwtUtils(JwtUtils jwtUtils) {
+        this.jwtUtils = jwtUtils;
+    }
+
+    private Long resolveOptionalUserId(HttpServletRequest request) {
+        String header = request == null ? null : request.getHeader("Authorization");
+        if (jwtUtils != null) {
+            Long userId = jwtUtils.getOptionalUserId(header);
+            if (userId != null) return userId;
+        }
+        return UserStatusContext.getCurrentUserId();
     }
 
     /**
@@ -131,15 +152,21 @@ public class CreationBookController {
      * @return
      */
     @GetMapping("/bookInfo/id")
-    public BaseResponse<BookInfoListVo> queryBookInfoById(Long bookId) {
+    public BaseResponse<BookInfoListVo> queryBookInfoById(Long bookId, HttpServletRequest request) {
         ThrowsUtils.throwIf(bookId == null || bookId <= 0, ErrorCode.PARAMS_ERROR, "无效的书籍ID");
         BookInfoListVo vo = bookInfoService.queryBookInfoById(bookId);
         ThrowsUtils.throwIf(vo == null, ErrorCode.NOT_FOUND_ERROR, "作品不存在");
-        // 未发布（无可读章节）的作品仅作者可见；已发布作品任何登录用户可读。
+        // 未发布（无可读章节）的作品仅作者可见；已发布作品登录/游客均可读。
+        // 本端点在公开白名单内（拦截器不设上下文），作者校验用可选登录态解析；
         // 非作者访问未发布作品统一 404，不泄露其存在性。
         if (bookChapterService.listReadable(bookId).isEmpty()) {
+            Long userId = resolveOptionalUserId(request);
+            if (userId == null) {
+                throw new com.linpj.novel.create.exception.BusinessException(
+                        ErrorCode.NOT_FOUND_ERROR, "作品不存在");
+            }
             try {
-                ownership.requireOwnedBook(bookId);
+                ownership.requireOwnedBook(bookId, userId);
             } catch (com.linpj.novel.create.exception.BusinessException e) {
                 throw new com.linpj.novel.create.exception.BusinessException(
                         ErrorCode.NOT_FOUND_ERROR, "作品不存在");

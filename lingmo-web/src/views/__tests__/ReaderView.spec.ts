@@ -28,7 +28,8 @@ const chapters: BookChapterVo[] = [
   { id: 12, chapterName: '第二章 云涌', chapterNum: 2 },
 ]
 
-async function mountReader(content = '李三遇见王五，正文内容。', records: BookChapterVo[] = chapters) {
+async function mountReader(content = '李三遇见王五，正文内容。', records: BookChapterVo[] = chapters, authenticated = true) {
+  if (authenticated) localStorage.setItem('novel_immersion_access_token', 'test-token')
   books.getBookInfo.mockResolvedValue({ id: 1, bookName: '测试书' })
   books.pageChapters.mockResolvedValue({ records, total: records.length })
   books.getChapterContent.mockResolvedValue({ content })
@@ -54,6 +55,13 @@ describe('ReaderView · 阅读侧签名', () => {
     window.scrollTo = vi.fn()
     resetMotionPreference()
     vi.clearAllMocks()
+  })
+
+  it('游客阅读不拉取 Wiki 别名（登录态接口不触发，避免 40100 跳登录）', async () => {
+    const wrapper = await mountReader('李三遇见王五，正文内容。', chapters, false)
+    expect(wiki.listWikiPages).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('第一章 风起')
+    wrapper.unmount()
   })
 
   it('动效开启时正文页带翻页动画类', async () => {
@@ -122,6 +130,13 @@ describe('ReaderView · 阅读侧签名', () => {
     expect(article.text().split('正文内容').length - 1).toBe(1)
     expect(wrapper.findAll('[data-alias]')).toHaveLength(2)
     expect(wrapper.findAll('[data-annotation]')).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  it('全页只有一个「下一章」入口（章末预告卡，分页条不再重复）', async () => {
+    const wrapper = await mountReader()
+    const exactNextButtons = wrapper.findAll('button').filter((b) => b.text().trim() === '下一章')
+    expect(exactNextButtons).toHaveLength(0)
     wrapper.unmount()
   })
 

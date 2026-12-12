@@ -24,6 +24,15 @@ describe('RelationGraph · 渲染', () => {
     wrapper.unmount()
   })
 
+  it('空状态提供「去建角色卡」动作并发出 gotoCards 事件', async () => {
+    const wrapper = mountGraph()
+    const btn = wrapper.findAll('button').find((b) => b.text().includes('去建角色卡'))
+    expect(btn).toBeTruthy()
+    await btn!.trigger('click')
+    expect(wrapper.emitted('gotoCards')).toHaveLength(1)
+    wrapper.unmount()
+  })
+
   it('有角色但没有关系边时仍渲染节点并提示补关系', () => {
     const wrapper = mountGraph({ nodes })
     expect(wrapper.findAll('[data-node-id]')).toHaveLength(3)

@@ -6,7 +6,7 @@
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { ArrowLeft, ArrowRight, BookOpen, List, Minus, Plus, Settings2 } from 'lucide-vue-next'
+import { ArrowLeft, BookOpen, List, Minus, Plus, Settings2 } from 'lucide-vue-next'
 import AppShell from '@/layouts/AppShell.vue'
 import { Button, Sheet } from '@/components/ui'
 import SpineInk from '@/components/base/SpineInk.vue'
@@ -37,6 +37,7 @@ import {
   uploadAnnotationCloud,
 } from '@/utils/progressSync'
 import { playSound, unlockSound } from '@/utils/sound'
+import { isAuthenticated } from '@/utils/token'
 import {
   parseReaderSettings,
   READER_SETTINGS_KEY,
@@ -278,6 +279,11 @@ watch(dirOpen, async (open) => {
 
 /** 别名索引不阻塞正文；只取正典角色页，上限 60 页防止首屏请求风暴 */
 async function loadAliases() {
+  // T20 游客：Wiki 接口需登录，游客只读纯文本（避免 40100 广播跳登录打断阅读）
+  if (!isAuthenticated()) {
+    aliasEntries.value = []
+    return
+  }
   try {
     const pages: WikiPage[] = (await listWikiPages(bookId, {
       entityType: 'CHARACTER',
@@ -466,6 +472,7 @@ onBeforeUnmount(() => {
               ? 'border-cinnabar/50 bg-cinnabar-wash text-cinnabar'
               : 'border-mist-line hover:text-ink',
           )"
+          title="角色浮注：正典角色在正文中的浮注标注"
           @click="settings = { ...settings, aliases: !settings.aliases }; persistSettings()"
         >
           角色浮注{{ settings.aliases ? '开' : '关' }}
@@ -479,6 +486,7 @@ onBeforeUnmount(() => {
               ? 'border-cinnabar/50 bg-cinnabar-wash text-cinnabar'
               : 'border-mist-line hover:text-ink',
           )"
+          title="朱批：显示我的划线批注"
           @click="settings = { ...settings, annotations: !settings.annotations }; persistSettings()"
         >
           朱批{{ settings.annotations ? '开' : '关' }}
@@ -492,6 +500,7 @@ onBeforeUnmount(() => {
               ? 'border-cinnabar/50 bg-cinnabar-wash text-cinnabar'
               : 'border-mist-line hover:text-ink',
           )"
+          title="动效：翻页与入场动画开关"
           @click="motion.toggle()"
         >
           动效{{ motion.enabled.value ? '开' : '关' }}
@@ -538,16 +547,13 @@ onBeforeUnmount(() => {
       <InkEmpty v-if="!loading && chapters.length === 0" text="这本书还没有可读章节。" />
 
       <!-- 翻页 -->
-      <nav v-if="chapters.length" class="mt-12 flex items-center justify-between gap-4 border-t border-mist-line pt-6">
+      <!-- T17：下一章入口只保留章末折页预告卡，分页条不再重复 -->
+      <nav v-if="chapters.length" class="mt-12 flex items-center justify-center gap-6 border-t border-mist-line pt-6">
         <Button variant="outline" :disabled="!hasPrev" @click="go(-1)">
           <ArrowLeft class="size-4" />
           上一章
         </Button>
         <span class="text-xs text-mist">{{ idx + 1 }} / {{ chapters.length }}</span>
-        <Button variant="outline" :disabled="!hasNext" @click="go(1)">
-          下一章
-          <ArrowRight class="size-4" />
-        </Button>
       </nav>
 
       <!-- 章末：墨尽分隔 + 下一章折页预告；末章盖「读完」印 -->

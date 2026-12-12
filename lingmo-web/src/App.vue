@@ -29,6 +29,8 @@ const paletteCommands = [
   { id: 'workbench', label: '创作台', hint: '进入创作工作台', run: () => router.push('/workbench') },
   { id: 'discover', label: '发现', hint: '发现与排行', run: () => router.push('/discover') },
   { id: 'ranking', label: '排行', hint: '按阅读量看热门作品', run: () => router.push('/ranking') },
+  { id: 'knowledge', label: '知识库', hint: '角色卡与世界观素材', run: () => router.push('/knowledgeBaseList') },
+  { id: 'profile', label: '个人主页', hint: '资料、作者档案与模型配置', run: () => router.push('/profile') },
 ]
 
 /** 一级页面之间切换才铺一张纸；详情页来回不打断写作 */

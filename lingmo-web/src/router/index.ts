@@ -62,22 +62,26 @@ const router = createRouter({
       name: 'reader',
       component: () => import('@/views/ReaderView.vue'),
       props: true,
+      meta: { public: true },
     },
     {
       path: '/book/:id',
       name: 'bookDetail',
       component: () => import('@/views/BookDetailView.vue'),
       props: true,
+      meta: { public: true },
     },
     {
       path: '/discover',
       name: 'discover',
       component: () => import('@/views/Discover.vue'),
+      meta: { public: true },
     },
     {
       path: '/ranking',
       name: 'ranking',
       component: () => import('@/views/RankingView.vue'),
+      meta: { public: true },
     },
     {
       path: '/bookshelf',
@@ -94,6 +98,7 @@ const router = createRouter({
       name: 'authorPublic',
       component: () => import('@/views/AuthorPublicView.vue'),
       props: true,
+      meta: { public: true },
     },
     {
       path: '/knowledgeBase/:id',

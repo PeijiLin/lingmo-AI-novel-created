@@ -29,6 +29,8 @@ const props = withDefaults(
 const emit = defineEmits<{
   select: [characterId: number]
   review: [characterId: number]
+  /** 空态动作：去建角色卡（由外层面板决定落点） */
+  gotoCards: []
 }>()
 
 const scale = ref(1)
@@ -75,7 +77,11 @@ function titleOf(edge: RelationEdgeView): string {
     </div>
 
     <div class="relative min-h-0 flex-1 overflow-hidden bg-paper">
-      <InkEmpty v-if="nodes.length === 0" :text="EMPTY_HINT" />
+      <InkEmpty v-if="nodes.length === 0" :text="EMPTY_HINT">
+        <template #action>
+          <Button variant="outline" size="sm" @click="emit('gotoCards')">去建角色卡</Button>
+        </template>
+      </InkEmpty>
       <template v-else>
         <svg viewBox="-300 -260 600 520" class="size-full" role="img" aria-label="人物关系谱">
           <g data-graph-canvas :transform="`scale(${scale})`">

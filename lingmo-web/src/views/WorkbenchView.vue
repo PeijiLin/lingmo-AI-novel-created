@@ -19,6 +19,7 @@ import { planStorageKey } from '@/composables/useBookPlan'
 import { toCategoryOptions, toCategorySelectOptions } from '@/utils/categoryOptions'
 import { parseTagsInput } from '@/utils/tags'
 import { isServiceUnavailable } from '@/utils/serviceStatus'
+import { estimateWholeBookWords } from '@/utils/wholeBookWords'
 import type { ComboboxOption } from '@/components/ui'
 import type { BookCategoryVo, BookInfoVo } from '@/api/types'
 
@@ -182,11 +183,6 @@ async function handleCreate() {
   }
 }
 
-function openCreator(book: BookInfoVo) {
-  if (!book.id) return
-  router.push(`/creator/${book.id}`)
-}
-
 /** 成本账本与规则豁免（质量治理页）：此前无站内入口，只能直输 URL。 */
 function openGovernance(book: BookInfoVo) {
   if (!book.id) return
@@ -314,6 +310,17 @@ const wholeForm = reactive({
   pov: '',
   style: '',
 })
+
+/** T18 字数联动：预估 = 章数×每章字数 */
+const wholeWordEstimate = computed(() => estimateWholeBookWords(
+  wholeForm.chapterCount,
+  wholeForm.targetChapterWords,
+  wholeForm.targetTotalWords,
+))
+
+function alignWholeTotalWords() {
+  if (wholeWordEstimate.value) wholeForm.targetTotalWords = wholeWordEstimate.value.alignedTotal
+}
 
 function openWholeCreate() {
   wholeCreateOpen.value = true
@@ -463,7 +470,7 @@ async function handleWholeCreate() {
           deletable
           exportable
           governable
-          @open="openCreator"
+          :link-to="`/creator/${book.id}`"
           @edit="openEdit"
           @delete="openDelete"
           @export="handleExport"
@@ -537,6 +544,18 @@ async function handleWholeCreate() {
             <Input v-model="wholeForm.targetChapterWords" inputmode="numeric" placeholder="2500" data-whole-book-chapter-words />
           </label>
         </div>
+        <p v-if="wholeWordEstimate" class="text-[11px] leading-4" :class="wholeWordEstimate.mismatch ? 'text-cinnabar' : 'text-mist'" data-whole-word-estimate>
+          预计约 {{ wholeWordEstimate.estimate.toLocaleString() }} 字
+          <template v-if="wholeWordEstimate.mismatch">
+            ，与总字数目标不一致
+            <button
+              type="button"
+              class="ml-1 underline underline-offset-2 transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+              data-whole-align-words
+              @click="alignWholeTotalWords"
+            >按预估对齐总字数</button>
+          </template>
+        </p>
         <div class="grid grid-cols-2 gap-3">
           <label class="block">
             <span class="mb-1.5 block text-xs font-medium text-ink">叙事视角（可空）</span>

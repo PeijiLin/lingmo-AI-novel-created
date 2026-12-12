@@ -214,7 +214,7 @@ onMounted(() => {
             <BookOpen class="size-4" />
             {{ chapters.length ? (resumeChapterId && resumeChapterId !== chapters[0]?.id ? '继续阅读' : '开始阅读') : '尚无章节' }}
           </Button>
-          <Button variant="outline" @click="joinShelf">
+          <Button v-if="store.isLoggedIn" variant="outline" @click="joinShelf">
             <Plus class="size-4" />
             加入书架
           </Button>
@@ -286,7 +286,14 @@ onMounted(() => {
       </div>
 
       <div class="mt-4 space-y-4">
-        <div>
+        <p v-if="!store.isLoggedIn" class="text-sm text-ink-secondary">
+          登录后可以发表评论、给出评分并加入书架。
+          <RouterLink
+            :to="{ path: '/login', query: { redirect: route.fullPath } }"
+            class="font-medium text-ink-indigo hover:text-cinnabar"
+          >去登录</RouterLink>
+        </p>
+        <div v-if="store.isLoggedIn">
           <Textarea
             v-model="commentText"
             :rows="3"

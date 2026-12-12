@@ -26,6 +26,17 @@ describe('路由可达性 · 每条业务路由都有站内入口', () => {
     expect(readSrc('components/base/BookScrollCard.vue')).toContain('governable')
   })
 
+  it('游客可读路由带 public 标记（发现/排行/详情/阅读/作者页）', () => {
+    const byPath = new Map(router.getRoutes().map((r) => [r.path, r]))
+    for (const p of ['/discover', '/ranking', '/book/:id', '/reader/:id', '/author/:authorId']) {
+      expect(byPath.get(p)?.meta.public, p).toBe(true)
+    }
+    // 个人向页面仍需登录
+    for (const p of ['/workbench', '/bookshelf', '/profile']) {
+      expect(byPath.get(p)?.meta.public, p).not.toBe(true)
+    }
+  })
+
   it('其余核心路由继续存在（防误删）', () => {
     for (const p of ['/workbench', '/bookshelf', '/discover', '/profile', '/knowledgeBaseList', '/login', '/register']) {
       expect(paths).toContain(p)

@@ -1,4 +1,4 @@
-import { flushPromises, shallowMount } from '@vue/test-utils'
+import { flushPromises, mount, shallowMount } from '@vue/test-utils'
 import { defineComponent, h, nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ChapterDraft } from '@/api/types'
@@ -204,7 +204,8 @@ describe('CreatorView · A1 自动保存与未保存保护', () => {
   it('停笔 30 秒自动落库，脏标记清零并显示已保存时间', async () => {
     wrapper = mountCreator()
     await flushPromises()
-    expect(wrapper.find('[data-save-hint]').exists()).toBe(false)
+    // T18：载入即显示同步基线（已保存），状态位常驻可见
+    expect(wrapper.find('[data-save-hint]').text()).toContain('已保存')
 
     wrapper.findComponent(paper).vm.$emit('change')
     await nextTick()
@@ -279,7 +280,8 @@ describe('CreatorView · A1 自动保存与未保存保护', () => {
 
     expect(api.updateChapter).not.toHaveBeenCalled()
     expect(titleInput().element.value).toBe('第二章')
-    expect(wrapper.find('[data-save-hint]').exists()).toBe(false)
+    // T18：切章后同步基线同样常驻显示已保存
+    expect(wrapper.find('[data-save-hint]').text()).toContain('已保存')
   })
 
   it('切章选择留下：保持当前章，不发保存请求', async () => {
@@ -312,6 +314,32 @@ describe('CreatorView · A1 自动保存与未保存保护', () => {
 
     expect(toast.error).toHaveBeenCalledWith('保存失败', '已停留在当前章节，未切换')
     expect(titleInput().element.value).toBe('第一章')
+  })
+
+  it('打开回放抽屉时挂载 DemoMode（T15 接线；回放按钮与运行详情同 taskId 门控）', async () => {
+    const local = mount(CreatorView, {
+      global: {
+        stubs: {
+          CreationShell: { template: '<main><slot name="title" /><slot name="actions" /><slot name="left" /><slot name="right" /><slot /></main>' },
+          DraftPaper: paper,
+          PipelinePanel: PipelinePanelStub,
+          Sheet: { props: ['open', 'title'], template: '<div v-if="open"><slot /><slot name="footer" /></div>' },
+          Dialog: {
+            props: ['open'],
+            template: '<section v-if="open"><slot /><slot name="footer" /></section>',
+          },
+        },
+      },
+    })
+    await flushPromises()
+    const vm = local.vm as unknown as { replayOpen: boolean }
+    expect(local.findComponent({ name: 'DemoMode' }).exists()).toBe(false)
+
+    vm.replayOpen = true
+    await flushPromises()
+
+    expect(local.findComponent({ name: 'DemoMode' }).exists()).toBe(true)
+    local.unmount()
   })
 })
 

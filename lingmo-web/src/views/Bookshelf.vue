@@ -48,10 +48,6 @@ async function loadBooks() {
   }
 }
 
-function open(book: BookInfoVo) {
-  if (book.id) router.push(`/book/${book.id}`)
-}
-
 const removingId = ref<number | null>(null)
 
 /** 移出书架（A5）：只删本人书架行，书籍本身与阅读进度保留；成功后就地剔除不重拉 */
@@ -188,7 +184,7 @@ onMounted(() => {
           :book="book"
           removable
           :finished="book.id != null && isFinished(finishedMap, book.id)"
-          @open="open"
+          :link-to="`/book/${book.id}`"
           @remove="removeBook"
         />
       </div>

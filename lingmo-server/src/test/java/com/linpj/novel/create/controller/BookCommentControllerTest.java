@@ -83,8 +83,18 @@ class BookCommentControllerTest {
         when(bookCommentService.listComments(eq(6L), any(), eq(1L), eq(20L), eq(7L)))
                 .thenReturn(new com.baomidou.mybatisplus.extension.plugins.pagination.Page<>(1, 20));
 
-        controller.listComments(6L, null, 1L, 20L);
+        controller.listComments(6L, null, 1L, 20L, null);
 
         verify(bookCommentService).listComments(6L, null, 1L, 20L, 7L);
+    }
+
+    @Test
+    void 游客可读评论列表且当前用户为null() {
+        when(bookCommentService.listComments(eq(6L), any(), eq(1L), eq(20L), eq(null)))
+                .thenReturn(new com.baomidou.mybatisplus.extension.plugins.pagination.Page<>(1, 20));
+
+        controller.listComments(6L, null, 1L, 20L, null);
+
+        verify(bookCommentService).listComments(6L, null, 1L, 20L, null);
     }
 }

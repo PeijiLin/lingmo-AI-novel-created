@@ -53,6 +53,9 @@ onMounted(() => {
         <RouterLink to="/login">
           <Button variant="outline" size="lg">返回登录</Button>
         </RouterLink>
+        <RouterLink to="/discover">
+          <Button variant="ghost" size="lg">随便看看</Button>
+        </RouterLink>
       </div>
 
       <p class="mt-8 text-[11px] text-mist">创作 / 阅读 / 展示 · 可信多智能体协同小说创作平台</p>

@@ -16,6 +16,10 @@ vi.mock('@/composables/useAuth', () => ({
 vi.mock('vue-router', () => ({
   useRoute: () => ({ params: { authorId: '5' } }),
   useRouter: () => ({ push: routerPush }),
+  RouterLink: {
+    props: ['to'],
+    template: '<a :href="typeof to === \'string\' ? to : to.path"><slot /></a>',
+  },
 }))
 vi.mock('@/composables/useToast', () => ({
   useToast: () => ({ error: vi.fn(), success: vi.fn(), warning: vi.fn() }),
@@ -25,7 +29,15 @@ import AuthorPublicView from '../AuthorPublicView.vue'
 
 function mountView() {
   return mount(AuthorPublicView, {
-    global: { stubs: { AppShell: { template: '<div><slot /></div>' } } },
+    global: {
+      stubs: {
+        AppShell: { template: '<div><slot /></div>' },
+        RouterLink: {
+          props: ['to'],
+          template: '<a :href="typeof to === \'string\' ? to : to.path"><slot /></a>',
+        },
+      },
+    },
   })
 }
 
@@ -53,8 +65,8 @@ describe('AuthorPublicView · C3 作者公开主页', () => {
     expect(wrapper.text()).toContain('男频')
     expect(wrapper.text()).toContain('雾港夜行')
 
-    await wrapper.findAll('button').find((b) => b.text().includes('雾港夜行'))!.trigger('click')
-    expect(routerPush).toHaveBeenCalledWith('/book/6')
+    // 书卡主体为链接：href 直达详情（旧 @open 回调断言改为链接断言）
+    expect(wrapper.find('a[href="/book/6"]').exists()).toBe(true)
     wrapper.unmount()
   })
 

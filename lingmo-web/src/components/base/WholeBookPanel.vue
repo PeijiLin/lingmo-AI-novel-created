@@ -12,6 +12,7 @@ import { Badge, Button, Input, Textarea } from '@/components/ui'
 import { useBookPlan } from '@/composables/useBookPlan'
 import WholeBookRunPanel from './WholeBookRunPanel.vue'
 import { isWholeBookUnavailable, type BookChapterCard, type BookPlanVo, type BookVolumeSummary } from '@/api/wholeBook'
+import { estimateWholeBookWords } from '@/utils/wholeBookWords'
 
 const props = defineProps<{
   bookId: number
@@ -83,6 +84,17 @@ const intentValid = computed(
   () => intentForm.synopsis.trim().length > 0 && isPositiveInt(intentForm.chapterCount)
     && isPositiveInt(intentForm.targetTotalWords) && volumesValid.value,
 )
+
+/** T18 字数联动：预估 = 章数×每章字数，与总字数不一致时可一键对齐 */
+const wordEstimate = computed(() => estimateWholeBookWords(
+  intentForm.chapterCount,
+  intentForm.targetChapterWords,
+  intentForm.targetTotalWords,
+))
+
+function alignTotalWords() {
+  if (wordEstimate.value) intentForm.targetTotalWords = wordEstimate.value.alignedTotal
+}
 
 function lines(text: string): string[] {
   return text
@@ -328,6 +340,18 @@ const continuationHint = computed(() => {
             <Input v-model="intentForm.targetChapterWords" inputmode="numeric" placeholder="2500" data-intent-chapter-words />
           </label>
         </div>
+        <p v-if="wordEstimate" class="text-[11px] leading-4" :class="wordEstimate.mismatch ? 'text-cinnabar' : 'text-mist'" data-intent-word-estimate>
+          预计约 {{ wordEstimate.estimate.toLocaleString() }} 字
+          <template v-if="wordEstimate.mismatch">
+            ，与总字数目标不一致
+            <button
+              type="button"
+              class="ml-1 underline underline-offset-2 transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+              data-intent-align-words
+              @click="alignTotalWords"
+            >按预估对齐总字数</button>
+          </template>
+        </p>
         <label class="block">
           <span class="mb-1 block text-xs font-medium text-ink-secondary">分卷章数（逗号分隔，可空 = 单卷）</span>
           <Input v-model="intentForm.volumeChapterCounts" placeholder="例：6,6（每卷 1–30，合计等于章数）" data-intent-volumes />

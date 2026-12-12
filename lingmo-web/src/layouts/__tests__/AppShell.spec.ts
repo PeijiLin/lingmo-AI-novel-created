@@ -74,6 +74,32 @@ describe('AppShell · 主导航完整性', () => {
     wrapper.unmount()
   })
 
+  it('在工作台不重复显示「开始创作」、在发现页不重复显示顶栏搜索（T17 降噪）', async () => {
+    const router = memoryRouter()
+    await router.push('/workbench')
+    await router.isReady()
+    const wrapper = mount(AppShell, {
+      global: {
+        plugins: [router],
+        stubs: {
+          DropdownMenu: { template: '<div><slot name="trigger" /><slot /></div>' },
+          DropdownItem: true,
+        },
+      },
+    })
+    await flushPromises()
+    expect(wrapper.findAll('button').some((b) => b.text().includes('开始创作'))).toBe(false)
+    expect(wrapper.find('input[data-shell-search]').exists()).toBe(true)
+    // T19：搜索框带 ⌘K 命令面板提示
+    expect(wrapper.text()).toContain('⌘K')
+
+    await router.push('/discover')
+    await flushPromises()
+    expect(wrapper.find('input[data-shell-search]').exists()).toBe(false)
+    expect(wrapper.findAll('button').some((b) => b.text().includes('开始创作'))).toBe(true)
+    wrapper.unmount()
+  })
+
   it('移动端底部导航包含与桌面相同的五项入口（小屏不再无处可去）', async () => {
     const router = memoryRouter()
     await router.push('/discover')

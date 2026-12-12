@@ -19,7 +19,13 @@ vi.mock('@/composables/useBookPlan', () => ({
   planStorageKey: (bookId: number) => `lingmo:book-plan:${bookId}`,
 }))
 vi.mock('@/composables/useAuth', () => ({ useAuth: () => ({ store: { userId: 3 } }) }))
-vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
+vi.mock('vue-router', () => ({
+  useRouter: () => ({ push: vi.fn() }),
+  RouterLink: {
+    props: ['to'],
+    template: '<a :href="typeof to === \'string\' ? to : to.path"><slot /></a>',
+  },
+}))
 vi.mock('@/composables/useToast', () => ({
   useToast: () => ({ error: vi.fn(), success: vi.fn(), warning: vi.fn() }),
 }))

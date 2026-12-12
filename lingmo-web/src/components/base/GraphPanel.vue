@@ -302,6 +302,7 @@ onBeforeUnmount(stopPlay)
             :conflict-ids="conflictIds"
             @select="onSelect"
             @review="openReview"
+            @goto-cards="router.push(`/knowledgeBase/${bookId}`)"
           />
         </div>
       </main>

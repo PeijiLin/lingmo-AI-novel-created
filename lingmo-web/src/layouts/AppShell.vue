@@ -160,7 +160,7 @@ function submitShellSearch() {
           </RouterLink>
         </nav>
 
-        <form class="ml-4 hidden min-w-0 flex-1 sm:block sm:max-w-[220px]" @submit.prevent="submitShellSearch">
+        <form v-if="route.path !== '/discover'" class="ml-4 hidden min-w-0 flex-1 sm:block sm:max-w-[220px]" @submit.prevent="submitShellSearch">
           <div class="relative">
             <Search class="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-mist" />
             <input
@@ -170,13 +170,19 @@ function submitShellSearch() {
               maxlength="50"
               data-shell-search
               aria-label="搜索书名或作者"
-              class="h-9 w-full rounded-md border border-mist-line bg-paper-surface pl-8 pr-3 text-sm text-ink placeholder:text-mist focus:border-ink-indigo/50 focus:outline-none focus:ring-2 focus:ring-ink-indigo/20"
+              class="h-9 w-full rounded-md border border-mist-line bg-paper-surface pl-8 pr-10 text-sm text-ink placeholder:text-mist focus:border-ink-indigo/50 focus:outline-none focus:ring-2 focus:ring-ink-indigo/20"
             />
+            <span
+              class="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 rounded border border-mist-line bg-paper px-1 py-px text-[9px] leading-tight text-mist"
+              aria-hidden="true"
+              title="命令面板快捷键"
+            >⌘K</span>
           </div>
         </form>
 
         <div class="ml-auto flex items-center gap-2">
           <button
+            v-if="route.path !== '/discover'"
             type="button"
             class="inline-flex size-9 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-paper hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40 sm:hidden"
             aria-label="搜索"
@@ -185,13 +191,14 @@ function submitShellSearch() {
           >
             <Search class="size-4" />
           </button>
-          <RouterLink to="/workbench">
+          <!-- T17：在工作台时与导航「创作工作台」同目标，不重复显示 -->
+          <RouterLink v-if="route.path !== '/workbench'" to="/workbench">
             <Button variant="cinnabar" size="sm">
               <Feather class="size-3.5" />
               开始创作
             </Button>
           </RouterLink>
-          <DropdownMenu v-model:open="bellOpen">
+          <DropdownMenu v-if="store.isLoggedIn" v-model:open="bellOpen">
             <template #trigger>
               <button
                 type="button"
@@ -255,18 +262,30 @@ function submitShellSearch() {
             <div class="px-2.5 py-1.5 text-xs text-ink-secondary">
               {{ profileName || (store.userId ? `用户 ${store.userId}` : '—') }}
             </div>
-            <DropdownItem @select="router.push('/profile')">
-              <CircleUserRound class="size-3.5" />
-              个人主页
-            </DropdownItem>
-            <DropdownItem @select="router.push('/workbench')">
-              <BookOpen class="size-3.5" />
-              我的作品
-            </DropdownItem>
-            <DropdownItem danger @select="logout()">
-              <LogOut class="size-3.5" />
-              登出
-            </DropdownItem>
+            <template v-if="store.isLoggedIn">
+              <DropdownItem @select="router.push('/profile')">
+                <CircleUserRound class="size-3.5" />
+                个人主页
+              </DropdownItem>
+              <DropdownItem @select="router.push('/workbench')">
+                <BookOpen class="size-3.5" />
+                我的作品
+              </DropdownItem>
+              <DropdownItem danger @select="logout()">
+                <LogOut class="size-3.5" />
+                登出
+              </DropdownItem>
+            </template>
+            <template v-else>
+              <DropdownItem @select="router.push('/login')">
+                <CircleUserRound class="size-3.5" />
+                登录
+              </DropdownItem>
+              <DropdownItem @select="router.push('/register')">
+                <Feather class="size-3.5" />
+                注册
+              </DropdownItem>
+            </template>
           </DropdownMenu>
         </div>
       </div>

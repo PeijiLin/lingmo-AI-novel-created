@@ -3,7 +3,7 @@
  * 发现（规范 4.2 展示：分类书目纸面陈列）
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute } from 'vue-router'
 import { RefreshCw } from 'lucide-vue-next'
 import AppShell from '@/layouts/AppShell.vue'
 import { Button, Input, Skeleton } from '@/components/ui'
@@ -12,7 +12,6 @@ import { useToast } from '@/composables/useToast'
 import { listCategories, pageBooks, searchBooks } from '@/api/books'
 import type { BookCategoryVo, BookInfoVo } from '@/api/types'
 
-const router = useRouter()
 const route = useRoute()
 const toast = useToast()
 
@@ -130,10 +129,6 @@ function tabClass(active: boolean): string {
   ].join(' ')
 }
 
-function openBook(book: BookInfoVo) {
-  if (book.id) router.push(`/book/${book.id}`)
-}
-
 onMounted(async () => {
   await loadCategories()
   await loadBooks()
@@ -226,7 +221,7 @@ onMounted(async () => {
       </p>
 
       <div v-else class="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
-        <BookScrollCard v-for="book in books" :key="book.id" :book="book" @open="openBook" />
+        <BookScrollCard v-for="book in books" :key="book.id" :book="book" :link-to="`/book/${book.id}`" />
       </div>
 
       <div v-if="books.length > 0" class="mt-8 flex flex-col items-center gap-2">

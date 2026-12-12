@@ -7,7 +7,7 @@
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
-import { Sparkles, Save, Send, History, ShieldCheck, ListTree, Maximize2, Minimize2, BookOpen } from 'lucide-vue-next'
+import { Play, Sparkles, Save, Send, History, ShieldCheck, ListTree, Maximize2, Minimize2, BookOpen } from 'lucide-vue-next'
 import CreationShell from '@/layouts/CreationShell.vue'
 import { Button, Dialog, Sheet } from '@/components/ui'
 import ChapterTree from '@/components/base/ChapterTree.vue'
@@ -20,6 +20,7 @@ import PipelineRunInspector from '@/components/base/PipelineRunInspector.vue'
 import VermilionNote from '@/components/base/VermilionNote.vue'
 import ReviewSheet from '@/components/base/ReviewSheet.vue'
 import WikiPanel from '@/components/base/WikiPanel.vue'
+import DemoMode from '@/components/base/DemoMode.vue'
 import { useToast } from '@/composables/useToast'
 import { useReviewQueue } from '@/composables/useReviewQueue'
 import { explainAiError } from '@/utils/aiError'
@@ -110,6 +111,11 @@ function applyChapter(chapter: ChapterDraft | null) {
   chapterTitle.value = chapter?.title ?? ''
   // P0-01：历史草稿里可能残留 <!--plot-->/markdown，载入稿纸前兜底清洗
   paperRef.value?.setDoc(sanitizeTiptapContent(chapter?.content ?? { type: 'doc', content: [] }))
+  // T18：载入/切章即与服务端同步，保存状态位常驻基线（不再空白不可见）
+  if (chapter?.id) {
+    lastSavedAt.value = new Date()
+    if (saveState.value !== 'saving') saveState.value = 'idle'
+  }
 }
 
 watch(
@@ -794,6 +800,8 @@ const activeNotes = computed(() => ai.notes.filter((n) => n.status !== 'dismisse
 const pipelineSheetOpen = ref(false)
 const chapterSheetOpen = ref(false)
 const runInspectorOpen = ref(false)
+/** T15：运行回放（DemoMode 组件此前未接线入口） */
+const replayOpen = ref(false)
 
 /* ---------------- 编辑作品信息（A2，入口在顶栏书名旁） ---------------- */
 
@@ -886,7 +894,7 @@ function handleCoverUploaded(payload: { bookId: number; picUrl: string }) {
           <span class="hidden sm:inline">{{ focusMode ? '退出专注' : '专注' }}</span>
         </Button>
         <!-- 正典设定：AI 写作的权威来源 -->
-        <Button variant="ghost" size="sm" aria-label="正典设定" @click="canonOpen = true">
+        <Button variant="ghost" size="sm" aria-label="正典设定" title="正典：AI 写作的权威来源（角色、地点与规则档案）" @click="canonOpen = true">
           <span class="hidden sm:inline">正典</span>
         </Button>
         <!-- 整书创作：独立工作室页面（规划/生成/导演） -->
@@ -895,7 +903,7 @@ function handleCoverUploaded(payload: { bookId: number; picUrl: string }) {
           <span class="hidden sm:inline">整书</span>
         </Button>
         <!-- 人审队列：Sheet 内处理，不卸载稿纸 -->
-        <Button variant="outline" size="sm" aria-label="人审队列" @click="reviewSheetOpen = true">
+        <Button variant="outline" size="sm" aria-label="人审队列" title="人审：冲突、断言、安全与未达标章节的裁决队列" @click="reviewSheetOpen = true">
           <ShieldCheck class="size-3.5 text-cinnabar" />
           <span class="hidden sm:inline">人审{{ pendingReviewCount ? ` ${pendingReviewCount}` : '' }}</span>
         </Button>
@@ -973,6 +981,16 @@ function handleCoverUploaded(payload: { bookId: number; picUrl: string }) {
           >
             <History class="size-3.5" />
             运行详情
+          </Button>
+          <Button
+            v-if="ai.state.taskId"
+            variant="ghost"
+            size="sm"
+            title="回放：逐步重看本次 AI 运行各阶段的产出"
+            @click="replayOpen = true"
+          >
+            <Play class="size-3.5" />
+            回放
           </Button>
         </header>
         <PipelinePanel
@@ -1091,6 +1109,11 @@ function handleCoverUploaded(payload: { bookId: number; picUrl: string }) {
 
   <!-- 运行详情：节点与阶段产物概览 -->
   <PipelineRunInspector v-model:open="runInspectorOpen" :run-id="ai.state.taskId" />
+
+  <!-- 运行回放（T15）：逐步重看本次运行各阶段产物 -->
+  <Sheet v-model:open="replayOpen" title="运行回放" width-class="w-[min(96vw,56rem)]">
+    <DemoMode v-if="replayOpen" :run-id="ai.state.taskId" @exit="replayOpen = false" />
+  </Sheet>
 
   <!-- 人审抽屉：保留稿纸编辑态 -->
   <ReviewSheet v-model:open="reviewSheetOpen" :book-id="bookId" />

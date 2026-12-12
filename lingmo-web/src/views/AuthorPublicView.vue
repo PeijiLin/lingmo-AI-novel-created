@@ -3,18 +3,17 @@
  * 作者公开主页（C3）：笔名/创作方向 + 已发布作品；未开档或无公开作品给出空态。
  */
 import { computed, onMounted, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute } from 'vue-router'
 import AppShell from '@/layouts/AppShell.vue'
 import BookScrollCard from '@/components/base/BookScrollCard.vue'
 import { Button, Skeleton } from '@/components/ui'
 import { useToast } from '@/composables/useToast'
 import { useAuth } from '@/composables/useAuth'
 import { followAuthor, getAuthorFollowStatus, getAuthorPublic, unfollowAuthor } from '@/api/user'
-import type { AuthorFollowStatusVo, AuthorPublicVo, BookInfoVo } from '@/api/types'
+import type { AuthorFollowStatusVo, AuthorPublicVo } from '@/api/types'
 import { formatVisitCount } from '@/utils/ranking'
 
 const route = useRoute()
-const router = useRouter()
 const toast = useToast()
 const { store } = useAuth()
 
@@ -82,10 +81,6 @@ async function load() {
   }
 }
 
-function openBook(book: BookInfoVo) {
-  if (book.id) router.push(`/book/${book.id}`)
-}
-
 onMounted(load)
 </script>
 
@@ -130,7 +125,7 @@ onMounted(load)
           暂无公开作品，这位作者还没有发布章节。
         </p>
         <div v-else class="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
-          <BookScrollCard v-for="book in profile.books" :key="book.id" :book="book" @open="openBook" />
+          <BookScrollCard v-for="book in profile.books" :key="book.id" :book="book" :link-to="`/book/${book.id}`" />
         </div>
       </section>
     </template>

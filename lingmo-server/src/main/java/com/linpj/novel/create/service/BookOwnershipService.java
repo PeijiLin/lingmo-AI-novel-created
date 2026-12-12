@@ -25,8 +25,13 @@ public class BookOwnershipService {
     }
 
     public BookInfo requireOwnedBook(Long bookId) {
+        return requireOwnedBook(bookId, requireCurrentUser());
+    }
+
+    /** 双参版（T20）：公开路径上用户来自可选令牌解析而非拦截器上下文时使用。 */
+    public BookInfo requireOwnedBook(Long bookId, Long userId) {
         ThrowsUtils.throwIf(bookId == null || bookId <= 0, ErrorCode.PARAMS_ERROR, "无效的作品ID");
-        Long userId = requireCurrentUser();
+        ThrowsUtils.throwIf(userId == null || userId <= 0, ErrorCode.NOT_LOGIN_ERROR, "请先登录");
         BookInfo book = books.selectById(bookId);
         ThrowsUtils.throwIf(book == null, ErrorCode.NOT_FOUND_ERROR, "作品不存在");
         AuthorInfo author = book.getAuthorId() == null ? null : authors.selectById(book.getAuthorId());

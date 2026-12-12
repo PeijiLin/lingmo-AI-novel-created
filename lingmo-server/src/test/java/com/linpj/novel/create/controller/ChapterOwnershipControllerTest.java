@@ -127,7 +127,7 @@ class ChapterOwnershipControllerTest {
         when(bookChapters.listReadable(5L)).thenReturn(java.util.List.of());
         when(ownership.requireOwnedBook(5L)).thenThrow(new BusinessException(ErrorCode.FORBIDDEN_ERROR));
 
-        BusinessException ex = assertThrows(BusinessException.class, () -> controller.queryBookInfoById(5L));
+        BusinessException ex = assertThrows(BusinessException.class, () -> controller.queryBookInfoById(5L, null));
         assertEquals(ErrorCode.NOT_FOUND_ERROR.getCode(), ex.getCode());
     }
 
@@ -138,14 +138,14 @@ class ChapterOwnershipControllerTest {
         when(books.queryBookInfoById(5L)).thenReturn(vo);
         when(bookChapters.listReadable(5L)).thenReturn(java.util.List.of(new BookChapter()));
 
-        assertEquals(vo, controller.queryBookInfoById(5L).getData());
+        assertEquals(vo, controller.queryBookInfoById(5L, null).getData());
     }
 
     @Test
     void missingBookInfoIsNotFound() {
         when(books.queryBookInfoById(999L)).thenReturn(null);
 
-        BusinessException ex = assertThrows(BusinessException.class, () -> controller.queryBookInfoById(999L));
+        BusinessException ex = assertThrows(BusinessException.class, () -> controller.queryBookInfoById(999L, null));
         assertEquals(ErrorCode.NOT_FOUND_ERROR.getCode(), ex.getCode());
     }
 

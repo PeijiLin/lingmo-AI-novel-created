@@ -9,7 +9,13 @@ const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), warning: vi.
 vi.mock('@/api/shelf', () => shelf)
 vi.mock('@/api/progress', () => progressApi)
 vi.mock('@/api/books', () => booksApi)
-vi.mock('vue-router', () => ({ useRouter: () => ({ push: routerPush }) }))
+vi.mock('vue-router', () => ({
+  useRouter: () => ({ push: routerPush }),
+  RouterLink: {
+    props: ['to'],
+    template: '<a :href="typeof to === \'string\' ? to : to.path"><slot /></a>',
+  },
+}))
 vi.mock('@/composables/useToast', () => ({ useToast: () => toast }))
 
 import Bookshelf from '../Bookshelf.vue'

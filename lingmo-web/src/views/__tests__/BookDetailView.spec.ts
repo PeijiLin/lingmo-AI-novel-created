@@ -46,6 +46,7 @@ describe('BookDetailView · C2 评论+评分', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     authStore.authorId = null
+    authStore.isLoggedIn = true
     booksApi.getBookInfo.mockResolvedValue({
       id: 6,
       bookName: '雾港夜行',
@@ -195,6 +196,20 @@ describe('BookDetailView · C2 评论+评分', () => {
     await flushPromises()
 
     expect(booksApi.exportBook).toHaveBeenCalledExactlyOnceWith(6, 'md', 'draft')
+    wrapper.unmount()
+  })
+
+  it('游客看不到评论表单与加入书架，改为登录引导', async () => {
+    authStore.isLoggedIn = false
+    const wrapper = mountDetail()
+    await flushPromises()
+
+    expect(wrapper.find('textarea[data-comment-input]').exists()).toBe(false)
+    expect(wrapper.findAll('button').some((b) => b.text().includes('加入书架'))).toBe(false)
+    expect(wrapper.find('a[href^="/login"]').exists()).toBe(true)
+    // 已发布内容与评论列表仍可读
+    expect(wrapper.text()).toContain('雾港夜行')
+    expect(wrapper.text()).toContain('写得很棒')
     wrapper.unmount()
   })
 })
