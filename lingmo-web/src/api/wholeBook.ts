@@ -105,6 +105,23 @@ export function getBookPlan(bookId: number, planId: number): Promise<BookPlanVo>
   return http.get<BookPlanVo>(`/books/${bookId}/creation/plans/${planId}`)
 }
 
+/** 规划历史摘要（服务端恢复/版本切换） */
+export interface BookPlanSummary {
+  id: number
+  revision: number
+  status: BookPlanStatus
+  sourcePlanId?: number | null
+  version: number
+  startOrdinal: number
+  chapterCount: number
+  endOrdinal: number
+  createdAt?: string | null
+}
+
+export function listBookPlans(bookId: number, limit = 20): Promise<BookPlanSummary[]> {
+  return http.get<BookPlanSummary[]>(`/books/${bookId}/creation/plans`, { params: { limit } })
+}
+
 /** 更新规划草稿（乐观锁：携带期望版本；版本不符返回冲突） */
 export function editBookPlan(
   bookId: number,
@@ -120,6 +137,15 @@ export function refineBookVolume(bookId: number, planId: number, volumeKey: stri
   return http.post<BookPlanVo>(`/books/${bookId}/creation/plans/${planId}/volumes/${volumeKey}/refine`)
 }
 
+/** 扩展规划：保留旧章卡，只生成新增章段（异步，返回 GENERATING 新规划） */
+export function extendBookPlan(
+  bookId: number,
+  planId: number,
+  payload: { expectedVersion: number; additionalChapters: number; targetChapterWords: number },
+): Promise<BookPlanVo> {
+  return http.post<BookPlanVo>(`/books/${bookId}/creation/plans/${planId}/extend`, payload)
+}
+
 /** 确认规划为不可变版本（校验未通过时返回参数错误） */
 export function confirmBookPlan(
   bookId: number,
@@ -132,6 +158,16 @@ export function confirmBookPlan(
 /** 整书功能未开启（后端开关关闭 → 40400）：面板据此收起入口 */
 export function isWholeBookUnavailable(err: unknown): boolean {
   return err instanceof ApiClientError && err.code === 40400
+}
+
+/** 整书创作能力上限（默认段长/扩展上限；后端配置化） */
+export interface CreationCapabilities {
+  maxChaptersPerRun: number
+  maxPlanExtension: number
+}
+
+export function getCreationCapabilities(bookId: number): Promise<CreationCapabilities> {
+  return http.get<CreationCapabilities>(`/books/${bookId}/creation/capabilities`)
 }
 
 /* ================= M13：整书任务（runs） ================= */
@@ -191,6 +227,8 @@ export interface BookRunChapter {
   adoptedContentRevision?: number | null
   /** L6 提档质量档（章节卡）：null 为标准 */
   qualityMode?: string | null
+  /** 本章当前阶段（WRITING / CRITIC / POLISHING 等） */
+  currentStage?: string | null
   /** 本章当前尝试已结算 token（独立费用展示） */
   tokensUsed?: number
 }
@@ -251,6 +289,38 @@ export interface BookRunDetail {
   totalTokens: number
   usage: { usedTokens: number; reservedTokens: number; uncertainTokens: number }
   pending?: RunPending | null
+}
+
+/** 任务活动：当前在做什么 + 进度 + 过程事件（阶段/工具/决策/正典/结算） */
+export interface RunActivityCurrent {
+  runStatus: string
+  waitingReason?: string | null
+  chapterOrdinal?: number | null
+  chapterKey?: string | null
+  stage?: string | null
+  round?: number | null
+  node?: string | null
+  startedAt?: string | null
+  activeModelCall?: { node?: string | null; reservedTokens?: number | null; startedAt?: string | null } | null
+}
+
+export type RunActivityEventKind = 'STAGE' | 'TOOL' | 'DECISION' | 'SETTLEMENT' | 'CANON'
+
+export interface RunActivityEvent {
+  id: string
+  at?: string | null
+  kind: RunActivityEventKind
+  chapterOrdinal?: number | null
+  chapterKey?: string | null
+  label: string
+  detail?: string | null
+  data?: Record<string, unknown> | null
+}
+
+export interface RunActivity {
+  current: RunActivityCurrent
+  progress: { adopted: number; ready: number; running: number; pending: number; total: number }
+  events: RunActivityEvent[]
 }
 
 /** 候选正文审阅（含流水线评审、连续性报告与占位章绑定信息） */
@@ -368,6 +438,15 @@ export function listBookRuns(bookId: number, limit = 10): Promise<BookRunSummary
 /** 任务详情（含章节进度与用量） */
 export function getBookRun(bookId: number, runId: number): Promise<BookRunDetail> {
   return http.get<BookRunDetail>(`/books/${bookId}/creation/runs/${runId}`)
+}
+
+/** 任务活动：当前阶段/进度 + 过程事件（只读；不改变任务） */
+export function getRunActivity(
+  bookId: number,
+  runId: number,
+  params?: { limit?: number; chapterOrdinal?: number },
+): Promise<RunActivity> {
+  return http.get<RunActivity>(`/books/${bookId}/creation/runs/${runId}/activity`, { params })
 }
 
 /** 暂停（子任务完成后再停） */

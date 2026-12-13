@@ -62,7 +62,7 @@
 
     <select id="chapters" resultType="com.linpj.novel.create.mapper.novel.BookCreationRunMapper$Chapter">
         SELECT c.chapter_key::text AS chapter_key, c.ordinal, i.status, i.attempt,
-               t.id AS task_id, t.status AS task_status, t.error AS task_error,
+               t.id AS task_id, t.status AS task_status, t.error AS task_error, t.current_stage AS current_stage,
                ca.id AS candidate_id, ca.snapshot_id, ca.content,
                COALESCE(ca.continuity->>'schemaVersion'='1', false) AS continuity_ready,
                c.target_words
@@ -102,10 +102,17 @@
 
     <!-- A2：在途导演执行（PENDING 或持有效租约的 RUNNING）；过期租约不算在途，允许父任务收尾 -->
     <select id="hasLiveDirectorTask" resultType="boolean">
-        SELECT EXISTS (
-            SELECT 1 FROM creation_task t
-            WHERE t.book_run_id=#{runId} AND t.task_kind='BOOK_DIRECTOR'
-              AND (t.status='PENDING' OR (t.status='RUNNING' AND t.lease_until > clock_timestamp()))
+        SELECT EXISTS(SELECT 1 FROM creation_task t WHERE t.book_run_id=#{runId} AND t.task_kind='BOOK_DIRECTOR'
+          AND (t.status='PENDING' OR (t.status='RUNNING' AND t.lease_until&gt;clock_timestamp())))
+    </select>
+
+    <select id="hasExtensionBlockingRun" resultType="boolean">
+        SELECT EXISTS(
+            SELECT 1 FROM book_creation_run r
+            WHERE r.book_id=#{bookId}
+              AND (r.status IN ('QUEUED','RUNNING','WAITING_CONFIRMATION','PAUSING','PAUSED','NEEDS_ATTENTION')
+                   OR (r.status='READY' AND EXISTS(
+                       SELECT 1 FROM book_creation_run_item i WHERE i.run_id=r.id AND i.status &lt;&gt; 'ADOPTED')))
         )
     </select>
 

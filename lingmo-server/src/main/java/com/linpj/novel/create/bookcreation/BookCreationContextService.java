@@ -7,6 +7,7 @@ import com.linpj.novel.create.exception.ErrorCode;
 import com.linpj.novel.create.mapper.novel.BookChapterExecutionMapper;
 import com.linpj.novel.create.mapper.novel.BookRunRevisionMapper;
 import com.linpj.novel.create.mapper.novel.BookInfoMapper;
+import com.linpj.novel.create.mapper.novel.BookPlanMapper;
 import com.linpj.novel.create.mapper.novel.CreateBookMapper;
 import com.linpj.novel.create.mapper.novel.NovelKbSourceMapper;
 import com.linpj.novel.create.mapper.novel.NovelRagChunkMapper;
@@ -14,6 +15,7 @@ import com.linpj.novel.create.pojo.dto.BookPlanRequest.Intent;
 import com.linpj.novel.create.pojo.entity.CreateBook;
 import com.linpj.novel.create.pojo.entity.NovelWikiPage;
 import com.linpj.novel.create.pojo.pipeline.BookContinuationBaseline;
+import com.linpj.novel.create.pojo.pipeline.BookPlanContent;
 import com.linpj.novel.create.pojo.pipeline.BookPlanContent.ChapterCard;
 import com.linpj.novel.create.rule.BookRuleFactsReader;
 import com.linpj.novel.create.service.ingest.ChunkingService;
@@ -54,11 +56,12 @@ public class BookCreationContextService {
     private final BookRuleFactsReader rules;
     private final ChunkingService chunking;
     private final BookRunRevisionMapper revisions;
+    private final BookPlanMapper plans;
 
     public BookCreationContextService(BookChapterExecutionMapper storage, BookInfoMapper books, CreateBookMapper drafts,
                                       WikiPageService wiki, RetrievalRouter retrieval, NovelRagChunkMapper chunks,
                                       NovelKbSourceMapper sources, BookRuleFactsReader rules, ChunkingService chunking,
-                                      BookRunRevisionMapper revisions) {
+                                      BookRunRevisionMapper revisions, BookPlanMapper plans) {
         this.storage = storage;
         this.books = books;
         this.drafts = drafts;
@@ -69,6 +72,7 @@ public class BookCreationContextService {
         this.rules = rules;
         this.chunking = chunking;
         this.revisions = revisions;
+        this.plans = plans;
     }
 
     record Frozen(long id, String fingerprint) {}
@@ -138,7 +142,8 @@ public class BookCreationContextService {
         var snapshot = new BookCreationSnapshot(1, item.runId(), item.bookId(), item.planId(), item.planVersion(),
                 key, item.ordinal(), executionCard.revision(), card, item.placeholderId(), item.placeholderRevision(),
                 intent.pov(), intent.style(), intent.lockedConstraints() == null ? List.of() : intent.lockedConstraints(),
-                book.getWorldSetting(), previous, canon, predecessors, facts, evidence, recall.similarityDegraded(), rewrite);
+                book.getWorldSetting(), previous, canon, predecessors, facts, evidence, recall.similarityDegraded(), rewrite,
+                planOutline(item));
         String json = JsonUtil.toJson(snapshot);
         String fingerprint = fingerprint(json);
         Long id = storage.findSnapshotId(item.runId(), item.chapterKey(), fingerprint);
@@ -173,6 +178,23 @@ public class BookCreationContextService {
             throw conflict("候选输入快照不完整");
         }
         return snapshot;
+    }
+
+    private BookOutline planOutline(BookChapterExecutionMapper.Item item) {
+        var row = plans.find(item.bookId(), item.planId());
+        if (row == null || row.outline() == null || row.outline().isBlank()) {
+            return null;
+        }
+        BookPlanContent content;
+        try {
+            content = JsonUtil.fromJson(row.outline(), BookPlanContent.class);
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+        if (content == null) {
+            return null;
+        }
+        return new BookOutline(content.mainPlot(), content.characterArcs(), content.endingDirection());
     }
 
     private List<PriorDraft> verifyDrafts(BookChapterExecutionMapper.Item item) {

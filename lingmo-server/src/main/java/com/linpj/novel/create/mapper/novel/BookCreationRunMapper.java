@@ -44,8 +44,16 @@ public interface BookCreationRunMapper {
     }
 
     record Chapter(String chapterKey, int ordinal, String status, int attempt, Long taskId, String taskStatus,
-                   String taskError, Long candidateId, Long snapshotId, String content, boolean continuityReady,
-                   int targetWords) {}
+                   String taskError, String currentStage, Long candidateId, Long snapshotId, String content,
+                   boolean continuityReady, int targetWords) {
+        /** 旧构造器兼容：活动字段上线前的测试/调用方。 */
+        public Chapter(String chapterKey, int ordinal, String status, int attempt, Long taskId, String taskStatus,
+                       String taskError, Long candidateId, Long snapshotId, String content,
+                       boolean continuityReady, int targetWords) {
+            this(chapterKey, ordinal, status, attempt, taskId, taskStatus, taskError, null,
+                    candidateId, snapshotId, content, continuityReady, targetWords);
+        }
+    }
 
     record Candidate(long id, int revision, String content, String review, long snapshotId, String fingerprint) {}
 
@@ -74,6 +82,9 @@ public interface BookCreationRunMapper {
 
     /** A2：该任务是否仍有在途导演执行（PENDING 或持有效租约的 RUNNING）。 */
     boolean hasLiveDirectorTask(@Param("runId") long runId);
+
+    /** 扩展规划前置：存在进行中任务，或 READY/PAUSED 任务仍有未采用章节时阻塞。 */
+    boolean hasExtensionBlockingRun(@Param("bookId") long bookId);
 
     default Integer lastOrdinal(long planId) {
         QueryWrapper<BookCreationPlanChapter> wrapper = new QueryWrapper<BookCreationPlanChapter>()

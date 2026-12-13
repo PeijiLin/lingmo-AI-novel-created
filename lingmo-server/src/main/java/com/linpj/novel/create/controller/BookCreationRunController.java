@@ -3,6 +3,7 @@ package com.linpj.novel.create.controller;
 import com.linpj.novel.create.bookcreation.AuthorRequestService;
 import com.linpj.novel.create.bookcreation.BookCreationRunService;
 import com.linpj.novel.create.bookcreation.BookContinuityService;
+import com.linpj.novel.create.bookcreation.BookRunActivityService;
 import com.linpj.novel.create.bookcreation.BookVolumeReviewService;
 import com.linpj.novel.create.bookcreation.BookAdoptionService;
 import com.linpj.novel.create.bookcreation.BookCreationRunService.Operation;
@@ -23,6 +24,7 @@ import com.linpj.novel.create.pojo.vo.BookCreationAuthorRequestVo;
 import com.linpj.novel.create.pojo.vo.BookCreationDirectorDecisionVo;
 import com.linpj.novel.create.pojo.vo.BookCreationPlanProposalVo;
 import com.linpj.novel.create.pojo.vo.BookCreationRunVo;
+import com.linpj.novel.create.pojo.vo.BookRunActivityVo;
 import com.linpj.novel.create.pojo.vo.BookVolumeReviewVo;
 import com.linpj.novel.create.pojo.vo.BookAdoptionVo;
 import com.linpj.novel.create.service.BookOwnershipService;
@@ -50,11 +52,12 @@ public class BookCreationRunController {
     private final PlanProposalService planProposals;
     private final BookVolumeReviewService reviews;
     private final BookContinuityService continuity;
+    private final BookRunActivityService activity;
 
     public BookCreationRunController(BookCreationRunService runs, BookOwnershipService ownership,
                                      BookAdoptionService adoption, AuthorRequestService authorRequests,
                                      PlanProposalService planProposals, BookVolumeReviewService reviews,
-                                     BookContinuityService continuity) {
+                                     BookContinuityService continuity, BookRunActivityService activity) {
         this.runs = runs;
         this.ownership = ownership;
         this.adoption = adoption;
@@ -62,6 +65,7 @@ public class BookCreationRunController {
         this.planProposals = planProposals;
         this.reviews = reviews;
         this.continuity = continuity;
+        this.activity = activity;
     }
 
     @PostMapping
@@ -90,6 +94,15 @@ public class BookCreationRunController {
                                                                         @RequestParam(defaultValue = "50") int limit) {
         ownership.requireOwnedBook(bookId);
         return ResultUtils.success(runs.decisions(bookId, runId, limit));
+    }
+
+    /** 任务活动：当前阶段/进度 + 阶段、工具、决策、正典、结算事件（只读，不改变任务）。 */
+    @GetMapping("/{runId}/activity")
+    public BaseResponse<BookRunActivityVo> runActivity(@PathVariable long bookId, @PathVariable long runId,
+                                                       @RequestParam(defaultValue = "80") int limit,
+                                                       @RequestParam(required = false) Integer chapterOrdinal) {
+        ownership.requireOwnedBook(bookId);
+        return ResultUtils.success(activity.get(bookId, runId, limit, chapterOrdinal));
     }
 
     @PostMapping("/{runId}/adopt")

@@ -6,6 +6,7 @@ import com.linpj.novel.create.exception.BusinessException;
 import com.linpj.novel.create.exception.ErrorCode;
 import com.linpj.novel.create.exception.ThrowsUtils;
 import com.linpj.novel.create.mapper.novel.BookPlanMapper;
+import com.linpj.novel.create.mapper.novel.BookCreationRunMapper;
 import com.linpj.novel.create.mapper.novel.BookModelCallMapper;
 import com.linpj.novel.create.mapper.novel.CreateBookMapper;
 import com.linpj.novel.create.pojo.dto.AiChatRequest;
@@ -16,6 +17,7 @@ import com.linpj.novel.create.pojo.pipeline.BookContinuationBaseline;
 import com.linpj.novel.create.pojo.pipeline.BookExecutionClaim;
 import com.linpj.novel.create.pojo.pipeline.BookPlanContent;
 import com.linpj.novel.create.pojo.pipeline.BookPlanContent.ChapterCard;
+import com.linpj.novel.create.pojo.pipeline.BookPlanExtensionContext;
 import com.linpj.novel.create.pojo.pipeline.BookPlanningContext;
 import com.linpj.novel.create.pojo.pipeline.CreationMode;
 import com.linpj.novel.create.pojo.pipeline.CreationTaskKind;
@@ -52,10 +54,11 @@ public class BookPlanService {
     private final InputGuard inputGuard;
     private final SafetyAuditService audit;
     private final BookModelCallMapper usage;
+    private final BookCreationRunMapper runs;
 
     public BookPlanService(BookPlanMapper plans, CreateBookMapper drafts, WikiPageService wiki,
                            BookCreationExecution executions, InputGuard inputGuard, SafetyAuditService audit,
-                           BookModelCallMapper usage) {
+                           BookModelCallMapper usage, BookCreationRunMapper runs) {
         this.plans = plans;
         this.drafts = drafts;
         this.wiki = wiki;
@@ -63,6 +66,7 @@ public class BookPlanService {
         this.inputGuard = inputGuard;
         this.audit = audit;
         this.usage = usage;
+        this.runs = runs;
     }
 
     public Intent validateIntent(long bookId, Intent input) {
@@ -105,13 +109,202 @@ public class BookPlanService {
         return toView(plan, wait);
     }
 
+    /** 规划历史（服务端恢复：不依赖 localStorage）。 */
+    public List<BookPlanMapper.Summary> list(long bookId, int limit) {
+        ThrowsUtils.throwIf(limit < 1 || limit > 50, ErrorCode.PARAMS_ERROR, "规划列表数量必须在 1 到 50 之间");
+        return plans.list(bookId, limit);
+    }
+
+    /**
+     * 扩展规划：从确认版派生新规划，保留旧章卡（稳定键），只生成新增章段。
+     * 以当前正文基线为起点，避免扩展草稿期间采用章节导致确认失败。
+     */
+    @Transactional
+    public BookPlanVo extend(long bookId, long planId, com.linpj.novel.create.pojo.dto.BookPlanRequest.Extend request) {
+        ThrowsUtils.throwIf(request == null || request.additionalChapters() == null
+                        || request.additionalChapters() < 1 || request.additionalChapters() > 30
+                        || request.targetChapterWords() == null || request.targetChapterWords() <= 0,
+                ErrorCode.PARAMS_ERROR, "扩展章数须为 1–30，每章字数须为正数");
+        ThrowsUtils.throwIf(plans.lockBook(bookId) == null, ErrorCode.NOT_FOUND_ERROR, "作品不存在");
+        var source = toView(requirePlan(plans.lock(bookId, planId)));
+        ThrowsUtils.throwIf(!"CONFIRMED".equals(source.status()), ErrorCode.CONFLICT_ERROR,
+                "只能从已确认规划扩展");
+        ThrowsUtils.throwIf(request.expectedVersion() != null && request.expectedVersion() != source.version(),
+                ErrorCode.CONFLICT_ERROR, "规划版本已变化，请刷新后重试");
+        ThrowsUtils.throwIf(runs.hasExtensionBlockingRun(bookId), ErrorCode.CONFLICT_ERROR,
+                "请先结束/采用当前整书任务后再扩展规划，避免续写基线变化");
+
+        int sourceStart = source.continuation().startOrdinal();
+        int sourceEnd = sourceStart + source.intent().chapterCount() - 1;
+        int additional = request.additionalChapters();
+        var baseline = readContinuation(bookId, source.intent().chapterCount() + additional, false).baseline();
+        int curStart = baseline.startOrdinal();
+        int retainFrom = curStart;
+        int retainTo = Math.max(sourceEnd, curStart - 1);
+        int appendFrom = Math.max(curStart, sourceEnd + 1);
+        int appendTo = retainTo + additional;
+        int chapterCount = appendTo - curStart + 1;
+        int targetNewWords = additional * request.targetChapterWords();
+        int retainedWords = retainedWords(source, retainFrom, Math.min(retainTo, sourceEnd));
+        List<Integer> volumeCounts = volumeCountsForExtension(source, retainFrom, sourceEnd, appendFrom, appendTo,
+                chapterCount);
+        Intent intent = new Intent(source.intent().synopsis(), retainedWords + targetNewWords, chapterCount,
+                request.targetChapterWords(), source.intent().pov(), source.intent().style(),
+                source.intent().mainCharacters(), source.intent().lockedConstraints(), volumeCounts);
+
+        long derived = plans.insert(bookId, source.id(), JsonUtil.toJson(intent), JsonUtil.toJson(baseline));
+        plans.copyCards(source.id(), derived);
+        if (retainFrom > sourceStart) {
+            plans.deleteCardsRange(derived, 0, retainFrom - 1);
+        }
+        plans.copyOutline(source.id(), derived);
+        plans.copyVolumes(source.id(), derived);
+        persistVolumes(derived, intent, curStart);
+        var context = new BookPlanExtensionContext(source.id(), retainFrom, Math.min(retainTo, sourceEnd),
+                appendFrom, appendTo, request.targetChapterWords(), targetNewWords);
+        executions.enqueue(derived, null, CreationTaskKind.BOOK_PLAN_EXTENSION, CreationMode.STANDARD,
+                "book-plan-extend:" + derived, context);
+        return get(bookId, derived);
+    }
+
+    /** 扩展完成：追加新增章卡，保留旧章卡与章键，规划转 DRAFT 供作者确认。 */
+    @Transactional
+    public void finishExtension(BookExecutionClaim task, BookPlanContent content, BookPlanExtensionContext context) {
+        var current = toView(requirePlan(plans.lock(task.bookId(), task.planId())));
+        ThrowsUtils.throwIf(!"GENERATING".equals(current.status()), ErrorCode.CONFLICT_ERROR,
+                "规划当前不可写入扩展稿");
+        int count = context.appendTo() - context.appendFrom() + 1;
+        ThrowsUtils.throwIf(content == null || content.chapters() == null || content.chapters().size() != count,
+                ErrorCode.PARAMS_ERROR, "扩展模型未返回 " + count + " 张新增章卡");
+        var prepared = prepareCards(content, Set.of(), true);
+        int words = prepared.chapters().stream().mapToInt(ChapterCard::targetWords).sum();
+        ThrowsUtils.throwIf(words != context.targetNewWords(), ErrorCode.PARAMS_ERROR,
+                "新增章卡目标字数合计应为 " + context.targetNewWords() + "，实际 " + words);
+        var volumes = plans.listVolumes(task.planId());
+        for (int i = 0; i < count; i++) {
+            int ordinal = context.appendFrom() + i;
+            ChapterCard card = prepared.chapters().get(i);
+            String volumeKey = volumes.stream()
+                    .filter(volume -> ordinal >= volume.startOrdinal() && ordinal <= volume.endOrdinal())
+                    .map(BookPlanMapper.Volume::volumeKey)
+                    .findFirst().orElse(null);
+            if (plans.insertCardInVolume(task.planId(), card.chapterKey().toString(), ordinal,
+                    card.targetWords(), JsonUtil.toJson(card), volumeKey) != 1) {
+                throw new BusinessException(ErrorCode.SYSTEM_ERROR, "扩展章卡保存失败");
+            }
+        }
+        var base = current.content();
+        var outline = new BookPlanContent(
+                content.mainPlot() != null && !content.mainPlot().isBlank() ? content.mainPlot() : base.mainPlot(),
+                content.characterArcs() != null && !content.characterArcs().isEmpty()
+                        ? content.characterArcs() : base.characterArcs(),
+                content.endingDirection() != null && !content.endingDirection().isBlank()
+                        ? content.endingDirection() : base.endingDirection(),
+                base.volumes(), List.of());
+        if (plans.saveDraft(task.planId(), current.version(), "GENERATING", JsonUtil.toJson(outline)) != 1) {
+            throw new BusinessException(ErrorCode.CONFLICT_ERROR, "规划版本已变化");
+        }
+        executions.complete(task.taskId(), CreationTaskKind.BOOK_PLAN_EXTENSION, task.generation(), prepared);
+    }
+
+    @Transactional
+    public void failExtension(BookExecutionClaim task, String reason) {
+        failExtension(task, reason, null);
+    }
+
+    @Transactional
+    public void failExtension(BookExecutionClaim task, String reason, BookModelFailure.Kind failure) {
+        var plan = plans.lock(task.bookId(), task.planId());
+        if (plan != null && "GENERATING".equals(plan.status()) && (failure == null
+                ? executions.fail(task.taskId(), CreationTaskKind.BOOK_PLAN_EXTENSION, task.generation(), reason)
+                : executions.fail(task.taskId(), CreationTaskKind.BOOK_PLAN_EXTENSION, task.generation(), reason,
+                        failure.name()))) {
+            if (plans.fail(plan.id(), reason) != 1) {
+                throw new BusinessException(ErrorCode.CONFLICT_ERROR, "规划状态已变更");
+            }
+        }
+    }
+
+    private static int retainedWords(BookPlanVo source, int from, int to) {
+        if (from > to || source.content() == null || source.content().chapters() == null) {
+            return 0;
+        }
+        int start = source.continuation().startOrdinal();
+        int words = 0;
+        for (int ordinal = from; ordinal <= to; ordinal++) {
+            int index = ordinal - start;
+            if (index >= 0 && index < source.content().chapters().size()) {
+                Integer value = source.content().chapters().get(index).targetWords();
+                if (value != null) {
+                    words += value;
+                }
+            }
+        }
+        return words;
+    }
+
+    private static List<Integer> volumeCountsForExtension(BookPlanVo source, int retainFrom, int sourceEnd,
+                                                          int appendFrom, int appendTo, int chapterCount) {
+        List<Integer> counts = new ArrayList<>();
+        if (retainFrom <= sourceEnd && source.content() != null && source.content().volumes() != null) {
+            for (var volume : source.content().volumes()) {
+                if (volume.startOrdinal() == null || volume.endOrdinal() == null
+                        || volume.endOrdinal() < retainFrom || volume.startOrdinal() > sourceEnd) {
+                    continue;
+                }
+                int from = Math.max(volume.startOrdinal(), retainFrom);
+                int to = Math.min(volume.endOrdinal(), sourceEnd);
+                if (to >= from) {
+                    counts.add(to - from + 1);
+                }
+            }
+            int retained = counts.stream().mapToInt(Integer::intValue).sum();
+            if (retained != sourceEnd - retainFrom + 1) {
+                counts.clear();
+                counts.add(sourceEnd - retainFrom + 1);
+            }
+        }
+        int remaining = appendTo - appendFrom + 1;
+        while (remaining > 0) {
+            int chunk = Math.min(30, remaining);
+            counts.add(chunk);
+            remaining -= chunk;
+        }
+        if (counts.isEmpty()) {
+            counts.add(chapterCount);
+        }
+        return List.copyOf(counts);
+    }
+
     @Transactional
     public BookPlanVo edit(long bookId, long planId, Long expectedVersion, BookPlanContent content) {
         var current = editable(bookId, planId, expectedVersion);
         Set<UUID> originalKeys = chapterKeys(current.content());
         var prepared = prepareCards(mergeMissingFields(content, current.content()), originalKeys, false);
-        persistDraft(current, prepared);
+        Intent adjusted = intentForCards(current.intent(), prepared);
+        boolean intentChanged = adjusted.chapterCount() != current.intent().chapterCount()
+                || !Objects.equals(adjusted.targetTotalWords(), current.intent().targetTotalWords());
+        if (intentChanged
+                && plans.updateIntent(current.id(), current.version(), JsonUtil.toJson(adjusted)) != 1) {
+            throw new BusinessException(ErrorCode.CONFLICT_ERROR, "规划版本已变更");
+        }
+        persistDraft(current, prepared, adjusted);
         return get(bookId, planId);
+    }
+
+    /** DRAFT 编辑章节卡后保持意图与内容一致：章数、总字数、分卷章数随卡片调整。 */
+    private static Intent intentForCards(Intent base, BookPlanContent content) {
+        int count = Math.max(1, content.chapters().size());
+        int words = content.chapters().stream()
+                .filter(card -> card.targetWords() != null && card.targetWords() > 0)
+                .mapToInt(ChapterCard::targetWords).sum();
+        List<Integer> counts = base.volumeChapterCounts();
+        int sum = counts == null ? 0 : counts.stream().mapToInt(Integer::intValue).sum();
+        if (counts == null || counts.isEmpty() || sum != count) {
+            counts = List.of(count);
+        }
+        return new Intent(base.synopsis(), Math.max(words, 1), count, base.targetChapterWords(), base.pov(),
+                base.style(), base.mainCharacters(), base.lockedConstraints(), counts);
     }
 
     /**
@@ -273,12 +466,16 @@ public class BookPlanService {
     }
 
     private void persistDraft(BookPlanVo current, BookPlanContent content) {
+        persistDraft(current, content, current.intent());
+    }
+
+    private void persistDraft(BookPlanVo current, BookPlanContent content, Intent intent) {
         String outline = JsonUtil.toJson(content.withChapters(null));
         if (plans.saveDraft(current.id(), current.version(), current.status(), outline) != 1) {
             throw new BusinessException(ErrorCode.CONFLICT_ERROR, "规划版本已变更");
         }
         plans.clearCards(current.id());
-        var volumes = persistVolumes(current.id(), current.intent(), current.continuation().startOrdinal());
+        var volumes = persistVolumes(current.id(), intent, current.continuation().startOrdinal());
         for (int i = 0; i < content.chapters().size(); i++) {
             ChapterCard card = content.chapters().get(i);
             int ordinal = current.continuation().startOrdinal() + i;

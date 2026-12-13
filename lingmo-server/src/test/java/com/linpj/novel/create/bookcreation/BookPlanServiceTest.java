@@ -1,8 +1,10 @@
 package com.linpj.novel.create.bookcreation;
 
 import com.linpj.novel.create.exception.BusinessException;
+import com.linpj.novel.create.mapper.novel.BookCreationRunMapper;
 import com.linpj.novel.create.mapper.novel.BookPlanMapper;
 import com.linpj.novel.create.mapper.novel.CreateBookMapper;
+import com.linpj.novel.create.pojo.dto.BookPlanRequest.Extend;
 import com.linpj.novel.create.pojo.dto.BookPlanRequest.Intent;
 import com.linpj.novel.create.pojo.entity.CreateBook;
 import com.linpj.novel.create.pojo.pipeline.BookContinuationBaseline;
@@ -10,6 +12,7 @@ import com.linpj.novel.create.pojo.pipeline.BookContinuationBaseline.DraftRef;
 import com.linpj.novel.create.pojo.pipeline.BookExecutionClaim;
 import com.linpj.novel.create.pojo.pipeline.BookPlanContent;
 import com.linpj.novel.create.pojo.pipeline.BookPlanContent.ChapterCard;
+import com.linpj.novel.create.pojo.pipeline.BookPlanExtensionContext;
 import com.linpj.novel.create.pojo.pipeline.BookPlanningContext;
 import com.linpj.novel.create.pojo.pipeline.CreationMode;
 import com.linpj.novel.create.pojo.pipeline.CreationTaskKind;
@@ -54,14 +57,16 @@ class BookPlanServiceTest {
 
     private static final ChapterCard A = new ChapterCard(UUID.randomUUID(), "归来", "寻找证人", "收到信", 2500, null);
     private static final ChapterCard B = new ChapterCard(UUID.randomUUID(), "真相", "对质", "公布真相", 2500, null);
+    private static final ChapterCard C = new ChapterCard(UUID.randomUUID(), "余波", "收尾", "重新出发", 2500, null);
 
     private final BookPlanMapper mapper = mock(BookPlanMapper.class);
     private final CreateBookMapper drafts = mock(CreateBookMapper.class);
     private final WikiPageService wiki = mock(WikiPageService.class);
     private final BookCreationExecution execution = mock(BookCreationExecution.class);
     private final SafetyAuditService audit = mock(SafetyAuditService.class);
+    private final BookCreationRunMapper runMapper = mock(BookCreationRunMapper.class);
     private final BookPlanService service = new BookPlanService(mapper, drafts, wiki, execution, new InputGuard(), audit,
-            mock(com.linpj.novel.create.mapper.novel.BookModelCallMapper.class));
+            mock(com.linpj.novel.create.mapper.novel.BookModelCallMapper.class), runMapper);
 
     @BeforeEach
     void bookExists() {
@@ -170,6 +175,56 @@ class BookPlanServiceTest {
         ArgumentCaptor<BookPlanContent> result = ArgumentCaptor.forClass(BookPlanContent.class);
         verify(execution).complete(eq(45L), eq(CreationTaskKind.BOOK_PLANNING), eq(1L), result.capture());
         assertNotNull(result.getValue().chapters().get(0).chapterKey());
+    }
+
+    @Test
+    void 草稿追加章卡时同步意图章数与总字数() {
+        when(mapper.lock(8, 32)).thenReturn(row("DRAFT", 2, outline(A, B)));
+        when(mapper.saveDraft(eq(32L), eq(2L), eq("DRAFT"), any())).thenReturn(1);
+        when(mapper.updateIntent(eq(32L), eq(2L), anyString())).thenReturn(1);
+        when(mapper.insertCardInVolume(eq(32L), any(), anyInt(), anyInt(), any(), any())).thenReturn(1);
+        when(mapper.find(8, 32)).thenReturn(row("DRAFT", 3, outline(A, B, C)));
+
+        service.edit(8, 32, 2L, outline(A, B, C.withKey(null)));
+
+        ArgumentCaptor<String> intent = ArgumentCaptor.forClass(String.class);
+        verify(mapper).updateIntent(eq(32L), eq(2L), intent.capture());
+        var parsed = JsonUtil.fromJson(intent.getValue(), com.linpj.novel.create.pojo.dto.BookPlanRequest.Intent.class);
+        assertEquals(3, parsed.chapterCount());
+        assertEquals(7500, parsed.targetTotalWords());
+    }
+
+    @Test
+    void 扩展规划保留旧章卡只生成新增章段并更新范围() {
+        when(mapper.lock(8, 32)).thenReturn(row("CONFIRMED", 3, outline(A, B)));
+        when(mapper.listVolumes(32L)).thenReturn(List.of());
+        when(drafts.selectList(any())).thenReturn(List.of());
+        when(mapper.insert(eq(8L), eq(32L), anyString(), anyString())).thenReturn(33L);
+        when(mapper.listVolumes(33L)).thenReturn(List.of());
+        when(mapper.find(8, 33)).thenReturn(row("GENERATING", 1, null));
+
+        var plan = service.extend(8, 32, new Extend(3L, 2, 2500));
+
+        assertEquals("GENERATING", plan.status());
+        ArgumentCaptor<String> intent = ArgumentCaptor.forClass(String.class);
+        verify(mapper).insert(eq(8L), eq(32L), intent.capture(), anyString());
+        var parsed = JsonUtil.fromJson(intent.getValue(), com.linpj.novel.create.pojo.dto.BookPlanRequest.Intent.class);
+        assertEquals(4, parsed.chapterCount());
+        assertEquals(10000, parsed.targetTotalWords());
+        assertEquals(List.of(2, 2), parsed.volumeChapterCounts());
+        verify(execution).enqueue(eq(33L), org.mockito.ArgumentMatchers.isNull(),
+                eq(CreationTaskKind.BOOK_PLAN_EXTENSION), eq(CreationMode.STANDARD),
+                eq("book-plan-extend:33"), any(BookPlanExtensionContext.class));
+    }
+
+    @Test
+    void 有未采用任务时拒绝扩展规划() {
+        when(mapper.lock(8, 32)).thenReturn(row("CONFIRMED", 3, outline(A, B)));
+        when(runMapper.hasExtensionBlockingRun(8L)).thenReturn(true);
+
+        assertEquals(40900, assertThrows(BusinessException.class,
+                () -> service.extend(8, 32, new Extend(3L, 2, 2500))).getCode());
+        verify(execution, never()).enqueue(org.mockito.ArgumentMatchers.anyLong(), any(), any(), any(), anyString(), any());
     }
 
     @Test

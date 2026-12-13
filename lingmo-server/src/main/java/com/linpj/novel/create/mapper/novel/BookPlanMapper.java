@@ -16,10 +16,19 @@ public interface BookPlanMapper {
 
     BookPlanRow find(@Param("bookId") long bookId, @Param("planId") long planId);
 
+    record Summary(long id, int revision, String status, Long sourcePlanId, long version,
+                   int startOrdinal, int chapterCount, int endOrdinal, java.time.Instant createdAt) {
+    }
+
+    List<Summary> list(@Param("bookId") long bookId, @Param("limit") int limit);
+
     BookPlanRow lock(@Param("bookId") long bookId, @Param("planId") long planId);
 
     int saveDraft(@Param("planId") long planId, @Param("version") long version,
                   @Param("expectedStatus") String expectedStatus, @Param("outline") String outline);
+
+    /** DRAFT 编辑章节卡后同步意图（章数/总字数/分卷章数）。 */
+    int updateIntent(@Param("planId") long planId, @Param("version") long version, @Param("intent") String intent);
 
     default int clearCards(long planId) {
         LambdaQueryWrapper<BookCreationPlanChapter> wrapper = new LambdaQueryWrapper<BookCreationPlanChapter>()

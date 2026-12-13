@@ -28,6 +28,7 @@ import com.linpj.novel.create.pojo.vo.BookCreationDirectorDecisionVo;
 import com.linpj.novel.create.pojo.vo.BookCreationRunVo;
 import com.linpj.novel.create.utils.ChapterText;
 import com.linpj.novel.create.utils.JsonUtil;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -47,7 +48,9 @@ import static com.linpj.novel.create.bookcreation.BookRunAdvancer.requireWrite;
 @Service
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class BookCreationRunService {
-    private static final int MAX_CHAPTERS = 12;
+    /** 默认单次生成章数；可由 novel.book-creation.max-chapters-per-run 覆盖（1–30）。 */
+    private static final int DEFAULT_MAX_CHAPTERS = 12;
+    private int maxChaptersPerRun = DEFAULT_MAX_CHAPTERS;
     private static final int MAX_KEY_LENGTH = 128;
     private static final String TRIAL = "TRIAL";
     private static final Type EVIDENCE_IDS = new TypeToken<List<Long>>() {}.getType();
@@ -81,6 +84,16 @@ public class BookCreationRunService {
         this.revisions = revisions;
         this.decisions = decisions;
         this.pending = pending;
+    }
+
+    /** 单次生成章数上限：默认 12，配置范围 1–30。 */
+    @Value("${novel.book-creation.max-chapters-per-run:12}")
+    void setMaxChaptersPerRun(int value) {
+        this.maxChaptersPerRun = Math.max(1, Math.min(30, value));
+    }
+
+    int maxChaptersPerRun() {
+        return maxChaptersPerRun;
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -136,7 +149,7 @@ public class BookCreationRunService {
         if (command.startOrdinal() != null && command.startOrdinal() != start) {
             throw conflict("起点必须是正文前缀之后的第一章");
         }
-        int end = resolveEnd(start, command.endOrdinal(), runs.lastOrdinal(plan.id()));
+        int end = resolveEnd(start, command.endOrdinal(), runs.lastOrdinal(plan.id()), maxChaptersPerRun);
         if (source != null) {
             revisions.seal(source);
         }
@@ -175,7 +188,7 @@ public class BookCreationRunService {
             throw conflict("确认规划缺少有效的正文基线");
         }
         var actual = BookContinuation.inspect(drafts.selectList(new LambdaQueryWrapper<CreateBook>()
-                .eq(CreateBook::getBookId, bookId).orderByAsc(CreateBook::getNumber)), MAX_CHAPTERS).baseline();
+                .eq(CreateBook::getBookId, bookId).orderByAsc(CreateBook::getNumber)), maxChaptersPerRun).baseline();
         if (actual.prefix().size() < confirmed.prefix().size()
                 || !actual.prefix().subList(0, confirmed.prefix().size()).equals(confirmed.prefix())) {
             throw conflict("确认规划绑定的续写前文已变化");
@@ -196,13 +209,17 @@ public class BookCreationRunService {
     }
 
     static int resolveEnd(int start, Integer requestedEnd, Integer last) {
+        return resolveEnd(start, requestedEnd, last, DEFAULT_MAX_CHAPTERS);
+    }
+
+    static int resolveEnd(int start, Integer requestedEnd, Integer last, int maxChapters) {
         if (last == null || last < start) {
             throw conflict("确认规划中没有可生成的后续章节");
         }
-        int limit = (int) Math.min(last, (long) start + MAX_CHAPTERS - 1);
+        int limit = (int) Math.min(last, (long) start + maxChapters - 1);
         int end = requestedEnd == null ? limit : requestedEnd;
         if (end < start || end > limit) {
-            throw invalid("生成结束章必须在本次确认规划范围内，单次最多生成 12 章");
+            throw invalid("生成结束章必须在本次确认规划范围内，单次最多生成 " + maxChapters + " 章");
         }
         return end;
     }
@@ -283,7 +300,7 @@ public class BookCreationRunService {
                     extracting ? extraction.retryAt() : wait == null ? null : wait.retryAt(),
                     adoptedDraft == null ? null : adoptedDraft.draftId(),
                     adoptedDraft == null ? null : adoptedDraft.contentRevision(),
-                    qualityMode, tokensUsed);
+                    qualityMode, tokensUsed, ch.currentStage());
         }).toList();
         return new BookCreationRunVo(summary(run), chapters, cost.used(),
                 new BookCreationRunVo.Usage(cost.used(), cost.reserved(), cost.uncertain()),
@@ -477,7 +494,7 @@ public class BookCreationRunService {
 
     private void confirmTrial(Run run, Integer endOrdinal) {
         int end = resolveEnd(run.startOrdinal(), Objects.requireNonNullElse(endOrdinal, run.endOrdinal()),
-                runs.lastOrdinal(run.planId()));
+                runs.lastOrdinal(run.planId()), maxChaptersPerRun);
         var first = runs.chapters(run.id()).stream().filter(ch -> ch.ordinal() == run.startOrdinal()).findFirst()
                 .orElseThrow(() -> conflict("试写章节不存在"));
         if (!List.of("READY", "ADOPTED").contains(first.status()) || first.candidateId() == null || first.snapshotId() == null

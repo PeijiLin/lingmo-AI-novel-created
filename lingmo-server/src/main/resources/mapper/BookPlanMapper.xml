@@ -29,6 +29,23 @@
         <include refid="PLAN_QUERY"/>
     </select>
 
+    <select id="list" resultType="com.linpj.novel.create.mapper.novel.BookPlanMapper$Summary">
+        SELECT id,
+               revision,
+               status,
+               source_plan_id,
+               version,
+               COALESCE((continuation->>'startOrdinal')::int, 1) AS start_ordinal,
+               COALESCE((intent->>'chapterCount')::int, 0) AS chapter_count,
+               COALESCE((continuation->>'startOrdinal')::int, 1)
+                   + COALESCE((intent->>'chapterCount')::int, 0) - 1 AS end_ordinal,
+               created_at
+        FROM book_creation_plan
+        WHERE book_id = #{bookId}
+        ORDER BY revision DESC
+        LIMIT #{limit}
+    </select>
+
     <select id="lock" resultType="com.linpj.novel.create.bookcreation.BookPlanRow">
         <include refid="PLAN_QUERY"/> FOR UPDATE OF p
     </select>
@@ -37,6 +54,11 @@
             UPDATE book_creation_plan SET status='DRAFT', story_plan=CAST(#{outline} AS jsonb),
                 version=version+1, updated_at=CURRENT_TIMESTAMP
             WHERE id=#{planId} AND status=#{expectedStatus} AND version=#{version}
+    </update>
+
+    <update id="updateIntent">
+            UPDATE book_creation_plan SET intent=CAST(#{intent} AS jsonb), updated_at=CURRENT_TIMESTAMP
+            WHERE id=#{planId} AND status='DRAFT' AND version=#{version}
     </update>
 
     <insert id="insertCard">

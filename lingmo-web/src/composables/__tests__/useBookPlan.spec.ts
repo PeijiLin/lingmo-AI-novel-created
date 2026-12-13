@@ -5,6 +5,8 @@ const api = vi.hoisted(() => ({
   getBookPlan: vi.fn(),
   editBookPlan: vi.fn(),
   confirmBookPlan: vi.fn(),
+  extendBookPlan: vi.fn(),
+  listBookPlans: vi.fn(),
 }))
 
 vi.mock('@/api/wholeBook', () => api)
@@ -40,8 +42,25 @@ describe('useBookPlan · M12 整书规划', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     localStorage.clear()
+    api.listBookPlans.mockResolvedValue([])
     vi.useFakeTimers()
     return () => vi.useRealTimers()
+  })
+
+  it('扩展规划携带确认版版本号并持久化新 planId', async () => {
+    api.createBookPlan.mockResolvedValue(plan('CONFIRMED', 3))
+    api.extendBookPlan.mockResolvedValue({ ...plan('GENERATING', 1), id: 33 })
+
+    const c = useBookPlan(8)
+    await c.generate({ synopsis: '简介', targetTotalWords: 30000, chapterCount: 12 })
+    await c.extend(12, 2500)
+
+    expect(api.extendBookPlan).toHaveBeenCalledWith(8, 31, {
+      expectedVersion: 3,
+      additionalChapters: 12,
+      targetChapterWords: 2500,
+    })
+    expect(localStorage.getItem('lingmo:book-plan:8')).toBe('33')
   })
 
   it('生成规划会持久化 planId 并立即返回 GENERATING 状态', async () => {
@@ -158,5 +177,33 @@ describe('useBookPlan · M12 整书规划', () => {
     const c = useBookPlan(8)
     expect(await c.restore()).toBe(false)
     expect(api.getBookPlan).not.toHaveBeenCalled()
+    expect(api.listBookPlans).toHaveBeenCalledWith(8, 20)
+  })
+
+  it('切换到历史版本会加载详情并更新恢复键', async () => {
+    api.getBookPlan.mockResolvedValue({ ...plan('DRAFT'), id: 30 })
+    api.listBookPlans.mockResolvedValue([])
+
+    const c = useBookPlan(8)
+    await c.switchPlan(30)
+
+    expect(api.getBookPlan).toHaveBeenCalledWith(8, 30)
+    expect(localStorage.getItem('lingmo:book-plan:8')).toBe('30')
+    expect(c.plan.value?.status).toBe('DRAFT')
+  })
+
+  it('localStorage 失效时从服务端列表恢复最近确认版', async () => {
+    api.listBookPlans.mockResolvedValue([
+      { id: 30, revision: 1, status: 'DRAFT', version: 1, startOrdinal: 1, chapterCount: 12, endOrdinal: 12 },
+      { id: 31, revision: 2, status: 'CONFIRMED', version: 2, startOrdinal: 1, chapterCount: 12, endOrdinal: 12 },
+    ])
+    api.getBookPlan.mockResolvedValue(plan('CONFIRMED'))
+
+    const c = useBookPlan(8)
+    expect(await c.restore()).toBe(true)
+
+    expect(api.getBookPlan).toHaveBeenCalledWith(8, 31)
+    expect(localStorage.getItem('lingmo:book-plan:8')).toBe('31')
+    expect(c.plan.value?.status).toBe('CONFIRMED')
   })
 })

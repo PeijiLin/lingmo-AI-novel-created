@@ -21,4 +21,8 @@ public record BookPlanRequest(Intent intent, Long sourcePlanId) {
 
     public record Confirm(Long expectedVersion) {
     }
+
+    /** 扩展规划：保留来源确认版已有章卡，只生成新增章段。 */
+    public record Extend(Long expectedVersion, Integer additionalChapters, Integer targetChapterWords) {
+    }
 }

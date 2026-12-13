@@ -29,7 +29,7 @@ public record BookCreationRunVo(Summary run, List<Chapter> chapters, long totalT
                           Long candidateId, boolean continuityReady, int targetWords, int actualWords,
                           String failureCode, String failureReason, Instant retryAt,
                           Long adoptedDraftId, Long adoptedContentRevision,
-                          String qualityMode, long tokensUsed) {
+                          String qualityMode, long tokensUsed, String currentStage) {
 
         /** 旧构造器兼容：未提档展示路径。 */
         public Chapter(UUID chapterKey, int ordinal, String status, int attempt, Long executionTaskId,
@@ -38,7 +38,17 @@ public record BookCreationRunVo(Summary run, List<Chapter> chapters, long totalT
                        Long adoptedDraftId, Long adoptedContentRevision) {
             this(chapterKey, ordinal, status, attempt, executionTaskId, candidateId, continuityReady,
                     targetWords, actualWords, failureCode, failureReason, retryAt,
-                    adoptedDraftId, adoptedContentRevision, null, 0L);
+                    adoptedDraftId, adoptedContentRevision, null, 0L, null);
+        }
+
+        /** 旧构造器兼容：无当前阶段（活动接口上线前的测试/调用方）。 */
+        public Chapter(UUID chapterKey, int ordinal, String status, int attempt, Long executionTaskId,
+                       Long candidateId, boolean continuityReady, int targetWords, int actualWords,
+                       String failureCode, String failureReason, Instant retryAt,
+                       Long adoptedDraftId, Long adoptedContentRevision, String qualityMode, long tokensUsed) {
+            this(chapterKey, ordinal, status, attempt, executionTaskId, candidateId, continuityReady,
+                    targetWords, actualWords, failureCode, failureReason, retryAt,
+                    adoptedDraftId, adoptedContentRevision, qualityMode, tokensUsed, null);
         }
     }
 

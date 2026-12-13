@@ -36,7 +36,7 @@ public record BookCreationSnapshot(int schemaVersion, long runId, long bookId, l
                                    String pov, String style, List<String> lockedConstraints, String worldSetting,
                                    List<PriorDraft> priorDrafts, List<Wiki> wiki, List<PriorCandidate> priorCandidates,
                                    FrozenRuleFacts ruleFacts, List<Evidence> evidence, boolean similarityDegraded,
-                                   RewriteSource rewriteSource) {
+                                   RewriteSource rewriteSource, BookOutline bookOutline) {
     public BookCreationSnapshot(int schemaVersion, long runId, long bookId, long planId, long planVersion,
                                 UUID chapterKey, int ordinal, int cardRevision, ChapterCard card,
                                 Long placeholderId, Long placeholderRevision, String pov, String style,
@@ -45,10 +45,23 @@ public record BookCreationSnapshot(int schemaVersion, long runId, long bookId, l
                                 List<Evidence> evidence, boolean similarityDegraded) {
         this(schemaVersion, runId, bookId, planId, planVersion, chapterKey, ordinal, cardRevision, card, placeholderId,
                 placeholderRevision, pov, style, lockedConstraints, worldSetting, priorDrafts, wiki, priorCandidates,
-                ruleFacts, evidence, similarityDegraded, null);
+                ruleFacts, evidence, similarityDegraded, null, null);
+    }
+
+    /** 旧构造器兼容：无全书大纲字段。 */
+    public BookCreationSnapshot(int schemaVersion, long runId, long bookId, long planId, long planVersion,
+                                UUID chapterKey, int ordinal, int cardRevision, ChapterCard card,
+                                Long placeholderId, Long placeholderRevision, String pov, String style,
+                                List<String> lockedConstraints, String worldSetting, List<PriorDraft> priorDrafts,
+                                List<Wiki> wiki, List<PriorCandidate> priorCandidates, FrozenRuleFacts ruleFacts,
+                                List<Evidence> evidence, boolean similarityDegraded, RewriteSource rewriteSource) {
+        this(schemaVersion, runId, bookId, planId, planVersion, chapterKey, ordinal, cardRevision, card, placeholderId,
+                placeholderRevision, pov, style, lockedConstraints, worldSetting, priorDrafts, wiki, priorCandidates,
+                ruleFacts, evidence, similarityDegraded, rewriteSource, null);
     }
 
     public record RewriteSource(long candidateId, String text, String feedback) {}
+    public record BookOutline(String mainPlot, List<String> characterArcs, String endingDirection) {}
     public record PriorDraft(long id, int ordinal, long revision, String title, String excerpt) {}
     public record Wiki(long id, int version, String title, String canonical) {}
     public record PriorCandidate(long id, UUID chapterKey, int ordinal, int revision, long snapshotId,
@@ -61,7 +74,25 @@ public record BookCreationSnapshot(int schemaVersion, long runId, long bookId, l
                 + "\n故事时间：" + card.storyTime() + "\n目标字数：" + card.targetWords()
                 + "\n视角：" + (pov == null ? "依章卡与前文" : pov)
                 + "\n必须遵守的约束：" + String.join("；", lockedConstraints)
+                + outlinePrompt()
                 + (rewriteSource == null ? "" : "\n作者对重写的反馈（同时遵守已锁定约束）：" + rewriteSource.feedback());
+    }
+
+    private String outlinePrompt() {
+        if (bookOutline == null) {
+            return "";
+        }
+        StringBuilder text = new StringBuilder();
+        if (bookOutline.mainPlot() != null && !bookOutline.mainPlot().isBlank()) {
+            text.append("\n全书主线（既定，不得矛盾）：").append(bookOutline.mainPlot());
+        }
+        if (bookOutline.endingDirection() != null && !bookOutline.endingDirection().isBlank()) {
+            text.append("\n全书结局方向（既定）：").append(bookOutline.endingDirection());
+        }
+        if (bookOutline.characterArcs() != null && !bookOutline.characterArcs().isEmpty()) {
+            text.append("\n人物弧光（既定）：").append(String.join("；", bookOutline.characterArcs()));
+        }
+        return text.length() > 1200 ? text.substring(0, 1200) : text.toString();
     }
 
     public ChapterOutline outline() {

@@ -9,10 +9,13 @@ import {
   confirmBookPlan,
   createBookPlan,
   editBookPlan,
+  extendBookPlan,
   getBookPlan,
+  listBookPlans,
   refineBookVolume,
   type BookPlanContent,
   type BookPlanIntent,
+  type BookPlanSummary,
   type BookPlanVo,
 } from '@/api/wholeBook'
 
@@ -35,6 +38,9 @@ export function useBookPlan(bookId: number) {
   const submitting = ref(false)
   const savingDraft = ref(false)
   const confirming = ref(false)
+  const extending = ref(false)
+  const summaries = ref<BookPlanSummary[]>([])
+  const listLoading = ref(false)
 
   let pollTimer: ReturnType<typeof setTimeout> | null = null
   let pollSeq = 0
@@ -70,13 +76,26 @@ export function useBookPlan(bookId: number) {
     }, POLL_INTERVAL_MS)
   }
 
-  /** 恢复最近规划（无记录或已失效 → 清理并保持空态） */
+  /** 恢复最近规划（localStorage 失效时回退服务端列表；无记录保持空态） */
   async function restore(): Promise<boolean> {
-    const planId = readStoredPlanId(bookId)
-    if (!planId) return false
     loading.value = true
     try {
-      apply(await getBookPlan(bookId, planId))
+      const planId = readStoredPlanId(bookId)
+      if (planId) {
+        try {
+          apply(await getBookPlan(bookId, planId))
+          return true
+        } catch {
+          localStorage.removeItem(planStorageKey(bookId))
+          plan.value = null
+        }
+      }
+      const summaries = await listBookPlans(bookId, 20)
+      const target = summaries.find((item) => item.status === 'CONFIRMED')
+        ?? summaries.find((item) => item.status === 'DRAFT' || item.status === 'GENERATING')
+      if (!target) return false
+      localStorage.setItem(planStorageKey(bookId), String(target.id))
+      apply(await getBookPlan(bookId, target.id))
       return true
     } catch {
       localStorage.removeItem(planStorageKey(bookId))
@@ -122,6 +141,24 @@ export function useBookPlan(bookId: number) {
     return next
   }
 
+  /** 扩展规划：保留旧章卡，只生成新增章段（完成后转 DRAFT） */
+  async function extend(additionalChapters: number, targetChapterWords: number): Promise<BookPlanVo> {
+    if (!plan.value) throw new Error('尚未创建规划')
+    extending.value = true
+    try {
+      const next = await extendBookPlan(bookId, plan.value.id, {
+        expectedVersion: plan.value.version,
+        additionalChapters,
+        targetChapterWords,
+      })
+      localStorage.setItem(planStorageKey(bookId), String(next.id))
+      apply(next)
+      return next
+    } finally {
+      extending.value = false
+    }
+  }
+
   /** 确认当前草稿为不可变版本 */
   async function confirm(): Promise<BookPlanVo> {
     if (!plan.value) throw new Error('尚未创建规划')
@@ -135,6 +172,31 @@ export function useBookPlan(bookId: number) {
     }
   }
 
+  /** 版本历史：按服务端列表加载 */
+  async function loadPlans(limit = 20): Promise<BookPlanSummary[]> {
+    listLoading.value = true
+    try {
+      summaries.value = await listBookPlans(bookId, limit)
+      return summaries.value
+    } finally {
+      listLoading.value = false
+    }
+  }
+
+  /** 切到指定规划版本（DRAFT 可编辑 / CONFIRMED 只读 / GENERATING 轮询） */
+  async function switchPlan(planId: number): Promise<BookPlanVo> {
+    if (plan.value?.id === planId) return plan.value
+    loading.value = true
+    try {
+      const next = await getBookPlan(bookId, planId)
+      localStorage.setItem(planStorageKey(bookId), String(next.id))
+      apply(next)
+      return next
+    } finally {
+      loading.value = false
+    }
+  }
+
   onBeforeUnmount(stopPolling)
 
   return {
@@ -143,10 +205,16 @@ export function useBookPlan(bookId: number) {
     submitting: readonly(submitting),
     savingDraft: readonly(savingDraft),
     confirming: readonly(confirming),
+    extending: readonly(extending),
+    summaries,
+    listLoading: readonly(listLoading),
     restore,
     generate,
     saveEdits,
     refineVolume,
+    extend,
+    loadPlans,
+    switchPlan,
     confirm,
   }
 }

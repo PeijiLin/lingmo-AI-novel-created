@@ -8,7 +8,7 @@
  */
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ArrowDown, ArrowUp, BookOpen, Check, Lock, Plus, RefreshCw, Trash2 } from 'lucide-vue-next'
-import { Badge, Button, Input, Textarea } from '@/components/ui'
+import { Badge, Button, Dialog, Input, Textarea } from '@/components/ui'
 import { useBookPlan } from '@/composables/useBookPlan'
 import WholeBookRunPanel from './WholeBookRunPanel.vue'
 import { isWholeBookUnavailable, type BookChapterCard, type BookPlanVo, type BookVolumeSummary } from '@/api/wholeBook'
@@ -27,16 +27,12 @@ const emit = defineEmits<{
   (e: 'adopted', ordinals: number[]): void
 }>()
 
-const { plan, loading, submitting, savingDraft, confirming, restore, generate, saveEdits, refineVolume, confirm } =
+const { plan, loading, submitting, savingDraft, confirming, restore, generate, saveEdits, refineVolume, confirm, extend, extending, summaries, listLoading, loadPlans, switchPlan } =
   useBookPlan(props.bookId)
 
 const available = ref(true)
 
 onMounted(async () => {
-  // 意图默认值：作品简介预填（首次进入一次性初始化，不覆盖用户输入）
-  if (!intentForm.synopsis) {
-    intentForm.synopsis = (props.bookDesc ?? '').trim()
-  }
   try {
     await restore()
   } catch (err) {
@@ -59,6 +55,21 @@ const intentForm = reactive({
   lockedConstraints: '',
   volumeChapterCounts: '',
 })
+
+/**
+ * 意图默认值：作品简介预填。
+ * 本面板与作品信息并行加载——挂载时 bookDesc 通常还没到（BookCreationView 的 getBookInfo 是异步的），
+ * 只在 onMounted 取一次会让建书时填的简介丢失、作者被迫重填（回归修复）。
+ * 改为跟随 bookDesc 补齐，且作者已输入内容时不覆盖。
+ */
+watch(
+  () => props.bookDesc,
+  (desc) => {
+    const fromBook = (desc ?? '').trim()
+    if (fromBook && !intentForm.synopsis.trim()) intentForm.synopsis = fromBook
+  },
+  { immediate: true },
+)
 
 const isPositiveInt = (value: unknown) => Number.isInteger(Number(value)) && Number(value) > 0
 
@@ -149,6 +160,76 @@ function syncDraft(source: BookPlanVo) {
 
 const draftPlan = computed(() => (plan.value?.status === 'DRAFT' ? plan.value : null))
 const confirmedPlan = computed(() => (plan.value?.status === 'CONFIRMED' ? plan.value : null))
+
+/* ---------------- 扩展规划（P0） ---------------- */
+
+const extendOpen = ref(false)
+const extendForm = reactive({ additionalChapters: '12', targetChapterWords: '2500' })
+const planStart = computed(() => plan.value?.continuation.startOrdinal ?? 1)
+const planEnd = computed(() => planStart.value + (plan.value?.intent.chapterCount ?? 0) - 1)
+const extendPreview = computed(() => {
+  const additional = Number(extendForm.additionalChapters) || 0
+  const perChapter = Number(extendForm.targetChapterWords) || 0
+  return {
+    additional,
+    perChapter,
+    newEnd: planEnd.value + additional,
+    newTotal: (plan.value?.intent.targetTotalWords ?? 0) + additional * perChapter,
+    valid: Number.isInteger(additional) && additional >= 1 && additional <= 30
+      && Number.isInteger(perChapter) && perChapter > 0,
+  }
+})
+
+function openExtendDialog() {
+  const chapterCount = plan.value?.intent.chapterCount ?? 12
+  const total = plan.value?.intent.targetTotalWords ?? 30000
+  extendForm.additionalChapters = '12'
+  extendForm.targetChapterWords = String(plan.value?.intent.targetChapterWords
+    ?? Math.max(1, Math.round(total / Math.max(1, chapterCount))))
+  extendOpen.value = true
+}
+
+async function handleExtend() {
+  const preview = extendPreview.value
+  if (!preview.valid) {
+    emit('error', new Error('扩展章数须为 1–30，每章字数须为正数'))
+    return
+  }
+  try {
+    await extend(preview.additional, preview.perChapter)
+    extendOpen.value = false
+  } catch (err) {
+    emit('error', err)
+  }
+}
+
+/* ---------------- 版本历史（P0） ---------------- */
+
+const historyOpen = ref(false)
+const planStatusLabel: Record<string, string> = {
+  GENERATING: '生成中',
+  DRAFT: '草稿',
+  CONFIRMED: '已确认',
+  FAILED: '失败',
+}
+
+async function openHistory() {
+  historyOpen.value = true
+  try {
+    await loadPlans(20)
+  } catch (err) {
+    emit('error', err)
+  }
+}
+
+async function selectPlan(planId: number) {
+  try {
+    await switchPlan(planId)
+    historyOpen.value = false
+  } catch (err) {
+    emit('error', err)
+  }
+}
 
 /** 规划进入 DRAFT 或版本变化时同步一次表单（保存返回的新版本直接呈现服务端结果） */
 watch(
@@ -310,6 +391,16 @@ const continuationHint = computed(() => {
   </div>
 
   <div v-else class="space-y-4" data-whole-book-panel>
+    <!-- 当前规划范围 + 版本历史入口 -->
+    <div class="flex flex-wrap items-center justify-between gap-2" data-plan-bar>
+      <div class="text-xs text-ink-secondary">
+        <template v-if="plan">规划第 {{ planStart }}–{{ planEnd }} 章 · 第 {{ plan.revision }} 版</template>
+        <template v-else>尚未创建规划</template>
+      </div>
+      <Button variant="ghost" size="sm" data-plan-history @click="openHistory">
+        版本历史
+      </Button>
+    </div>
     <!-- 空态：意图表单（一次输入，确认后锁定） -->
     <section v-if="!plan && !loading" aria-label="整书意图">
       <p class="text-sm leading-6 text-ink-secondary">
@@ -607,9 +698,13 @@ const continuationHint = computed(() => {
         规划确认版不可直接修改；如需调整剧情结构，可从本版派生新规划（原确认版保留）。
         确认后即可在下方启动整书任务。
       </p>
-      <Button class="mt-2 w-full" variant="outline" :loading="submitting" data-derive-plan @click="handleRegenerate(confirmedPlan.id)">
+      <Button class="mt-2 w-full" variant="cinnabar" :loading="extending" data-extend-plan @click="openExtendDialog">
         <Plus class="size-4" />
-        从本版派生新规划
+        扩展规划（往后新增章数）
+      </Button>
+      <Button class="mt-2 w-full" variant="outline" :loading="submitting" data-derive-plan @click="handleRegenerate(confirmedPlan.id)">
+        <RefreshCw class="size-4" />
+        重新生成这一段
       </Button>
 
       <!-- M13：整书任务（创建 / 进度 / 审阅 / 批量采用） -->
@@ -620,8 +715,78 @@ const continuationHint = computed(() => {
           :confirmed-plan-version="confirmedPlan.version"
           @adopted="(ordinals) => emit('adopted', ordinals)"
           @error="(err) => emit('error', err)"
+          @extend-plan="openExtendDialog"
         />
       </div>
     </div>
+
+    <!-- 扩展规划：保留旧章卡，只生成新增章段 -->
+    <Dialog
+      v-model:open="extendOpen"
+      title="扩展规划"
+      description="保留当前确认版的章节卡，只生成后面的新增章段。"
+      width="sm"
+    >
+      <p class="text-xs leading-5 text-ink-secondary">
+        当前：第 {{ planStart }}–{{ planEnd }} 章（{{ plan?.intent.chapterCount ?? 0 }} 章 /
+        {{ plan?.intent.targetTotalWords ?? 0 }} 字）
+      </p>
+      <div class="mt-3 grid grid-cols-2 gap-3">
+        <label class="block">
+          <span class="mb-1 block text-xs font-medium text-ink">新增章数</span>
+          <Input v-model="extendForm.additionalChapters" inputmode="numeric" data-extend-chapters />
+        </label>
+        <label class="block">
+          <span class="mb-1 block text-xs font-medium text-ink">每章字数</span>
+          <Input v-model="extendForm.targetChapterWords" inputmode="numeric" data-extend-words />
+        </label>
+      </div>
+      <p class="mt-3 text-xs text-ink-secondary" data-extend-preview>
+        扩展后：第 {{ planStart }}–{{ extendPreview.newEnd }} 章，
+        约 {{ extendPreview.newTotal.toLocaleString() }} 字
+      </p>
+      <p v-if="!extendPreview.valid" class="mt-1 text-[10px] text-cinnabar">
+        新增章数须为 1–30，每章字数须为正整数
+      </p>
+      <template #footer>
+        <Button variant="ghost" @click="extendOpen = false">取消</Button>
+        <Button
+          variant="cinnabar"
+          :loading="extending"
+          :disabled="!extendPreview.valid"
+          data-extend-submit
+          @click="handleExtend"
+        >
+          生成第 {{ planEnd + 1 }}–{{ extendPreview.newEnd }} 章规划
+        </Button>
+      </template>
+    </Dialog>
+
+    <!-- 规划版本历史：服务端列表，点击切到对应版本 -->
+    <Dialog
+      v-model:open="historyOpen"
+      title="规划版本"
+      description="选择要查看或继续的规划版本。草稿可编辑，确认版只读，生成中会自动轮询。"
+      width="sm"
+    >
+      <p v-if="listLoading" class="py-3 text-center text-xs text-ink-secondary">加载中…</p>
+      <ul v-else-if="summaries.length" class="max-h-72 space-y-1.5 overflow-y-auto pr-1" data-plan-history-list>
+        <li v-for="item in summaries" :key="item.id">
+          <button
+            type="button"
+            class="flex w-full flex-wrap items-center gap-2 rounded border px-2.5 py-2 text-left transition-colors"
+            :class="item.id === plan?.id ? 'border-cinnabar-line bg-cinnabar-wash/40' : 'border-mist-line bg-paper hover:border-ink-indigo/40'"
+            :data-plan-version="item.id"
+            @click="selectPlan(item.id)"
+          >
+            <span class="text-xs font-semibold text-ink">第 {{ item.revision }} 版</span>
+            <Badge variant="outline">{{ planStatusLabel[item.status] ?? item.status }}</Badge>
+            <span class="text-[10px] text-ink-secondary">第 {{ item.startOrdinal }}–{{ item.endOrdinal }} 章</span>
+            <span v-if="item.id === plan?.id" class="ml-auto text-[10px] text-cinnabar">当前</span>
+          </button>
+        </li>
+      </ul>
+      <p v-else class="py-3 text-center text-xs text-mist">暂无规划版本</p>
+    </Dialog>
   </div>
 </template>

@@ -6,7 +6,7 @@
  * → 连续范围批量采用 → 失败章重试（提取/重跑/带反馈换版重写 + 影响确认）。
  * 与 WholeBookPanel（规划职责）分离：本组件挂在其 CONFIRMED 分支下方。
  */
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { Ban, BookOpen, Check, ChevronDown, ChevronUp, ClipboardCheck, Pause, Play, RefreshCw, RotateCcw } from 'lucide-vue-next'
 import { Badge, Button, Input, Textarea } from '@/components/ui'
 import { useBookRun } from '@/composables/useBookRun'
@@ -14,11 +14,13 @@ import {
   adoptionConflicts,
   createBookReview,
   getBookPlan,
+  getRunActivity,
   resolveContinuityIssue,
   resolveContinuityIssues,
   getBookReview,
   getRewriteImpact,
   getRunChapterCandidate,
+  getCreationCapabilities,
   type AdoptionSelection,
   type BookExecutionMode,
   type BookReviewIssue,
@@ -27,6 +29,8 @@ import {
   type BookRunChapter,
   type BookVolumeReview,
   type CreationMode,
+  type RunActivity,
+  type RunActivityEvent,
 } from '@/api/wholeBook'
 
 const props = defineProps<{
@@ -39,6 +43,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'adopted', ordinals: number[]): void
   (e: 'error', err: unknown): void
+  /** 规划已写完：请求父面板打开扩展规划 */
+  (e: 'extend-plan'): void
 }>()
 
 const { run, loading, creating, busy, adopting, retrying, restore, create, pause, resume, cancel, adopt, retry } =
@@ -52,6 +58,7 @@ onMounted(async () => {
   }
   void loadReview()
   void loadVolumes()
+  void loadCapabilities()
 })
 
 /* ---------------- 无任务：创建表单 ---------------- */
@@ -112,6 +119,158 @@ const waitingLabel: Record<string, string> = {
   REVIEW_PENDING: '等待卷末审查',
   CONTINUITY: '等待连续性',
 }
+
+/* ---------------- 当前进度与活动（P0/P1） ---------------- */
+
+const activity = ref<RunActivity | null>(null)
+const activityLoading = ref(false)
+const activityError = ref(false)
+const activityTab = ref<'all' | 'chapter' | 'tools' | 'canon'>('all')
+const activityChapter = ref<number | null>(null)
+let activityTimer: ReturnType<typeof setInterval> | null = null
+
+const ACTIVITY_STATUSES = new Set(['QUEUED', 'RUNNING', 'WAITING_CONFIRMATION', 'PAUSING', 'NEEDS_ATTENTION'])
+
+async function loadActivity() {
+  const runId = detail.value?.run.id
+  if (!runId) {
+    activity.value = null
+    return
+  }
+  activityLoading.value = true
+  try {
+    activity.value = await getRunActivity(props.bookId, runId, { limit: 80 })
+    activityError.value = false
+  } catch {
+    // 过程信息失败不影响任务主面板：保留上次成功结果，页面给一行提示
+    activityError.value = true
+  } finally {
+    activityLoading.value = false
+  }
+}
+
+function syncActivityPolling() {
+  const active = !!detail.value && ACTIVITY_STATUSES.has(detail.value.run.status)
+  if (active && activityTimer === null) {
+    activityTimer = setInterval(() => {
+      void loadActivity()
+    }, 3000)
+  } else if (!active && activityTimer !== null) {
+    clearInterval(activityTimer)
+    activityTimer = null
+  }
+}
+
+watch(
+  () => detail.value?.run.id,
+  async (id) => {
+    activity.value = null
+    activityChapter.value = null
+    activityTab.value = 'all'
+    if (id) await loadActivity()
+    syncActivityPolling()
+  },
+  { immediate: true },
+)
+
+watch(
+  () => detail.value?.run.status,
+  () => {
+    void loadActivity()
+    syncActivityPolling()
+  },
+)
+
+onBeforeUnmount(() => {
+  if (activityTimer !== null) {
+    clearInterval(activityTimer)
+    activityTimer = null
+  }
+})
+
+const STAGE_LABEL: Record<string, string> = {
+  PLANNING: '规划',
+  WRITING: '写作',
+  CRITIC: '评审',
+  POLISHING: '润色',
+}
+
+function stageLabel(stage?: string | null): string {
+  return stage ? STAGE_LABEL[stage] ?? stage : '准备中'
+}
+
+const progress = computed(() => {
+  const fromActivity = activity.value?.progress
+  if (fromActivity) return fromActivity
+  const chapters = detail.value?.chapters ?? []
+  return {
+    adopted: chapters.filter((c) => c.status === 'ADOPTED').length,
+    ready: chapters.filter((c) => c.status === 'READY').length,
+    running: chapters.filter((c) => c.status === 'RUNNING').length,
+    pending: chapters.filter((c) => c.status === 'PENDING').length,
+    total: chapters.length,
+  }
+})
+
+const progressPercent = computed(() => {
+  const total = progress.value.total || 0
+  return total ? Math.round((progress.value.adopted / total) * 100) : 0
+})
+
+const currentLine = computed(() => {
+  const current = activity.value?.current
+  if (current?.waitingReason) return waitingLabel[current.waitingReason] ?? current.waitingReason
+  if (current?.chapterOrdinal) {
+    const round = current.round ? ` · 第 ${current.round} 轮` : ''
+    return `第 ${current.chapterOrdinal} 章 · ${stageLabel(current.stage)}${round}`
+  }
+  if (current?.runStatus) return statusLabel[current.runStatus] ?? current.runStatus
+  if (detail.value) return statusLabel[detail.value.run.status] ?? detail.value.run.status
+  return '—'
+})
+
+const recentEvent = computed<RunActivityEvent | null>(() => activity.value?.events?.[0] ?? null)
+
+const activityTabs = [
+  { key: 'all' as const, label: '全部' },
+  { key: 'chapter' as const, label: '当前章' },
+  { key: 'tools' as const, label: '工具与决策' },
+  { key: 'canon' as const, label: '正典' },
+]
+
+const activityEvents = computed(() => {
+  const events = activity.value?.events ?? []
+  if (activityTab.value === 'tools') {
+    return events.filter((event) => event.kind === 'TOOL' || event.kind === 'DECISION')
+  }
+  if (activityTab.value === 'canon') {
+    return events.filter((event) => event.kind === 'CANON' || event.kind === 'SETTLEMENT')
+  }
+  if (activityTab.value === 'chapter') {
+    const ordinal = activityChapter.value ?? activity.value?.current?.chapterOrdinal ?? null
+    return ordinal == null ? [] : events.filter((event) => event.chapterOrdinal === ordinal)
+  }
+  return events
+})
+
+function formatTime(at?: string | null): string {
+  if (!at) return ''
+  const date = new Date(at)
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleTimeString('zh-CN', { hour12: false })
+}
+
+function canonPages(event: RunActivityEvent): Array<{ id?: number; title?: string; version?: number }> {
+  const pages = event.data?.pages
+  return Array.isArray(pages) ? (pages as Array<{ id?: number; title?: string; version?: number }>) : []
+}
+
+function focusChapterActivity(chapter: BookRunChapter) {
+  activityChapter.value = chapter.ordinal
+  activityTab.value = 'chapter'
+  document.querySelector('[data-run-activity]')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
+}
+
+const knowledgeBaseHref = computed(() => `/knowledgeBase/${props.bookId}`)
 
 /** 试写确认态：首章已出候选，等待作者放行范围 */
 const awaitingTrial = computed(
@@ -521,47 +680,76 @@ function jumpToChapter(ordinal: number) {
 /* ---------------- 分卷导航与下一卷入口（L7） ---------------- */
 
 const planVolumes = ref<BookVolumeSummary[]>([])
+const planRangeEnd = ref<number | null>(null)
+const maxChaptersPerRun = ref(12)
+
+async function loadCapabilities() {
+  try {
+    const capabilities = await getCreationCapabilities(props.bookId)
+    if (capabilities?.maxChaptersPerRun) maxChaptersPerRun.value = capabilities.maxChaptersPerRun
+  } catch {
+    maxChaptersPerRun.value = 12
+  }
+}
 
 async function loadVolumes() {
   if (!detail.value) return
   try {
-    const plan = await getBookPlan(props.bookId, detail.value.run.planId)
+    const planId = props.confirmedPlanId ?? detail.value.run.planId
+    const plan = await getBookPlan(props.bookId, planId)
     planVolumes.value = plan.content?.volumes ?? []
+    const start = plan.continuation?.startOrdinal
+    const count = plan.intent?.chapterCount
+    const lastVolumeEnd = planVolumes.value
+      .map((volume) => volume.endOrdinal ?? 0)
+      .reduce((max, value) => Math.max(max, value), 0)
+    planRangeEnd.value = start && count ? start + count - 1 : lastVolumeEnd || null
   } catch {
     planVolumes.value = []
+    planRangeEnd.value = null
   }
 }
 
-/** 换任务时清掉上一任务的审查与卷信息，重新按新任务规划装载 */
+/** 换任务或切换确认版时清掉上一任务的审查与卷信息，重新装载 */
 watch(
-  () => detail.value?.run.id,
-  (id) => {
+  [() => detail.value?.run.id, () => props.confirmedPlanId],
+  ([id]) => {
     volumeReview.value = null
     planVolumes.value = []
     if (id) void loadVolumes()
   },
 )
 
-/** 本章全采用且任务完成时，下一卷入口指向本任务范围之后的第一个卷 */
-const nextVolume = computed(() => {
+/** 本段全部采用且规划还有后续章时，给出“继续生成第 x–y 章” */
+const nextSegment = computed(() => {
   const current = detail.value
   if (!current || current.run.status !== 'READY') return null
   if (!current.chapters.length || !current.chapters.every((c) => c.status === 'ADOPTED')) return null
-  return planVolumes.value.find(
-    (v) => v.startOrdinal != null && v.startOrdinal > current.run.endOrdinal,
-  ) ?? null
+  const planEnd = planRangeEnd.value
+  if (!planEnd || planEnd <= current.run.endOrdinal) return null
+  const start = current.run.endOrdinal + 1
+  return { start, end: Math.min(planEnd, start + maxChaptersPerRun.value - 1) }
 })
 
-async function handleStartNextVolume() {
-  const volume = nextVolume.value
-  if (!volume || !detail.value || volume.endOrdinal == null) return
+/** 任务已覆盖到规划末尾：显示“继续规划后续章节”出口 */
+const planExhausted = computed(() => {
+  const current = detail.value
+  if (!current || current.run.status !== 'READY') return false
+  if (!current.chapters.length || !current.chapters.every((c) => c.status === 'ADOPTED')) return false
+  return !!planRangeEnd.value && current.run.endOrdinal >= planRangeEnd.value
+})
+
+async function handleStartNextSegment() {
+  const segment = nextSegment.value
+  if (!segment || !detail.value) return
   const run = detail.value.run
   try {
-    await create(run.planId, {
+    await create(props.confirmedPlanId ?? run.planId, {
+      planVersion: props.confirmedPlanVersion ?? undefined,
       executionMode: (run.policy?.executionMode as BookExecutionMode | undefined) ?? 'WORKFLOW',
       mode: (run.policy?.mode as CreationMode | undefined) ?? 'STANDARD',
       trialEnabled: true,
-      endOrdinal: Math.min(volume.endOrdinal, run.endOrdinal + 12),
+      endOrdinal: segment.end,
     })
   } catch (err) {
     emit('error', err)
@@ -694,6 +882,31 @@ async function confirmSwitchRun() {
         <span v-if="!planMatches" class="text-[10px] text-cinnabar">规划已派生新版本，本任务基于旧确认版</span>
         <span v-if="detail.run.detail" class="w-full text-xs text-cinnabar">{{ detail.run.detail }}</span>
       </header>
+
+      <!-- 当前进度：现在在做什么 + 已采用/规划 -->
+      <section class="rounded border border-mist-line bg-paper/60 p-3" aria-label="当前进度" data-run-progress>
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="min-w-0 flex-1">
+            <p class="text-xs font-semibold text-ink">{{ currentLine }}</p>
+            <p class="mt-0.5 text-[10px] text-mist">
+              <template v-if="activity?.current?.node">角色 {{ activity.current.node }} · </template>
+              <template v-if="activity?.current?.activeModelCall">模型调用中 · </template>
+              已用 {{ detail.usage.usedTokens }} tokens
+            </p>
+          </div>
+          <span class="text-xs text-ink-secondary" data-run-progress-count>
+            已采用 {{ progress.adopted }} / 规划 {{ progress.total }} 章
+          </span>
+        </div>
+        <div class="mt-2 h-1.5 overflow-hidden rounded-full bg-mist-line/50" data-run-progress-bar>
+          <div class="h-full rounded-full bg-cinnabar transition-[width]" :style="{ width: `${progressPercent}%` }" />
+        </div>
+        <p v-if="recentEvent" class="mt-1.5 truncate text-[10px] text-ink-secondary" data-run-last-action>
+          最近动作：{{ recentEvent.label }}
+          <template v-if="recentEvent.chapterOrdinal"> · 第 {{ recentEvent.chapterOrdinal }} 章</template>
+        </p>
+        <p v-else-if="activityLoading" class="mt-1.5 text-[10px] text-mist">正在读取过程…</p>
+      </section>
 
       <!-- 待处理卡点（刷新不丢；详细答复/裁定在「导演」工作区） -->
       <section
@@ -915,8 +1128,8 @@ async function confirmSwitchRun() {
         </p>
       </section>
 
-      <!-- 分卷导航与下一卷入口（L7） -->
-      <section v-if="planVolumes.length" aria-label="分卷导航" data-volume-nav>
+      <!-- 分卷导航与继续生成（P0：不再要求必须存在下一卷） -->
+      <section v-if="planVolumes.length || nextSegment || planExhausted" aria-label="分卷导航" data-volume-nav>
         <div class="flex flex-wrap gap-1.5">
           <button
             v-for="volume in planVolumes"
@@ -930,15 +1143,94 @@ async function confirmSwitchRun() {
           </button>
         </div>
         <Button
-          v-if="nextVolume"
+          v-if="nextSegment"
           class="mt-2 w-full"
           variant="cinnabar"
           :loading="creating"
           data-next-volume
-          @click="handleStartNextVolume"
+          @click="handleStartNextSegment"
         >
-          启动下一卷（第 {{ nextVolume.startOrdinal }}–{{ nextVolume.endOrdinal }} 章）
+          继续生成第 {{ nextSegment.start }}–{{ nextSegment.end }} 章
         </Button>
+        <Button
+          v-if="planExhausted"
+          class="mt-2 w-full"
+          variant="outline"
+          data-plan-exhausted
+          @click="emit('extend-plan')"
+        >
+          规划已写完 · 继续规划后续章节
+        </Button>
+      </section>
+
+      <!-- 活动：阶段 / 工具 / 决策 / 正典 / 结算（过程可回看） -->
+      <section class="rounded border border-mist-line bg-paper/60 p-3" aria-label="任务活动" data-run-activity>
+        <div class="flex flex-wrap items-center gap-2">
+          <h4 class="text-xs font-semibold text-ink">过程</h4>
+          <div class="ml-auto flex flex-wrap gap-1">
+            <button
+              v-for="tab in activityTabs"
+              :key="tab.key"
+              type="button"
+              class="rounded px-2 py-1 text-[10px] transition-colors"
+              :class="activityTab === tab.key ? 'bg-cinnabar-wash text-cinnabar' : 'text-ink-secondary hover:bg-paper'"
+              :data-activity-tab="tab.key"
+              @click="activityTab = tab.key"
+            >
+              {{ tab.label }}
+            </button>
+            <button
+              v-if="activityChapter"
+              type="button"
+              class="rounded px-2 py-1 text-[10px] text-mist hover:text-ink"
+              data-activity-clear-chapter
+              @click="activityChapter = null"
+            >
+              清除第 {{ activityChapter }} 章筛选
+            </button>
+          </div>
+        </div>
+        <p v-if="activityError && !activity" class="mt-2 text-[10px] text-cinnabar">过程信息暂不可用，任务本身不受影响。</p>
+        <ul v-else-if="activityEvents.length" class="mt-2 max-h-72 space-y-1.5 overflow-y-auto pr-1" data-activity-list>
+          <li
+            v-for="event in activityEvents"
+            :key="event.id"
+            class="rounded border border-mist-line/60 bg-paper px-2 py-1.5"
+            :data-activity-kind="event.kind"
+          >
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="rounded px-1.5 py-0.5 text-[9px] font-semibold" :class="{
+                'bg-cinnabar-wash text-cinnabar': event.kind === 'STAGE',
+                'bg-mist-line/40 text-ink-secondary': event.kind === 'TOOL' || event.kind === 'DECISION',
+                'bg-ink-indigo/10 text-ink-indigo': event.kind === 'CANON',
+                'bg-amber-100 text-amber-800': event.kind === 'SETTLEMENT',
+              }">
+                {{ event.kind === 'STAGE' ? '阶段' : event.kind === 'TOOL' ? '工具' : event.kind === 'DECISION' ? '决策' : event.kind === 'CANON' ? '正典' : '结算' }}
+              </span>
+              <span class="text-xs text-ink">{{ event.label }}</span>
+              <span v-if="event.chapterOrdinal" class="text-[10px] text-ink-secondary">第 {{ event.chapterOrdinal }} 章</span>
+              <span class="ml-auto text-[9px] text-mist">{{ formatTime(event.at) }}</span>
+            </div>
+            <p v-if="event.detail" class="mt-0.5 line-clamp-2 text-[10px] leading-4 text-ink-secondary">{{ event.detail }}</p>
+            <div v-if="event.kind === 'CANON' && canonPages(event).length" class="mt-1 flex flex-wrap gap-1">
+              <a
+                v-for="page in canonPages(event)"
+                :key="String(page.id ?? page.title)"
+                :href="knowledgeBaseHref"
+                class="rounded border border-mist-line px-1.5 py-0.5 text-[9px] text-ink-secondary hover:border-ink-indigo/40 hover:text-ink"
+                data-activity-canon
+              >
+                {{ page.title ?? '正典页' }}<template v-if="page.version"> · v{{ page.version }}</template>
+              </a>
+            </div>
+            <p v-if="event.kind === 'SETTLEMENT'" class="mt-1 text-[9px] text-mist">
+              摘要 {{ event.data?.core ?? '-' }} · RAG {{ event.data?.rag ?? '-' }} · Wiki {{ event.data?.wiki ?? '-' }}
+            </p>
+          </li>
+        </ul>
+        <p v-else class="mt-2 text-[10px] text-mist">
+          {{ activityLoading ? '正在读取过程…' : '暂无过程记录；任务开始后会显示阶段、工具与正典。' }}
+        </p>
       </section>
 
       <!-- 章节进度列表 -->
@@ -964,6 +1256,13 @@ async function confirmSwitchRun() {
               <Badge variant="outline">
                 {{ chapter.status === 'ADOPTED' ? `已采用·v${chapter.adoptedContentRevision}` : statusLabel[chapter.status] ?? chapter.status }}
               </Badge>
+              <span
+                v-if="chapter.status === 'RUNNING' && chapter.currentStage"
+                class="rounded bg-cinnabar-wash px-1.5 py-0.5 text-[9px] text-cinnabar"
+                data-chapter-stage
+              >
+                {{ stageLabel(chapter.currentStage) }}中
+              </span>
               <span class="text-[10px] text-ink-secondary">
                 {{ chapter.actualWords ? `${chapter.actualWords}/${chapter.targetWords} 字` : `目标 ${chapter.targetWords} 字` }}
                 <template v-if="chapter.candidateId"> · 候选 v{{ chapter.attempt }}</template>
@@ -984,6 +1283,9 @@ async function confirmSwitchRun() {
                 </Button>
                 <Button v-if="adoptable(chapter)" variant="ghost" size="sm" :aria-label="`换版重写第 ${chapter.ordinal} 章`" data-rewrite-open @click="openRewrite(chapter)">
                   重写
+                </Button>
+                <Button variant="ghost" size="sm" :aria-label="`查看第 ${chapter.ordinal} 章过程`" data-chapter-activity @click="focusChapterActivity(chapter)">
+                  过程
                 </Button>
                 <Button variant="ghost" size="sm" :aria-label="`查看第 ${chapter.ordinal} 章候选`" @click="openChapter(chapter)">
                   <ChevronDown v-if="openOrdinal !== chapter.ordinal" class="size-3.5" />

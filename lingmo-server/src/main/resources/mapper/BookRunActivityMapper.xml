@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.linpj.novel.create.mapper.novel.BookRunActivityMapper">
+
+    <select id="progress" resultType="com.linpj.novel.create.mapper.novel.BookRunActivityMapper$ProgressRow">
+        SELECT CAST(COUNT(*) FILTER (WHERE status = 'ADOPTED') AS int) AS adopted,
+               CAST(COUNT(*) FILTER (WHERE status = 'READY') AS int) AS ready,
+               CAST(COUNT(*) FILTER (WHERE status = 'RUNNING') AS int) AS running,
+               CAST(COUNT(*) FILTER (WHERE status = 'PENDING') AS int) AS pending,
+               CAST(COUNT(*) AS int) AS total
+        FROM book_creation_run_item
+        WHERE run_id = #{runId}
+    </select>
+
+    <select id="current" resultType="com.linpj.novel.create.mapper.novel.BookRunActivityMapper$CurrentRow">
+        SELECT c.ordinal AS ordinal,
+               i.chapter_key::text AS chapter_key,
+               i.status AS item_status,
+               t.id AS task_id,
+               t.status AS task_status,
+               t.current_stage AS stage,
+               (SELECT CAST(MAX(a.round) AS int)
+                FROM creation_stage_artifact a
+                WHERE a.task_id = t.id AND a.stage = t.current_stage) AS round,
+               t.updated_at AS stage_started_at
+        FROM book_creation_run_item i
+        JOIN book_creation_plan_chapter c
+          ON c.plan_id = i.plan_id AND c.chapter_key = i.chapter_key
+        LEFT JOIN creation_task t
+          ON t.id = i.execution_task_id AND t.book_run_id = i.run_id
+        WHERE i.run_id = #{runId}
+          AND i.status IN ('RUNNING', 'PENDING')
+        ORDER BY CASE WHEN i.status = 'RUNNING' THEN 0 ELSE 1 END, c.ordinal
+        LIMIT 1
+    </select>
+
+    <select id="activeModelCall" resultType="com.linpj.novel.create.mapper.novel.BookRunActivityMapper$ActiveCallRow">
+        SELECT m.node_key AS node,
+               m.reserved_tokens AS reserved_tokens,
+               m.created_at AS started_at
+        FROM book_creation_model_call m
+        JOIN creation_task t ON t.id = m.task_id
+        WHERE t.book_run_id = #{runId}
+          AND m.status = 'RESERVED'
+        ORDER BY m.created_at DESC
+        LIMIT 1
+    </select>
+
+    <select id="stageEvents" resultType="com.linpj.novel.create.mapper.novel.BookRunActivityMapper$StageRow">
+        SELECT a.id AS id,
+               a.stage AS stage,
+               a.round AS round,
+               a.tokens AS tokens,
+               a.elapsed_ms AS elapsed_ms,
+               a.created_at AS at,
+               c.ordinal AS ordinal,
+               i.chapter_key::text AS chapter_key
+        FROM creation_stage_artifact a
+        JOIN creation_task t ON t.id = a.task_id
+        JOIN book_creation_run_item i
+          ON i.execution_task_id = t.id AND i.run_id = t.book_run_id
+        JOIN book_creation_plan_chapter c
+          ON c.plan_id = i.plan_id AND c.chapter_key = i.chapter_key
+        WHERE t.book_run_id = #{runId}
+        ORDER BY a.created_at DESC, a.id DESC
+        LIMIT #{limit}
+    </select>
+
+    <select id="toolEvents" resultType="com.linpj.novel.create.mapper.novel.BookRunActivityMapper$ToolRow">
+        SELECT r.id AS id,
+               r.tool AS tool,
+               r.ok AS ok,
+               r.cost_ms AS cost_ms,
+               r.node_id AS node_id,
+               r.created_at AS at,
+               c.ordinal AS ordinal,
+               i.chapter_key::text AS chapter_key
+        FROM novel_tool_receipt r
+        JOIN creation_task t ON t.id = r.run_id
+        LEFT JOIN book_creation_run_item i
+          ON i.execution_task_id = t.id AND i.run_id = t.book_run_id
+        LEFT JOIN book_creation_plan_chapter c
+          ON c.plan_id = i.plan_id AND c.chapter_key = i.chapter_key
+        WHERE t.book_run_id = #{runId}
+        ORDER BY r.created_at DESC, r.id DESC
+        LIMIT #{limit}
+    </select>
+
+    <select id="decisionEvents" resultType="com.linpj.novel.create.mapper.novel.BookRunActivityMapper$DecisionRow">
+        SELECT d.id AS id,
+               d.action AS action,
+               d.reason AS reason,
+               d.status AS status,
+               d.created_at AS at,
+               c.ordinal AS ordinal,
+               d.target_chapter_key::text AS chapter_key,
+               d.target_range_start AS range_start,
+               d.target_range_end AS range_end
+        FROM book_creation_director_decision d
+        JOIN book_creation_run r ON r.id = d.run_id
+        LEFT JOIN book_creation_plan_chapter c
+          ON c.plan_id = r.plan_id AND c.chapter_key = d.target_chapter_key
+        WHERE d.run_id = #{runId}
+        ORDER BY d.created_at DESC, d.id DESC
+        LIMIT #{limit}
+    </select>
+
+    <select id="settlementEvents" resultType="com.linpj.novel.create.mapper.novel.BookRunActivityMapper$SettlementRow">
+        SELECT id AS id,
+               ordinal AS ordinal,
+               core_status AS core,
+               rag_status AS rag,
+               wiki_status AS wiki,
+               created_at AS at
+        FROM chapter_settlement
+        WHERE book_id = #{bookId} AND ordinal BETWEEN #{from} AND #{to}
+        ORDER BY created_at DESC, id DESC
+        LIMIT #{limit}
+    </select>
+
+    <select id="canonEvents" resultType="com.linpj.novel.create.mapper.novel.BookRunActivityMapper$CanonRow">
+        SELECT s.id AS id,
+               s.chapter_key::text AS chapter_key,
+               c.ordinal AS ordinal,
+               CAST(s.snapshot->'wiki' AS text) AS wiki_json,
+               CAST(CASE WHEN jsonb_typeof(s.snapshot->'evidence') = 'array'
+                         THEN jsonb_array_length(s.snapshot->'evidence') ELSE 0 END AS int) AS evidence_count,
+               s.created_at AS at
+        FROM book_creation_context_snapshot s
+        JOIN book_creation_run_item i
+          ON i.run_id = s.run_id AND i.chapter_key = s.chapter_key
+        JOIN book_creation_plan_chapter c
+          ON c.plan_id = i.plan_id AND c.chapter_key = i.chapter_key
+        WHERE s.run_id = #{runId}
+        ORDER BY s.created_at DESC, s.id DESC
+        LIMIT #{limit}
+    </select>
+
+</mapper>

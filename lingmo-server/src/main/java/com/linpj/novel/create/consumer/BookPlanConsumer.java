@@ -30,6 +30,7 @@ import java.time.Duration;
 public class BookPlanConsumer {
     private static final Logger LOG = LoggerFactory.getLogger(BookPlanConsumer.class);
     private static final CreationTaskKind KIND = CreationTaskKind.BOOK_PLANNING;
+    private static final CreationTaskKind EXTENSION = CreationTaskKind.BOOK_PLAN_EXTENSION;
 
     private final BookPlanService plans;
     private final BookPlannerAgent planner;
@@ -66,9 +67,11 @@ public class BookPlanConsumer {
             acknowledgment.acknowledge();
             return;
         }
-        if (message != null && KIND.name().equals(message.eventType()) && message.payload() != null) {
+        if (message != null && (KIND.name().equals(message.eventType())
+                || EXTENSION.name().equals(message.eventType())) && message.payload() != null) {
+            CreationTaskKind kind = EXTENSION.name().equals(message.eventType()) ? EXTENSION : KIND;
             try {
-                process(message.payload().taskId());
+                process(message.payload().taskId(), kind);
             } catch (RuntimeException e) {
                 LOG.warn("整书规划消息待重投 taskId={}, cause={}", message.payload().taskId(), e.getClass().getSimpleName());
                 acknowledgment.nack(Duration.ofSeconds(15));
@@ -78,42 +81,66 @@ public class BookPlanConsumer {
         acknowledgment.acknowledge();
     }
 
-    private void process(long taskId) {
+    private void process(long taskId, CreationTaskKind kind) {
         if (taskId <= 0) {
             return;
         }
-        var task = executions.claim(taskId, KIND);
+        var task = executions.claim(taskId, kind);
         if (task == null) {
             return;
         }
-        try (var watch = heartbeats.start(() -> executions.renew(task, KIND))) {
+        try (var watch = heartbeats.start(() -> executions.renew(task, kind))) {
             BookPlanContent result;
             try {
                 var plan = plans.get(task.bookId(), task.planId());
-                var source = plan.sourcePlanId() == null ? null : plans.get(plan.bookId(), plan.sourcePlanId()).content();
                 var book = books.selectById(plan.bookId());
-                var context = JsonUtil.fromJson(task.params(), BookPlanningContext.class);
                 var modelRef = modelRefs == null ? null
                         : modelRefs.resolveForBook(plan.bookId(), CreationMode.STANDARD);
-                result = modelCalls.execute(task, "BOOK_PLANNING", () -> planner.generate(book, plan.intent(), source, context, modelRef));
+                if (kind == EXTENSION) {
+                    var extension = JsonUtil.fromJson(task.params(), com.linpj.novel.create.pojo.pipeline.BookPlanExtensionContext.class);
+                    var source = plans.get(plan.bookId(), extension.sourcePlanId()).content();
+                    result = modelCalls.execute(task, "BOOK_PLAN_EXTENSION",
+                            () -> planner.extend(book, plan.intent(), source, extension, modelRef));
+                } else {
+                    var source = plan.sourcePlanId() == null ? null
+                            : plans.get(plan.bookId(), plan.sourcePlanId()).content();
+                    var context = JsonUtil.fromJson(task.params(), BookPlanningContext.class);
+                    result = modelCalls.execute(task, "BOOK_PLANNING",
+                            () -> planner.generate(book, plan.intent(), source, context, modelRef));
+                }
             } catch (BookModelFailure failure) {
                 watch.check();
                 if (failure.scheduledAt() != null) {
-                    executions.defer(task, KIND, failure);
+                    executions.defer(task, kind, failure);
+                } else if (kind == EXTENSION) {
+                    plans.failExtension(task, failure.getMessage(), failure.kind());
                 } else {
                     plans.failGeneration(task, failure.getMessage(), failure.kind());
                 }
                 return;
             } catch (BusinessException e) {
                 watch.check();
-                plans.failGeneration(task, e.getMessage());
+                if (kind == EXTENSION) {
+                    plans.failExtension(task, e.getMessage());
+                } else {
+                    plans.failGeneration(task, e.getMessage());
+                }
                 return;
             }
             watch.check();
             try {
-                plans.finishGeneration(task, result);
+                if (kind == EXTENSION) {
+                    var extension = JsonUtil.fromJson(task.params(), com.linpj.novel.create.pojo.pipeline.BookPlanExtensionContext.class);
+                    plans.finishExtension(task, result, extension);
+                } else {
+                    plans.finishGeneration(task, result);
+                }
             } catch (BusinessException e) {
-                plans.failGeneration(task, e.getMessage());
+                if (kind == EXTENSION) {
+                    plans.failExtension(task, e.getMessage());
+                } else {
+                    plans.failGeneration(task, e.getMessage());
+                }
             }
         } catch (BookLeaseLost e) {
             LOG.info("整书规划租约已失效 taskId={}", taskId);

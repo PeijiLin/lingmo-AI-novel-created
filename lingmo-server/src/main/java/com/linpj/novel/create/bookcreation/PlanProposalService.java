@@ -43,6 +43,8 @@ import static com.linpj.novel.create.bookcreation.BookRunAdvancer.requireWrite;
 @Service
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class PlanProposalService {
+    private int maxChaptersPerRun = 12;
+
     private final PlanProposalMapper proposals;
     private final BookCreationRunMapper runs;
     private final BookPlanMapper plans;
@@ -56,6 +58,12 @@ public class PlanProposalService {
         this.plans = plans;
         this.runService = runService;
         this.wakeup = wakeup;
+    }
+
+    /** 单次任务章数上限：与 BookCreationRunService 保持同一配置。 */
+    @org.springframework.beans.factory.annotation.Value("${novel.book-creation.max-chapters-per-run:12}")
+    void setMaxChaptersPerRun(int value) {
+        this.maxChaptersPerRun = Math.max(1, Math.min(30, value));
     }
 
     /** 提案差异：可选全书概要 + 目标任务范围内的完整章卡 + 可选新结束章序。 */
@@ -155,8 +163,8 @@ public class PlanProposalService {
         if (diff == null || diff.chapters() == null || diff.chapters().isEmpty()) {
             throw invalid("提案缺少章卡差异");
         }
-        if (newEnd < run.startOrdinal() || newEnd > run.startOrdinal() + 11) {
-            throw invalid("提案范围无效（单次任务最多 12 章）");
+        if (newEnd < run.startOrdinal() || newEnd > run.startOrdinal() + maxChaptersPerRun - 1) {
+            throw invalid("提案范围无效（单次任务最多 " + maxChaptersPerRun + " 章）");
         }
         if (diff.chapters().size() != newEnd - run.startOrdinal() + 1) {
             throw invalid("提案章卡必须覆盖目标任务范围");

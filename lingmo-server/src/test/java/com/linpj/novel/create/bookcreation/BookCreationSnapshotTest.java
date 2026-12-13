@@ -56,7 +56,8 @@ class BookCreationSnapshotTest {
     private final BookRuleFactsReader rules = mock(BookRuleFactsReader.class);
     private final BookCreationContextService context = new BookCreationContextService(storage, books, drafts, wiki,
             retrieval, chunks, sources, rules, new ChunkingService(),
-            mock(com.linpj.novel.create.mapper.novel.BookRunRevisionMapper.class));
+            mock(com.linpj.novel.create.mapper.novel.BookRunRevisionMapper.class),
+            mock(com.linpj.novel.create.mapper.novel.BookPlanMapper.class));
 
     @BeforeEach
     void bookExists() {

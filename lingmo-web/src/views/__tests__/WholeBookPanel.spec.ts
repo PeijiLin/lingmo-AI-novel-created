@@ -9,6 +9,10 @@ const planState = vi.hoisted(() => ({
   generate: vi.fn(),
   saveEdits: vi.fn(),
   refineVolume: vi.fn(),
+  extend: vi.fn(),
+  loadPlans: vi.fn(),
+  switchPlan: vi.fn(),
+  summaries: [] as Record<string, unknown>[],
   confirm: vi.fn(),
 }))
 
@@ -19,10 +23,16 @@ vi.mock('@/composables/useBookPlan', () => ({
     submitting: ref(false),
     savingDraft: ref(false),
     confirming: ref(false),
+    extending: ref(false),
+    summaries: ref(planState.summaries),
+    listLoading: ref(false),
     restore: planState.restore,
     generate: planState.generate,
     saveEdits: planState.saveEdits,
     refineVolume: planState.refineVolume,
+    extend: planState.extend,
+    loadPlans: planState.loadPlans,
+    switchPlan: planState.switchPlan,
     confirm: planState.confirm,
   }),
 }))
@@ -88,6 +98,22 @@ describe('WholeBookPanel 整书规划面板 · M12', () => {
     // 清空简介 → 按钮禁用
     await wrapper.find('[data-intent-synopsis]').setValue('')
     expect(generate.attributes('disabled')).toBeDefined()
+    wrapper.unmount()
+  })
+
+  it('作品简介异步到达时补填简介，且不覆盖作者已输入的内容', async () => {
+    // 回归：BookCreationView 里 getBookInfo 与面板并行，挂载时 bookDesc 还没到
+    const wrapper = mount(WholeBookPanel, { props: { bookId: 8 } })
+    await flushPromises()
+    expect((wrapper.find('[data-intent-synopsis]').element as HTMLTextAreaElement).value).toBe('')
+
+    await wrapper.setProps({ bookDesc: '旧邮差的最后一封信' })
+    expect((wrapper.find('[data-intent-synopsis]').element as HTMLTextAreaElement).value).toBe('旧邮差的最后一封信')
+
+    // 作者改写后，迟到的作品简介不再覆盖
+    await wrapper.find('[data-intent-synopsis]').setValue('我自己写的简介')
+    await wrapper.setProps({ bookDesc: '另一段作品简介' })
+    expect((wrapper.find('[data-intent-synopsis]').element as HTMLTextAreaElement).value).toBe('我自己写的简介')
     wrapper.unmount()
   })
 
@@ -246,6 +272,57 @@ describe('WholeBookPanel 整书规划面板 · M12', () => {
       expect.objectContaining({ synopsis: '雨夜小城的旧邮差' }),
       31,
     )
+    wrapper.unmount()
+  })
+
+  it('CONFIRMED 可打开扩展规划对话框并透传新增章数与每章字数', async () => {
+    planState.plan = { ...vo('CONFIRMED') }
+    planState.extend.mockResolvedValue(undefined)
+    const wrapper = await mountPanel()
+
+    await wrapper.find('[data-extend-plan]').trigger('click')
+    // Dialog 内容 teleport 到 body：以组件内状态断言已打开
+    const vm = wrapper.vm as unknown as {
+      extendOpen: boolean
+      extendForm: Record<string, string>
+      handleExtend: () => Promise<void>
+    }
+    expect(vm.extendOpen).toBe(true)
+    expect(vm.extendForm.additionalChapters).toBe('12')
+    expect(vm.extendForm.targetChapterWords).toBe('2500')
+
+    await vm.handleExtend()
+    await flushPromises()
+
+    expect(planState.extend).toHaveBeenCalledWith(12, 2500)
+    wrapper.unmount()
+  })
+
+  it('版本历史从服务端列表加载并可切换到其他版本', async () => {
+    planState.plan = { ...vo('CONFIRMED', { id: 31, revision: 2 }) }
+    planState.summaries = [
+      { id: 31, revision: 2, status: 'CONFIRMED', startOrdinal: 1, chapterCount: 12, endOrdinal: 12, version: 4 },
+      { id: 30, revision: 1, status: 'DRAFT', startOrdinal: 1, chapterCount: 12, endOrdinal: 12, version: 2 },
+    ]
+    planState.loadPlans.mockResolvedValue(planState.summaries)
+    planState.switchPlan.mockResolvedValue(undefined)
+    const wrapper = await mountPanel()
+
+    await wrapper.find('[data-plan-history]').trigger('click')
+    await flushPromises()
+
+    const vm = wrapper.vm as unknown as {
+      historyOpen: boolean
+      selectPlan: (planId: number) => Promise<void>
+    }
+    expect(vm.historyOpen).toBe(true)
+    expect(planState.loadPlans).toHaveBeenCalledWith(20)
+
+    await vm.selectPlan(30)
+    await flushPromises()
+
+    expect(planState.switchPlan).toHaveBeenCalledWith(30)
+    expect(vm.historyOpen).toBe(false)
     wrapper.unmount()
   })
 

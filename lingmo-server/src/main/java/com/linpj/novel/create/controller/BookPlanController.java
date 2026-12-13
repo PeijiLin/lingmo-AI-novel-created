@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -43,6 +44,14 @@ public class BookPlanController {
         return ResultUtils.success(plans.get(bookId, planId));
     }
 
+    /** 规划历史：前端恢复/版本切换用（不依赖 localStorage）。 */
+    @GetMapping
+    public BaseResponse<java.util.List<com.linpj.novel.create.mapper.novel.BookPlanMapper.Summary>> list(
+            @PathVariable long bookId, @RequestParam(defaultValue = "20") int limit) {
+        ownership.requireOwnedBook(bookId);
+        return ResultUtils.success(plans.list(bookId, limit));
+    }
+
     @PutMapping("/{planId}")
     public BaseResponse<BookPlanVo> edit(@PathVariable long bookId, @PathVariable long planId,
                                       @RequestBody BookPlanRequest.Edit request) {
@@ -56,6 +65,14 @@ public class BookPlanController {
                                                  @PathVariable java.util.UUID volumeKey) {
         ownership.requireOwnedBook(bookId);
         return ResultUtils.success(plans.refineVolume(bookId, planId, volumeKey));
+    }
+
+    /** 扩展规划：保留确认版已有章卡，只生成新增章段（异步，返回 GENERATING 新规划）。 */
+    @PostMapping("/{planId}/extend")
+    public BaseResponse<BookPlanVo> extend(@PathVariable long bookId, @PathVariable long planId,
+                                           @RequestBody BookPlanRequest.Extend request) {
+        ownership.requireOwnedBook(bookId);
+        return ResultUtils.success(plans.extend(bookId, planId, request));
     }
 
     @PostMapping("/{planId}/confirm")

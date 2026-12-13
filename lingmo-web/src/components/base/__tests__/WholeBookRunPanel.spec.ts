@@ -95,6 +95,8 @@ const wb = vi.hoisted(() => ({
   getBookReview: vi.fn(),
   createBookReview: vi.fn(),
   getBookPlan: vi.fn(),
+  getRunActivity: vi.fn(),
+  getCreationCapabilities: vi.fn(),
   resolveContinuityIssue: vi.fn(),
   resolveContinuityIssues: vi.fn(),
 }))
@@ -107,6 +109,8 @@ vi.mock('@/api/wholeBook', async (importOriginal) => {
     getBookReview: wb.getBookReview,
     createBookReview: wb.createBookReview,
     getBookPlan: wb.getBookPlan,
+    getRunActivity: wb.getRunActivity,
+    getCreationCapabilities: wb.getCreationCapabilities,
     resolveContinuityIssue: wb.resolveContinuityIssue,
     resolveContinuityIssues: wb.resolveContinuityIssues,
     // 面板接收 http 层抛出的 ApiClientError（code/data）；这里按同构契约 stub
@@ -128,6 +132,8 @@ describe('WholeBookRunPanel 整书任务面板 · M13', () => {
       { chapterKey: 'k1', ordinal: 1, candidateId: 801, candidateRevision: 1, draftId: 51, contentRevision: 2 },
     ], conflicts: [] }))
     runState.retry.mockImplementation(async () => {})
+    wb.getRunActivity.mockResolvedValue(null)
+    wb.getCreationCapabilities.mockResolvedValue({ maxChaptersPerRun: 12, maxPlanExtension: 30 })
     wb.getBookReview.mockResolvedValue(null)
     wb.getBookPlan.mockResolvedValue({ content: { volumes: [] } })
     wb.createBookReview.mockResolvedValue({
@@ -175,6 +181,38 @@ describe('WholeBookRunPanel 整书任务面板 · M13', () => {
     const wrapper = await mountPanel(999)
 
     expect(wrapper.find('[data-run-header]').text()).toContain('规划已派生新版本')
+    wrapper.unmount()
+  })
+
+  it('RUNNING 任务展示当前进度、章节阶段与活动时间线', async () => {
+    runState.run = runDetail('RUNNING', ['pause'], [chapter(5, 'RUNNING', { currentStage: 'WRITING' })])
+    wb.getRunActivity.mockResolvedValue({
+      current: {
+        runStatus: 'RUNNING', waitingReason: null, chapterOrdinal: 5, chapterKey: 'k5',
+        stage: 'WRITING', round: 1, node: 'WRITER', startedAt: '2026-12-13T10:00:00Z',
+        activeModelCall: { node: 'WRITER', reservedTokens: 3000, startedAt: '2026-12-13T10:00:00Z' },
+      },
+      progress: { adopted: 4, ready: 0, running: 1, pending: 7, total: 12 },
+      events: [
+        { id: 'stage:1', at: '2026-12-13T10:00:00Z', kind: 'STAGE', chapterOrdinal: 5, chapterKey: 'k5', label: '写作第 1 轮完成', detail: null, data: { stage: 'WRITING', round: 1 } },
+        { id: 'tool:2', at: '2026-12-13T10:00:01Z', kind: 'TOOL', chapterOrdinal: 5, chapterKey: 'k5', label: '查询正典页', detail: 'DIRECTOR:71', data: { tool: 'wiki.get', ok: true } },
+        { id: 'canon:3', at: '2026-12-13T10:00:02Z', kind: 'CANON', chapterOrdinal: 5, chapterKey: 'k5', label: '参考正典 1 页 / 证据 4 条', detail: null, data: { pages: [{ id: 12, title: '沈砚', version: 3 }], evidenceCount: 4 } },
+      ],
+    })
+
+    const wrapper = await mountPanel()
+
+    expect(wrapper.find('[data-run-progress]').text()).toContain('第 5 章 · 写作')
+    expect(wrapper.find('[data-run-progress-count]').text()).toContain('已采用 4 / 规划 12 章')
+    expect(wrapper.find('[data-chapter-stage]').text()).toContain('写作')
+    expect(wrapper.find('[data-run-activity]').text()).toContain('写作第 1 轮完成')
+
+    await wrapper.find('[data-activity-tab="tools"]').trigger('click')
+    expect(wrapper.find('[data-run-activity]').text()).toContain('查询正典页')
+    expect(wrapper.find('[data-run-activity]').text()).not.toContain('写作第 1 轮完成')
+
+    await wrapper.find('[data-activity-tab="canon"]').trigger('click')
+    expect(wrapper.find('[data-run-activity]').text()).toContain('沈砚')
     wrapper.unmount()
   })
 
