@@ -42,7 +42,8 @@ public class BookBibleAgent {
                         - 不写正文；人物/设定只从简介与补充提示可推导的内容出发，不虚构超出范围的关键真相。
                         - 主要人物 3–8 个：主角/配角分明，姓名具体；每个给出目标与人物弧光（一句话）。
                         - 人物关系只写确定的（FAMILY/FRIEND/ALLY/RIVAL/ENEMY 等），toKey 用同集 bibleKey。
-                        - 设定条目 5–10 条：地点/势力/物品/世界规则，每条 canonical 一段可入库的正式描述。
+                        - 设定条目 5–10 条：地点/势力/物品/世界规则，每条 canonical 一段可入库的正式描述；
+                          entityType 必须用英文枚举值 LOCATION / FACTION / ITEM / WORLD_RULE。
                         - 世界观与主线各一段；结局方向一句话；characterArcs 每人一行。
                         """)
                 .user(JsonUtil.toJson(context) + "\n\n" + converter.getFormat())

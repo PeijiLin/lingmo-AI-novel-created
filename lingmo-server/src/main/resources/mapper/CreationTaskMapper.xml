@@ -108,7 +108,7 @@ WHERE t.id=#{taskId} AND t.task_kind=#{kind} AND t.book_execution_key IS NOT NUL
   AND (t.task_kind &lt;&gt; 'BOOK_EXTRACTION' OR
     <include refid="ELIGIBLE_EXTRACTION"/>
   )
-RETURNING t.id AS task_id, t.book_id, t.book_plan_id AS plan_id, t.execution_generation AS generation,
+RETURNING t.id AS task_id, t.book_id, COALESCE(t.book_plan_id, 0) AS plan_id, t.execution_generation AS generation,
           CAST(t.params AS text) AS params, t.book_run_id AS run_id
 </select>
 

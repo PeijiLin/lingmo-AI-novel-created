@@ -399,16 +399,25 @@ public class WikiPageServiceImpl implements WikiPageService {
             if (alias == null || alias.isBlank()) {
                 continue;
             }
+            // PG 无语句级回滚：失败 INSERT 会污染整个事务，静默 catch 会把调用方事务打到 25P02。
+            // 先查占用（同书同归一化名）再插入，冲突时按已存在幂等跳过。
+            String normalized = normalize(alias);
+            Long occupied = aliasMapper.selectCount(new LambdaQueryWrapper<NovelWikiAlias>()
+                    .eq(NovelWikiAlias::getBookId, bookId)
+                    .eq(NovelWikiAlias::getNormalized, normalized));
+            if (occupied != null && occupied > 0) {
+                continue;
+            }
             NovelWikiAlias row = new NovelWikiAlias();
             row.setBookId(bookId);
             row.setPageId(pageId);
             row.setAlias(alias.strip());
-            row.setNormalized(normalize(alias));
+            row.setNormalized(normalized);
             row.setCreatedAt(new Date());
             try {
                 aliasMapper.insert(row);
             } catch (Exception e) {
-                // 重复别名：幂等跳过
+                // 并发竞争兜底（同键他事务先插入）：跳过——不回查，避免在脏事务上继续执行
             }
         }
     }

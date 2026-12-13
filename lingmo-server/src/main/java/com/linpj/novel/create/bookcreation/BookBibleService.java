@@ -239,12 +239,18 @@ public class BookBibleService {
             }
             String entityType = normalizeEntityType(setting.entityType());
             String entityKey = "bible:" + bibleId + ":" + (setting.bibleKey() == null ? setting.title() : setting.bibleKey());
+            // upsert 对既有页返回 version=1 的原行，无法区分新建：先查存在性再计数
+            NovelWikiPage before = wiki.listPages(bookId, entityType, "ALL").stream()
+                    .filter(p -> entityKey.equals(p.getEntityKey()))
+                    .findFirst().orElse(null);
             NovelWikiPage page = wiki.upsertPage(pageOf(bookId, entityType, entityKey, setting),
                     setting.aliases() == null ? List.of() : setting.aliases());
-            if (page.getVersion() != null && page.getVersion() > 1) {
+            if (before == null) {
+                createdPages++;
+            } else if (page.getVersion() != null && page.getVersion() > before.getVersion()) {
                 updatedPages++;
             } else {
-                createdPages++;
+                skippedPages++;
             }
         }
 
@@ -395,8 +401,10 @@ public class BookBibleService {
         if (type == null) {
             return "WORLD_RULE";
         }
-        return switch (type.toUpperCase()) {
-            case "LOCATION", "FACTION", "ITEM" -> type.toUpperCase();
+        return switch (type.strip()) {
+            case "LOCATION", "地点" -> "LOCATION";
+            case "FACTION", "势力" -> "FACTION";
+            case "ITEM", "物品" -> "ITEM";
             default -> "WORLD_RULE";
         };
     }
