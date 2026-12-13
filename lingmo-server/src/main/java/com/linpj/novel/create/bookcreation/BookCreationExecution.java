@@ -39,6 +39,7 @@ public class BookCreationExecution {
         requireBookTask(kind);
         boolean planLevel = kind == CreationTaskKind.BOOK_PLANNING
                 || kind == CreationTaskKind.BOOK_PLAN_EXTENSION
+                || kind == CreationTaskKind.BOOK_BIBLE
                 || kind == CreationTaskKind.BOOK_VOLUME_PLANNING;
         ThrowsUtils.throwIf(planId <= 0 || quality == null || executionKey == null || executionKey.isBlank()
                         || planLevel != (runId == null),
@@ -59,6 +60,33 @@ public class BookCreationExecution {
         ThrowsUtils.throwIf(taskId == null, ErrorCode.CONFLICT_ERROR, "整书执行请求与现有任务或规划不匹配");
         publish(taskId, kind);
         // 复用既有任务（allocate 的 DO UPDATE 分支）同样需要重开投递
+        outbox.reopen("book-execution:" + taskId);
+        return taskId;
+    }
+
+    /** 书级任务（设定集）：book_plan_id 可空，参数里带业务 ID。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public long enqueueBible(long bookId, long bibleId, CreationMode quality, String executionKey, Object params) {
+        ThrowsUtils.throwIf(bookId <= 0 || bibleId <= 0 || quality == null || executionKey == null
+                        || executionKey.isBlank(), ErrorCode.PARAMS_ERROR, "设定集执行参数无效");
+        var payload = new java.util.HashMap<String, Object>();
+        payload.put("bibleId", bibleId);
+        if (params != null) {
+            payload.put("context", JsonUtil.toJson(params));
+        }
+        Long taskId = tasks.allocateBookTask(bookId, CreationTaskKind.BOOK_BIBLE.name(), quality.name(),
+                executionKey, JsonUtil.toJson(payload));
+        if (taskId == null) {
+            Long existing = tasks.findBookExecutionByKey(executionKey, CreationTaskKind.BOOK_BIBLE.name());
+            if (existing != null) {
+                tasks.requeueBookExecution(existing);
+                publish(existing, CreationTaskKind.BOOK_BIBLE);
+                outbox.reopen("book-execution:" + existing);
+                return existing;
+            }
+        }
+        ThrowsUtils.throwIf(taskId == null, ErrorCode.CONFLICT_ERROR, "设定集执行请求与现有任务不匹配");
+        publish(taskId, CreationTaskKind.BOOK_BIBLE);
         outbox.reopen("book-execution:" + taskId);
         return taskId;
     }

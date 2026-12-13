@@ -4,6 +4,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const books = vi.hoisted(() => ({ getBookInfo: vi.fn() }))
 const wholeBook = vi.hoisted(() => ({
   listBookRuns: vi.fn(),
+  // P1 设定集：面板挂载后 restore 会拉 latest（默认空态）
+  getLatestBookBible: vi.fn(),
+  generateBookBible: vi.fn(),
+  getBookBible: vi.fn(),
+  editBookBible: vi.fn(),
+  confirmBookBible: vi.fn(),
+  applyBookBible: vi.fn(),
   // 与真实实现对齐：信封 code 40400 = 整书功能未启用
   isWholeBookUnavailable: (err: unknown) => (err as { code?: number } | null)?.code === 40400,
 }))
@@ -26,6 +33,7 @@ describe('BookCreationView · A6 整书创作工作室', () => {
     routeQuery.query = {}
     books.getBookInfo.mockResolvedValue({ id: 8, bookName: '长夜孤城', bookDesc: '一段想说的话' })
     wholeBook.listBookRuns.mockResolvedValue([])
+    wholeBook.getLatestBookBible.mockResolvedValue(null)
   })
 
   it('加载作品并切换规划/导演工作区', async () => {
@@ -34,6 +42,7 @@ describe('BookCreationView · A6 整书创作工作室', () => {
       global: {
         stubs: {
           WholeBookPanel: { template: '<div data-plan-stub />' },
+          StoryBiblePanel: { template: '<div data-bible-stub />' },
           DirectorConsole: { template: '<div data-director-stub />' },
           RouterLink: { template: '<a><slot /></a>' },
         },
@@ -51,6 +60,42 @@ describe('BookCreationView · A6 整书创作工作室', () => {
     wrapper.unmount()
   })
 
+  it('P1 设定集页签可切换并挂载 StoryBiblePanel', async () => {
+    const wrapper = mount(BookCreationView, {
+      props: { id: '8' },
+      global: {
+        stubs: {
+          WholeBookPanel: { template: '<div data-plan-stub />' },
+          StoryBiblePanel: { template: '<div data-bible-stub />' },
+          DirectorConsole: { template: '<div data-director-stub />' },
+          RouterLink: { template: '<a><slot /></a>' },
+        },
+      },
+    })
+    await flushPromises()
+
+    function bibleHiddenByStyle(): boolean {
+      const stubEl = wrapper.find('[data-bible-stub]')
+      let node: Element | null = stubEl.exists() ? stubEl.element : null
+      while (node) {
+        if ((node as HTMLElement).style.display === 'none') return true
+        node = node.parentElement
+      }
+      return false
+    }
+
+    expect(wrapper.find('[data-bible-stub]').exists()).toBe(true)
+    expect(bibleHiddenByStyle()).toBe(true)
+
+    await wrapper.find('[data-tab="bible"]').trigger('click')
+    await flushPromises()
+
+    const bibleTab = wrapper.findAll('[role="tab"]').find((t) => t.attributes('data-tab') === 'bible')
+    expect(bibleTab?.attributes('aria-selected')).toBe('true')
+    expect(bibleHiddenByStyle()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('整书功能未启用（HTTP 404）时显式提示而不是空白面板', async () => {
     wholeBook.listBookRuns.mockRejectedValue(Object.assign(new Error('请求失败'), { status: 404 }))
     const wrapper = mount(BookCreationView, {
@@ -58,6 +103,7 @@ describe('BookCreationView · A6 整书创作工作室', () => {
       global: {
         stubs: {
           WholeBookPanel: { template: '<div data-plan-stub />' },
+          StoryBiblePanel: { template: '<div data-bible-stub />' },
           DirectorConsole: { template: '<div data-director-stub />' },
           RouterLink: { template: '<a><slot /></a>' },
         },
@@ -78,6 +124,7 @@ describe('BookCreationView · A6 整书创作工作室', () => {
       global: {
         stubs: {
           WholeBookPanel: { template: '<div data-plan-stub />' },
+          StoryBiblePanel: { template: '<div data-bible-stub />' },
           DirectorConsole: { template: '<div data-director-stub />' },
           RouterLink: { template: '<a><slot /></a>' },
         },
@@ -97,6 +144,7 @@ describe('BookCreationView · A6 整书创作工作室', () => {
       global: {
         stubs: {
           WholeBookPanel: { template: '<div data-plan-stub />' },
+          StoryBiblePanel: { template: '<div data-bible-stub />' },
           DirectorConsole: { template: '<div data-director-stub />' },
           RouterLink: { template: '<a><slot /></a>' },
         },
@@ -115,6 +163,7 @@ describe('BookCreationView · A6 整书创作工作室', () => {
       global: {
         stubs: {
           WholeBookPanel: { template: '<div data-plan-stub />' },
+          StoryBiblePanel: { template: '<div data-bible-stub />' },
           DirectorConsole: { template: '<div data-director-stub />' },
           RouterLink: { template: '<a><slot /></a>' },
         },

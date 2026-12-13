@@ -41,6 +41,15 @@ WHERE task.book_plan_id=EXCLUDED.book_plan_id AND task.book_run_id IS NOT DISTIN
 RETURNING id
 </select>
 
+    <select id="allocateBookTask" resultType="java.lang.Long" flushCache="true" useCache="false">INSERT INTO creation_task AS task
+    (book_id, mode, status, params, task_kind, book_execution_key)
+    SELECT #{bookId}, #{mode}, 'PENDING', CAST(#{params} AS jsonb), #{kind}, #{executionKey}
+    ON CONFLICT (book_execution_key) DO UPDATE SET book_execution_key=EXCLUDED.book_execution_key
+    WHERE task.book_id=EXCLUDED.book_id AND task.task_kind=EXCLUDED.task_kind
+      AND task.mode=EXCLUDED.mode AND task.params=EXCLUDED.params
+    RETURNING id
+    </select>
+
     <select id="lockBookChapterAdmission" resultType="int">SELECT 1 FROM pg_advisory_xact_lock(1280134481, 6)</select>
 
     <select id="lockBookChapterRun" resultType="java.lang.Long">SELECT r.id FROM book_creation_run r JOIN creation_task t ON t.book_run_id=r.id
@@ -77,6 +86,10 @@ WHERE t.id=#{taskId} AND t.task_kind=#{kind} AND t.book_execution_key IS NOT NUL
   AND (t.book_retry_at IS NULL OR t.book_retry_at &lt;= clock_timestamp())
   AND (t.task_kind NOT IN ('BOOK_PLANNING', 'BOOK_PLAN_EXTENSION', 'BOOK_VOLUME_PLANNING') OR EXISTS (
       SELECT 1 FROM book_creation_plan p WHERE p.id=t.book_plan_id AND p.status='GENERATING'
+  ))
+  AND (t.task_kind &lt;&gt; 'BOOK_BIBLE' OR EXISTS (
+      SELECT 1 FROM book_story_bible b
+      WHERE CAST(t.params->>'bibleId' AS bigint)=b.id AND b.status='GENERATING'
   ))
   AND (t.task_kind &lt;&gt; 'BOOK_CHAPTER' OR (
       EXISTS (

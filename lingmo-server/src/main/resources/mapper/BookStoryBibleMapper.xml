@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.linpj.novel.create.mapper.novel.BookStoryBibleMapper">
+
+    <sql id="COLUMNS">
+        id, book_id, revision, version, status, source,
+        CAST(content AS text) AS content, failure, created_at, updated_at
+    </sql>
+
+    <select id="insert" resultType="java.lang.Long" flushCache="true" useCache="false">
+        INSERT INTO book_story_bible (book_id, revision, status, source, content)
+        SELECT #{bookId}, COALESCE(MAX(revision), 0) + 1, 'GENERATING', #{source},
+               CAST(#{content} AS jsonb)
+        FROM book_story_bible WHERE book_id = #{bookId}
+        RETURNING id
+    </select>
+
+    <select id="find" resultType="com.linpj.novel.create.mapper.novel.BookStoryBibleMapper$Row">
+        SELECT <include refid="COLUMNS"/>
+        FROM book_story_bible
+        WHERE book_id = #{bookId} AND id = #{id}
+    </select>
+
+    <select id="latest" resultType="com.linpj.novel.create.mapper.novel.BookStoryBibleMapper$Row">
+        SELECT <include refid="COLUMNS"/>
+        FROM book_story_bible
+        WHERE book_id = #{bookId}
+        ORDER BY revision DESC
+        LIMIT 1
+    </select>
+
+    <select id="list" resultType="com.linpj.novel.create.mapper.novel.BookStoryBibleMapper$Row">
+        SELECT <include refid="COLUMNS"/>
+        FROM book_story_bible
+        WHERE book_id = #{bookId}
+        ORDER BY revision DESC
+        LIMIT #{limit}
+    </select>
+
+    <update id="saveDraft">
+        UPDATE book_story_bible
+        SET status = 'DRAFT', content = CAST(#{content} AS jsonb), failure = NULL,
+            version = version + 1, updated_at = CURRENT_TIMESTAMP
+        WHERE id = #{id} AND book_id = #{bookId} AND status = 'GENERATING' AND version = #{version}
+    </update>
+
+    <update id="editDraft">
+        UPDATE book_story_bible
+        SET content = CAST(#{content} AS jsonb), source = 'MIXED',
+            version = version + 1, updated_at = CURRENT_TIMESTAMP
+        WHERE id = #{id} AND book_id = #{bookId} AND status = 'DRAFT' AND version = #{version}
+    </update>
+
+    <update id="confirm">
+        UPDATE book_story_bible
+        SET status = 'CONFIRMED', version = version + 1, updated_at = CURRENT_TIMESTAMP
+        WHERE id = #{id} AND book_id = #{bookId} AND status = 'DRAFT' AND version = #{version}
+    </update>
+
+    <update id="fail">
+        UPDATE book_story_bible
+        SET status = 'FAILED', failure = #{failure}, updated_at = CURRENT_TIMESTAMP
+        WHERE id = #{id} AND book_id = #{bookId} AND status = 'GENERATING'
+    </update>
+
+</mapper>

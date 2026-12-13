@@ -15,6 +15,7 @@ import com.linpj.novel.create.pojo.dto.BookPlanRequest.Intent;
 import com.linpj.novel.create.pojo.entity.CreateBook;
 import com.linpj.novel.create.pojo.entity.NovelWikiPage;
 import com.linpj.novel.create.pojo.pipeline.BookContinuationBaseline;
+import com.linpj.novel.create.pojo.pipeline.BookBibleContent;
 import com.linpj.novel.create.pojo.pipeline.BookPlanContent;
 import com.linpj.novel.create.pojo.pipeline.BookPlanContent.ChapterCard;
 import com.linpj.novel.create.rule.BookRuleFactsReader;
@@ -57,11 +58,13 @@ public class BookCreationContextService {
     private final ChunkingService chunking;
     private final BookRunRevisionMapper revisions;
     private final BookPlanMapper plans;
+    /** 设定集消费（P1）：写作快照的人物简报来源于最新 CONFIRMED 设定集（可空）。 */
+    private final BookBibleService bibles;
 
     public BookCreationContextService(BookChapterExecutionMapper storage, BookInfoMapper books, CreateBookMapper drafts,
                                       WikiPageService wiki, RetrievalRouter retrieval, NovelRagChunkMapper chunks,
                                       NovelKbSourceMapper sources, BookRuleFactsReader rules, ChunkingService chunking,
-                                      BookRunRevisionMapper revisions, BookPlanMapper plans) {
+                                      BookRunRevisionMapper revisions, BookPlanMapper plans, BookBibleService bibles) {
         this.storage = storage;
         this.books = books;
         this.drafts = drafts;
@@ -73,6 +76,7 @@ public class BookCreationContextService {
         this.chunking = chunking;
         this.revisions = revisions;
         this.plans = plans;
+        this.bibles = bibles;
     }
 
     record Frozen(long id, String fingerprint) {}
@@ -181,20 +185,38 @@ public class BookCreationContextService {
     }
 
     private BookOutline planOutline(BookChapterExecutionMapper.Item item) {
-        var row = plans.find(item.bookId(), item.planId());
-        if (row == null || row.outline() == null || row.outline().isBlank()) {
-            return null;
-        }
-        BookPlanContent content;
+        // 优先用最新 CONFIRMED 设定集的大纲（作者确认过的世界观/主线/结局）；
+        // 无设定集时回退规划自身的大纲字段。
+        BookBibleContent bible = null;
         try {
-            content = JsonUtil.fromJson(row.outline(), BookPlanContent.class);
+            bible = bibles.confirmedContent(item.bookId());
         } catch (RuntimeException ignored) {
+            bible = null;
+        }
+        BookPlanContent content = null;
+        var row = plans.find(item.bookId(), item.planId());
+        if (row != null && row.outline() != null && !row.outline().isBlank()) {
+            try {
+                content = JsonUtil.fromJson(row.outline(), BookPlanContent.class);
+            } catch (RuntimeException ignored) {
+                content = null;
+            }
+        }
+        // 设定集优先补空字段：主线/结局/人物弧光没填的用规划值兜底
+        String mainPlot = orElse(bible == null ? null : bible.mainPlot(), content == null ? null : content.mainPlot());
+        String ending = orElse(bible == null ? null : bible.endingDirection(),
+                content == null ? null : content.endingDirection());
+        List<String> arcs = bible != null && bible.characterArcs() != null && !bible.characterArcs().isEmpty()
+                ? bible.characterArcs()
+                : content == null ? null : content.characterArcs();
+        if (mainPlot == null && ending == null && (arcs == null || arcs.isEmpty())) {
             return null;
         }
-        if (content == null) {
-            return null;
-        }
-        return new BookOutline(content.mainPlot(), content.characterArcs(), content.endingDirection());
+        return new BookOutline(mainPlot, arcs, ending);
+    }
+
+    private static String orElse(String primary, String fallback) {
+        return primary != null && !primary.isBlank() ? primary : fallback;
     }
 
     private List<PriorDraft> verifyDrafts(BookChapterExecutionMapper.Item item) {

@@ -26,6 +26,10 @@ public interface CreationTaskMapper extends BaseMapper<CreationTask> {
                                @Param("kind") String kind, @Param("mode") String mode,
                                @Param("executionKey") String executionKey, @Param("params") String params);
 
+    /** 书级任务（设定集）：book_plan_id 可空，直接落参数。 */
+    Long allocateBookTask(@Param("bookId") long bookId, @Param("kind") String kind, @Param("mode") String mode,
+                          @Param("executionKey") String executionKey, @Param("params") String params);
+
     /** A7 复跑：按执行键复用既有任务（PENDING / 租约过期的 RUNNING），避免重复派发冲突 */
     Long findBookExecutionByKey(@Param("executionKey") String executionKey, @Param("kind") String kind);
 

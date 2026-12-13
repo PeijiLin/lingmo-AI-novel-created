@@ -170,6 +170,110 @@ export function getCreationCapabilities(bookId: number): Promise<CreationCapabil
   return http.get<CreationCapabilities>(`/books/${bookId}/creation/capabilities`)
 }
 
+/* ================= P1：设定集（Story Bible） ================= */
+
+export type BookBibleStatus = 'GENERATING' | 'DRAFT' | 'CONFIRMED' | 'FAILED'
+
+export interface BibleRelationship {
+  toKey: string
+  type: string
+  description?: string
+  intensity?: number
+}
+
+export interface BibleCharacter {
+  bibleKey?: string
+  name: string
+  role?: string
+  gender?: string
+  age?: number
+  occupation?: string
+  personality?: string
+  appearance?: string
+  background?: string
+  abilities?: string
+  weaknesses?: string
+  goals?: string
+  arc?: string
+  relationships?: BibleRelationship[]
+}
+
+export interface BibleSetting {
+  bibleKey?: string
+  entityType: 'LOCATION' | 'FACTION' | 'ITEM' | 'WORLD_RULE' | string
+  title: string
+  canonical?: string
+  aliases?: string[]
+}
+
+export interface BookBibleContent {
+  synopsis?: string
+  worldSetting?: string
+  mainPlot?: string
+  endingDirection?: string
+  characterArcs?: string[]
+  characters?: BibleCharacter[]
+  settings?: BibleSetting[]
+}
+
+export interface BookBibleApplyReport {
+  createdCharacters: number
+  updatedCharacters: number
+  skippedCharacters: number
+  createdPages: number
+  updatedPages: number
+  skippedPages: number
+  worldSettingApplied: boolean
+  conflicts: string[]
+}
+
+export interface BookBibleVo {
+  id: number
+  bookId: number
+  revision: number
+  version: number
+  status: BookBibleStatus
+  source: string
+  content: BookBibleContent | null
+  failure?: string | null
+  createdAt?: string | null
+  updatedAt?: string | null
+  appliedReport?: BookBibleApplyReport | null
+}
+
+/** AI 生成设定集草稿（异步，返回 GENERATING 新修订） */
+export function generateBookBible(bookId: number, hint?: string): Promise<BookBibleVo> {
+  return http.post<BookBibleVo>(`/books/${bookId}/creation/bible/generate`, hint ? { hint } : {})
+}
+
+export function getLatestBookBible(bookId: number): Promise<BookBibleVo | null> {
+  return http.get<BookBibleVo | null>(`/books/${bookId}/creation/bible/latest`)
+}
+
+export function getBookBible(bookId: number, bibleId: number): Promise<BookBibleVo> {
+  return http.get<BookBibleVo>(`/books/${bookId}/creation/bible/${bibleId}`)
+}
+
+/** 编辑草稿（乐观锁） */
+export function editBookBible(
+  bookId: number,
+  bibleId: number,
+  expectedVersion: number,
+  content: BookBibleContent,
+): Promise<BookBibleVo> {
+  return http.put<BookBibleVo>(`/books/${bookId}/creation/bible/${bibleId}`, { expectedVersion, content })
+}
+
+/** 确认草稿（DRAFT → CONFIRMED） */
+export function confirmBookBible(bookId: number, bibleId: number, expectedVersion: number): Promise<BookBibleVo> {
+  return http.post<BookBibleVo>(`/books/${bookId}/creation/bible/${bibleId}/confirm`, { expectedVersion })
+}
+
+/** 应用：人物→角色卡、关系→关系边、设定→正典页、世界观→作品信息（幂等） */
+export function applyBookBible(bookId: number, bibleId: number): Promise<BookBibleVo> {
+  return http.post<BookBibleVo>(`/books/${bookId}/creation/bible/${bibleId}/apply`)
+}
+
 /* ================= M13：整书任务（runs） ================= */
 
 /** 任务状态机：QUEUED/RUNNING/WAITING_CONFIRMATION（试写确认）/PAUSING→PAUSED/NEEDS_ATTENTION/READY/CANCELLED */
