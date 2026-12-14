@@ -55,6 +55,33 @@ public class BookOwnershipService {
                 "章节不属于当前作品");
     }
 
+    /**
+     * 非抛出版归属判断：当前登录用户是否为该书作者。
+     * 未登录、书不存在或非作者一律返回 false（详情页等公开读场景用于决定作者专属入口是否展示）。
+     */
+    public boolean isOwnedBook(Long bookId) {
+        return isOwnedBook(bookId, UserStatusContext.getCurrentUserId());
+    }
+
+    /**
+     * 同上，但由调用方显式传入用户：公开读端点（拦截器不设上下文）在控制器里从 Bearer 解析后传入。
+     * userId 为 null（游客/令牌无效）时返回 false。
+     */
+    public boolean isOwnedBook(Long bookId, Long userId) {
+        if (bookId == null || bookId <= 0) {
+            return false;
+        }
+        if (userId == null || userId <= 0) {
+            return false;
+        }
+        BookInfo book = books.selectById(bookId);
+        if (book == null || book.getAuthorId() == null) {
+            return false;
+        }
+        AuthorInfo author = authors.selectById(book.getAuthorId());
+        return author != null && userId.equals(author.getUserId());
+    }
+
     public Long requireCurrentUser() {
         Long userId = UserStatusContext.getCurrentUserId();
         ThrowsUtils.throwIf(userId == null || userId <= 0, ErrorCode.NOT_LOGIN_ERROR, "请先登录");

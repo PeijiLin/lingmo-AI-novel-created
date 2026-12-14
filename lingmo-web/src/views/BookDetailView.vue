@@ -28,10 +28,11 @@ const router = useRouter()
 const toast = useToast()
 const { store } = useAuth()
 
-/** 仅作者本人可见导出入口（服务端仍以归属校验为准，前端只是不给读者添乱） */
-const isOwnBook = computed(() =>
-  !!book.value && store.isLoggedIn && store.authorId != null && store.authorId === book.value.authorId,
-)
+/**
+ * 仅作者本人可见创作/导出入口（服务端仍以归属校验为准，前端只是不给读者添乱）。
+ * 以后端下发的 owned 标记为准：前端 store.authorId 没有任何流程填充，此前据此判断导致入口永远不显示。
+ */
+const isOwnBook = computed(() => !!book.value?.owned && store.isLoggedIn)
 const exporting = ref(false)
 
 async function handleExport(format: 'txt' | 'md', source: 'published' | 'draft') {

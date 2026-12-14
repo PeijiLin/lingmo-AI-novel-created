@@ -156,6 +156,9 @@ public class CreationBookController {
         ThrowsUtils.throwIf(bookId == null || bookId <= 0, ErrorCode.PARAMS_ERROR, "无效的书籍ID");
         BookInfoListVo vo = bookInfoService.queryBookInfoById(bookId);
         ThrowsUtils.throwIf(vo == null, ErrorCode.NOT_FOUND_ERROR, "作品不存在");
+        // 作者专属入口（创作台/整书创作/全书导出）的可见性依据：本端点在公开白名单内，
+        // 拦截器不设上下文，必须先由 request 的可选登录态解析用户，再判断归属
+        vo.setOwned(ownership.isOwnedBook(bookId, resolveOptionalUserId(request)));
         // 未发布（无可读章节）的作品仅作者可见；已发布作品登录/游客均可读。
         // 本端点在公开白名单内（拦截器不设上下文），作者校验用可选登录态解析；
         // 非作者访问未发布作品统一 404，不泄露其存在性。

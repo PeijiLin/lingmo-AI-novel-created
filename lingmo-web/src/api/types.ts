@@ -37,6 +37,8 @@ export interface BookInfoVo {
   bookName: string
   authorId?: number
   authorName?: string
+  /** 当前登录用户是否本书作者（后端按登录态计算，作者专属入口的可见性依据） */
+  owned?: boolean
   bookDesc?: string
   score?: number
   bookStatus?: number

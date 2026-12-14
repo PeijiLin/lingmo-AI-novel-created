@@ -91,6 +91,44 @@ class CreationBookControllerTest {
         verify(createBookService).reorderChapters(6L, List.of(2L, 1L));
     }
 
+    /* ---------------- 详情页作者标记（导出/创作入口的前端可见性依据） ---------------- */
+
+    @Test
+    void 作者本人带令牌查询详情时VO带owned标记() {
+        com.linpj.novel.create.pojo.vo.BookInfoListVo vo = new com.linpj.novel.create.pojo.vo.BookInfoListVo();
+        vo.setId(6L);
+        when(bookInfoService.queryBookInfoById(6L)).thenReturn(vo);
+        when(bookChapterService.listReadable(6L))
+                .thenReturn(List.of(new com.linpj.novel.create.pojo.entity.BookChapter()));
+        // 公开读端点不设线程上下文：作者身份必须从 Bearer 解析
+        com.linpj.novel.create.utils.JwtUtils jwtUtils = org.mockito.Mockito.mock(com.linpj.novel.create.utils.JwtUtils.class);
+        when(jwtUtils.getOptionalUserId("Bearer token")).thenReturn(26L);
+        controller.setJwtUtils(jwtUtils);
+        when(ownership.isOwnedBook(6L, 26L)).thenReturn(true);
+        org.springframework.mock.web.MockHttpServletRequest request = new org.springframework.mock.web.MockHttpServletRequest();
+        request.addHeader("Authorization", "Bearer token");
+
+        com.linpj.novel.create.pojo.vo.BookInfoListVo result = controller.queryBookInfoById(6L, request).getData();
+
+        assertEquals(Boolean.TRUE, result.getOwned());
+    }
+
+    @Test
+    void 非作者或游客查询已发布详情时owned为false() {
+        com.linpj.novel.create.pojo.vo.BookInfoListVo vo = new com.linpj.novel.create.pojo.vo.BookInfoListVo();
+        vo.setId(6L);
+        when(bookInfoService.queryBookInfoById(6L)).thenReturn(vo);
+        when(bookChapterService.listReadable(6L))
+                .thenReturn(List.of(new com.linpj.novel.create.pojo.entity.BookChapter()));
+        when(ownership.isOwnedBook(org.mockito.ArgumentMatchers.eq(6L), org.mockito.ArgumentMatchers.any()))
+                .thenReturn(false);
+
+        com.linpj.novel.create.pojo.vo.BookInfoListVo result = controller.queryBookInfoById(6L,
+                org.mockito.Mockito.mock(jakarta.servlet.http.HttpServletRequest.class)).getData();
+
+        assertEquals(Boolean.FALSE, result.getOwned());
+    }
+
     @Test
     void 重排空请求被拒() {
         assertThrows(BusinessException.class, () -> controller.reorderChapters(null));

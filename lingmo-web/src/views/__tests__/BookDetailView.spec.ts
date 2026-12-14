@@ -146,8 +146,9 @@ describe('BookDetailView · C2 评论+评分', () => {
   })
 
   it('非作者不显示参与创作与整书创作入口，作者本人可见', async () => {
+    // 可见性以后端下发的 owned 标记为准（前端 authorId 从未被填充，不能作依据）
     booksApi.getBookInfo.mockResolvedValue({
-      id: 6, bookName: '雾港夜行', authorName: '执墨君', authorId: 5, score: 8, commentCount: 2,
+      id: 6, bookName: '雾港夜行', authorName: '执墨君', authorId: 5, score: 8, commentCount: 2, owned: false,
     })
     const visitor = mountDetail()
     await flushPromises()
@@ -155,12 +156,36 @@ describe('BookDetailView · C2 评论+评分', () => {
     expect(visitor.find('a[href="/creation/6"]').exists()).toBe(false)
     visitor.unmount()
 
-    authStore.authorId = 5
+    booksApi.getBookInfo.mockResolvedValue({
+      id: 6, bookName: '雾港夜行', authorName: '执墨君', authorId: 5, score: 8, commentCount: 2, owned: true,
+    })
     const owner = mountDetail()
     await flushPromises()
     expect(owner.find('a[href="/creator/6"]').exists()).toBe(true)
     expect(owner.find('a[href="/creation/6"]').exists()).toBe(true)
     owner.unmount()
+  })
+
+  it('后端标记 owned 时即使本地无 authorId 也展示导出区', async () => {
+    booksApi.getBookInfo.mockResolvedValue({
+      id: 6, bookName: '雾港夜行', authorName: '执墨君', authorId: 5, score: 8, commentCount: 2, owned: true,
+    })
+    const wrapper = mountDetail()
+    await flushPromises()
+
+    expect(wrapper.find('[data-export-published-txt]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('owned 为 false 时不展示导出区', async () => {
+    booksApi.getBookInfo.mockResolvedValue({
+      id: 6, bookName: '雾港夜行', authorName: '执墨君', authorId: 5, score: 8, commentCount: 2, owned: false,
+    })
+    const wrapper = mountDetail()
+    await flushPromises()
+
+    expect(wrapper.find('[data-export-published-txt]').exists()).toBe(false)
+    wrapper.unmount()
   })
 
   it('元信息展示章节数与最近更新时间', async () => {
@@ -184,9 +209,8 @@ describe('BookDetailView · C2 评论+评分', () => {
   })
 
   it('作者可见草稿版 MD 导出且调用正确参数', async () => {
-    authStore.authorId = 5
     booksApi.getBookInfo.mockResolvedValue({
-      id: 6, bookName: '雾港夜行', authorName: '执墨君', authorId: 5, score: 8, commentCount: 2,
+      id: 6, bookName: '雾港夜行', authorName: '执墨君', authorId: 5, score: 8, commentCount: 2, owned: true,
     })
     booksApi.exportBook.mockResolvedValue(new Blob(['正文'], { type: 'text/markdown;charset=utf-8' }))
     const wrapper = mountDetail()

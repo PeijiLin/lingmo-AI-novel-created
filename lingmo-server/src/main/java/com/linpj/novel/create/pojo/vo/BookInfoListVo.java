@@ -51,6 +51,12 @@ public class BookInfoListVo implements Serializable {
     private String authorName;
 
     /**
+     * 当前登录用户是否本书作者（后端按登录态计算；前端据此展示创作/导出等作者专属入口，
+     * 不依赖前端本地 authorId）。游客与非作者为 false。
+     */
+    private Boolean owned;
+
+    /**
      * 书籍描述
      */
     private String bookDesc;
