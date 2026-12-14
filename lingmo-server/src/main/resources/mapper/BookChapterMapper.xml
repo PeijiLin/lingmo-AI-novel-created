@@ -30,6 +30,10 @@
     <sql id="Readable_Filter">
         c.book_id = #{bookId}
         AND EXISTS (
+            SELECT 1 FROM book_info b
+            WHERE b.id = c.book_id AND b.is_deleted = 0
+        )
+        AND EXISTS (
             SELECT 1 FROM book_content bc
             WHERE bc.chapter_id = c.id
               AND translate(bc.content,

@@ -255,10 +255,27 @@ public class UserInfoServiceImpl extends ServiceImpl<UserInfoMapper, UserInfo>
         String userId = jwtUtils.getUserIdFromToken(accessToken);
 
         revokeAllRefreshTokens(userId);
+        blacklistAccessToken(accessToken);
+    }
 
-        // 将当前 access_token 加入黑名单（可选使用 BloomFilter）
-        String blacklistKey = "blacklist:access_token:" + accessToken;
-        redisTemplate.opsForValue().set(blacklistKey, "revoked", 30, TimeUnit.MINUTES);
+    /** 当前 access token 进黑名单（登出/改密/删号共用，30 分钟即其最大剩余有效期）；Redis 故障只记警告 */
+    private void blacklistAccessToken(String accessToken) {
+        if (redisTemplate == null || accessToken == null || accessToken.isBlank()) {
+            return;
+        }
+        try {
+            redisTemplate.opsForValue().set("blacklist:access_token:" + accessToken.trim(), "revoked", 30, TimeUnit.MINUTES);
+        } catch (Exception e) {
+            log.warn("当前 access_token 拉黑失败: userScoped, error={}", e.getMessage());
+        }
+    }
+
+    /** 从 Authorization 头取 access token 并拉黑（头缺失/非 Bearer 时跳过，改密/删号的旧会话至多活剩余有效期） */
+    private void blacklistCurrentAccessToken(String authHeader) {
+        if (authHeader == null || !authHeader.startsWith("Bearer ")) {
+            return;
+        }
+        blacklistAccessToken(authHeader.substring("Bearer ".length()));
     }
 
     /** 撤销该用户全部 Refresh Token（登出与改密共用）；Redis 不可用时只记警告，不反噬主流程 */
@@ -309,7 +326,7 @@ public class UserInfoServiceImpl extends ServiceImpl<UserInfoMapper, UserInfo>
 
     @Override
     @Transactional
-    public void changePassword(UserChangePasswordRequest request) {
+    public void changePassword(UserChangePasswordRequest request, String authHeader) {
         ThrowsUtils.throwIf(CommonHandle.isNull(request), ErrorCode.PARAMS_ERROR, "修改密码参数不能为空");
         ThrowsUtils.throwIf(StringUtils.isAnyBlank(request.getOldPassword(), request.getNewPassword(),
                 request.getCheckPassword()), ErrorCode.PARAMS_ERROR, "旧密码、新密码与确认密码不能为空");
@@ -336,8 +353,9 @@ public class UserInfoServiceImpl extends ServiceImpl<UserInfoMapper, UserInfo>
         ThrowsUtils.throwIf(!this.updateById(patch), ErrorCode.SYSTEM_ERROR, "密码修改失败");
 
         clearLoginFailures(user.getUsername());
-        // 改密即全端下线：旧 Refresh Token 全撤销，逼迫所有设备用新密码重新登录
+        // 改密即全端下线：旧 Refresh Token 全撤销 + 当前 access token 拉黑，逼迫所有设备用新密码重新登录
         revokeAllRefreshTokens(user.getId());
+        blacklistCurrentAccessToken(authHeader);
     }
 
     @Override
@@ -381,7 +399,7 @@ public class UserInfoServiceImpl extends ServiceImpl<UserInfoMapper, UserInfo>
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public void deleteAccount(String password) {
+    public void deleteAccount(String password, String authHeader) {
         ThrowsUtils.throwIf(StringUtils.isBlank(password), ErrorCode.PARAMS_ERROR, "请输入当前密码");
         UserInfo user = requireCurrentUser();
         assertLoginNotLocked(user.getUsername());
@@ -420,6 +438,7 @@ public class UserInfoServiceImpl extends ServiceImpl<UserInfoMapper, UserInfo>
             }
         }
         revokeAllRefreshTokens(user.getId());
+        blacklistCurrentAccessToken(authHeader);
     }
 
     /**

@@ -45,13 +45,13 @@ public interface UserInfoService extends IService<UserInfo> {
     UserProfileVo updateUserProfile(UserProfileUpdateRequest request);
 
     /**
-     * 登录态修改密码（A6）：验证旧密码后更新新密码，并撤销该用户全部 Refresh Token
-     * （所有设备须重新登录；当前 access token 不主动拉黑，至多存活其剩余有效期，
-     * 前端在改密成功后应强制重新登录）。
+     * 登录态修改密码（A6）：验证旧密码后更新新密码，撤销全部 Refresh Token 并拉黑当前
+     * access token（所有设备须重新登录，前端改密成功后应跳登录页）。
      *
-     * @param request 旧密码 / 新密码 / 确认新密码
+     * @param request    旧密码 / 新密码 / 确认新密码
+     * @param authHeader 当前请求的 Authorization 头（用于拉黑当前 access token，可空）
      */
-    void changePassword(UserChangePasswordRequest request);
+    void changePassword(UserChangePasswordRequest request, String authHeader);
 
     /**
      * 上传/替换头像（C5）：jpg/png/webp ≤2MB，复用封面存储链路；替换后清理旧对象。
@@ -62,5 +62,5 @@ public interface UserInfoService extends IService<UserInfo> {
      * 注销账号（C5，匿名化而非物理删除）：密码确认后将账号名/昵称/笔名匿名、头像与联系方式清空、
      * 余额清零、密码重置为随机哈希并撤销全部 Refresh Token；已发布作品保留公开（挂匿名作者名下）。
      */
-    void deleteAccount(String password);
+    void deleteAccount(String password, String authHeader);
 }

@@ -40,6 +40,9 @@ public class RetrievalRouter {
 
     private static final Logger log = LoggerFactory.getLogger(RetrievalRouter.class);
 
+    /** topK 服务层钳制上限：调用方（控制器透传）传超大值也不放大下钻/相似度通道 */
+    static final int MAX_TOPK = 50;
+
     /** 检索证据（统一带回指字段：chunkId 必有，pageId/anchorId/chapterNum 按来源） */
     public record Evidence(Long chunkId, Long pageId, Long anchorId, Integer chapterNum,
                            String kind, String content, Double score) {
@@ -102,24 +105,28 @@ public class RetrievalRouter {
         if (bookId == null || query == null || query.isBlank()) {
             return new Retrieval(List.of(), List.of(), false);
         }
-        int limit = topK == null || topK <= 0 ? 4 : topK;
+        int limit = topK == null || topK <= 0 ? 4 : Math.min(topK, MAX_TOPK);
         List<Evidence> result = new ArrayList<>();
         Set<Long> seenChunkIds = new LinkedHashSet<>();
 
-        // ① 实体定位 + ② 锚点下钻（确定性：别名命中页 → 该页 SETTING 块全取）
+        // ① 实体定位 + ② 锚点下钻（确定性：别名命中页 → SETTING 块一次 IN 查完并在 SQL 层 LIMIT）
         var located = locatePages(bookId, query);
         var pageIds = located.stream().map(NovelWikiPage::getId).toList();
-        for (NovelWikiPage page : located) {
-            chunkMapper.selectList(new LambdaQueryWrapper<NovelRagChunk>()
-                            .eq(NovelRagChunk::getPageId, page.getId())
+        if (!pageIds.isEmpty()) {
+            for (NovelRagChunk chunk : chunkMapper.selectList(new LambdaQueryWrapper<NovelRagChunk>()
+                            .in(NovelRagChunk::getPageId, pageIds)
                             .eq(NovelRagChunk::getChunkType, "SETTING")
-                            .orderByAsc(NovelRagChunk::getSeq))
-                    .forEach(chunk -> {
-                        if (seenChunkIds.add(chunk.getId()) && result.size() < limit) {
-                            result.add(new Evidence(chunk.getId(), chunk.getPageId(), chunk.getAnchorId(),
-                                    chunk.getChapterNum(), chunk.getChunkType(), chunk.getContent(), null));
-                        }
-                    });
+                            .orderByAsc(NovelRagChunk::getPageId)
+                            .orderByAsc(NovelRagChunk::getSeq)
+                            .last("LIMIT " + limit))) {
+                if (result.size() >= limit) {
+                    break;
+                }
+                if (seenChunkIds.add(chunk.getId())) {
+                    result.add(new Evidence(chunk.getId(), chunk.getPageId(), chunk.getAnchorId(),
+                            chunk.getChapterNum(), chunk.getChunkType(), chunk.getContent(), null));
+                }
+            }
         }
         if (result.size() >= limit) {
             return new Retrieval(result, pageIds, false);
@@ -169,10 +176,13 @@ public class RetrievalRouter {
         }
         String haystack = query.replace("\n", "");
         String needle = haystack.strip();
+        // 别名一次批量 IN 查询（旧实现逐页 aliasesOf 是每页一次查询，Writer/Critic 每次调用都付）
+        var aliasesByPage = wikiPageService.aliasesByPageIds(
+                pages.stream().map(NovelWikiPage::getId).toList());
         List<NovelWikiPage> located = new ArrayList<>();
         for (NovelWikiPage page : pages) {
             var candidates = new LinkedHashSet<String>();
-            var aliases = wikiPageService.aliasesOf(page.getId());
+            var aliases = aliasesByPage == null ? null : aliasesByPage.get(page.getId());
             if (aliases != null) {
                 candidates.addAll(aliases);
             }

@@ -5,6 +5,7 @@ import com.linpj.novel.create.constant.ResultUtils;
 import com.linpj.novel.create.exception.ErrorCode;
 import com.linpj.novel.create.exception.ThrowsUtils;
 import com.linpj.novel.create.service.PasswordResetService;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.Data;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -47,20 +48,23 @@ public class PasswordResetController {
     }
 
     @PostMapping("/apply")
-    public BaseResponse<ApplyResult> apply(@RequestBody ApplyRequest request) {
+    public BaseResponse<ApplyResult> apply(@RequestBody ApplyRequest request, HttpServletRequest httpRequest) {
         ThrowsUtils.throwIf(request == null || StringUtils.isBlank(request.getUsername()),
                 ErrorCode.PARAMS_ERROR, "请输入账号");
         ThrowsUtils.throwIf(request.getContact() != null && request.getContact().trim().length() > 100,
                 ErrorCode.PARAMS_ERROR, "联系方式过长");
         ApplyResult result = new ApplyResult();
-        result.setRequestNo(passwordResetService.apply(request.getUsername(), request.getContact()));
+        result.setRequestNo(passwordResetService.apply(request.getUsername(), request.getContact(),
+                httpRequest == null ? null : httpRequest.getRemoteAddr()));
         return ResultUtils.success(result);
     }
 
     @GetMapping("/status/{requestNo}")
-    public BaseResponse<StatusResult> status(@PathVariable("requestNo") String requestNo) {
+    public BaseResponse<StatusResult> status(@PathVariable("requestNo") String requestNo,
+                                             HttpServletRequest httpRequest) {
         StatusResult result = new StatusResult();
-        result.setStatus(passwordResetService.statusOf(requestNo));
+        result.setStatus(passwordResetService.statusOf(requestNo,
+                httpRequest == null ? null : httpRequest.getRemoteAddr()));
         return ResultUtils.success(result);
     }
 }

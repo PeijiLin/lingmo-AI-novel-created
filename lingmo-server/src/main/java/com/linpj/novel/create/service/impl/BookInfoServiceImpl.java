@@ -612,12 +612,23 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo>
         }
     }
 
-    /** 删除等状态变更后的缓存清理：书目详情/目录缓存直接按 bookId 前缀清空（A3） */
+    /** 删除等状态变更后的缓存清理：目录缓存按 bookId 前缀清空，并清掉该书所有章节的正文缓存（A3；
+     *  正文缓存命中路径不查父书状态，靠这里的主动清理保证删书后直读立刻失效） */
     private void clearStatusChangeCaches(Long bookId) {
         try {
+            List<String> keys = new ArrayList<>();
             var directoryKeys = redisTemplate.keys(CacheConsts.BOOK_CHAPTER_LIST_CACHE_KEY + ":" + bookId + ":*");
             if (directoryKeys != null && !directoryKeys.isEmpty()) {
-                redisTemplate.delete(directoryKeys);
+                keys.addAll(directoryKeys);
+            }
+            var chapters = bookChapterService.list(new LambdaQueryWrapper<BookChapter>()
+                    .select(BookChapter::getId)
+                    .eq(BookChapter::getBookId, bookId));
+            if (chapters != null) {
+                chapters.forEach(chapter -> keys.add(CacheConsts.BOOK_CONTENT_CACHE_KEY + chapter.getId()));
+            }
+            if (!keys.isEmpty()) {
+                redisTemplate.delete(keys);
             }
         } catch (Exception e) {
             log.warn("清理作品目录缓存失败: bookId={}", bookId, e);

@@ -3,6 +3,7 @@ package com.linpj.novel.create.service.wiki;
 import com.linpj.novel.create.pojo.entity.NovelWikiAnchor;
 import com.linpj.novel.create.pojo.entity.NovelWikiPage;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 
@@ -31,6 +32,9 @@ public interface WikiPageService {
 
     /** 按页取别名 */
     List<String> aliasesOf(Long pageId);
+
+    /** 批量按页取别名（一次 IN 查询；无别名的页在结果中缺省，调用方按空处理） */
+    Map<Long, List<String>> aliasesByPageIds(Collection<Long> pageIds);
 
     /** 按页取依据锚点（M4：wiki.get 工具与引文回指的数据源） */
     List<NovelWikiAnchor> anchorsOf(Long pageId);

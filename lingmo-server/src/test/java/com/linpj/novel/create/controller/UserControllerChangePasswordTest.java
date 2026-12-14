@@ -41,15 +41,15 @@ class UserControllerChangePasswordTest {
         request.setNewPassword("NewPass456!");
         request.setCheckPassword("NewPass456!");
 
-        controller.changePassword(request);
+        controller.changePassword(request, "Bearer current-token");
 
-        verify(userInfoService).changePassword(request);
+        verify(userInfoService).changePassword(request, "Bearer current-token");
     }
 
     @Test
     void 空请求被拒且不触达服务层() {
-        assertThrows(BusinessException.class, () -> controller.changePassword(null));
-        verify(userInfoService, never()).changePassword(any());
+        assertThrows(BusinessException.class, () -> controller.changePassword(null, "Bearer current-token"));
+        verify(userInfoService, never()).changePassword(any(), any());
     }
 
     /* ---------------- C5：头像与注销 ---------------- */
@@ -71,9 +71,9 @@ class UserControllerChangePasswordTest {
                 new com.linpj.novel.create.pojo.dto.UserDeleteAccountRequest();
         request.setPassword("OldPass123!");
 
-        controller.deleteAccount(request);
-        verify(userInfoService).deleteAccount("OldPass123!");
+        controller.deleteAccount(request, "Bearer current-token");
+        verify(userInfoService).deleteAccount("OldPass123!", "Bearer current-token");
 
-        assertThrows(BusinessException.class, () -> controller.deleteAccount(null));
+        assertThrows(BusinessException.class, () -> controller.deleteAccount(null, "Bearer current-token"));
     }
 }

@@ -71,8 +71,9 @@ class ChapterFinalizedConsumerTest {
     }
 
     @Test
-    void 重复定稿短路RAG与策展() {
+    void 重复定稿且chunk已存在时短路RAG与策展() {
         when(finalizeService.finalizeChapter(anyLong(), anyLong(), any(), any())).thenReturn(false);
+        when(embeddingIndexService.hasChapterChunks(14L, 3)).thenReturn(true);
 
         consumer.onChapterFinalized(List.of(message()), ack);
 
@@ -82,7 +83,20 @@ class ChapterFinalizedConsumerTest {
     }
 
     @Test
-    void 策展异常不影响确认消息() {
+    void 重复定稿但chunk缺失时补回灌() {
+        when(finalizeService.finalizeChapter(anyLong(), anyLong(), any(), any())).thenReturn(false);
+        when(embeddingIndexService.hasChapterChunks(14L, 3)).thenReturn(false);
+
+        consumer.onChapterFinalized(List.of(message()), ack);
+
+        // 上次投递在回灌前失败：hash 已标记 processed，本次靠缺失检查补回灌（策展仍跳过：无廉价缺失判据）
+        verify(embeddingIndexService).indexChapter(14L, 3, "沈砚推开铸钟坊的门，炉火未熄。");
+        verify(wikiCuratorService, never()).curate(any(), any(), any(), any(), any());
+        verify(ack).acknowledge();
+    }
+
+    @Test
+    void 策展异常整批nack重投而不是确认丢弃() {
         when(finalizeService.finalizeChapter(anyLong(), anyLong(), any(), any())).thenReturn(true);
         doThrow(new RuntimeException("LLM 不可用")).when(wikiCuratorService)
                 .curate(any(), any(), any(), any(), any());
@@ -90,6 +104,18 @@ class ChapterFinalizedConsumerTest {
         consumer.onChapterFinalized(List.of(message()), ack);
 
         verify(embeddingIndexService).indexChapter(any(), anyInt(), any());
-        verify(ack).acknowledge();
+        verify(ack, never()).acknowledge();
+        verify(ack).nack(java.time.Duration.ofSeconds(15));
+    }
+
+    @Test
+    void 定稿结算异常整批nack重投() {
+        when(finalizeService.finalizeChapter(anyLong(), anyLong(), any(), any()))
+                .thenThrow(new IllegalStateException("结算失败"));
+
+        consumer.onChapterFinalized(List.of(message()), ack);
+
+        verify(ack, never()).acknowledge();
+        verify(ack).nack(java.time.Duration.ofSeconds(15));
     }
 }

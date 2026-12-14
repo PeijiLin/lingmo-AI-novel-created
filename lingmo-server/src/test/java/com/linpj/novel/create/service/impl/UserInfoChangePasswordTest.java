@@ -77,7 +77,7 @@ class UserInfoChangePasswordTest {
     void 成功改密后新密码落库且全部RefreshToken被撤销() {
         when(setOps.members("user:refresh_tokens:6")).thenReturn(Set.of("tok1", "tok2"));
 
-        service.changePassword(request("OldPass123!", "NewPass456!"));
+        service.changePassword(request("OldPass123!", "NewPass456!"), "Bearer current-token");
 
         ArgumentCaptor<UserInfo> captor = ArgumentCaptor.forClass(UserInfo.class);
         verify(service).updateById(captor.capture());
@@ -87,6 +87,7 @@ class UserInfoChangePasswordTest {
         verify(redis).delete("refresh_token:tok1");
         verify(redis).delete("refresh_token:tok2");
         verify(redis).delete("user:refresh_tokens:6");
+        verify(valueOps).set("blacklist:access_token:current-token", "revoked", 30, java.util.concurrent.TimeUnit.MINUTES);
     }
 
     @Test
@@ -94,7 +95,7 @@ class UserInfoChangePasswordTest {
         when(valueOps.increment("loginfail:alice")).thenReturn(1L);
 
         BusinessException error = assertThrows(BusinessException.class,
-                () -> service.changePassword(request("WrongPass123!", "NewPass456!")));
+                () -> service.changePassword(request("WrongPass123!", "NewPass456!"), "Bearer current-token"));
 
         assertEquals(ErrorCode.PASSWORD_ERROR.getCode(), error.getCode());
         verify(service, never()).updateById(any(UserInfo.class));
@@ -104,16 +105,16 @@ class UserInfoChangePasswordTest {
     @Test
     void 新密码长度须与注册规则一致() {
         assertThrows(BusinessException.class,
-                () -> service.changePassword(request("OldPass123!", "短5位")));
+                () -> service.changePassword(request("OldPass123!", "短5位"), "Bearer current-token"));
         assertThrows(BusinessException.class,
-                () -> service.changePassword(request("OldPass123!", "a".repeat(65))));
+                () -> service.changePassword(request("OldPass123!", "a".repeat(65)), "Bearer current-token"));
         verify(service, never()).updateById(any(UserInfo.class));
     }
 
     @Test
     void 新密码与旧密码相同被拒() {
         BusinessException error = assertThrows(BusinessException.class,
-                () -> service.changePassword(request("OldPass123!", "OldPass123!")));
+                () -> service.changePassword(request("OldPass123!", "OldPass123!"), "Bearer current-token"));
 
         assertEquals(ErrorCode.PARAMS_ERROR.getCode(), error.getCode());
         verify(service, never()).updateById(any(UserInfo.class));
@@ -124,19 +125,19 @@ class UserInfoChangePasswordTest {
         UserChangePasswordRequest request = request("OldPass123!", "NewPass456!");
         request.setCheckPassword("OtherPass789!");
 
-        assertThrows(BusinessException.class, () -> service.changePassword(request));
+        assertThrows(BusinessException.class, () -> service.changePassword(request, "Bearer current-token"));
         verify(service, never()).updateById(any(UserInfo.class));
     }
 
     @Test
     void 空字段被拒() {
         assertThrows(BusinessException.class,
-                () -> service.changePassword(request("", "NewPass456!")));
+                () -> service.changePassword(request("", "NewPass456!"), "Bearer current-token"));
         assertThrows(BusinessException.class,
-                () -> service.changePassword(request("OldPass123!", "")));
+                () -> service.changePassword(request("OldPass123!", ""), "Bearer current-token"));
         UserChangePasswordRequest nullCheck = request("OldPass123!", "NewPass456!");
         nullCheck.setCheckPassword(null);
-        assertThrows(BusinessException.class, () -> service.changePassword(nullCheck));
+        assertThrows(BusinessException.class, () -> service.changePassword(nullCheck, "Bearer current-token"));
         verify(service, never()).updateById(any(UserInfo.class));
     }
 
@@ -145,7 +146,7 @@ class UserInfoChangePasswordTest {
         UserStatusContext.clear();
 
         BusinessException error = assertThrows(BusinessException.class,
-                () -> service.changePassword(request("OldPass123!", "NewPass456!")));
+                () -> service.changePassword(request("OldPass123!", "NewPass456!"), "Bearer current-token"));
 
         assertEquals(ErrorCode.NOT_LOGIN_ERROR.getCode(), error.getCode());
         verify(service, never()).updateById(any(UserInfo.class));

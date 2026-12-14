@@ -90,9 +90,10 @@ public class UserController {
      * 前端应强制重新登录。未登录由拦截器/服务层 NOT_LOGIN 拒绝。
      */
     @PutMapping("/password")
-    public BaseResponse<?> changePassword(@RequestBody UserChangePasswordRequest request) {
+    public BaseResponse<?> changePassword(@RequestBody UserChangePasswordRequest request,
+                                          @RequestHeader(value = "Authorization", required = false) String authHeader) {
         ThrowsUtils.throwIf(CommonHandle.isNull(request), ErrorCode.PARAMS_ERROR);
-        userInfoService.changePassword(request);
+        userInfoService.changePassword(request, authHeader);
         return ResultUtils.success(null, "密码已修改，请重新登录");
     }
 
@@ -104,9 +105,10 @@ public class UserController {
 
     /** 注销账号（C5）：须以当前密码确认；成功后账号匿名化且全部登录态已撤销 */
     @DeleteMapping("/account")
-    public BaseResponse<?> deleteAccount(@RequestBody UserDeleteAccountRequest request) {
+    public BaseResponse<?> deleteAccount(@RequestBody UserDeleteAccountRequest request,
+                                         @RequestHeader(value = "Authorization", required = false) String authHeader) {
         ThrowsUtils.throwIf(CommonHandle.isNull(request), ErrorCode.PARAMS_ERROR);
-        userInfoService.deleteAccount(request.getPassword());
+        userInfoService.deleteAccount(request.getPassword(), authHeader);
         return ResultUtils.success(null, "账号已注销");
     }
 

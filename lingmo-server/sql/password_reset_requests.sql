@@ -10,8 +10,10 @@
 --        UPDATE password_reset_request
 --           SET status='PROCESSED', processed_at = NOW()
 --         WHERE request_no = '<申请编号>';
---   4) 撤销该用户旧会话：删除 Redis 中 refresh_token:<userId> 键（上线后以实际键名为准），
---      迫使用户以临时密码重新登录，并在登录后立即用「修改密码」改正式密码。
+--   4) 撤销该用户旧会话：真实键为集合 user:refresh_tokens:<userId>（成员是各 refresh token 本身），
+--      逐个删除 refresh_token:<成员> 后再删集合本身，迫使用户以临时密码重新登录，
+--      并在登录后立即用「修改密码」改正式密码。注意已签发的 access token 无吊销名单，
+--      至多存活其剩余有效期（默认 30 分钟），接受该窗口或同步改小 expire-millis。
 --   驳回：UPDATE password_reset_request SET status='REJECTED', processed_at=NOW() WHERE request_no='<编号>';
 
 CREATE TABLE IF NOT EXISTS password_reset_request (

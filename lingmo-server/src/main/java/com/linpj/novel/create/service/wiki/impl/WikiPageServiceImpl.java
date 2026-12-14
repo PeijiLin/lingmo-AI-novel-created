@@ -162,6 +162,20 @@ public class WikiPageServiceImpl implements WikiPageService {
     }
 
     @Override
+    public Map<Long, List<String>> aliasesByPageIds(java.util.Collection<Long> pageIds) {
+        if (pageIds == null || pageIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, List<String>> byPage = new LinkedHashMap<>();
+        aliasMapper.selectList(new LambdaQueryWrapper<NovelWikiAlias>()
+                        .in(NovelWikiAlias::getPageId, pageIds))
+                .forEach(alias -> byPage
+                        .computeIfAbsent(alias.getPageId(), k -> new java.util.ArrayList<>())
+                        .add(alias.getAlias()));
+        return byPage;
+    }
+
+    @Override
     @Transactional(rollbackFor = Exception.class)
     public Map<String, Object> replaceAliases(Long pageId, List<String> aliases) {
         NovelWikiPage page = requirePage(pageId);
@@ -258,14 +272,16 @@ public class WikiPageServiceImpl implements WikiPageService {
         if (normalized == null) {
             return null;
         }
-        for (NovelWikiPage page : listCanonPages(bookId)) {
+        // 只加载一次页表复用两轮匹配（旧实现未命中精确时第二轮再全量查一次，新实体名必然命中该路径）
+        List<NovelWikiPage> canonPages = listCanonPages(bookId);
+        for (NovelWikiPage page : canonPages) {
             if (normalized.equals(normalize(page.getTitle()))
                     || normalized.equals(normalize(page.getCanonical()))) {
                 return page;
             }
         }
         if (normalized.length() >= 2) {
-            for (NovelWikiPage page : listCanonPages(bookId)) {
+            for (NovelWikiPage page : canonPages) {
                 for (String candidate : new String[]{normalize(page.getTitle()), normalize(page.getCanonical())}) {
                     if (candidate != null && candidate.length() >= 2
                             && (candidate.contains(normalized) || normalized.contains(candidate))) {

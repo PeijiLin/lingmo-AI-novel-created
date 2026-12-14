@@ -65,10 +65,12 @@ public class WikiCuratorService {
             WikiCuratorAgent.CurateResult result = curatorAgent.curate(bookId, title, chapterNum, content);
             WikiDelta delta = result == null ? null : result.delta();
             if (delta == null) {
-                return 0;
+                // 无结果不是「本章无事实」：当整体失败向上抛，由结算退避重试（旧链路消费者同样 nack）
+                throw new IllegalStateException("Wiki 策展无结果（delta 为空）");
             }
             Map<String, Long> entityPages = new HashMap<>();
             int updated = 0;
+            java.util.List<SettingReindexException> reindexFailures = new java.util.ArrayList<>();
             for (WikiDelta.Fact fact : safeFacts(delta)) {
                 try {
                     Long pageId = curateFact(bookId, chapterId, chapterNum, content, fact);
@@ -76,6 +78,9 @@ public class WikiCuratorService {
                         entityPages.putIfAbsent(fact.getName(), pageId);
                         updated++;
                     }
+                } catch (SettingReindexException e) {
+                    // 页卡已落库、仅向量片段没建成：不隔离，整章记失败让上层退避重试（重试时重建片段自愈）
+                    reindexFailures.add(e);
                 } catch (Exception e) {
                     log.warn("Wiki 策展单条事实失败（隔离，继续其他条目）: bookId={}, chapterNum={}, fact={}, error={}",
                             bookId, chapterNum, fact.getName(), e.getMessage());
@@ -89,10 +94,18 @@ public class WikiCuratorService {
                             bookId, chapterNum, relation.getRelationType(), e.getMessage());
                 }
             }
+            if (!reindexFailures.isEmpty()) {
+                throw new IllegalStateException("Wiki SETTING 片段重建失败 " + reindexFailures.size()
+                        + " 条: " + reindexFailures.get(0).getMessage(), reindexFailures.get(0));
+            }
             return updated;
+        } catch (IllegalStateException e) {
+            log.error("Wiki 定稿策展整体失败（向上抛，由上层退避/重投）: bookId={}, chapterNum={}, error={}",
+                    bookId, chapterNum, e.getMessage());
+            throw e;
         } catch (Exception e) {
-            log.error("Wiki 定稿策展整体失败（不影响定稿）: bookId={}, chapterNum={}", bookId, chapterNum, e);
-            return 0;
+            log.error("Wiki 定稿策展整体失败（向上抛，由上层退避/重投）: bookId={}, chapterNum={}", bookId, chapterNum, e);
+            throw new IllegalStateException("Wiki 定稿策展整体失败", e);
         }
     }
 
@@ -150,8 +163,9 @@ public class WikiCuratorService {
         String newCanonical = appendFact(latest.getCanonical(), chapterNum, append);
         if (!newCanonical.equals(latest.getCanonical())) {
             wikiPageService.editPage(page.getId(), null, newCanonical, null);
-            reindexSetting(bookId, page.getId(), newCanonical);
         }
+        // 重索引不随正文变更短路：上次重建失败被退避重试时正文已落库、旧判断会永远跳过重建，片段再也追不回来
+        reindexSetting(bookId, page.getId(), newCanonical);
         NovelWikiAnchor anchor = new NovelWikiAnchor();
         anchor.setBookId(bookId);
         anchor.setPageId(page.getId());
@@ -165,6 +179,13 @@ public class WikiCuratorService {
         return page.getId();
     }
 
+    /** SETTING 片段重建失败的专用信号：与普通单条事实失败分开，由 curate() 聚合后整章向上抛 */
+    private static final class SettingReindexException extends RuntimeException {
+        SettingReindexException(String message, Throwable cause) {
+            super(message, cause);
+        }
+    }
+
     private void reindexSetting(Long bookId, Long pageId, String canonical) {
         if (embeddingIndexService == null) {
             return;
@@ -172,8 +193,7 @@ public class WikiCuratorService {
         try {
             embeddingIndexService.indexSettingContent(bookId, pageId, canonical);
         } catch (Exception e) {
-            log.warn("策展后 SETTING 片段重建失败（不影响页卡）: bookId={}, pageId={}, error={}",
-                    bookId, pageId, e.getMessage());
+            throw new SettingReindexException("SETTING 片段重建失败: pageId=" + pageId + ", error=" + e.getMessage(), e);
         }
     }
 

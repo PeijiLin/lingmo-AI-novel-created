@@ -1,10 +1,13 @@
 package com.linpj.novel.create.service;
 
 import com.baomidou.mybatisplus.core.conditions.Wrapper;
+import com.linpj.novel.create.exception.BusinessException;
 import com.linpj.novel.create.mapper.novel.PasswordResetRequestMapper;
 import com.linpj.novel.create.mapper.novel.UserInfoMapper;
 import com.linpj.novel.create.pojo.entity.PasswordResetRequest;
 import com.linpj.novel.create.pojo.entity.UserInfo;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -17,7 +20,9 @@ import org.mockito.quality.Strictness;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
@@ -34,12 +39,17 @@ class PasswordResetServiceTest {
     private PasswordResetRequestMapper requestMapper;
     @Mock
     private UserInfoMapper userInfoMapper;
+    @Mock
+    private StringRedisTemplate redisTemplate;
+    @Mock
+    private ValueOperations<String, String> valueOps;
 
     private PasswordResetService service;
 
     @BeforeEach
     void setUp() {
-        service = new PasswordResetService(requestMapper, userInfoMapper);
+        when(redisTemplate.opsForValue()).thenReturn(valueOps);
+        service = new PasswordResetService(requestMapper, userInfoMapper, redisTemplate);
     }
 
     private UserInfo existingUser() {
@@ -55,7 +65,7 @@ class PasswordResetServiceTest {
         when(requestMapper.selectOne(any(Wrapper.class))).thenReturn(null);
         when(requestMapper.insert(any(PasswordResetRequest.class))).thenReturn(1);
 
-        String requestNo = service.apply("alice", "qq12345");
+        String requestNo = service.apply("alice", "qq12345", "1.2.3.4");
 
         assertNotNull(requestNo);
         ArgumentCaptor<PasswordResetRequest> captor = ArgumentCaptor.forClass(PasswordResetRequest.class);
@@ -69,14 +79,14 @@ class PasswordResetServiceTest {
     void 不存在的账号也返回编号但不落库_防枚举() {
         when(userInfoMapper.selectOne(any(Wrapper.class))).thenReturn(null);
 
-        String requestNo = service.apply("ghost-user", null);
+        String requestNo = service.apply("ghost-user", null, "1.2.3.4");
 
         assertNotNull(requestNo);
         verify(requestMapper, never()).insert(any(PasswordResetRequest.class));
     }
 
     @Test
-    void 已有待处理申请时不重复落库() {
+    void 已有待处理申请时不重复落库且不回存量编号_防枚举() {
         when(userInfoMapper.selectOne(any(Wrapper.class))).thenReturn(existingUser());
         PasswordResetRequest pending = new PasswordResetRequest();
         pending.setRequestNo("EXISTING123");
@@ -84,9 +94,12 @@ class PasswordResetServiceTest {
         pending.setStatus("PENDING");
         when(requestMapper.selectOne(any(Wrapper.class))).thenReturn(pending);
 
-        String requestNo = service.apply("alice", "qq12345");
+        String first = service.apply("alice", "qq12345", "1.2.3.4");
+        String second = service.apply("alice", "qq12345", "1.2.3.4");
 
-        assertEquals("EXISTING123", requestNo);
+        // 防枚举：已存在待处理单时也只回新随机号，与不存在账号的响应不可区分
+        assertNotEquals("EXISTING123", first);
+        assertNotEquals(first, second);
         verify(requestMapper, never()).insert(any(PasswordResetRequest.class));
     }
 
@@ -102,7 +115,8 @@ class PasswordResetServiceTest {
         when(requestMapper.insert(any(PasswordResetRequest.class)))
                 .thenThrow(new org.springframework.dao.DuplicateKeyException("dup"));
 
-        assertEquals("EXISTING9", service.apply("alice", "qq12345"));
+        // 并发撞键后同样不回存量编号（防枚举），只回本次的新随机号
+        assertNotEquals("EXISTING9", service.apply("alice", "qq12345", "1.2.3.4"));
     }
 
     @Test
@@ -112,8 +126,16 @@ class PasswordResetServiceTest {
         row.setStatus("PROCESSED");
         when(requestMapper.selectOne(any(Wrapper.class))).thenReturn(row, null);
 
-        assertEquals("PROCESSED", service.statusOf("NO123"));
-        assertEquals("UNKNOWN", service.statusOf("NO404"));
-        assertTrue(List.of("PENDING", "PROCESSED", "REJECTED", "UNKNOWN").contains(service.statusOf("NO123")));
+        assertEquals("PROCESSED", service.statusOf("NO123", "1.2.3.4"));
+        assertEquals("UNKNOWN", service.statusOf("NO404", "1.2.3.4"));
+        assertTrue(List.of("PENDING", "PROCESSED", "REJECTED", "UNKNOWN").contains(service.statusOf("NO123", "1.2.3.4")));
+    }
+
+    @Test
+    void 同IP窗口内申请超过上限被限流拒绝() {
+        when(valueOps.increment(any(String.class))).thenReturn(6L);
+
+        assertThrows(BusinessException.class, () -> service.apply("alice", "x", "1.2.3.4"));
+        verify(userInfoMapper, never()).selectOne(any(Wrapper.class));
     }
 }

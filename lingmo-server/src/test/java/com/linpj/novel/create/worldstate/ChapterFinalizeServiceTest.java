@@ -29,6 +29,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -348,6 +349,20 @@ class ChapterFinalizeServiceTest {
     }
 
     @Test
+    void extractionFailurePropagatesInsteadOfSilentFalse() {
+        when(valueOperations.get(anyString())).thenReturn(null);
+        when(plotThreadService.extractInlinePlotMarks(anyString())).thenReturn(List.of());
+        when(plotThreadService.stripInlinePlotMarks(anyString())).thenReturn("章节正文");
+        when(extractionAgent.rollUpDigest(any(), any(), any())).thenReturn("摘要");
+        when(extractionAgent.extractChapter(any(), any(), any()))
+                .thenThrow(new RuntimeException("抽取模型通道异常"));
+
+        // 结算失败必须向上抛：消费者据此 nack 重投（旧行为静默 return false 会被当作重复定稿吞掉）
+        assertThrows(IllegalStateException.class,
+                () -> service.finalizeChapter(1L, 10L, "第一章", "章节正文"));
+    }
+
+    @Test
     void redisFailureDoesNotBlockSettlement() {
         when(valueOperations.get(anyString())).thenThrow(new RuntimeException("Redis 不可用"));
         when(plotThreadService.extractInlinePlotMarks(anyString())).thenReturn(List.of());
@@ -361,14 +376,15 @@ class ChapterFinalizeServiceTest {
     }
 
     @Test
-    void extractionFailureDoesNotPropagate() {
+    void extractionFailurePropagates() {
         when(valueOperations.get(anyString())).thenReturn(null);
         when(plotThreadService.extractInlinePlotMarks(anyString())).thenReturn(List.of());
         when(extractionAgent.rollUpDigest(any(), any(), any()))
                 .thenThrow(new RuntimeException("LLM 超时"));
 
-        // 定稿结算全部失败不影响章节保存本身
-        assertDoesNotThrow(() -> service.finalizeChapter(1L, 10L, "第一章", "章节正文"));
+        // 结算失败向上抛由消费者 nack 重投（章节保存本身在事件前已落库，不受结算失败影响）
+        assertThrows(IllegalStateException.class,
+                () -> service.finalizeChapter(1L, 10L, "第一章", "章节正文"));
         verify(characterStateService, never()).updateState(anyLong(), anyLong(), anyLong(), any());
     }
 

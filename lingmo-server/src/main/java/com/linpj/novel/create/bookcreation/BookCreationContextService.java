@@ -32,6 +32,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -228,11 +229,20 @@ public class BookCreationContextService {
                 || !baseline.prefix().subList(0, confirmed.prefix().size()).equals(confirmed.prefix())) {
             throw conflict("续写正文基线缺失或与确认规划冲突");
         }
-        var rows = drafts.selectList(new LambdaQueryWrapper<CreateBook>().eq(CreateBook::getBookId, item.bookId())
+        // 前文批量行只投影元数据列（旧实现把 1..ordinal 全部全文读出、逐行 plainText，O(全书) 且随章数平方增长）：
+        // 绑定/已采纳行在绑定与采纳时已验非空，修订号相等即证明内容未变，非空判断对它们冗余；
+        // 真正需要全文的只有最近 RECENT 章摘录与越界行，下面按 id 定点补取（≤少量行）。
+        var rows = drafts.selectList(new LambdaQueryWrapper<CreateBook>()
+                .select(CreateBook::getId, CreateBook::getBookId, CreateBook::getNumber,
+                        CreateBook::getTitle, CreateBook::getContentRevision)
+                .eq(CreateBook::getBookId, item.bookId())
                 .between(CreateBook::getNumber, 1, item.ordinal()).orderByAsc(CreateBook::getNumber));
         var byOrdinal = rows.stream().collect(Collectors.groupingBy(CreateBook::getNumber));
-        List<PriorDraft> verified = new ArrayList<>();
         int prefixSize = baseline.prefix().size();
+        int recentFrom = Math.max(0, prefixSize - SummaryTreeService.RECENT_CHAPTERS);
+        var recentPlainById = plainTextById(baseline.prefix().subList(recentFrom, prefixSize).stream()
+                .map(BookContinuationBaseline.DraftRef::draftId).toList());
+        List<PriorDraft> verified = new ArrayList<>();
         for (int i = 0; i < prefixSize; i++) {
             var ref = baseline.prefix().get(i);
             var found = byOrdinal.getOrDefault(i + 1, List.of());
@@ -240,12 +250,18 @@ public class BookCreationContextService {
                 throw conflict("缺少已绑定的前文正文，第 " + (i + 1) + " 章");
             }
             CreateBook row = found.get(0);
-            String plain = ChapterText.plainText(row.getContent());
             if (!Objects.equals(row.getId(), ref.draftId()) || !Objects.equals(row.getBookId(), item.bookId())
-                    || !Objects.equals(row.getContentRevision(), ref.contentRevision()) || ChapterText.isEmpty(plain)) {
+                    || !Objects.equals(row.getContentRevision(), ref.contentRevision())) {
                 throw conflict("已绑定的前文正文版本冲突，第 " + ref.ordinal() + " 章");
             }
-            String excerpt = i >= prefixSize - SummaryTreeService.RECENT_CHAPTERS ? BookContinuation.endOf(plain) : null;
+            String excerpt = null;
+            if (i >= recentFrom) {
+                String plain = recentPlainById.get(row.getId());
+                if (ChapterText.isEmpty(plain)) {
+                    throw conflict("已绑定的前文正文版本冲突，第 " + ref.ordinal() + " 章");
+                }
+                excerpt = BookContinuation.endOf(plain);
+            }
             verified.add(new PriorDraft(ref.draftId(), ref.ordinal(), ref.contentRevision(), row.getTitle(), excerpt));
         }
         var adopted = adoptedDrafts(item.runId(), item.ordinal());
@@ -256,18 +272,22 @@ public class BookCreationContextService {
             }
             int next = adoptedThrough + 1;
             var actual = byOrdinal.getOrDefault(next, List.of());
+            // 不再读全文判空：修订号相等即与采纳时一致（采纳时已验非空）
             if (ref == null || ref.ordinal() != next || actual.size() != 1
                     || !Objects.equals(actual.get(0).getId(), ref.draftId())
-                    || !Objects.equals(actual.get(0).getContentRevision(), ref.contentRevision())
-                    || ChapterText.isEmpty(ChapterText.plainText(actual.get(0).getContent()))) {
+                    || !Objects.equals(actual.get(0).getContentRevision(), ref.contentRevision())) {
                 throw conflict("已采用的前文正文版本冲突，第 " + next + " 章");
             }
             adoptedThrough = next;
         }
         final int officialThrough = adoptedThrough;
-        if (rows.stream().anyMatch(row -> row.getNumber() > officialThrough
-                && !ChapterText.isEmpty(ChapterText.plainText(row.getContent())))) {
-            throw conflict("候选范围内已有正文，请更新任务基线");
+        var beyondIds = rows.stream().filter(row -> row.getNumber() > officialThrough)
+                .map(CreateBook::getId).toList();
+        if (!beyondIds.isEmpty()) {
+            var beyondPlain = plainTextById(beyondIds);
+            if (beyondIds.stream().anyMatch(id -> !ChapterText.isEmpty(beyondPlain.get(id)))) {
+                throw conflict("候选范围内已有正文，请更新任务基线");
+            }
         }
         var current = byOrdinal.getOrDefault(item.ordinal(), List.of());
         if (item.ordinal() > officialThrough && (item.placeholderId() == null ? !current.isEmpty()
@@ -276,6 +296,22 @@ public class BookCreationContextService {
             throw conflict("确认版空占位章已变化");
         }
         return List.copyOf(verified);
+    }
+
+    /** 按 id 定点补取少量行的纯文本（投影查询不带 content 列时用；查不到的行在结果中缺省） */
+    private Map<Long, String> plainTextById(List<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return Map.of();
+        }
+        var full = drafts.selectBatchIds(ids);
+        if (full == null || full.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, String> result = new HashMap<>();
+        for (var row : full) {
+            result.put(row.getId(), ChapterText.plainText(row.getContent()));
+        }
+        return result;
     }
 
     private List<PriorCandidate> readCandidates(BookChapterExecutionMapper.Item item, List<PriorDraft> previous) {

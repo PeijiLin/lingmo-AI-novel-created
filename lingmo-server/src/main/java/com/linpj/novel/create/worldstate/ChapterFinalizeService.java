@@ -120,7 +120,8 @@ public class ChapterFinalizeService {
      * @param chapterId 章节记录 ID
      * @param title     章节标题（可空）
       * @param content   章节正文（定稿内容）
-      * @return true=本次确实处理（消费者据此回灌 RAG + 策展 Wiki）；hash 未变/异常返回 false
+      * @return true=本次确实处理（消费者据此回灌 RAG + 策展 Wiki）；hash 未变返回 false；
+      *         结算内部异常向上抛 IllegalStateException（消费者 nack 重投，markProcessed 未达故重试可重处理）
       */
     public boolean finalizeChapter(Long bookId, Long chapterId, String title, String content) {
         if (bookId == null || content == null || content.isBlank()) {
@@ -195,8 +196,10 @@ public class ChapterFinalizeService {
                     snapshots.size());
             return true;
         } catch (Exception e) {
-            log.error("章节定稿结算失败（不影响章节保存）: bookId={}, chapterId={}", bookId, chapterId, e);
-            return false;
+            // 不再静默 return false：return false 会被消费者当作「重复定稿」短路跳过且确认丢弃。
+            // markProcessed 尚未执行，重投时 hash 仍不相等，可完整重处理。
+            log.error("章节定稿结算失败（向上抛，由消费者 nack 重投）: bookId={}, chapterId={}", bookId, chapterId, e);
+            throw new IllegalStateException("章节定稿结算失败: bookId=" + bookId + ", chapterId=" + chapterId, e);
         }
     }
 
@@ -368,10 +371,16 @@ public class ChapterFinalizeService {
             stateHistoryService.appendFact(bookId, characterId, chapterId, snapshot);
         }
         if (previous == AliveStatus.ALIVE && incoming == AliveStatus.DEAD) {
-            // R1：自然演化自动生效，双向留痕可追溯
-            wikiConflictService.record(bookId, chapterId, characterId,
-                    "STATE_EVOLVE", previous.name(), incoming.name(), "AUTO_APPLIED",
-                    "剧情内自然演化，旧事实置失效自动生效");
+            // R1：自然演化自动生效，双向留痕可追溯。留痕是审计能力：故障只记警告，不反阻塞已完成的入账
+            // （与顶层结算失败向上抛的分工：入账类失败必须抛以便重投，纯审计记账失败不抛）
+            try {
+                wikiConflictService.record(bookId, chapterId, characterId,
+                        "STATE_EVOLVE", previous.name(), incoming.name(), "AUTO_APPLIED",
+                        "剧情内自然演化，旧事实置失效自动生效");
+            } catch (Exception recordError) {
+                log.warn("R1 冲突留痕失败（审计能力，不阻塞入账）: bookId={}, characterId={}, error={}",
+                        bookId, characterId, recordError.getMessage());
+            }
         }
     }
 

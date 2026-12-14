@@ -21,6 +21,7 @@ import com.linpj.novel.create.service.ingest.ChunkingService;
 import com.linpj.novel.create.service.retrieval.RetrievalRouter;
 import com.linpj.novel.create.service.wiki.WikiPageService;
 import com.linpj.novel.create.utils.JsonUtil;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -59,6 +60,15 @@ class BookCreationSnapshotTest {
             mock(com.linpj.novel.create.mapper.novel.BookRunRevisionMapper.class),
             mock(com.linpj.novel.create.mapper.novel.BookPlanMapper.class),
             mock(BookBibleService.class));
+
+    @BeforeAll
+    static void initLambdaCache() {
+        // 无 Spring 上下文：verifyDrafts 的投影查询 .select(列引用) 需要 CreateBook 的 Lambda 列缓存
+        com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(
+                new org.apache.ibatis.builder.MapperBuilderAssistant(
+                        new org.apache.ibatis.session.Configuration(), ""),
+                CreateBook.class);
+    }
 
     @BeforeEach
     void bookExists() {
@@ -223,6 +233,8 @@ class BookCreationSnapshotTest {
         canon.setTitle("角色");
         canon.setCanonical("冻结Wiki原文");
         when(drafts.selectList(any())).thenReturn(List.of(opening));
+        // 最近章摘录按 id 定点补取全文（投影后元数据行不带 content）
+        when(drafts.selectBatchIds(any())).thenReturn(List.of(opening));
         when(wiki.listCanonPages(8L)).thenReturn(List.of(canon));
         when(rules.read(eq(8L), eq(2), any(), eq(List.of(canon)))).thenReturn(facts(List.of(canon)));
         var source = new NovelKbSource();
@@ -261,6 +273,25 @@ class BookCreationSnapshotTest {
         assertEquals(3, reloaded.wiki().get(0).version());
         assertThrows(BusinessException.class, () -> context.load(999L, row.fingerprint(), 10L, key, 8L, 13L));
         assertThrows(BusinessException.class, () -> context.load(row.id(), "1".repeat(64), 10L, key, 8L, 13L));
+    }
+
+    /** O(全书) 回归：前文行批量查询只投影元数据列（不 select content 全文），摘录靠按 id 补取。 */
+    @Test
+    void priorDraftQueryProjectsMetadataOnly() {
+        var baseline = new BookContinuationBaseline(2, List.of(new DraftRef(100, 1, 7)), List.of());
+        when(drafts.selectList(any())).thenReturn(List.of(draft(100, 1, 8, "新版本")));
+
+        assertThrows(BusinessException.class, () -> context.freeze(item(2, baseline, null, null)));
+
+        var captor = ArgumentCaptor.forClass(com.baomidou.mybatisplus.core.conditions.Wrapper.class);
+        verify(drafts).selectList(captor.capture());
+        String rawSelect = ((com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<CreateBook>) captor.getValue())
+                .getSqlSelect();
+        String select = rawSelect == null ? "" : rawSelect.toLowerCase();
+        assertTrue(select.contains("contentrevision"), "应投影 contentRevision: " + select);
+        boolean selectsContent = java.util.Arrays.stream(select.split(","))
+                .map(String::trim).anyMatch("content"::equals);
+        assertTrue(!selectsContent, "不应投影 content 全文列: " + select);
     }
 
     @Test

@@ -6,6 +6,8 @@ import com.linpj.novel.create.constant.CacheConsts;
 import com.linpj.novel.create.exception.BusinessException;
 import com.linpj.novel.create.exception.ErrorCode;
 import com.linpj.novel.create.mapper.novel.BookContentMapper;
+import com.linpj.novel.create.mapper.novel.BookInfoMapper;
+import com.linpj.novel.create.pojo.entity.BookChapter;
 import com.linpj.novel.create.pojo.entity.BookContent;
 import com.linpj.novel.create.pojo.vo.BookContentVo;
 import com.linpj.novel.create.service.BookChapterService;
@@ -27,9 +29,14 @@ public class BookContentServiceImpl extends ServiceImpl<BookContentMapper, BookC
     implements BookContentService {
 
     private final RedisTemplate<String, Object> redisTemplate;
+    private final BookChapterService bookChapterService;
+    private final BookInfoMapper bookInfoMapper;
 
-    public BookContentServiceImpl(RedisTemplate<String, Object> redisTemplate, BookChapterService bookChapterService) {
+    public BookContentServiceImpl(RedisTemplate<String, Object> redisTemplate, BookChapterService bookChapterService,
+                                  BookInfoMapper bookInfoMapper) {
         this.redisTemplate = redisTemplate;
+        this.bookChapterService = bookChapterService;
+        this.bookInfoMapper = bookInfoMapper;
     }
 
     @Override
@@ -56,6 +63,15 @@ public class BookContentServiceImpl extends ServiceImpl<BookContentMapper, BookC
         if (bookContent == null || ChapterText.isEmpty(bookContent.getContent())) {
             // 将空结果缓存，防止缓存穿透
             redisTemplate.opsForValue().set(cacheKey, "", Duration.ofMinutes(5));
+            throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "章节内容不存在");
+        }
+
+        // 父书可见性（DB 路径）：章节缺失（孤儿正文）或父书已软删（@TableLogic 下 selectById 为 null）一律不可读；
+        // 测试书按 T5 展示治理只影响发现/搜索/排行，直达阅读不受影响，故不在此拦截。
+        // 缓存命中路径不查父书，靠删书时主动清理正文缓存兜底（见 BookInfoServiceImpl.clearStatusChangeCaches）。
+        BookChapter chapter = bookChapterService == null ? null : bookChapterService.getById(chapterId);
+        if (chapter == null || chapter.getBookId() == null
+                || bookInfoMapper == null || bookInfoMapper.selectById(chapter.getBookId()) == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "章节内容不存在");
         }
 

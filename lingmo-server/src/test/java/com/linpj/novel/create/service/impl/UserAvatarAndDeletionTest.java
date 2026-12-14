@@ -140,7 +140,7 @@ class UserAvatarAndDeletionTest {
         when(authorMapper.update(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(1);
         doReturn(true).when(service).update(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
 
-        service.deleteAccount("OldPass123!");
+        service.deleteAccount("OldPass123!", "Bearer current-token");
 
         // 置空类字段必须走 LambdaUpdateWrapper（MP 默认跳过 null 列）：断言 SET 子句与参数
         ArgumentCaptor<com.baomidou.mybatisplus.core.conditions.Wrapper<UserInfo>> captor = ArgumentCaptor.forClass(Wrapper.class);
@@ -176,7 +176,7 @@ class UserAvatarAndDeletionTest {
 
     @Test
     void 注销密码错误被拒不改动任何行() {
-        BusinessException error = assertThrows(BusinessException.class, () -> service.deleteAccount("WrongPass123!"));
+        BusinessException error = assertThrows(BusinessException.class, () -> service.deleteAccount("WrongPass123!", "Bearer current-token"));
 
         assertEquals(ErrorCode.PASSWORD_ERROR.getCode(), error.getCode());
         verify(service, never()).update(any(Wrapper.class));
@@ -185,7 +185,7 @@ class UserAvatarAndDeletionTest {
 
     @Test
     void 注销空密码被拒() {
-        assertThrows(BusinessException.class, () -> service.deleteAccount("  "));
+        assertThrows(BusinessException.class, () -> service.deleteAccount("  ", "Bearer current-token"));
         verify(service, never()).update(any(Wrapper.class));
         verify(service, never()).updateById(any(UserInfo.class));
     }
@@ -193,7 +193,7 @@ class UserAvatarAndDeletionTest {
     @Test
     void 未登录注销被拒() {
         UserStatusContext.clear();
-        BusinessException error = assertThrows(BusinessException.class, () -> service.deleteAccount("OldPass123!"));
+        BusinessException error = assertThrows(BusinessException.class, () -> service.deleteAccount("OldPass123!", "Bearer current-token"));
         assertEquals(ErrorCode.NOT_LOGIN_ERROR.getCode(), error.getCode());
         assertTrue(alice.getUsername().equals("alice"));
     }

@@ -33,7 +33,9 @@ import java.util.stream.Collectors;
  * 不再直写 vector_store / knowledge_base.document_ids。
  *
  * 批量消费 + 手动确认模式（与 application.yml 的 listener.type: batch 对齐）。
- * 单条消息处理失败不阻塞批次：记录日志后继续，避免毒消息卡死队列。
+ * 确认语义：缺字段/知识库不存在/正文为空是确定性问题，停泊确认不重投；
+ * 下载与入库的瞬时失败整批 nack 延迟重投（重投幂等：同名源 upsert 重置 PARSING、先删旧块再入）。
+ * 入库中途失败先把来源标 FAILED，禁止永久停留在 PARSING。
  *
  * @author HL
  */
@@ -63,15 +65,21 @@ public class EventConsumer {
      */
     @KafkaListener(topics = {"document-upload"}, groupId = "adminGroup", concurrency = "5")
     public void onEvent(List<String> events, Acknowledgment ack) {
+        boolean transientFailure = false;
         for (String event : events) {
             try {
                 processEvent(event);
             } catch (Exception e) {
-                // 单条失败不阻塞批次；失败消息不做重投（避免毒消息反复消费），由日志与业务侧补偿
-                logger.error("文档上传事件处理失败: {}", event, e);
+                // 确定性停泊走 processEvent 内部 return；抛到这里的都是瞬时故障形态，整批 nack 重投
+                transientFailure = true;
+                logger.error("文档上传事件处理失败（整批将 nack 重投）: {}", event, e);
             }
         }
-        ack.acknowledge();
+        if (transientFailure) {
+            ack.nack(java.time.Duration.ofSeconds(15));
+        } else {
+            ack.acknowledge();
+        }
     }
 
     private void processEvent(String event) {
@@ -97,6 +105,7 @@ public class EventConsumer {
 
         // 解析文件
         File tempFile = null;
+        NovelKbSource source = null;
         try {
             tempFile = File.createTempFile("upload_", "_" + objectName);
             String content;
@@ -107,7 +116,7 @@ public class EventConsumer {
                 logger.warn("文档内容为空或解析失败: file={}", fileUrl);
                 return;
             }
-            NovelKbSource source = kbSourceService.upsertUpload(
+            source = kbSourceService.upsertUpload(
                     knowledgeBase.getBookId(), knowledgeBase.getUserId(), objectName, fileUrl);
             int chunks = embeddingIndexService.indexSourceContent(
                     knowledgeBase.getBookId(), source.getId(), content);
@@ -115,11 +124,31 @@ public class EventConsumer {
             logger.info("文档素材入库: bookId={}, sourceId={}, file={}, chunks={}",
                     knowledgeBase.getBookId(), source.getId(), objectName, chunks);
         } catch (IOException e) {
+            markFailedQuietly(source);
             throw new RuntimeException(e);
+        } catch (RuntimeException e) {
+            markFailedQuietly(source);
+            throw e;
         } finally {
             if (tempFile != null) {
-                tempFile.deleteOnExit();
+                try {
+                    java.nio.file.Files.deleteIfExists(tempFile.toPath());
+                } catch (IOException ignored) {
+                    logger.warn("临时文件清理失败: file={}", tempFile.getName());
+                }
             }
+        }
+    }
+
+    /** 入库中途失败：先落 FAILED 再向上抛（重投时 upsertUpload 会把同名源重置回 PARSING） */
+    private void markFailedQuietly(NovelKbSource source) {
+        if (source == null) {
+            return;
+        }
+        try {
+            kbSourceService.markFailed(source);
+        } catch (Exception markError) {
+            logger.warn("来源标 FAILED 失败: sourceId={}, error={}", source.getId(), markError.getMessage());
         }
     }
 

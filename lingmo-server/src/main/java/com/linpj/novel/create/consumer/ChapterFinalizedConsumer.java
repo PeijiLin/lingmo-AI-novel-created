@@ -15,6 +15,7 @@ import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.support.Acknowledgment;
 import org.springframework.stereotype.Component;
 
+import java.time.Duration;
 import java.util.List;
 
 /**
@@ -52,63 +53,74 @@ public class ChapterFinalizedConsumer {
         this.wikiCuratorService = wikiCuratorService;
     }
 
+    /**
+     * 确认语义：坏 JSON/缺字段是确定性毒消息，停泊确认不阻塞批次；其余失败（结算、回灌、策展）
+     * 都是瞬时故障形态——整批 nack 延迟重投。重投幂等：定稿 hash 防重、回灌删后插、策展追加防重。
+     * 注意：回灌/策展失败发生在 markProcessed 之后时，重投会走「重复定稿」分支——回灌靠
+     * hasChapterChunks 缺失检查补回（见下），策展无廉价缺失判据、只能靠下次内容变更的保存重发。
+     */
     @KafkaListener(topics = {CreationTopics.CHAPTER_FINALIZED}, groupId = "novel-chapter", concurrency = "3")
     public void onChapterFinalized(List<String> messages, Acknowledgment ack) {
+        boolean transientFailure = false;
         for (String message : messages) {
+            ChapterFinalizedMessage event;
             try {
-                ChapterFinalizedMessage event = JsonUtil.fromJson(message, ChapterFinalizedMessage.class);
-                if (event == null || event.getBookId() == null || event.getContent() == null) {
-                    continue;
-                }
+                event = JsonUtil.fromJson(message, ChapterFinalizedMessage.class);
+            } catch (Exception e) {
+                log.error("章节定稿事件不可解析，停泊跳过（不重投）: {}", message, e);
+                continue;
+            }
+            if (event == null || event.getBookId() == null || event.getContent() == null) {
+                continue;
+            }
+            try {
                 boolean processed = chapterFinalizeService.finalizeChapter(
                         event.getBookId(), event.getChapterId(), event.getTitle(), event.getContent());
+                Integer chapterNum = resolveChapterNum(event.getChapterId());
                 if (!processed) {
-                    // hash 未变/结算异常：RAG 回灌与策展一起跳过，避免重复烧 embedding 与重复追加
+                    // hash 未变（含重投）：回灌缺失才补（廉价探针），避免每次重复保存都重烧 embedding；策展维持短路
+                    if (chapterNum != null && !embeddingIndexService.hasChapterChunks(event.getBookId(), chapterNum)) {
+                        backfillChapterChunks(event, chapterNum);
+                    }
                     continue;
                 }
-                Integer chapterNum = resolveChapterNum(event.getChapterId());
                 backfillChapterChunks(event, chapterNum);
                 curateWiki(event, chapterNum);
             } catch (Exception e) {
-                log.error("章节定稿事件消费失败: {}", message, e);
+                transientFailure = true;
+                log.error("章节定稿事件消费失败（整批将 nack 重投）: {}", message, e);
             }
         }
-        ack.acknowledge();
+        if (transientFailure) {
+            ack.nack(Duration.ofSeconds(15));
+        } else {
+            ack.acknowledge();
+        }
     }
 
-    /** M2：终稿切块回灌（失败不阻塞账本主流程——RAG 是投影，缺章可重发补） */
+    /** M2：终稿切块回灌（失败向上抛触发整批重投；indexChapter 先删后插，重投幂等） */
     private void backfillChapterChunks(ChapterFinalizedMessage event, Integer chapterNum) {
-        try {
-            if (chapterNum == null) {
-                log.warn("章节 RAG 回灌跳过（章号不可得）: bookId={}, chapterId={}",
-                        event.getBookId(), event.getChapterId());
-                return;
-            }
-            int chunks = embeddingIndexService.indexChapter(
-                    event.getBookId(), chapterNum, event.getContent());
-            log.info("章节 RAG 回灌: bookId={}, chapterNum={}, chunks={}",
-                    event.getBookId(), chapterNum, chunks);
-        } catch (Exception e) {
-            log.error("章节 RAG 回灌失败: bookId={}, chapterId={}",
-                    event.getBookId(), event.getChapterId(), e);
+        if (chapterNum == null) {
+            log.warn("章节 RAG 回灌跳过（章号不可得）: bookId={}, chapterId={}",
+                    event.getBookId(), event.getChapterId());
+            return;
         }
+        int chunks = embeddingIndexService.indexChapter(
+                event.getBookId(), chapterNum, event.getContent());
+        log.info("章节 RAG 回灌: bookId={}, chapterNum={}, chunks={}",
+                event.getBookId(), chapterNum, chunks);
     }
 
-    /** S4：定稿后自动策展 Wiki（单页失败由服务层隔离，这里再兜一层不影响 RAG/定稿） */
+    /** S4：定稿后自动策展 Wiki（整体失败由服务层向上抛触发重投；单页失败仍在服务层隔离） */
     private void curateWiki(ChapterFinalizedMessage event, Integer chapterNum) {
         if (wikiCuratorService == null || chapterNum == null) {
             return;
         }
-        try {
-            int pages = wikiCuratorService.curate(event.getBookId(), event.getChapterId(), chapterNum,
-                    event.getTitle(), event.getContent());
-            if (pages > 0) {
-                log.info("定稿策展完成: bookId={}, chapterNum={}, pages={}",
-                        event.getBookId(), chapterNum, pages);
-            }
-        } catch (Exception e) {
-            log.error("定稿策展失败（不影响章节保存）: bookId={}, chapterNum={}",
-                    event.getBookId(), chapterNum, e);
+        int pages = wikiCuratorService.curate(event.getBookId(), event.getChapterId(), chapterNum,
+                event.getTitle(), event.getContent());
+        if (pages > 0) {
+            log.info("定稿策展完成: bookId={}, chapterNum={}, pages={}",
+                    event.getBookId(), chapterNum, pages);
         }
     }
 

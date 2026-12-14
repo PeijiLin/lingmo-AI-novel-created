@@ -78,7 +78,7 @@ class RetrievalRouterTest {
     void aliasHitReturnsSettingChunksAndSimilarityOnlyFills() {
         NovelWikiPage linChe = page(1L, "CHARACTER", "林澈");
         when(wikiPageService.listCanonPages(1L)).thenReturn(List.of(linChe));
-        when(wikiPageService.aliasesOf(1L)).thenReturn(List.of("林澈", "小林"));
+        when(wikiPageService.aliasesByPageIds(any())).thenReturn(Map.of(1L, List.of("林澈", "小林")));
         when(chunkMapper.selectList(any())).thenReturn(List.of(
                 settingChunk(10L, 1L, "林澈系青云宗外门弟子，性沉静。")));
         // ①② 已得 1 条（不足 topK=4）：③ 兜底被调用补齐，但返回空
@@ -104,8 +104,8 @@ class RetrievalRouterTest {
         NovelWikiPage linChe = page(1L, "CHARACTER", "林澈");
         NovelWikiPage suWan = page(2L, "CHARACTER", "苏晚");
         when(wikiPageService.listCanonPages(1L)).thenReturn(List.of(linChe, suWan));
-        when(wikiPageService.aliasesOf(1L)).thenReturn(List.of("林澈"));
-        when(wikiPageService.aliasesOf(2L)).thenReturn(List.of("苏晚"));
+        when(wikiPageService.aliasesByPageIds(any())).thenReturn(Map.of(1L, List.of("林澈")));
+        when(wikiPageService.aliasesByPageIds(any())).thenReturn(Map.of(1L, List.of("林澈"), 2L, List.of("苏晚")));
         when(chunkMapper.selectList(any())).thenReturn(List.of(
                 settingChunk(10L, 1L, "林澈设定。"),
                 settingChunk(11L, 1L, "林澈第二块。"),
@@ -122,7 +122,7 @@ class RetrievalRouterTest {
     @Test
     void noAliasHitFallsBackToSimilarity() {
         when(wikiPageService.listCanonPages(1L)).thenReturn(List.of(page(1L, "CHARACTER", "林澈")));
-        when(wikiPageService.aliasesOf(1L)).thenReturn(List.of("林澈"));
+        when(wikiPageService.aliasesByPageIds(any())).thenReturn(Map.of(1L, List.of("林澈")));
         when(chunkMapper.selectList(any())).thenReturn(List.of());
         org.springframework.ai.document.Document doc =
                 new org.springframework.ai.document.Document("青锋剑剑身刻有云纹。",
@@ -146,7 +146,7 @@ class RetrievalRouterTest {
         // QA D9：查询只写人名时应命中带前缀的别名/标题（反向包含），不再要求查询包含完整别名
         NovelWikiPage page = page(1L, "CHARACTER", "QA-沈砚");
         when(wikiPageService.listCanonPages(1L)).thenReturn(List.of(page));
-        when(wikiPageService.aliasesOf(1L)).thenReturn(List.of("QA-沈砚"));
+        when(wikiPageService.aliasesByPageIds(any())).thenReturn(Map.of(1L, List.of("QA-沈砚")));
         when(chunkMapper.selectList(any())).thenReturn(List.of(
                 settingChunk(10L, 1L, "沈砚系云澜宗弟子。")));
 
@@ -161,7 +161,7 @@ class RetrievalRouterTest {
         // QA D9：无别名时标题本身也是定位候选
         NovelWikiPage page = page(1L, "PLACE", "青云山");
         when(wikiPageService.listCanonPages(1L)).thenReturn(List.of(page));
-        when(wikiPageService.aliasesOf(1L)).thenReturn(List.of());
+        when(wikiPageService.aliasesByPageIds(any())).thenReturn(Map.of(1L, List.of()));
         when(chunkMapper.selectList(any())).thenReturn(List.of(
                 settingChunk(10L, 1L, "青云山在雾隐涧北侧。")));
 
@@ -174,7 +174,7 @@ class RetrievalRouterTest {
     void similarityFailureKeepsCanonEvidence() {
         NovelWikiPage linChe = page(1L, "CHARACTER", "林澈");
         when(wikiPageService.listCanonPages(1L)).thenReturn(List.of(linChe));
-        when(wikiPageService.aliasesOf(1L)).thenReturn(List.of("林澈"));
+        when(wikiPageService.aliasesByPageIds(any())).thenReturn(Map.of(1L, List.of("林澈")));
         when(chunkMapper.selectList(any())).thenReturn(List.of(
                 settingChunk(10L, 1L, "林澈设定。")));
         // 只给 1 条正典证据（不足 topK），兜底通道抛错
@@ -191,7 +191,7 @@ class RetrievalRouterTest {
     void duplicateChunkIdsNotReturnedTwice() {
         NovelWikiPage page = page(1L, "CHARACTER", "林澈");
         when(wikiPageService.listCanonPages(1L)).thenReturn(List.of(page));
-        when(wikiPageService.aliasesOf(1L)).thenReturn(List.of("林澈"));
+        when(wikiPageService.aliasesByPageIds(any())).thenReturn(Map.of(1L, List.of("林澈")));
         when(chunkMapper.selectList(any())).thenReturn(List.of(settingChunk(10L, 1L, "林澈设定。")));
         // 兜底返回同一 chunkId=10
         org.springframework.ai.document.Document dup =
@@ -210,7 +210,7 @@ class RetrievalRouterTest {
     void shortAliasIgnored() {
         NovelWikiPage page = page(1L, "CHARACTER", "甲");
         when(wikiPageService.listCanonPages(1L)).thenReturn(List.of(page));
-        when(wikiPageService.aliasesOf(1L)).thenReturn(List.of("甲")); // 单字别名不做文本匹配
+        when(wikiPageService.aliasesByPageIds(any())).thenReturn(Map.of(1L, List.of("甲"))); // 单字别名不做文本匹配
         when(chunkMapper.selectList(any())).thenReturn(List.of());
         when(vectorStore.similaritySearch(
                 org.mockito.ArgumentMatchers.<org.springframework.ai.vectorstore.SearchRequest>any()))
@@ -251,5 +251,49 @@ class RetrievalRouterTest {
         assertTrue(router.retrieve(1L, null, 4).isEmpty());
         assertTrue(router.retrieve(1L, "  ", 4).isEmpty());
         assertTrue(router.retrieve(null, "查询", 4).isEmpty());
+    }
+
+    /** N+1 回归：多页定位时别名只批量查一次、SETTING 块只查一次且带 LIMIT，不逐页查询。 */
+    @Test
+    void locateAndChunksUseSingleBatchQueries() {
+        var p1 = page(1L, "CHARACTER", "林澈");
+        var p2 = page(2L, "CHARACTER", "苏晚");
+        var p3 = page(3L, "CHARACTER", "陆遥");
+        when(wikiPageService.listCanonPages(1L)).thenReturn(List.of(p1, p2, p3));
+        when(wikiPageService.aliasesByPageIds(any()))
+                .thenReturn(Map.of(1L, List.of("林澈"), 2L, List.of("苏晚"), 3L, List.of("陆遥")));
+        when(chunkMapper.selectList(any())).thenReturn(List.of(
+                settingChunk(10L, 1L, "林澈设定。"), settingChunk(20L, 2L, "苏晚设定。")));
+
+        List<RetrievalRouter.Evidence> evidences = router.retrieve(1L, "林澈与苏晚、陆遥同行", 4);
+
+        assertEquals(2, evidences.size());
+        verify(wikiPageService, org.mockito.Mockito.times(1)).aliasesByPageIds(any());
+        verify(wikiPageService, org.mockito.Mockito.never()).aliasesOf(any());
+        ArgumentCaptor<com.baomidou.mybatisplus.core.conditions.Wrapper<NovelRagChunk>> captor =
+                ArgumentCaptor.forClass(com.baomidou.mybatisplus.core.conditions.Wrapper.class);
+        verify(chunkMapper, org.mockito.Mockito.times(1)).selectList(captor.capture());
+        // 无 Spring 上下文时先初始化该实体的 Lambda 列缓存，否则拼 SQL 片段会抛错
+        com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(
+                new org.apache.ibatis.builder.MapperBuilderAssistant(
+                        new org.apache.ibatis.session.Configuration(), ""),
+                NovelRagChunk.class);
+        String sql = captor.getValue().getSqlSegment();
+        assertTrue(sql.contains("IN"), "SETTING 块应一次 IN 查完所有命中页: " + sql);
+        assertTrue(sql.contains("LIMIT 4"), "SETTING 块查询应在 SQL 层 LIMIT 而非内存截断: " + sql);
+    }
+
+    /** topK 钳制：调用方传超大 topK 时在服务层封顶，相似度通道与下钻都不放大。 */
+    @Test
+    void oversizedTopKIsClamped() {
+        when(wikiPageService.listCanonPages(1L)).thenReturn(List.of());
+        when(vectorStore.similaritySearch(
+                org.mockito.ArgumentMatchers.<SearchRequest>any())).thenReturn(List.of());
+
+        router.retrieve(1L, "青锋剑的来历", 100000);
+
+        ArgumentCaptor<SearchRequest> captor = ArgumentCaptor.forClass(SearchRequest.class);
+        verify(vectorStore).similaritySearch(captor.capture());
+        assertEquals(50, captor.getValue().getTopK());
     }
 }

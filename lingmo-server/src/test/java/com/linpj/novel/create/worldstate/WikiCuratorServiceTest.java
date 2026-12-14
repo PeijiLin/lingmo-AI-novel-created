@@ -20,6 +20,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -165,6 +166,30 @@ class WikiCuratorServiceTest {
 
         assertEquals(1, updated);
         verify(wikiPageService, times(1)).editPage(any(), any(), any(), any());
+    }
+
+    @Test
+    void 策展整体失败向上抛而不是静默返回零() {
+        when(curatorAgent.curate(anyLong(), any(), anyInt(), any()))
+                .thenThrow(new RuntimeException("策展模型通道异常"));
+
+        assertThrows(IllegalStateException.class, () -> service.curate(1L, 41L, 3, "雪夜", CONTENT));
+    }
+
+    @Test
+    void SETTING重建失败向上抛且页卡已落库() {
+        NovelWikiPage existing = page(5L, "基础设定");
+        when(wikiPageService.locateByAlias(1L, "青云山")).thenReturn(existing);
+        when(wikiPageService.getPage(5L)).thenReturn(existing);
+        stubDelta(delta(List.of(fact("LOCATION", "青云山", "炉火重燃。", "沈砚在青云山铸钟")), List.of()));
+        org.mockito.Mockito.doThrow(new RuntimeException("embedding 通道超时"))
+                .when(embeddingIndexService).indexSettingContent(anyLong(), anyLong(), any());
+
+        assertThrows(IllegalStateException.class, () -> service.curate(1L, 41L, 3, "雪夜", CONTENT));
+
+        // 页卡追加已落库，重索引失败只影响向量片段，重试时可自愈
+        verify(wikiPageService).editPage(eq(5L), eq(null),
+                eq("基础设定\n第3章：炉火重燃。"), eq(null));
     }
 
     @Test

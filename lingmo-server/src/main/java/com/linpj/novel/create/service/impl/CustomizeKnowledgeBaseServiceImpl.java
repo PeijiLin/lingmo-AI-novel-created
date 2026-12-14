@@ -90,7 +90,11 @@ public class CustomizeKnowledgeBaseServiceImpl implements CustomizeKnowledgeBase
             throw new BusinessException(ErrorCode.OPERATION_ERROR, "素材入库失败，请稍后重试");
         } finally {
             if (tempFile != null) {
-                tempFile.deleteOnExit();
+                try {
+                    java.nio.file.Files.deleteIfExists(tempFile.toPath());
+                } catch (IOException ignored) {
+                    logger.warn("临时文件清理失败: file={}", tempFile.getName());
+                }
             }
         }
     }

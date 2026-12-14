@@ -112,6 +112,17 @@ public class EmbeddingIndexService {
      *
      * @return 本次入库块数（0 = 空文本或章号不可得，跳过不报错）
      */
+    /** 该章 CHAPTER 块是否存在（定稿消费者判断「上次回灌是否缺失」的廉价探针，走 book+chapter 索引） */
+    public boolean hasChapterChunks(Long bookId, Integer chapterNum) {
+        if (bookId == null || chapterNum == null) {
+            return false;
+        }
+        return chunkMapper.selectCount(new LambdaQueryWrapper<NovelRagChunk>()
+                .eq(NovelRagChunk::getBookId, bookId)
+                .eq(NovelRagChunk::getChapterNum, chapterNum)
+                .eq(NovelRagChunk::getChunkType, KIND_CHAPTER)) > 0;
+    }
+
     public int indexChapter(Long bookId, Integer chapterNum, String content) {
         if (bookId == null || chapterNum == null || content == null || content.isBlank()) {
             return 0;
