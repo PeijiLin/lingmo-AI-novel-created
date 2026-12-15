@@ -2,6 +2,7 @@ package com.linpj.novel.create.pipeline;
 
 import com.linpj.novel.create.config.AutonomyProperties;
 import com.linpj.novel.create.config.PipelineFeatures;
+import com.linpj.novel.create.config.SseStreamingProperties;
 import com.linpj.novel.create.config.TraceContext;
 import com.linpj.novel.create.pojo.pipeline.AsyncCreationTaskMessage;
 import com.linpj.novel.create.pojo.pipeline.CreationMode;
@@ -39,6 +40,8 @@ public final class PipelineEntry {
     private PipelineMetrics pipelineMetrics;
     /** 用户自配模型快照服务（setter 注入转发；未注入 = 平台默认路径，单测/存量装配不受影响） */
     private UserModelConfigService userModelConfigService;
+    /** SSE 合并/心跳配置（setter 注入；未注入 = 默认 50ms/64 字/20s） */
+    private SseStreamingProperties sseStreamingProperties;
 
     public PipelineEntry(CreationTaskService creationTaskService, CreationEventProducer creationEventProducer,
                          ModeOrchestrator modeOrchestrator, PipelineFeatures pipelineFeatures,
@@ -61,6 +64,11 @@ public final class PipelineEntry {
     /** 用户模型快照服务注入（由 CreationPipelineService 的 setter 转发）。 */
     public void setUserModelConfigService(UserModelConfigService userModelConfigService) {
         this.userModelConfigService = userModelConfigService;
+    }
+
+    /** SSE 流配置注入（由 CreationPipelineService 的 setter 转发；未注入用 emitter 默认合并参数）。 */
+    public void setSseStreamingProperties(SseStreamingProperties sseStreamingProperties) {
+        this.sseStreamingProperties = sseStreamingProperties;
     }
 
     /**
@@ -99,7 +107,10 @@ public final class PipelineEntry {
         Long taskId = creationTaskService.createRunningTask(
                 request.getBookId(), request.getChapterId(), request.getMode().name(),
                 featureSnapshot(request));
-        ProgressEmitter emitter = ProgressEmitter.create();
+        ProgressEmitter emitter = sseStreamingProperties == null ? ProgressEmitter.create()
+                : ProgressEmitter.create(sseStreamingProperties.toMergeWindow(), sseStreamingProperties.getSseMergeChars(),
+                        java.time.Duration.ofSeconds(sseStreamingProperties.getSseHeartbeatSeconds()));
+        emitter.startHeartbeat();
         // P0-01：正文出口统一剥离伏笔注释/markdown 标记，跨 chunk 的半截标记由过滤器暂存
         emitter.setContentFilter(new com.linpj.novel.create.utils.DraftStreamSanitizer());
         // traceId 在请求线程捕获、到弹性工作线程恢复（MDC 不随 reactor 调度自动传播）

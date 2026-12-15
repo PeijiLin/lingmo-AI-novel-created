@@ -139,9 +139,9 @@ class WriterRetryExecutorTest {
         assertEquals(LONG_PARTIAL + "续写段", result.text());
         verify(writer, times(1)).write(any(), any(), any(WriteCapture.class));
         verify(writer, times(1)).continueDraft(any(), eq(LONG_PARTIAL), anyLong(), isNull(), isNull(), anyInt(), any());
-        // 续写开始先 REVISION 重置客户端缓冲，再下发裁剪前缀
+        // 续写开始先 REVISION 重置客户端缓冲（resume 标记让前端可区分续写与普通回锋），再下发裁剪前缀
         verify(emitter).emitStage(org.mockito.ArgumentMatchers.argThat(
-                (StageEvent e) -> e != null && "REVISION".equals(e.getStatus())));
+                (StageEvent e) -> e != null && "REVISION".equals(e.getStatus()) && Boolean.TRUE.equals(e.getResume())));
         verify(emitter).emitContent(LONG_PARTIAL);
     }
 

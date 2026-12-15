@@ -200,6 +200,14 @@ public class CreationPipelineService {
             pipelineEntry.setUserModelConfigService(userModelConfigService);
         }
     }
+
+    /** SSE 流配置转发（可空安全：未注入时入口用默认合并参数） */
+    @Autowired(required = false)
+    public void setSseStreamingProperties(com.linpj.novel.create.config.SseStreamingProperties properties) {
+        if (pipelineEntry != null) {
+            pipelineEntry.setSseStreamingProperties(properties);
+        }
+    }
     /** 自主性矩阵（自主性改造 R0：可空——离线装配/单测无自主性配置时缺位；
      *  null 或 enabled=false 均为逐字节现状行为） */
     private final AutonomyProperties autonomyProperties;

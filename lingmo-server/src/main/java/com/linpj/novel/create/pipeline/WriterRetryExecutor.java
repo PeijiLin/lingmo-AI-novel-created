@@ -157,7 +157,7 @@ public final class WriterRetryExecutor {
                     }
                     log.warn("Writer 中断后断点续写: node={}, partialChars={}, prefixChars={}",
                             node, capture.text().length(), prefix.length());
-                    emitter.emitStage(StageEvent.revision(StageCode.WRITING, round));
+                    emitter.emitStage(StageEvent.revision(StageCode.WRITING, round, true));
                     emitter.emitContent(prefix);
                     StreamGuard contGuard = streamSafetyGate == null ? null : streamSafetyGate.newGuard();
                     Consumer<String> contSink = contGuard == null ? emitter::emitContent

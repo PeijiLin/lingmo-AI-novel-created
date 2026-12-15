@@ -3,7 +3,7 @@
  * 四档流水线面板（规范 4.2 创作工作台核心交互）
  * 模式选择 → 同步/异步通道 → 动作（续写/润色/审校）→ 阶段进度墨线 → token 用量
  */
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { Play, Square, Sparkles, Layers, GitCompareArrows, TriangleAlert, Zap } from 'lucide-vue-next'
 import { Badge, Button, Input, Select } from '@/components/ui'
 import PipelineScroll from './PipelineScroll.vue'
@@ -48,6 +48,33 @@ const emit = defineEmits<{
 
 const pendingNotes = computed(() =>
   (props.notes ?? []).filter((n) => n.status === 'streaming' || n.status === 'ready'),
+)
+
+/* 运行中每秒刷新本地时钟，显示当前阶段已等待时长（自最近事件起算，零协议成本） */
+const nowTick = ref(Date.now())
+let waitTimer: ReturnType<typeof setInterval> | null = null
+watch(
+  () => props.state.running,
+  (running) => {
+    if (running && waitTimer === null) {
+      nowTick.value = Date.now()
+      waitTimer = setInterval(() => {
+        nowTick.value = Date.now()
+      }, 1000)
+    } else if (!running && waitTimer !== null) {
+      clearInterval(waitTimer)
+      waitTimer = null
+    }
+  },
+  { immediate: true },
+)
+onUnmounted(() => {
+  if (waitTimer !== null) clearInterval(waitTimer)
+})
+const waitSeconds = computed(() =>
+  props.state.running && props.state.lastEventAt
+    ? Math.max(0, Math.floor((nowTick.value - props.state.lastEventAt) / 1000))
+    : null,
 )
 
 /* ---------------- 错误分类（QA #06：等待建议 + 降级 FAST 重试） ---------------- */
@@ -265,6 +292,10 @@ const modelSourceHint = computed(() => {
           执行中
         </Badge>
         <Badge v-else-if="state.taskStatus" variant="outline">{{ state.taskStatus }}</Badge>
+        <Badge v-if="state.running && state.resumePartial" variant="outline">断点续写中</Badge>
+        <span v-if="waitSeconds !== null" class="text-[11px] font-normal text-mist">
+          {{ stageNames[state.currentStage?.code ?? ''] ?? state.currentStage?.code }} · 已等待 {{ waitSeconds }}s
+        </span>
       </h3>
 
       <div class="mt-3">

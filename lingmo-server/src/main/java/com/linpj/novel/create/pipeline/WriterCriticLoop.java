@@ -94,8 +94,8 @@ public final class WriterCriticLoop {
             resumedDraft = artifactStore.loadArtifactText(taskId, StageCode.WRITING, 1);
             if (resumedDraft != null) {
                 log.info("断点续跑：恢复 WRITING:1 成稿（不重写，零重复计费）: taskId={}", taskId);
-                // SSE 语义：恢复稿不发增量 content（不是正在生成），仅落一次 REVISION 事件供前端重置缓冲
-                emitter.emitStage(StageEvent.revision(StageCode.WRITING, 1));
+                // SSE 语义：恢复稿不发增量 content（不是正在生成），仅落一次带 resume 标记的 REVISION 供前端重置缓冲并提示续写恢复
+                emitter.emitStage(StageEvent.revision(StageCode.WRITING, 1, true));
                 emitter.emitContent(resumedDraft);
             }
         }

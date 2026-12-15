@@ -52,6 +52,23 @@ describe('StreamingInkText', () => {
     expect(wrapper.findAll('.motion-ink-reveal')).toHaveLength(1)
   })
 
+  it('长文本分片下限放大：小增量先攒满再落笔', async () => {
+    const initial = '字'.repeat(1600)
+    const wrapper = mount(StreamingInkText, { props: { text: initial, minChunkChars: 8 } })
+    expect(wrapper.findAll('.motion-ink-reveal')).toHaveLength(1)
+
+    await wrapper.setProps({ text: initial + '新'.repeat(8) })
+    await nextTick()
+    // 8 字增量未达长文本下限（32），不立即成片
+    expect(wrapper.findAll('.motion-ink-reveal')).toHaveLength(1)
+
+    vi.advanceTimersByTime(200)
+    await nextTick()
+    const spans = wrapper.findAll('.motion-ink-reveal').map((n) => n.text())
+    expect(spans.join('')).toBe(initial + '新'.repeat(8))
+    expect(spans).toHaveLength(2)
+  })
+
   it('超长文本降级为纯文本', () => {
     const wrapper = mount(StreamingInkText, { props: { text: '字'.repeat(4000) } })
 

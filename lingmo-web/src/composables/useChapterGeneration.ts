@@ -8,6 +8,8 @@ import type { AiChatRequest, ChapterOutline } from '@/api/types'
 import type { ChapterDraftInput } from '@/api/chapters'
 import { countWords, textToTiptapDoc } from '@/utils/tiptap'
 import { reduceSseEvent, type StreamRunState } from './sseReducer'
+import { createContentBatcher } from '@/utils/contentBatcher'
+import { PIPELINE_IDLE_TIMEOUT_MS } from './useAiCreation'
 import { ENCODING_ERROR_MESSAGE, isMojibakeText } from '@/utils/textEncoding'
 
 export interface ChapterGenerationState extends StreamRunState {
@@ -45,6 +47,8 @@ export function useChapterGeneration() {
     state.outline = null
     state.outlineFallback = false
     state.aborted = false
+    state.resumePartial = false
+    state.lastEventAt = 0
   }
 
   /** abort 只断流：服务端仍跑完并落 artifact，宿主保留 taskId 供运行详情查看 */
@@ -72,12 +76,14 @@ export function useChapterGeneration() {
   async function generate(request: AiChatRequest, fallbackTitle: string): Promise<ChapterDraftInput> {
     reset()
     abortController = new AbortController()
+    const batcher = createContentBatcher((event) => reduceSseEvent(event, state))
     try {
       await runPipeline(
         { ...request, preview: true, chapterId: undefined },
-        (event) => reduceSseEvent(event, state),
-        { signal: abortController.signal },
+        (event) => batcher.push(event),
+        { signal: abortController.signal, idleTimeoutMs: PIPELINE_IDLE_TIMEOUT_MS },
       )
+      batcher.flush()
       if (state.running) state.running = false
       // 乱码正文不能进入草稿，否则「采用并创建」会把损坏内容写进章节。
       if (isMojibakeText(state.streamText)) {
@@ -104,10 +110,12 @@ export function useChapterGeneration() {
       state.outline = outline
       return buildDraft()
     } catch (error) {
+      batcher.flush()
       if (!state.error) state.error = error instanceof Error ? error.message : '生成失败'
       state.running = false
       throw error
     } finally {
+      batcher.dispose()
       abortController = null
     }
   }

@@ -36,6 +36,8 @@ export interface StageEventPayload {
   taskId?: number
   /** REVIEW 携带：六维墨评摘要 */
   review?: import('@/api/types').ReviewDigest
+  /** REVISION 续写标记：断点续写/恢复稿携带 true，供前端区分续写与普通回锋 */
+  resume?: boolean
 }
 
 export type SseEvent =

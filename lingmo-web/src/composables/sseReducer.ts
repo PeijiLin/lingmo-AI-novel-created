@@ -15,6 +15,8 @@ export interface StreamStage {
   index?: number
   total?: number
   round?: number
+  /** 断点续写标记（REVISION 续写路径携带，供面板徽标区分回锋来源） */
+  resume?: boolean
 }
 
 export interface StreamRunState {
@@ -30,6 +32,10 @@ export interface StreamRunState {
   aborted?: boolean
   /** 六维墨评摘要（CRITIC / REVIEW 事件携带） */
   review?: ReviewDigest | null
+  /** 本次运行是否发生过断点续写（resume REVISION 置位，下次运行重置时清除） */
+  resumePartial?: boolean
+  /** 最近一次事件时刻（本地时钟，供面板显示阶段已等待时长） */
+  lastEventAt?: number
 }
 
 export interface StreamPatch {
@@ -43,6 +49,7 @@ export function reduceSseEvent(
   state: StreamRunState,
   patch?: (patch: StreamPatch) => void,
 ): void {
+  state.lastEventAt = Date.now()
   if (event.type === 'stage') {
     const s = event.stage
     if (s.status === 'STARTED') {
@@ -54,7 +61,8 @@ export function reduceSseEvent(
       // 后端语义：REVISION 之后的 content 是整稿替换，不是追加。
       state.streamText = ''
       patch?.({ text: '', draft: false })
-      const progress: StreamStage = { code: s.code, status: s.status, round: s.round }
+      if (s.resume) state.resumePartial = true
+      const progress: StreamStage = { code: s.code, status: s.status, round: s.round, resume: s.resume }
       state.stages.push(progress)
       state.currentStage = progress
     } else if (s.status === 'REVIEW' && s.review) {

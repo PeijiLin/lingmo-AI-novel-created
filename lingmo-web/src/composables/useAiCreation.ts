@@ -9,6 +9,7 @@ import { runPipeline, submitAsyncPipeline, queryCreationTask, queryFinalDraft } 
 import type { AiChatRequest, CreationMode } from '@/api/types'
 import type { StageUsage } from '@/utils/sse'
 import { reduceSseEvent, type StreamStage } from './sseReducer'
+import { createContentBatcher } from '@/utils/contentBatcher'
 import { ENCODING_ERROR_MESSAGE, isMojibakeText } from '@/utils/textEncoding'
 
 export type AiAction = '续写' | '润色' | '审校'
@@ -18,7 +19,7 @@ export type RunChannel = 'sync' | 'async'
  * 单次 LLM 调用期间后端不发送任何字节，90 秒默认空闲熔断会把正常的长生成误判为超时。
  * 一次整章生成实测可达 2 分钟以上，这里留足 5 分钟。
  */
-const PIPELINE_IDLE_TIMEOUT_MS = 5 * 60_000
+export const PIPELINE_IDLE_TIMEOUT_MS = 5 * 60_000
 
 export type StageProgress = StreamStage
 
@@ -54,6 +55,10 @@ export interface AiRunState {
   aborted: boolean
   /** 六维墨评摘要 */
   review: import('@/api/types').ReviewDigest | null
+  /** 本次运行是否发生断点续写（resume REVISION 置位） */
+  resumePartial?: boolean
+  /** 最近事件时刻（供等待时长显示） */
+  lastEventAt?: number
 }
 
 let noteSeq = 0
@@ -135,6 +140,8 @@ export function useAiCreation() {
     state.taskStatus = null
     state.aborted = false
     state.review = null
+    state.resumePartial = false
+    state.lastEventAt = 0
   }
 
   function openNote(action: AiAction, label: string, anchorPos: number): number {
@@ -165,13 +172,15 @@ export function useAiCreation() {
     resetRun(action, mode, 'sync')
     const noteId = openNote(action, label, anchorPos)
     abortController = new AbortController()
+    const batcher = createContentBatcher((event) => handleSseEvent(event, noteId))
 
     try {
       await runPipeline(
         { ...request, mode },
-        (event) => handleSseEvent(event, noteId),
+        (event) => batcher.push(event),
         { signal: abortController.signal, idleTimeoutMs: PIPELINE_IDLE_TIMEOUT_MS },
       )
+      batcher.flush()
       // 上游偶发以错误字符集返回正文：宁可报错也不让作者采纳一串替换符
       const finalText = notes.find((n) => n.id === noteId)?.text ?? state.streamText
       if (state.running && isMojibakeText(finalText)) {
@@ -190,6 +199,7 @@ export function useAiCreation() {
         }
       }
     } catch (err) {
+      batcher.flush()
       state.running = false
       state.error = err instanceof Error ? err.message : String(err)
       const note = notes.find((n) => n.id === noteId)
@@ -199,6 +209,7 @@ export function useAiCreation() {
       }
       throw err
     } finally {
+      batcher.dispose()
       abortController = null
     }
   }

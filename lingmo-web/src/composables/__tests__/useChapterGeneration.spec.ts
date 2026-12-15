@@ -3,6 +3,7 @@ import type { SseEvent } from '@/utils/sse'
 
 interface RunOptions {
   signal: AbortSignal
+  idleTimeoutMs?: number
 }
 
 const kit = vi.hoisted(() => ({
@@ -55,6 +56,19 @@ describe('useChapterGeneration · 预览生成', () => {
     expect(draft.wordCount).toBeGreaterThan(0)
     expect(kit.requests[0]).toMatchObject({ bookId: 1, preview: true, title: '长夜行' })
     expect(kit.requests[0].chapterId).toBeUndefined()
+  })
+
+  it('预览链路携带与主链路一致的空闲超时（不被 90 秒默认误杀）', async () => {
+    let seenIdle: number | undefined
+    kit.runImpl = async (_request, _onEvent, options) => {
+      seenIdle = options.idleTimeoutMs
+    }
+    kit.outline.mockRejectedValue(new Error('404'))
+
+    const gen = useChapterGeneration()
+    await gen.generate({ bookId: 1, userInput: '', title: '长夜行' }, '第1章')
+
+    expect(seenIdle).toBeGreaterThanOrEqual(300_000)
   })
 
   it('大纲 404 时降级为默认章名 + 正文首段', async () => {

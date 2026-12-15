@@ -24,6 +24,11 @@ let timer: ReturnType<typeof setTimeout> | null = null
 
 const plain = computed(() => props.disabled || props.text.length > props.maxChars)
 
+/** 长文本放大合批下限：超过 1500 字后每片至少 32 字，避免动画 span 数随章长线性膨胀 */
+const effectiveMinChunkChars = computed(() =>
+  props.text.length > 1500 ? Math.max(props.minChunkChars, 32) : props.minChunkChars,
+)
+
 function clearTimer() {
   if (timer !== null) {
     clearTimeout(timer)
@@ -45,7 +50,7 @@ function flush() {
 
 /** 攒够墨量再落笔；太小的增量最多等 maxWaitMs，避免碎片闪烁。 */
 function maybeFlush() {
-  if (props.text.length - emittedLength >= props.minChunkChars) {
+  if (props.text.length - emittedLength >= effectiveMinChunkChars.value) {
     flush()
     return
   }

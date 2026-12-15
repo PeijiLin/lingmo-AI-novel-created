@@ -55,6 +55,9 @@ public class StageEvent implements Serializable {
     /** 六维评审摘要（仅 CRITIC / REVIEW 携带，供前端墨评横条展示） */
     private ReviewDigest review;
 
+    /** 断点续写标记（仅续写/恢复稿的 REVISION 携带 true，供前端区分续写与普通回锋；未标记为 null） */
+    private Boolean resume;
+
     public static StageEvent started(StageCode code, int index, int total) {
         StageEvent event = new StageEvent();
         event.setCode(code.name());
@@ -81,10 +84,18 @@ public class StageEvent implements Serializable {
     }
 
     public static StageEvent revision(StageCode code, int round) {
+        return revision(code, round, false);
+    }
+
+    /** 带续写标记的 REVISION（断点续写/恢复稿路径置 true，普通回锋不带字段） */
+    public static StageEvent revision(StageCode code, int round, boolean resume) {
         StageEvent event = new StageEvent();
         event.setCode(code.name());
         event.setStatus("REVISION");
         event.setRound(round);
+        if (resume) {
+            event.setResume(Boolean.TRUE);
+        }
         return event;
     }
 

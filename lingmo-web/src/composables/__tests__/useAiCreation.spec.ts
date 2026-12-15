@@ -85,6 +85,21 @@ describe('useAiCreation · SSE 缓冲语义', () => {
     expect(ai.state.streamText).toBe('正文')
   })
 
+  it('resume REVISION 置位断点续写状态（徽标仅运行中展示，重置在下次运行）', async () => {
+    const { ai, run } = playback([
+      { type: 'stage', stage: { code: 'WRITING', status: 'STARTED', index: 1, total: 2 } },
+      { type: 'content', text: '半截稿' },
+      { type: 'stage', stage: { code: 'WRITING', status: 'REVISION', round: 1, resume: true } },
+      { type: 'content', text: '续写后续' },
+      { type: 'stage', stage: { code: 'COMPLETED', status: 'COMPLETED', degraded: false } },
+    ])
+
+    await run()
+
+    expect(ai.state.resumePartial).toBe(true)
+    expect(ai.state.lastEventAt).toBeGreaterThan(0)
+  })
+
   it('REVISION 清空缓冲，后续 content 为整稿替换而非追加', async () => {
     const { ai, run } = playback([
       { type: 'stage', stage: { code: 'WRITING', status: 'STARTED', index: 1, total: 2 } },

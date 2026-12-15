@@ -270,6 +270,19 @@ class PipelineProtocolTest {
     }
 
     @Test
+    void revisionWithResumeFlagSurvivesJsonRoundTrip() {
+        StageEvent resumed = StageEvent.revision(StageCode.WRITING, 2, true);
+        assertEquals(Boolean.TRUE, resumed.getResume());
+        String json = JsonUtil.toJson(resumed);
+        assertTrue(json.contains("\"resume\":true"), json);
+        StageEvent parsed = JsonUtil.fromJson(json, StageEvent.class);
+        assertEquals(Boolean.TRUE, parsed.getResume());
+
+        // 未标记时字段缺省（null），老前端忽略未知字段、新前端按未标记处理
+        assertEquals(null, StageEvent.revision(StageCode.WRITING, 1).getResume());
+    }
+
+    @Test
     void stageEventSurvivesJsonRoundTrip() {
         // ProgressEmitter 用 Gson 序列化 SSE 载荷，须与协议字段一一对应
         StageEvent original = StageEvent.started(StageCode.WRITING, 2, 4);
