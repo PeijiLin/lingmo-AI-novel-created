@@ -1,12 +1,19 @@
 package com.linpj.novel.create.agent;
 
+import com.linpj.novel.create.agent.context.AssembledPrompt;
+import com.linpj.novel.create.agent.context.ContextLayer;
+import com.linpj.novel.create.agent.context.PromptAssembler;
+import com.linpj.novel.create.agent.context.PromptSection;
 import com.linpj.novel.create.pojo.pipeline.ModelRef;
 import org.springframework.ai.chat.client.ChatClient;
 import com.linpj.novel.create.config.gateway.LlmGateway;
 import com.linpj.novel.create.config.gateway.ModelTask;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
@@ -32,6 +39,20 @@ public class PolisherAgent {
 
     private final ChatClient chatClient;
     private final LlmGateway gateway;
+    /** 上下文装配器（null = 旧拼接路径；setter 注入。润色无 Context 载体，manifest 本期不落盘） */
+    private PromptAssembler assembler;
+
+    /** 装配器 setter 注入（总开关关时置 null 走旧拼接） */
+    @Autowired
+    void setAssembler(PromptAssembler assembler,
+                      @Value("${novel.pipeline.context-assembler.enabled:false}") boolean assemblerEnabled) {
+        this.assembler = assemblerEnabled ? assembler : null;
+    }
+
+    /** 测试直装装配器 */
+    void setAssemblerForTest(PromptAssembler assembler) {
+        this.assembler = assembler;
+    }
 
     public PolisherAgent(LlmGateway gateway) {
         // 无记忆 ChatClient：润色是单次转换任务
@@ -63,9 +84,14 @@ public class PolisherAgent {
         StringBuilder aggregated = new StringBuilder();
         AtomicLong tokens = new AtomicLong();
 
+        AssembledPrompt assembled = assembler == null ? null : assembler.assemble("polisher", List.of(
+                new PromptSection("contract.polishRules", ContextLayer.L0_CONTRACT, PromptSection.Target.SYSTEM,
+                        PromptSection.Role.REQUIRED, 100, buildSystemPrompt(style)),
+                new PromptSection("call.draft", ContextLayer.L3_CALL, PromptSection.Target.USER,
+                        PromptSection.Role.REQUIRED, 100, buildUserPrompt(draft))));
         clientFor(ref).prompt()
-                .system(buildSystemPrompt(style))
-                .user(buildUserPrompt(draft))
+                .system(assembled != null ? assembled.system() : buildSystemPrompt(style))
+                .user(assembled != null ? assembled.user() : buildUserPrompt(draft))
                 .stream()
                 .chatResponse()
                 .doOnNext(response -> {

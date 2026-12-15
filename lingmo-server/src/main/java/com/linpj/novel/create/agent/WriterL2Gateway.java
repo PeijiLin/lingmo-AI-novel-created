@@ -1,5 +1,9 @@
 package com.linpj.novel.create.agent;
 
+import com.linpj.novel.create.agent.context.AssembledPrompt;
+import com.linpj.novel.create.agent.context.ContextLayer;
+import com.linpj.novel.create.agent.context.PromptAssembler;
+import com.linpj.novel.create.agent.context.PromptSection;
 import com.linpj.novel.create.agent.runtime.AgentFence;
 import com.linpj.novel.create.agent.runtime.AgentRuntime;
 import com.linpj.novel.create.agent.runtime.AgentResult;
@@ -76,6 +80,20 @@ public class WriterL2Gateway {
     private final ToolReceiptService receiptService;
     private final CitationLinkService citationLinkService;
     private final com.linpj.novel.create.worldstate.PendingAssertionService pendingAssertionService;
+    /** 上下文装配器（null = 旧字符串拼接路径；setter 注入） */
+    private PromptAssembler assembler;
+
+    /** 装配器 setter 注入（总开关关时置 null 走旧拼接） */
+    @Autowired
+    void setAssembler(PromptAssembler assembler,
+                      @Value("${novel.pipeline.context-assembler.enabled:false}") boolean assemblerEnabled) {
+        this.assembler = assemblerEnabled ? assembler : null;
+    }
+
+    /** 测试直装装配器 */
+    void setAssemblerForTest(PromptAssembler assembler) {
+        this.assembler = assembler;
+    }
 
     @Autowired
     public WriterL2Gateway(LlmGateway gateway,
@@ -139,11 +157,13 @@ public class WriterL2Gateway {
         int maxSteps = Math.max(1, setting.getMaxSteps());
         long tokenBudget = Math.max(0, setting.getTokenBudget());
 
+        AssembledPrompt assembled = assembleTaskIfEnabled(request, context);
         AgentTask task = new AgentTask(runId, nodeId,
                 // A4：整书章节路径允许 ask_human（持久作者请求）；旧单章路径保持关闭。
                 AgentFence.of(maxSteps, tokenBudget, WRITER_L2_WALL_CLOCK_MS, writerTools())
                         .askHuman(com.linpj.novel.create.bookcreation.BookModelUsage.current() != null),
-                systemPrompt(), taskPrompt(request, context),
+                assembled != null ? assembled.system() : systemPrompt(),
+                assembled != null ? assembled.user() : taskPrompt(request, context),
                 clientFor(request.getModelRef() != null ? request.getModelRef() : context.getModelRef()),
                 writerContract(runId, nodeId),
                 // 预算型降级：L1 单次生成兑底（L2 工具成果不注入——消融基线隔离；
@@ -357,6 +377,59 @@ public class WriterL2Gateway {
     // ------------------------------------------------------------------
     // 提示词
     // ------------------------------------------------------------------
+
+    /** 装配器模式才装配 L2 任务材料（规则段 + 大纲/事实/意图段），回填 manifest；旧模式返回 null */
+    private AssembledPrompt assembleTaskIfEnabled(PipelineRequest request, WriterContext context) {
+        if (assembler == null) {
+            return null;
+        }
+        List<PromptSection> sections = new ArrayList<>();
+        sections.add(new PromptSection("contract.writerL2Rules", ContextLayer.L0_CONTRACT, PromptSection.Target.SYSTEM,
+                PromptSection.Role.REQUIRED, 100, systemPrompt()));
+        sections.add(new PromptSection("call.intro", ContextLayer.L3_CALL, PromptSection.Target.USER,
+                PromptSection.Role.REQUIRED, 100, "请完成本章正文写作。\n\n"));
+        if (context.getOutline() != null) {
+            StringBuilder outline = new StringBuilder();
+            outline.append("【本章大纲】\n章节标题：")
+                    .append(WriterAgent.nullSafe(context.getOutline().getChapterTitle(), "待定")).append("\n");
+            if (context.getOutline().getScenes() != null) {
+                context.getOutline().getScenes().forEach(scene ->
+                        outline.append("- 场景：").append(WriterAgent.nullSafe(scene.getLocation(), "待定"))
+                                .append("；冲突：").append(WriterAgent.nullSafe(scene.getConflict(), "无"))
+                                .append("；预期结果：").append(WriterAgent.nullSafe(scene.getOutcome(), "待定")).append("\n"));
+            }
+            outline.append("\n");
+            sections.add(new PromptSection("chapter.outline", ContextLayer.L2_CHAPTER, PromptSection.Target.USER,
+                    PromptSection.Role.REQUIRED, 90, outline.toString()));
+        }
+        if (WriterAgent.notBlank(context.getWorldSetting())) {
+            sections.add(new PromptSection("book.world", ContextLayer.L1_BOOK, PromptSection.Target.USER,
+                    PromptSection.Role.REQUIRED, 70, "【世界观设定】\n" + context.getWorldSetting() + "\n\n"));
+        }
+        if (WriterAgent.notBlank(context.getCharacterInfo())) {
+            sections.add(new PromptSection("book.characters", ContextLayer.L1_BOOK, PromptSection.Target.USER,
+                    PromptSection.Role.REQUIRED, 60, "【人物设定与当前状态】\n" + context.getCharacterInfo() + "\n\n"));
+        }
+        if (WriterAgent.notBlank(context.getStoryDigest())) {
+            sections.add(new PromptSection("chapter.digest", ContextLayer.L1_BOOK, PromptSection.Target.USER,
+                    PromptSection.Role.COMPRESSIBLE, 40, "【前情摘要】\n" + context.getStoryDigest() + "\n\n"));
+        }
+        if (WriterAgent.notBlank(context.getActivePlotThreads())) {
+            sections.add(new PromptSection("chapter.threads", ContextLayer.L2_CHAPTER, PromptSection.Target.USER,
+                    PromptSection.Role.OPTIONAL, 30, "【活跃伏笔账本】\n" + context.getActivePlotThreads() + "\n\n"));
+        }
+        if (WriterAgent.notBlank(context.getStyle())) {
+            sections.add(new PromptSection("book.style", ContextLayer.L1_BOOK, PromptSection.Target.USER,
+                    PromptSection.Role.OPTIONAL, 20, "【文风要求】\n" + context.getStyle() + "\n\n"));
+        }
+        if (WriterAgent.notBlank(request.getUserInput())) {
+            sections.add(new PromptSection("call.userIntent", ContextLayer.L3_CALL, PromptSection.Target.USER,
+                    PromptSection.Role.REQUIRED, 100, "【用户创作意图】\n" + request.getUserInput() + "\n\n"));
+        }
+        AssembledPrompt assembled = assembler.assemble("writer-l2", sections);
+        context.setPromptManifest(assembled.manifest());
+        return assembled;
+    }
 
     static String systemPrompt() {
         return """

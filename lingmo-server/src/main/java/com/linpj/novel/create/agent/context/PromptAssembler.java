@@ -1,5 +1,7 @@
 package com.linpj.novel.create.agent.context;
 
+import com.linpj.novel.create.config.ContextBudgetProperties;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -12,6 +14,20 @@ import java.util.List;
  */
 @Component
 public final class PromptAssembler {
+
+    /** 默认预算（无参构造不限量；Spring 构造按配置配额启用裁剪） */
+    private final PromptBudget defaultBudget;
+
+    /** 无参构造：不限量（逐字 parity 与单测路径） */
+    public PromptAssembler() {
+        this.defaultBudget = PromptBudget.UNLIMITED;
+    }
+
+    /** Spring 构造：按配置配额启用分层裁剪 */
+    @Autowired
+    public PromptAssembler(ContextBudgetProperties properties) {
+        this.defaultBudget = properties == null ? PromptBudget.UNLIMITED : properties.toPromptBudget();
+    }
 
     /** 装配中单个段的可变工作态（裁剪只改副本，不动调用方传入的不可变段） */
     private static final class Work {
@@ -27,9 +43,9 @@ public final class PromptAssembler {
         }
     }
 
-    /** 无限预算装配（只计量不裁剪）：P1 逐字 parity 路径 */
+    /** 按默认预算装配（无参构造不限量；Spring 构造按配置配额裁剪） */
     public AssembledPrompt assemble(String agent, List<PromptSection> sections) {
-        return assemble(agent, sections, PromptBudget.UNLIMITED);
+        return assemble(agent, sections, defaultBudget);
     }
 
     /** 按预算装配：保序分流 system/user，启用裁剪时按层配额处理超量段 */

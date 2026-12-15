@@ -1,5 +1,9 @@
 package com.linpj.novel.create.agent;
 
+import com.linpj.novel.create.agent.context.AssembledPrompt;
+import com.linpj.novel.create.agent.context.ContextLayer;
+import com.linpj.novel.create.agent.context.PromptAssembler;
+import com.linpj.novel.create.agent.context.PromptSection;
 import com.linpj.novel.create.agent.runtime.AgentFence;
 import com.linpj.novel.create.agent.runtime.AgentProtocol;
 import com.linpj.novel.create.agent.runtime.AgentResult;
@@ -25,10 +29,13 @@ import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.api.Advisor;
 import com.linpj.novel.create.config.gateway.LlmGateway;
 import com.linpj.novel.create.config.gateway.ModelTask;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -72,6 +79,20 @@ public class CriticL2Gateway {
     private final ToolReceiptService receiptService;
     private final CitationLinkService citationLinkService;
     private final com.linpj.novel.create.worldstate.PendingAssertionService pendingAssertionService;
+    /** 上下文装配器（null = 旧字符串拼接路径；setter 注入） */
+    private PromptAssembler assembler;
+
+    /** 装配器 setter 注入（总开关关时置 null 走旧拼接） */
+    @Autowired
+    void setAssembler(PromptAssembler assembler,
+                      @Value("${novel.pipeline.context-assembler.enabled:false}") boolean assemblerEnabled) {
+        this.assembler = assemblerEnabled ? assembler : null;
+    }
+
+    /** 测试直装装配器 */
+    void setAssemblerForTest(PromptAssembler assembler) {
+        this.assembler = assembler;
+    }
 
     /**
      * 生产装配：ChatClient 与 CriticAgent 同款异源路由 + CRITIC-L2 录制；
@@ -142,12 +163,14 @@ public class CriticL2Gateway {
         int maxSteps = Math.max(1, setting.getMaxSteps());
         long tokenBudget = Math.max(0, setting.getTokenBudget());
 
+        AssembledPrompt assembled = assembleTaskIfEnabled(context);
         AgentTask task = new AgentTask(runId, criticNodeId,
                 AgentFence.of(maxSteps, tokenBudget, CRITIC_L2_WALL_CLOCK_MS, WriterL2Gateway.readerTools())
                         // A4：整书章节路径允许 ask_human（持久作者请求）；旧路径沿用自主配置。
                         .askHuman(setting.isAllowAskHuman()
                                 || com.linpj.novel.create.bookcreation.BookModelUsage.current() != null),
-                systemPrompt(), taskPrompt(context),
+                assembled != null ? assembled.system() : systemPrompt(),
+                assembled != null ? assembled.user() : taskPrompt(context),
                 clientFor(request.getModelRef() != null ? request.getModelRef() : context.getModelRef()),
                 criticContract(runId, criticNodeId),
                 // 预算型降级：L1 现状调用（同源 CriticContext；L2 工具成果不注入——消融基线隔离）
@@ -395,6 +418,31 @@ public class CriticL2Gateway {
         } catch (Exception e) {
             return null;
         }
+    }
+
+    /** 装配器模式才装配 L2 审查材料（规则段 + 待审稿 + 事实段与 L1 同源渲染），回填 manifest；旧模式返回 null */
+    private AssembledPrompt assembleTaskIfEnabled(CriticContext context) {
+        if (assembler == null) {
+            return null;
+        }
+        List<PromptSection> sections = new ArrayList<>();
+        sections.add(new PromptSection("contract.criticRules", ContextLayer.L0_CONTRACT, PromptSection.Target.SYSTEM,
+                PromptSection.Role.REQUIRED, 100, systemPrompt()));
+        sections.add(new PromptSection("call.draft", ContextLayer.L3_CALL, PromptSection.Target.USER,
+                PromptSection.Role.REQUIRED, 100,
+                "请审查以下小说正文：\n\n【待审正文】\n" + WriterAgent.nullSafe(context.getDraft(), "") + "\n\n"));
+        sections.addAll(CriticAgent.factualSections(context));
+        PromptSection outline = CriticAgent.outlineSection(context);
+        if (outline != null) {
+            sections.add(outline);
+        }
+        if (WriterAgent.notBlank(context.getUserInput())) {
+            sections.add(new PromptSection("call.userIntent", ContextLayer.L3_CALL, PromptSection.Target.USER,
+                    PromptSection.Role.OPTIONAL, 10, "【用户创作意图】\n" + context.getUserInput() + "\n\n"));
+        }
+        AssembledPrompt assembled = assembler.assemble("critic-l2", sections);
+        context.setPromptManifest(assembled.manifest());
+        return assembled;
     }
 
     /** 系统提示：L1 六维评审规则继承 + L2 工具使用约束（§12.7） */

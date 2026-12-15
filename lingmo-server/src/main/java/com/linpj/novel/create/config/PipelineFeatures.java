@@ -43,6 +43,9 @@ public class PipelineFeatures {
     /** 章节断点续写：超时/中断后从半截稿续写（关闭 = 整章重试现状；超时分类修复不受此开关控制） */
     private boolean partialResume = false;
 
+    /** 正典页目录化：只注入「标题 + 一行摘要 + wiki_id」目录，全文靠检索按需取（关闭 = 整块注入现状） */
+    private boolean wikiCatalog = false;
+
     public boolean isSummaryTree() {
         return summaryTree;
     }
@@ -93,6 +96,16 @@ public class PipelineFeatures {
         this.partialResume = partialResume;
     }
 
+    /** 是否启用正典页目录化（默认关） */
+    public boolean isWikiCatalog() {
+        return wikiCatalog;
+    }
+
+    /** 设置正典页目录化开关 */
+    public void setWikiCatalog(boolean wikiCatalog) {
+        this.wikiCatalog = wikiCatalog;
+    }
+
     /** 全量开关快照（LinkedHashMap 保序：落库与实验数据行字段顺序稳定） */
     public Map<String, Boolean> asMap() {
         Map<String, Boolean> map = new LinkedHashMap<>();
@@ -102,6 +115,7 @@ public class PipelineFeatures {
         map.put("ruleRouting", ruleRouting);
         map.put("convergenceGuard", convergenceGuard);
         map.put("partialResume", partialResume);
+        map.put("wikiCatalog", wikiCatalog);
         return map;
     }
 

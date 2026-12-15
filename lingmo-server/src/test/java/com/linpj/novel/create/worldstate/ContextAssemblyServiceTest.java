@@ -255,6 +255,33 @@ class ContextAssemblyServiceTest {
     }
 
     @Test
+    void wikiCatalogModeRendersDirectoryInsteadOfFullPages() {
+        var page = new com.linpj.novel.create.pojo.entity.NovelWikiPage();
+        page.setId(33L);
+        page.setBookId(1L);
+        page.setEntityType("WORLD_RULE");
+        page.setEntityKey("rule:world_setting");
+        page.setTitle("世界观总纲");
+        String canonical = "灵潮衰退后的九州。\n" + "设定细节".repeat(200);
+        page.setCanonical(canonical);
+        when(wikiPageService.listCanonPages(1L)).thenReturn(List.of(page));
+        var features = new com.linpj.novel.create.config.PipelineFeatures();
+        features.setWikiCatalog(true);
+        service.setPipelineFeatures(features);
+
+        WriterContext context = service.assembleWriterContext(request("原始设定文本"), null);
+
+        assertTrue(context.getWorldSetting().startsWith("【正典页目录"), context.getWorldSetting());
+        assertTrue(context.getWorldSetting().contains("[wiki:33] 世界观总纲"), context.getWorldSetting());
+        assertTrue(context.getWorldSetting().contains("灵潮衰退后的九州。"), "目录应带一行摘要");
+        assertTrue(!context.getWorldSetting().contains("设定细节".repeat(50)),
+                "目录模式不得注入正典全文（靠检索按需取）");
+        assertTrue(context.getWorldSetting().contains("原始设定文本"), "原始设定保留在目录之后");
+        org.mockito.Mockito.verify(wikiPageService, org.mockito.Mockito.never())
+                .renderPages(eq(1L), any());
+    }
+
+    @Test
     void wikiHardCapKeepsWikiBlockAndTrimsOriginal() {
         // 页块单行（与实现按首行拆分的结构一致）：provenance 在行内，之后接超长原始设定
         String wikiBlock = "【正典设定页】- [wiki:1] 页卡硬事实填充" + "硬".repeat(200);

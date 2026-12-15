@@ -12,6 +12,7 @@ import com.linpj.novel.create.pojo.entity.CreateBook;
 import com.linpj.novel.create.pojo.entity.NovelKbSource;
 import com.linpj.novel.create.pojo.entity.NovelRagChunk;
 import com.linpj.novel.create.pojo.entity.NovelWikiPage;
+import com.linpj.novel.create.pojo.pipeline.ChapterOutline;
 import com.linpj.novel.create.pojo.pipeline.BookContinuationBaseline;
 import com.linpj.novel.create.pojo.pipeline.BookContinuationBaseline.DraftRef;
 import com.linpj.novel.create.pojo.pipeline.BookPlanContent.ChapterCard;
@@ -101,6 +102,67 @@ class BookCreationSnapshotTest {
         var fast = snapshotWithQuality(com.linpj.novel.create.pojo.pipeline.CreationMode.FAST);
         assertEquals(com.linpj.novel.create.pojo.pipeline.CreationMode.STANDARD, fast.effectiveMode());
         assertEquals(com.linpj.novel.create.pojo.pipeline.CreationMode.STANDARD, fast.request().getMode());
+    }
+
+    /** 构造带角色事实的快照（供角色简报断言） */
+    private BookCreationSnapshot snapshotWithCharacters() {
+        var lin = new com.linpj.novel.create.pojo.vo.CharacterCardsVo();
+        lin.setId(1L);
+        lin.setName("林岸");
+        lin.setPersonality("冷静");
+        lin.setBackground("前刑警");
+        lin.setGoals("查清真相");
+        var gu = new com.linpj.novel.create.pojo.vo.CharacterCardsVo();
+        gu.setId(2L);
+        gu.setName("顾昭");
+        gu.setPersonality("温和");
+        var facts = new com.linpj.novel.create.rule.FrozenRuleFacts(List.of(), List.of(lin, gu),
+                Map.of(1L, com.linpj.novel.create.pojo.pipeline.AliveStatus.ALIVE,
+                        2L, com.linpj.novel.create.pojo.pipeline.AliveStatus.ALIVE),
+                Map.of(1L, Set.of("钥匙")),
+                Map.of(1L, new com.linpj.novel.create.service.CharacterStateService.LocationFact("钢厂", null)),
+                List.of(), List.of(), List.of(), List.of(), Map.of(), java.util.Set.of(),
+                java.util.Set.of(), Map.of());
+        var card = new com.linpj.novel.create.pojo.pipeline.BookPlanContent.ChapterCard(
+                key, "渡口标题", "找到渡船", "旧友现身", 1600, "次日", null);
+        return new BookCreationSnapshot(1, 10L, 8L, 13L, 3L, key, 2, 1, card, 101L, 3L, "第三人称", "简洁",
+                List.of("不可离开小镇"), "小镇", List.of(), List.of(), List.of(), facts, List.of(), false);
+    }
+
+    @Test
+    void characterPromptIncludesPersonaAndKeepsUnlocatedCharacters() {
+        String info = snapshotWithCharacters().writer(new ChapterOutline()).getCharacterInfo();
+
+        // 人设字段补齐（冻结角色卡投影）：性格/背景/目标与硬事实同行
+        assertTrue(info.contains("林岸"), info);
+        assertTrue(info.contains("性格=冷静"), info);
+        assertTrue(info.contains("背景=前刑警"), info);
+        assertTrue(info.contains("目标=查清真相"), info);
+        assertTrue(info.contains("位置=钢厂"), info);
+        assertTrue(info.contains("钥匙"), info);
+        // 无位置角色不再被丢弃
+        assertTrue(info.contains("顾昭"), info);
+        assertTrue(info.contains("位置=未定"), info);
+    }
+
+    @Test
+    void snapshotContextsApplyFieldBudget() {
+        var card = new com.linpj.novel.create.pojo.pipeline.BookPlanContent.ChapterCard(
+                key, "渡口标题", "找到渡船", "旧友现身", 1600, "次日", null);
+        var facts = new com.linpj.novel.create.rule.FrozenRuleFacts(List.of(), List.of(), Map.of(), Map.of(),
+                Map.of(), List.of(), List.of(), List.of(), List.of(), Map.of(), java.util.Set.of(),
+                java.util.Set.of(), Map.of());
+        var snapshot = new BookCreationSnapshot(1, 10L, 8L, 13L, 3L, key, 2, 1, card, 101L, 3L, "第三人称", "简洁",
+                List.of("不可离开小镇"), "设定".repeat(5000),
+                List.of(new BookCreationSnapshot.PriorDraft(101, 1, 3, "上章", "前文".repeat(3000))),
+                List.of(), List.of(), facts, List.of(), false);
+
+        var writer = snapshot.writer(new ChapterOutline());
+        assertTrue(writer.getWorldSetting().length() <= 3300,
+                "世界观须压到硬上限附近，实际 " + writer.getWorldSetting().length());
+        assertTrue(writer.getStoryDigest().length() <= 700,
+                "超长前情须截尾保留，实际 " + writer.getStoryDigest().length());
+        assertEquals(null, writer.getStyle(), "超预算时风格先裁");
     }
 
     private BookCreationSnapshot snapshotWithQuality(com.linpj.novel.create.pojo.pipeline.CreationMode quality) {

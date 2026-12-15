@@ -342,19 +342,9 @@ public class CriticAgent {
                 PromptSection.Role.REQUIRED, 100,
                 "请审查以下小说正文：\n\n【待审正文】\n" + context.getDraft() + "\n\n"));
         sections.addAll(factualSections(context));
-        if (context.getOutline() != null) {
-            StringBuilder outline = new StringBuilder();
-            outline.append("【本章大纲（情节基准）】\n章节标题：")
-                    .append(WriterAgent.nullSafe(context.getOutline().getChapterTitle(), "待定")).append("\n");
-            if (context.getOutline().getScenes() != null) {
-                context.getOutline().getScenes().forEach(scene ->
-                        outline.append("- 场景：").append(WriterAgent.nullSafe(scene.getLocation(), "待定"))
-                                .append("；冲突：").append(WriterAgent.nullSafe(scene.getConflict(), "无"))
-                                .append("；预期结果：").append(WriterAgent.nullSafe(scene.getOutcome(), "待定")).append("\n"));
-            }
-            outline.append("\n");
-            sections.add(new PromptSection("chapter.outline", ContextLayer.L2_CHAPTER, PromptSection.Target.USER,
-                    PromptSection.Role.REQUIRED, 90, outline.toString()));
+        PromptSection outline = outlineSection(context);
+        if (outline != null) {
+            sections.add(outline);
         }
         if (WriterAgent.notBlank(context.getUserInput())) {
             sections.add(new PromptSection("call.userIntent", ContextLayer.L3_CALL, PromptSection.Target.USER,
@@ -365,8 +355,27 @@ public class CriticAgent {
         return sections;
     }
 
+    /** 大纲段（审查口径：标题行 + 破折号场景行）；无大纲返回 null。包级静态供 CriticL2Gateway 同源复用 */
+    static PromptSection outlineSection(CriticContext context) {
+        if (context.getOutline() == null) {
+            return null;
+        }
+        StringBuilder outline = new StringBuilder();
+        outline.append("【本章大纲（情节基准）】\n章节标题：")
+                .append(WriterAgent.nullSafe(context.getOutline().getChapterTitle(), "待定")).append("\n");
+        if (context.getOutline().getScenes() != null) {
+            context.getOutline().getScenes().forEach(scene ->
+                    outline.append("- 场景：").append(WriterAgent.nullSafe(scene.getLocation(), "待定"))
+                            .append("；冲突：").append(WriterAgent.nullSafe(scene.getConflict(), "无"))
+                            .append("；预期结果：").append(WriterAgent.nullSafe(scene.getOutcome(), "待定")).append("\n"));
+        }
+        outline.append("\n");
+        return new PromptSection("chapter.outline", ContextLayer.L2_CHAPTER, PromptSection.Target.USER,
+                PromptSection.Role.REQUIRED, 90, outline.toString());
+    }
+
     /** 事实基准段（判优与审查共用同一组段渲染，不含待审稿与大纲渲染口径差异） */
-    private List<PromptSection> factualSections(CriticContext context) {
+    static List<PromptSection> factualSections(CriticContext context) {
         List<PromptSection> sections = new ArrayList<>();
         if (WriterAgent.notBlank(context.getWorldSetting())) {
             sections.add(new PromptSection("book.world", ContextLayer.L1_BOOK, PromptSection.Target.USER,

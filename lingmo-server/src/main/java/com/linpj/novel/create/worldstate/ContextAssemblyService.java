@@ -42,17 +42,7 @@ import java.util.Map;
 @Service
 public class ContextAssemblyService {
 
-    /** 总上下文字符预算（约 8k token） */
-    private static final int CONTEXT_CHAR_BUDGET = 8000;
-
-    /** story_digest 截断保留长度（超预算时） */
-    private static final int DIGEST_TRUNCATE_KEEP = 600;
-
-    /** 极端兜底：世界观设定硬上限（预算 2/5——超出部分对长篇是持续性 token 财务负担） */
-    private static final int WORLD_SETTING_HARD_CAP = CONTEXT_CHAR_BUDGET * 2 / 5;
-
-    /** 极端兜底：角色信息最小保留额度（创作基准不可压到零） */
-    private static final int CHARACTER_INFO_MIN_KEEP = 200;
+    // 长度预算常量与裁剪实现统一收敛于 ContextFieldTrimmer（整书快照路径共用同一裁剪序）
 
     private final CharacterCardsService characterCardsService;
     private final BookInfoService bookInfoService;
@@ -62,6 +52,8 @@ public class ContextAssemblyService {
     private final CharacterRelationshipsService characterRelationshipsService;
     private final BookChapterService bookChapterService;
     private final WikiPageService wikiPageService;
+    /** 特性开关（setter 注入；缺位时目录化恒关，与改造前一致） */
+    private com.linpj.novel.create.config.PipelineFeatures pipelineFeatures;
 
     public ContextAssemblyService(CharacterCardsService characterCardsService,
                                   BookInfoService bookInfoService,
@@ -79,6 +71,18 @@ public class ContextAssemblyService {
         this.characterRelationshipsService = characterRelationshipsService;
         this.bookChapterService = bookChapterService;
         this.wikiPageService = wikiPageService;
+    }
+
+    /** 特性开关 setter 注入（离线装配/单测缺位时目录化关闭） */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setPipelineFeatures(com.linpj.novel.create.config.PipelineFeatures pipelineFeatures) {
+        this.pipelineFeatures = pipelineFeatures;
+    }
+
+    /** 目录化是否启用（部署值与请求级覆盖合并后的 wikiCatalog；开关服务缺位恒 false） */
+    private boolean wikiCatalogEnabled(java.util.Map<String, Boolean> overrides) {
+        return pipelineFeatures != null
+                && Boolean.TRUE.equals(pipelineFeatures.merged(overrides).get("wikiCatalog"));
     }
 
     // ------------------------------------------------------------------
@@ -105,7 +109,7 @@ public class ContextAssemblyService {
         context.setStoryDigest(storyDigestService.getDigest(request.getBookId()));
         // M3：正典页卡前置（硬 attrs + provenance 标记 [wiki:id]）——优先于角色卡渲染
         context.setWorldSetting(prepend(
-                renderWikiPages(request.getBookId(), castIds(outline)),
+                renderWikiPages(request.getBookId(), castIds(outline), wikiCatalogEnabled(request.getFeatures())),
                 context.getWorldSetting()));
         context.setCharacterInfo(loadCharacterInfo(request.getBookId(), castIds(outline)));
         context.setCharacterInfo(prepend(
@@ -130,7 +134,7 @@ public class ContextAssemblyService {
         context.setWorldSetting(resolveWorldSetting(request));
         // M3：正典页卡前置（Critic 审查基准同样以正典为准）
         context.setWorldSetting(prepend(
-                renderWikiPages(request.getBookId(), castIds(outline)),
+                renderWikiPages(request.getBookId(), castIds(outline), wikiCatalogEnabled(request.getFeatures())),
                 context.getWorldSetting()));
         context.setCharacterInfo(loadCharacterInfo(request.getBookId(), castIds(outline)));
         context.setCharacterInfo(prepend(
@@ -162,7 +166,7 @@ public class ContextAssemblyService {
         context.setWorldSetting(resolveWorldSetting(request));
         // M3：正典页卡前置（Planner 规划同样以正典为准）
         context.setWorldSetting(prepend(
-                renderWikiPages(request.getBookId(), null),
+                renderWikiPages(request.getBookId(), null, wikiCatalogEnabled(request.getFeatures())),
                 context.getWorldSetting()));
         context.setCharacterInfo(loadCharacterInfo(request.getBookId(), null));
         context.setCharacterInfo(prepend(
@@ -256,7 +260,37 @@ public class ContextAssemblyService {
      * 出场角色对应 CHARACTER 页必注入；非 CHARACTER 页（WORLD_RULE 等）全量注入。
      * 预算兜底时硬 attrs 不裁（canonical 描述可截断）——renderPages 内部已实现分层截断。
      */
-    private String renderWikiPages(Long bookId, List<Long> castIds) {
+    /** 目录模式渲染：只给标题 + 首行摘要 + wiki_id 溯源标记，正文靠检索按需取（省 token 最大的一刀） */
+    private String renderWikiCatalog(List<NovelWikiPage> pages, List<Long> pageIds) {
+        StringBuilder sb = new StringBuilder("【正典页目录（下列 id 为正典溯源标记，全文细节按需检索）】\n");
+        for (NovelWikiPage page : pages) {
+            if (!pageIds.contains(page.getId())) {
+                continue;
+            }
+            sb.append("- [wiki:").append(page.getId()).append("] ").append(page.getTitle());
+            String summary = firstLine(page.getCanonical());
+            if (notBlank(summary)) {
+                sb.append("：").append(summary.length() > 80 ? summary.substring(0, 80) + "…" : summary);
+            }
+            sb.append('\n');
+        }
+        return sb.toString();
+    }
+
+    /** 取文本首个非空行（目录摘要用） */
+    private static String firstLine(String text) {
+        if (text == null) {
+            return "";
+        }
+        for (String line : text.split("\n")) {
+            if (!line.isBlank()) {
+                return line.trim();
+            }
+        }
+        return "";
+    }
+
+    private String renderWikiPages(Long bookId, List<Long> castIds, boolean catalog) {
         if (bookId == null) {
             return null;
         }
@@ -282,6 +316,9 @@ public class ContextAssemblyService {
         }
         if (pageIds.isEmpty()) {
             return null;
+        }
+        if (catalog) {
+            return renderWikiCatalog(pages, pageIds);
         }
         return wikiPageService.renderPages(bookId, pageIds);
     }
@@ -394,178 +431,48 @@ public class ContextAssemblyService {
     // 长度预算硬控（裁剪顺序从后往前：风格 < digest 截断 < 非出场角色 < 历史伏笔）
     // ------------------------------------------------------------------
 
+    /** 把共用预算裁剪结果写回 WriterContext（只计量部分不裁：用户输入） */
     private void trimToBudget(WriterContext context) {
-        if (totalChars(context) <= CONTEXT_CHAR_BUDGET) {
-            return;
-        }
-        // 1. 裁风格说明
-        context.setStyle(null);
-        if (totalChars(context) <= CONTEXT_CHAR_BUDGET) {
-            return;
-        }
-        // 2. story_digest 截断（保留最近的尾部）
-        context.setStoryDigest(truncateDigest(context.getStoryDigest()));
-        if (totalChars(context) <= CONTEXT_CHAR_BUDGET) {
-            return;
-        }
-        // 3. 非出场角色：已在 loadCharacterInfo 按出场过滤，无可再裁（出场角色卡永不裁）
-        // 4. 裁历史伏笔
-        context.setActivePlotThreads(null);
-        // 5. 极端兜底（TC-01 回归修复：设定/角色集本身超预算时必须压住，
-        //    否则长篇的账本与卡池增长会让上下文无限膨胀）
-        worldSettingHardCap(context);
-        characterInfoHardCap(context, totalChars(context) - CONTEXT_CHAR_BUDGET);
+        var fields = ContextFieldTrimmer.trim(new ContextFieldTrimmer.Fields(
+                context.getWorldSetting(), context.getCharacterInfo(), context.getStoryDigest(),
+                context.getActivePlotThreads(), context.getStyle(), len(context.getUserInput())));
+        context.setWorldSetting(fields.worldSetting());
+        context.setCharacterInfo(fields.characterInfo());
+        context.setStoryDigest(fields.storyDigest());
+        context.setActivePlotThreads(fields.activePlotThreads());
+        context.setStyle(fields.style());
     }
 
-    /** Critic 上下文预算：待审正文与大纲为审查基准永不裁，其余同优先级裁剪 */
+    /** Critic 上下文预算：待审正文只计量不裁剪（审查基准），其余同优先级裁剪 */
     private void trimToBudget(CriticContext context) {
-        if (totalChars(context) <= CONTEXT_CHAR_BUDGET) {
-            return;
-        }
-        context.setStyle(null);
-        if (totalChars(context) <= CONTEXT_CHAR_BUDGET) {
-            return;
-        }
-        context.setStoryDigest(truncateDigest(context.getStoryDigest()));
-        if (totalChars(context) <= CONTEXT_CHAR_BUDGET) {
-            return;
-        }
-        // 无大纲时角色卡为全量事实基准，不裁；裁历史伏笔
-        context.setActivePlotThreads(null);
-        // 极端兜底（同 Writer）：正典页块完整保留，只截原始设定
-        context.setWorldSetting(wikiAwareHardCap(context.getWorldSetting()));
-        characterInfoHardCap(context, totalChars(context) - CONTEXT_CHAR_BUDGET);
+        var fields = ContextFieldTrimmer.trim(new ContextFieldTrimmer.Fields(
+                context.getWorldSetting(), context.getCharacterInfo(), context.getStoryDigest(),
+                context.getActivePlotThreads(), context.getStyle(),
+                len(context.getUserInput()) + len(context.getDraft())));
+        context.setWorldSetting(fields.worldSetting());
+        context.setCharacterInfo(fields.characterInfo());
+        context.setStoryDigest(fields.storyDigest());
+        context.setActivePlotThreads(fields.activePlotThreads());
+        context.setStyle(fields.style());
     }
 
-    /** Planner 上下文预算：角色列表是 characterIds 的选择基准永不裁 */
+    /** Planner 上下文预算：角色列表是 characterIds 的选择基准，仅极端兜底时按溢出硬截 */
     private void trimToBudget(PlannerContext context) {
-        if (totalChars(context) <= CONTEXT_CHAR_BUDGET) {
-            return;
-        }
-        context.setStyle(null);
-        if (totalChars(context) <= CONTEXT_CHAR_BUDGET) {
-            return;
-        }
-        context.setStoryDigest(truncateDigest(context.getStoryDigest()));
-        if (totalChars(context) <= CONTEXT_CHAR_BUDGET) {
-            return;
-        }
-        // 裁历史伏笔（角色列表为选择基准，永不裁）
-        context.setActivePlotThreads(null);
-        // 极端兜底（同 Writer）：正典页块完整保留，只截原始设定
-        context.setWorldSetting(wikiAwareHardCap(context.getWorldSetting()));
-        characterInfoHardCap(context, totalChars(context) - CONTEXT_CHAR_BUDGET);
+        var fields = ContextFieldTrimmer.trim(new ContextFieldTrimmer.Fields(
+                context.getWorldSetting(), context.getCharacterInfo(), context.getStoryDigest(),
+                context.getActivePlotThreads(), context.getStyle(), len(context.getUserInput())));
+        context.setWorldSetting(fields.worldSetting());
+        context.setCharacterInfo(fields.characterInfo());
+        context.setStoryDigest(fields.storyDigest());
+        context.setActivePlotThreads(fields.activePlotThreads());
+        context.setStyle(fields.style());
     }
 
     /**
-     * 带正典块感知的硬截断：worldSetting = [wiki 页块]\n[原始设定]。
-     * 页块完整保留（超长时单独截其 canonical 描述已在 renderPages 内完成）；
-     * 原始设定压到剩余额度，额度耗尽也保留头部标记。
+     * 带正典块感知的硬截断（实现收敛于 ContextFieldTrimmer；保留包级入口供既有测试直调）。
      */
     static String wikiAwareHardCap(String worldSetting) {
-        if (worldSetting == null || worldSetting.length() <= WORLD_SETTING_HARD_CAP) {
-            return worldSetting;
-        }
-        int split = worldSetting.indexOf("\n");
-        boolean wikiFirst = worldSetting.startsWith("【正典设定页") && split > 0;
-        if (!wikiFirst) {
-            return hardCapStatic(worldSetting, WORLD_SETTING_HARD_CAP);
-        }
-        String wikiBlock = worldSetting.substring(0, split);
-        String original = worldSetting.substring(split + 1);
-        int remaining = Math.max(WORLD_SETTING_HARD_CAP - wikiBlock.length(), 0);
-        if (original.length() <= remaining) {
-            return worldSetting;
-        }
-        if (remaining == 0) {
-            return wikiBlock; // 极端：页块本身吃满预算，原始设定整体丢弃
-        }
-        return wikiBlock + "\n……" + original.substring(original.length() - remaining);
-    }
-
-    /** 静态硬截断（保头部 + 截断标记；null/未超限原样返回） */
-    private static String hardCapStatic(String text, int cap) {
-        if (text == null || text.length() <= cap || cap <= 0) {
-            return text;
-        }
-        String marker = "\n……(设定过长已截断，完整版见书籍设定)";
-        return text.substring(0, Math.max(0, cap - marker.length())) + marker;
-    }
-
-    /** story_digest 截断（保留最近尾部；已短于保留长度时不变） */
-    private static String truncateDigest(String digest) {
-        if (digest == null || digest.length() <= DIGEST_TRUNCATE_KEEP) {
-            return digest;
-        }
-        return "……" + digest.substring(digest.length() - DIGEST_TRUNCATE_KEEP);
-    }
-
-    // ------------------------------------------------------------------
-    // 极端兜底硬上限（TC-01：设定/角色池本身超预算时必须压住，防长篇持续膨胀）
-    // ------------------------------------------------------------------
-
-    /**
-     * 世界观硬上限：正典页块（以【正典设定页开头标记）完整保留，只截后方的原始 worldSetting。
-     * 硬 attrs 永不裁是 M3 的注入承诺——截断只作用于自由文本。
-     */
-    private void worldSettingHardCap(WriterContext context) {
-        context.setWorldSetting(wikiAwareHardCap(context.getWorldSetting()));
-    }
-
-    /** Writer 角色信息兜底截断（保头部：角色列表与出场状态在头部，头部是最重要信息） */
-    private void characterInfoHardCap(WriterContext context, int overflow) {
-        if (overflow <= 0) {
-            return;
-        }
-        int currentLen = len(context.getCharacterInfo());
-        context.setCharacterInfo(hardCap(context.getCharacterInfo(),
-                Math.max(currentLen - overflow, CHARACTER_INFO_MIN_KEEP)));
-    }
-
-    /** Critic/Planner 角色信息兜底截断 */
-    private void characterInfoHardCap(CriticContext context, int overflow) {
-        if (overflow <= 0) {
-            return;
-        }
-        int currentLen = len(context.getCharacterInfo());
-        context.setCharacterInfo(hardCap(context.getCharacterInfo(),
-                Math.max(currentLen - overflow, CHARACTER_INFO_MIN_KEEP)));
-    }
-
-    private void characterInfoHardCap(PlannerContext context, int overflow) {
-        if (overflow <= 0) {
-            return;
-        }
-        int currentLen = len(context.getCharacterInfo());
-        context.setCharacterInfo(hardCap(context.getCharacterInfo(),
-                Math.max(currentLen - overflow, CHARACTER_INFO_MIN_KEEP)));
-    }
-
-    /** 硬截断（保头部 + 截断标记；null/未超限原样返回） */
-    private static String hardCap(String text, int cap) {
-        if (text == null || text.length() <= cap || cap <= 0) {
-            return text;
-        }
-        String marker = "\n……(设定过长已截断，完整版见书籍设定)";
-        return text.substring(0, Math.max(0, cap - marker.length())) + marker;
-    }
-
-    private int totalChars(WriterContext context) {
-        return len(context.getWorldSetting()) + len(context.getCharacterInfo())
-                + len(context.getStoryDigest()) + len(context.getActivePlotThreads())
-                + len(context.getStyle()) + len(context.getUserInput());
-    }
-
-    private int totalChars(CriticContext context) {
-        return len(context.getWorldSetting()) + len(context.getCharacterInfo())
-                + len(context.getStoryDigest()) + len(context.getActivePlotThreads())
-                + len(context.getStyle()) + len(context.getUserInput()) + len(context.getDraft());
-    }
-
-    private int totalChars(PlannerContext context) {
-        return len(context.getWorldSetting()) + len(context.getCharacterInfo())
-                + len(context.getStoryDigest()) + len(context.getActivePlotThreads())
-                + len(context.getStyle()) + len(context.getUserInput());
+        return ContextFieldTrimmer.wikiAwareHardCap(worldSetting);
     }
 
     private static int len(String s) {

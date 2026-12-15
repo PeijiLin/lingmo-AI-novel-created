@@ -102,6 +102,20 @@ class PromptAssemblerTest {
     }
 
     @Test
+    void configuredBudgetFromPropertiesTrims() {
+        // 生产装配：properties 配额（L1 仅 8 tok）应触发裁剪（OPTIONAL 先丢）
+        var props = new com.linpj.novel.create.config.ContextBudgetProperties();
+        props.setL1Max(8);
+        var assembler = new PromptAssembler(props);
+        var assembled = assembler.assemble("writer", List.of(
+                section("req", ContextLayer.L1_BOOK, PromptSection.Target.SYSTEM, PromptSection.Role.REQUIRED, 100, "必备段落内容必"),
+                section("opt", ContextLayer.L1_BOOK, PromptSection.Target.SYSTEM, PromptSection.Role.OPTIONAL, 1, "可选段落内容可选")));
+
+        assertEquals("必备段落内容必", assembled.system());
+        assertTrue(assembled.manifest().sections().get(1).trimmed());
+    }
+
+    @Test
     void requiredSectionNeverTrimmedEvenOverBudget() {
         String req = "必备段落内容必备段落内容"; // 超配额也保留
         var budget = new PromptBudget(1000, 1, 1000, true);

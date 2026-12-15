@@ -18,6 +18,7 @@ import com.linpj.novel.create.rule.FrozenRuleFacts;
 import com.linpj.novel.create.rule.RuleCheckContext;
 import com.linpj.novel.create.rule.RuleStage;
 import com.linpj.novel.create.utils.JsonUtil;
+import com.linpj.novel.create.worldstate.ContextFieldTrimmer;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -126,19 +127,21 @@ public record BookCreationSnapshot(int schemaVersion, long runId, long bookId, l
         return request;
     }
 
-    /** L6 Planner 上下文：全部取自冻结快照（不读正式账本），与 Writer 同源。 */
+    /** L6 Planner 上下文：全部取自冻结快照（不读正式账本），与 Writer 同源；字段走与工作台同一长度预算 */
     public PlannerContext plannerContext() {
         var context = new PlannerContext();
         context.setBookId(bookId);
         context.setChapterId(placeholderId);
-        context.setUserInput(instruction());
+        String instruction = instruction();
+        context.setUserInput(instruction);
         context.setTitle(card.title());
-        context.setWorldSetting(worldSetting);
-        context.setCharacterInfo(characterPrompt());
-        context.setStoryDigest(continuityPrompt());
-        context.setActivePlotThreads(plotPrompt());
+        var fields = budgetedFields(len(instruction));
+        context.setWorldSetting(fields.worldSetting());
+        context.setCharacterInfo(fields.characterInfo());
+        context.setStoryDigest(fields.storyDigest());
+        context.setActivePlotThreads(fields.activePlotThreads());
         context.setCreationType("续写");
-        context.setStyle(style);
+        context.setStyle(fields.style());
         return context;
     }
 
@@ -146,15 +149,18 @@ public record BookCreationSnapshot(int schemaVersion, long runId, long bookId, l
         var context = new WriterContext();
         context.setBookId(bookId);
         context.setTitle(card.title());
-        context.setUserInput(instruction());
+        String instruction = instruction();
+        String evidence = evidencePrompt();
+        context.setUserInput(instruction);
         context.setCreationType("续写");
-        context.setWorldSetting(worldSetting);
-        context.setStyle(style);
+        var fields = budgetedFields(len(instruction) + len(evidence));
+        context.setWorldSetting(fields.worldSetting());
+        context.setStyle(fields.style());
         context.setOutline(outline);
-        context.setStoryDigest(continuityPrompt());
-        context.setCharacterInfo(characterPrompt());
-        context.setActivePlotThreads(plotPrompt());
-        context.setFrozenEvidence(evidencePrompt());
+        context.setStoryDigest(fields.storyDigest());
+        context.setCharacterInfo(fields.characterInfo());
+        context.setActivePlotThreads(fields.activePlotThreads());
+        context.setFrozenEvidence(evidence);
         return context;
     }
 
@@ -163,16 +169,35 @@ public record BookCreationSnapshot(int schemaVersion, long runId, long bookId, l
         context.setBookId(bookId);
         context.setTitle(card.title());
         context.setDraft(draft);
-        context.setUserInput(instruction());
+        String instruction = instruction();
+        String evidence = evidencePrompt();
+        context.setUserInput(instruction);
         context.setCreationType("续写");
-        context.setWorldSetting(worldSetting);
-        context.setStyle(style);
+        var fields = budgetedFields(len(instruction) + len(evidence) + len(draft));
+        context.setWorldSetting(fields.worldSetting());
+        context.setStyle(fields.style());
         context.setOutline(outline);
-        context.setStoryDigest(continuityPrompt());
-        context.setCharacterInfo(characterPrompt());
-        context.setActivePlotThreads(plotPrompt());
-        context.setFrozenEvidence(evidencePrompt());
+        context.setStoryDigest(fields.storyDigest());
+        context.setCharacterInfo(fields.characterInfo());
+        context.setActivePlotThreads(fields.activePlotThreads());
+        context.setFrozenEvidence(evidence);
         return context;
+    }
+
+    /** 对快照五字段套用与工作台同一长度预算（指令/证据/待审稿只计量不裁剪） */
+    private ContextFieldTrimmer.Fields budgetedFields(int otherChars) {
+        return ContextFieldTrimmer.trim(new ContextFieldTrimmer.Fields(worldSetting, characterPrompt(),
+                continuityPrompt(), plotPrompt(), style, otherChars));
+    }
+
+    /** null 安全长度 */
+    private static int len(String s) {
+        return s == null ? 0 : s.length();
+    }
+
+    /** 非空白判断（角色简报人设段用） */
+    private static boolean notBlank(String s) {
+        return s != null && !s.isBlank();
     }
 
     public RuleCheckContext rules(String draft, ChapterOutline outline) {
@@ -242,16 +267,26 @@ public record BookCreationSnapshot(int schemaVersion, long runId, long bookId, l
                 + "]\n" + e.text()).collect(Collectors.joining("\n\n"));
     }
 
+    /** 角色简报：冻结角色卡人设投影（性格/背景/目标）+ 硬事实（生死/位置/物品）；无位置角色保留并标「未定」 */
     private String characterPrompt() {
         StringBuilder text = new StringBuilder();
         ruleFacts.characters().forEach(character -> {
             long id = character.getId();
-            var location = ruleFacts.locations().get(id);
-            if (location != null) {
-                text.append(character.getName()).append("：生死=").append(ruleFacts.alive().get(id))
-                        .append("，位置=").append(location.location()).append("，物品=")
-                        .append(ruleFacts.heldItems().get(id)).append('\n');
+            java.util.List<String> parts = new java.util.ArrayList<>();
+            if (notBlank(character.getPersonality())) {
+                parts.add("性格=" + character.getPersonality());
             }
+            if (notBlank(character.getBackground())) {
+                parts.add("背景=" + character.getBackground());
+            }
+            if (notBlank(character.getGoals())) {
+                parts.add("目标=" + character.getGoals());
+            }
+            parts.add("生死=" + ruleFacts.alive().get(id));
+            var location = ruleFacts.locations().get(id);
+            parts.add("位置=" + (location != null ? location.location() : "未定"));
+            parts.add("物品=" + ruleFacts.heldItems().get(id));
+            text.append(character.getName()).append("：").append(String.join("，", parts)).append('\n');
         });
         return text.toString();
     }
