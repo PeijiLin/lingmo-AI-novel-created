@@ -59,7 +59,7 @@ class BookCreationRunServiceTest {
         when(plans.lockBook(8L)).thenReturn(8L);
         when(runs.lockOwned(8L, 31L)).thenReturn(source);
         when(plans.lock(8L, 14L)).thenReturn(new BookPlanRow(14L, 8L, 2, 3L, 12L, "CONFIRMED",
-                null, null, "[]", null, JsonUtil.toJson(BookContinuationBaseline.empty())));
+                null, null, "[]", null, JsonUtil.toJson(BookContinuationBaseline.empty()), java.time.Instant.now()));
         when(drafts.selectList(any())).thenReturn(List.of());
         when(runs.lastOrdinal(14L)).thenReturn(3);
         when(runs.insert(any())).thenReturn(32L);
@@ -243,7 +243,8 @@ class BookCreationRunServiceTest {
     }
 
     private static BookPlanRow plan(String status, BookContinuationBaseline baseline) {
-        return new BookPlanRow(12L, 8L, 1, 3L, null, status, null, null, "[]", null, JsonUtil.toJson(baseline));
+        return new BookPlanRow(12L, 8L, 1, 3L, null, status, null, null, "[]", null,
+                JsonUtil.toJson(baseline), java.time.Instant.now());
     }
 
     private static BookCreationRunMapper.Run run(String status, long version, boolean confirmed, String wait,

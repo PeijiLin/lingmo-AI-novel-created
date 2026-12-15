@@ -88,6 +88,9 @@ export interface BookPlanVo {
   failureCode?: string | null
   failureReason?: string | null
   retryAt?: string | null
+  /** DEF-17：GENERATING 超过阈值（15 分钟）时后端标记卡死；generatingMs 为已用时（毫秒） */
+  stalled?: boolean
+  generatingMs?: number
 }
 
 /* ---------------- 接口 ---------------- */

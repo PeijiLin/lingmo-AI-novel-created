@@ -28,8 +28,10 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -83,6 +85,29 @@ class BookPlanServiceTest {
         assertEquals("GENERATING", service.create(8, null, INTENT).status());
         verify(execution).enqueue(32, null, CreationTaskKind.BOOK_PLANNING, CreationMode.STANDARD,
                 "book-plan:32", new BookPlanningContext(1, List.of(), null));
+    }
+
+    @Test
+    void generating超过阈值时标记stalled并给出已用时() {
+        // DEF-17：模型侧空转/挂起时，查询视图必须给出卡死标记与已用时，前端据此展示重试出口
+        when(mapper.find(8, 32)).thenReturn(row("GENERATING", 1, null,
+                BookContinuationBaseline.empty(), java.time.Instant.now().minus(java.time.Duration.ofMinutes(21))));
+
+        var view = service.get(8, 32);
+
+        assertTrue(view.stalled());
+        assertTrue(view.generatingMs() >= 20 * 60_000L);
+    }
+
+    @Test
+    void 新发起的generating不误报stalled() {
+        when(mapper.find(8, 32)).thenReturn(row("GENERATING", 1, null,
+                BookContinuationBaseline.empty(), java.time.Instant.now().minusSeconds(30)));
+
+        var view = service.get(8, 32);
+
+        assertFalse(view.stalled());
+        assertTrue(view.generatingMs() >= 0);
     }
 
     @Test
@@ -141,7 +166,7 @@ class BookPlanServiceTest {
         when(mapper.lock(8, 32)).thenReturn(new BookPlanRow(32, 8, 1, 2, null, "DRAFT",
                 JsonUtil.toJson(twoVolumes),
                 JsonUtil.toJson(outline(A, B).withChapters(null)), JsonUtil.toJson(List.of(A, B)), null,
-                JsonUtil.toJson(BookContinuationBaseline.empty())));
+                JsonUtil.toJson(BookContinuationBaseline.empty()), java.time.Instant.now()));
         when(mapper.saveDraft(eq(32L), eq(2L), eq("DRAFT"), any())).thenReturn(1);
         when(mapper.insertCardInVolume(eq(32L), any(), anyInt(), eq(2500), any(), anyString())).thenReturn(1);
         when(mapper.listVolumes(32L)).thenReturn(List.of(
@@ -296,9 +321,15 @@ class BookPlanServiceTest {
 
     private static BookPlanRow row(String status, long version, BookPlanContent content,
                                    BookContinuationBaseline baseline) {
+        return row(status, version, content, baseline, java.time.Instant.now());
+    }
+
+    private static BookPlanRow row(String status, long version, BookPlanContent content,
+                                   BookContinuationBaseline baseline, java.time.Instant createdAt) {
         return new BookPlanRow(32, 8, 1, version, null, status, JsonUtil.toJson(INTENT),
                 content == null ? null : JsonUtil.toJson(content.withChapters(null)),
-                content == null ? "[]" : JsonUtil.toJson(content.chapters()), null, JsonUtil.toJson(baseline));
+                content == null ? "[]" : JsonUtil.toJson(content.chapters()), null, JsonUtil.toJson(baseline),
+                createdAt);
     }
 
     private static CreateBook draft(long id, int number, long revision, Object content) {

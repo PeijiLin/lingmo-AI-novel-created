@@ -46,6 +46,8 @@ import java.util.stream.Collectors;
 public class BookPlanService {
     private static final Type CARD_LIST = new TypeToken<List<ChapterCard>>() {}.getType();
     private static final CreationTaskKind KIND = CreationTaskKind.BOOK_PLANNING;
+    /** DEF-17：GENERATING 超过该时长视为卡死（正常规划 1-3 分钟；Kafka 消费挂起可持朝 1 小时） */
+    private static final long GENERATING_STALLED_AFTER_MS = java.time.Duration.ofMinutes(15).toMillis();
 
     private final BookPlanMapper plans;
     private final CreateBookMapper drafts;
@@ -576,10 +578,18 @@ public class BookPlanService {
                 : outline.withChapters(JsonUtil.fromJson(row.cards(), CARD_LIST)).withVolumes(volumes);
         BookContinuationBaseline continuation = row.continuation() == null ? BookContinuationBaseline.empty()
                 : JsonUtil.fromJson(row.continuation(), BookContinuationBaseline.class);
+        // DEF-17：GENERATING 超过阈值视为卡死（模型侧空转/挂起时 Kafka 消费可持朝一小时），
+        // 查询视图给出 stalled 与已用时，前端据此展示异常提示与重试出口；不影响后台真实状态机。
+        boolean generating = "GENERATING".equals(row.status());
+        long generatingMs = 0;
+        if (generating && row.createdAt() != null) {
+            generatingMs = Math.max(0, java.time.Duration.between(row.createdAt(), java.time.Instant.now()).toMillis());
+        }
+        boolean stalled = generating && generatingMs > GENERATING_STALLED_AFTER_MS;
         return new BookPlanVo(row.id(), row.bookId(), row.revision(), row.version(), row.sourcePlanId(), row.status(),
                 intent, content, BookPlanValidator.issues(intent, content), row.failure(), continuation,
                 wait == null ? null : wait.failureCode(), wait == null ? null : wait.reason(),
-                wait == null ? null : wait.retryAt());
+                wait == null ? null : wait.retryAt(), stalled, generatingMs);
     }
 
     private static BookPlanContent.VolumeSummary volumeSummary(BookPlanMapper.Volume volume) {

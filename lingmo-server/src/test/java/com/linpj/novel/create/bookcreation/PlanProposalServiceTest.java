@@ -73,7 +73,7 @@ class PlanProposalServiceTest {
         when(proposals.lockPending(8L, RUN_ID, PROPOSAL_ID)).thenReturn(pending);
         var base = new BookPlanRow(12L, 8L, 1, 3L, null, "CONFIRMED",
                 "{\"lockedConstraints\":[]}", "{\"mainPlot\":\"旧主线\"}", "[]", null,
-                "{\"prefix\":[],\"startOrdinal\":1}");
+                "{\"prefix\":[],\"startOrdinal\":1}", java.time.Instant.now());
         when(plans.lock(8L, 12L)).thenReturn(base);
         when(plans.insert(8L, 12L, base.intent(), base.continuation())).thenReturn(13L);
         when(plans.saveDraft(13L, 1L, "GENERATING", base.outline())).thenReturn(1);

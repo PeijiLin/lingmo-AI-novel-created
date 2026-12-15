@@ -17,6 +17,19 @@ class BookPlanValidatorTest {
             "调查旧案", 5000, 2, 2500, "第三人称", "悬疑", List.of("林舟"), List.of("结尾前不公开真相"));
 
     @Test
+    void 空意图在服务端被拒绝() {
+        // DEF-06：故事简介/目标字数缺失必须 40000 拒绝——空意图不得创建任务、不得消耗模型调用
+        var blankSynopsis = new BookPlanRequest.Intent("   ", 5000, 2, 2500, null, null, null, null, null);
+        var noWords = new BookPlanRequest.Intent("旧案", 0, 2, 2500, null, null, null, null, null);
+        assertEquals(40000, assertThrows(BusinessException.class,
+                () -> BookPlanValidator.normalize(blankSynopsis)).getCode());
+        assertEquals(40000, assertThrows(BusinessException.class,
+                () -> BookPlanValidator.normalize(noWords)).getCode());
+        assertEquals(40000, assertThrows(BusinessException.class,
+                () -> BookPlanValidator.normalize(null)).getCode());
+    }
+
+    @Test
     void 可确认的规划具备主线结局和完整章节目标() {
         var content = new BookPlanContent("找出寄信人", List.of("林舟学会信任证人"), "找到证词",
                 List.of(chapter(2500), chapter(2500)));

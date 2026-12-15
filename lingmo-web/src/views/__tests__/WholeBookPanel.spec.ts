@@ -137,6 +137,23 @@ describe('WholeBookPanel 整书规划面板 · M12', () => {
     expect(section.exists()).toBe(true)
     expect(section.text()).toContain('正在依据意图生成章节卡')
     expect(wrapper.text()).toContain('限流，服务端退避中')
+    // 正常生成中：不出现卡死出口
+    expect(wrapper.find('[data-plan-stalled]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('DEF-17：GENERATING 卡死时展示已用时、异常提示与重新生成出口', async () => {
+    planState.plan = { ...vo('GENERATING', { status: 'GENERATING' }), stalled: true, generatingMs: 21 * 60_000 }
+    const wrapper = await mountPanel()
+
+    expect(wrapper.find('[data-plan-generating-elapsed]').text()).toContain('已用时 21 分钟')
+    expect(wrapper.find('[data-plan-stalled]').exists()).toBe(true)
+    const retry = wrapper.find('[data-stalled-regenerate]')
+    expect(retry.exists()).toBe(true)
+
+    await retry.trigger('click')
+    await flushPromises()
+    expect(planState.generate).toHaveBeenCalled()
     wrapper.unmount()
   })
 

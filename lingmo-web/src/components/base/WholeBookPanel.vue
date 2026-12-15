@@ -342,6 +342,12 @@ async function handleConfirm() {
 
 /* ---------------- FAILED / CONFIRMED ---------------- */
 
+/** DEF-17：生成中已用时（分钟）——stalled 时给用户明确的异常提示与重试出口 */
+const generatingMinutes = computed(() => {
+  if (plan.value?.status !== 'GENERATING' || !plan.value.generatingMs) return null
+  return Math.max(1, Math.round(plan.value.generatingMs / 60_000))
+})
+
 async function handleRegenerate(sourcePlanId?: number | null) {
   try {
     await generate(buildIntentFromForm(), sourcePlanId ?? null)
@@ -491,9 +497,28 @@ const continuationHint = computed(() => {
     <section v-else-if="plan?.status === 'GENERATING'" aria-label="规划生成中" class="py-6 text-center" data-plan-generating>
       <RefreshCw class="mx-auto size-5 animate-spin text-cinnabar" />
       <p class="mt-3 text-sm text-ink-secondary">AI 正在依据意图生成章节卡规划（约 1–3 分钟），完成后自动展示。</p>
+      <p v-if="generatingMinutes != null" class="mt-1 text-xs text-mist" data-plan-generating-elapsed>
+        已用时 {{ generatingMinutes }} 分钟
+      </p>
       <p v-if="plan.failureReason" class="mt-2 text-xs text-cinnabar">
         上次尝试：{{ plan.failureReason }}{{ plan.retryAt ? '，服务端将自动重试' : '' }}
       </p>
+      <!-- DEF-17：卡死出口——不再无限等待，可重新发起（沿用当前规划意图） -->
+      <template v-if="plan.stalled">
+        <p class="mt-2 text-sm text-cinnabar" data-plan-stalled>
+          生成时间异常（已超过 15 分钟）：任务可能已卡住，可重新发起，原任务若稍后完成仍会保留在规划历史中。
+        </p>
+        <Button
+          class="mx-auto mt-3"
+          variant="outline"
+          :loading="submitting"
+          data-stalled-regenerate
+          @click="handleRegenerate()"
+        >
+          <RefreshCw class="size-4" />
+          重新生成
+        </Button>
+      </template>
     </section>
 
     <!-- 生成失败：展示原因并允许重新生成 -->
