@@ -1,6 +1,7 @@
 package com.linpj.novel.create.pipeline;
 
 import com.linpj.novel.create.agent.CriticAgent;
+import com.linpj.novel.create.agent.WriteCapture;
 import com.linpj.novel.create.agent.WriterAgent;
 import com.linpj.novel.create.config.PipelineBudgetProperties;
 import com.linpj.novel.create.pojo.pipeline.ChapterOutline;
@@ -24,8 +25,10 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -169,6 +172,37 @@ class WriterCriticLoopTest {
         assertTrue(outcome.rolledBack());
         assertEquals(1, outcome.adoptedRound());
         assertTrue(outcome.degraded());
+    }
+
+    @Test
+    void partialResumeFeatureReachesExecutor() {
+        String partial = "正文。".repeat(90);
+        when(writerAgent.write(any(), any(), any(WriteCapture.class))).thenAnswer(inv -> {
+            WriteCapture capture = inv.getArgument(2);
+            capture.append(partial);
+            throw new RuntimeException("stream broke");
+        });
+        when(writerAgent.continueDraft(any(), any(), anyLong(), any(), any(), anyInt(), any()))
+                .thenAnswer(inv -> new WriterAgent.WriteResult(inv.getArgument(1) + "续写段", 9L));
+
+        var result = loop().writeFirstDraft(request(), 42L, emitter, mock(WriterContext.class),
+                Map.of("partialResume", true));
+
+        assertEquals(partial + "续写段", result.text());
+        verify(writerAgent, times(1)).continueDraft(any(), any(), anyLong(), any(), any(), anyInt(), any());
+    }
+
+    @Test
+    void partialResumeFeatureOffKeepsLegacy() {
+        when(writerAgent.write(any(), any()))
+                .thenThrow(new RuntimeException("boom-1"))
+                .thenReturn(new WriterAgent.WriteResult("重试正文", 20L));
+
+        var result = loop().writeFirstDraft(request(), 42L, emitter, mock(WriterContext.class), Map.of());
+
+        assertEquals("重试正文", result.text());
+        verify(writerAgent, never()).write(any(), any(), any(WriteCapture.class));
+        verify(writerAgent, never()).continueDraft(any(), any(), anyLong(), any(), any(), anyInt(), any());
     }
 
     @Test

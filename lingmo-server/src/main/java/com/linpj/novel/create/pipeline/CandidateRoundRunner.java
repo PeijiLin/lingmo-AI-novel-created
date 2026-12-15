@@ -38,16 +38,27 @@ public final class CandidateRoundRunner {
     private final WriterAgent writerAgent;
     private final int preciseRejectedRound;
     private final int preciseWinnerRound;
+    private final boolean partialResume;
 
+    /** 构造轮次编排器（旧签名委托 partialResume=false，行为与改造前一致） */
     public CandidateRoundRunner(CandidateGate candidateGate, CandidateReviewer candidateReviewer,
                                 CandidateCheckpointStore checkpointStore, WriterAgent writerAgent,
                                 int preciseRejectedRound, int preciseWinnerRound) {
+        this(candidateGate, candidateReviewer, checkpointStore, writerAgent,
+                preciseRejectedRound, preciseWinnerRound, false);
+    }
+
+    /** 带断点续写开关的构造（开关为部署值，由 CreationPipelineService 注入） */
+    public CandidateRoundRunner(CandidateGate candidateGate, CandidateReviewer candidateReviewer,
+                                CandidateCheckpointStore checkpointStore, WriterAgent writerAgent,
+                                int preciseRejectedRound, int preciseWinnerRound, boolean partialResume) {
         this.candidateGate = candidateGate;
         this.candidateReviewer = candidateReviewer;
         this.checkpointStore = checkpointStore;
         this.writerAgent = writerAgent;
         this.preciseRejectedRound = preciseRejectedRound;
         this.preciseWinnerRound = preciseWinnerRound;
+        this.partialResume = partialResume;
     }
 
     public DraftOutcome runCandidateRounds(PipelineRequest request, long taskId, ProgressEmitter emitter,
@@ -95,7 +106,19 @@ public final class CandidateRoundRunner {
             ReviewReport inputReview = round == 1 && rewrite != null ? authorFeedback : review;
             String inputHash = CandidateCheckpointStore.writingInputHash(inputDraft, inputReview);
             String restored = checkpointStore.recoverWriting(candidate.journal, round, inputHash);
-            if (restored == null) {
+            // 跨代断点续写只做第 1 轮：整稿检查点未命中时查 WRITING:93 半截稿（重写轮输入含内存原稿无法重建指纹，不跨代）
+            String partial = restored == null && round == 1 && partialResume
+                    ? checkpointStore.recoverPartialWriting(candidate.journal, inputHash,
+                            WriterRetryExecutor.MIN_PARTIAL_CHARS)
+                    : null;
+            if (restored == null && partial != null) {
+                BudgetGuard.guardForGeneration(budget, taskId, "候选断点续写");
+                // Gate 已以 resume=partial 落本轮检查点，这里不再 save（防同一稿重复记账）
+                var resumed = candidateGate.resumeCandidateWriting(writerContext, emitter, partial,
+                        inputHash, candidate, round);
+                usage.addTokens(resumed.tokens());
+                draft = resumed.text();
+            } else if (restored == null) {
                 BudgetGuard.guardForGeneration(budget, taskId, "候选写作");
                 if (revision > 0 && budget.level().atLeast(BudgetLevel.L2)
                         && (revision > 1 || !ReviewDecisions.shouldRewrite(review, revision, true) || budget.level().atLeast(BudgetLevel.L3))) {

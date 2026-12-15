@@ -101,7 +101,7 @@ public final class WriterCriticLoop {
         }
         WriterAgent.WriteResult writeResult = resumedDraft != null
                 ? new WriterAgent.WriteResult(resumedDraft, 0L) // 恢复稿零计费（token 已在首跑入账）
-                : writeFirstDraft(request, taskId, emitter, writerContext);
+                : writeFirstDraft(request, taskId, emitter, writerContext, features);
         artifactStore.saveArtifact(taskId, StageCode.WRITING, 1, Map.of("text", writeResult.text()), writeResult.tokens());
         usage.addTokens(writeResult.tokens());
         usage.setStages(usage.getStages() + 1);
@@ -192,7 +192,8 @@ public final class WriterCriticLoop {
             }
             emitter.emitStage(StageEvent.revision(StageCode.WRITING, round));
             creationTaskService.advanceStage(taskId, StageCode.WRITING.name());
-            WriterAgent.WriteResult rewriteResult = writerRetryExecutor.writeWithRetry(writerContext, emitter, report, draft);
+            WriterAgent.WriteResult rewriteResult = writerRetryExecutor.writeWithRetry(writerContext, emitter, report, draft,
+                    null, null, resumeOptions(features));
             artifactStore.saveArtifact(taskId, StageCode.WRITING, round + 1,
                     Map.of("text", rewriteResult.text()), rewriteResult.tokens());
             usage.addTokens(rewriteResult.tokens());
@@ -272,8 +273,15 @@ public final class WriterCriticLoop {
      * （writeWithRetry 的重试+流式拦截语义保留——L2 试点绝不阻断管道）。
      * 重写轮次与 PRECISE 双稿保持 L1（绞杀者逐步，R2b/R3 再评估）。
      */
+    /** 由合并后的 features 构造断点续写选项（主链路读请求级值；未开 = DISABLED 等价） */
+    static WriterRetryExecutor.ResumeOptions resumeOptions(Map<String, Boolean> features) {
+        return new WriterRetryExecutor.ResumeOptions(
+                features != null && Boolean.TRUE.equals(features.get("partialResume")), null);
+    }
+
     public WriterAgent.WriteResult writeFirstDraft(PipelineRequest request, Long taskId,
-                                                    ProgressEmitter emitter, WriterContext writerContext) {
+                                                    ProgressEmitter emitter, WriterContext writerContext,
+                                                    Map<String, Boolean> features) {
         if (autonomyProperties != null && writerL2Gateway != null && taskId != null
                 && autonomyProperties.isL2(request.getMode(), AutonomyProperties.NODE_WRITER,
                 request.getAutonomyOverrides())) {
@@ -288,7 +296,7 @@ public final class WriterCriticLoop {
                 log.warn("Writer L2 网关异常（安全网回 L1）: taskId={}, error={}", taskId, e.getMessage());
             }
         }
-        return writerRetryExecutor.writeWithRetry(writerContext, emitter, null, null);
+        return writerRetryExecutor.writeWithRetry(writerContext, emitter, null, null, null, null, resumeOptions(features));
     }
 
     /**

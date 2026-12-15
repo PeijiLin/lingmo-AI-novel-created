@@ -109,9 +109,9 @@ public class BookChapterExecutionService {
         return new Work(claim, binding, snapshot);
     }
 
+    /** 续约只锁本任务租约行：准入锁仅在 claim（开新章）时需要，续约抢它只会串行化并放大过期风险 */
     @Transactional
     public void renew(Work work) {
-        executions.lockChapterAdmission();
         lock(work);
         if (storage.renew(work.claim().taskId(), work.claim().generation()) != 1) {
             throw new BookLeaseLost();

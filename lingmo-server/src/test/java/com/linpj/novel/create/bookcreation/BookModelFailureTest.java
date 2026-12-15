@@ -36,6 +36,27 @@ class BookModelFailureTest {
         assertTrue(secondRetry.isBefore(now.plusSeconds(19)));
     }
 
+    @Test
+    void classifyWriterTimeoutIsRetryableTimeout() {
+        var failure = BookModelFailure.classify(
+                new com.linpj.novel.create.agent.WriterTimeoutException(
+                        "Timeout on blocking read for 180000000000 nanoseconds",
+                        new java.util.concurrent.TimeoutException("Timeout on blocking read")),
+                now);
+
+        assertEquals(BookModelFailure.Kind.TIMEOUT, failure.kind());
+        assertTrue(failure.uncertain());
+        assertNotNull(failure.retryAt(1, now), "超时应走 5/15/45 秒退避重试");
+    }
+
+    @Test
+    void classifyPlainIllegalStateStaysResponse() {
+        var failure = BookModelFailure.classify(new IllegalStateException("boom"), now);
+
+        assertEquals(BookModelFailure.Kind.RESPONSE, failure.kind());
+        assertNull(failure.retryAt(1, now), "非超时异常不得被误判为可重试 TIMEOUT");
+    }
+
     private RestClientResponseException http(int status, String code, String retryAfter) {
         var headers = new HttpHeaders();
         if (retryAfter != null) {

@@ -261,9 +261,12 @@ public class CreationPipelineService {
         this.checkpointService = checkpointService;
         this.checkpointStore = new CandidateCheckpointStore(checkpointService);
         this.candidateReviewer = new CandidateReviewer(criticAgent, ruleChecker, checkpointStore, RULE_CHECK_ROUND);
-        this.candidateGate = new CandidateGate(finalDraftGate, checkpointStore, writerRetryExecutor, POST_GATE_ROUND);
+        // 断点续写候选链路读部署值（不读请求级覆盖，设计 5.6）
+        boolean partialResume = pipelineFeatures != null && pipelineFeatures.isPartialResume();
+        this.candidateGate = new CandidateGate(finalDraftGate, checkpointStore, writerRetryExecutor, POST_GATE_ROUND,
+                writerAgent, partialResume);
         this.finalizeGate = new FinalizeGate(finalDraftGate, writerAgent, contextAssemblyService, artifactStore, POST_GATE_ROUND);
-        this.candidateRoundRunner = new CandidateRoundRunner(candidateGate, candidateReviewer, checkpointStore, writerAgent, PRECISE_REJECTED_ROUND, PRECISE_WINNER_ROUND);
+        this.candidateRoundRunner = new CandidateRoundRunner(candidateGate, candidateReviewer, checkpointStore, writerAgent, PRECISE_REJECTED_ROUND, PRECISE_WINNER_ROUND, partialResume);
         this.candidatePolisher = new CandidatePolisher(polisherAgent, criticAgent, POLISH_VERIFY_ROUND);
         this.ruleCheckStage = new RuleCheckStage(ruleChecker, ruleExemptionService, artifactStore, RULE_CHECK_ROUND);
         this.planningStage = new PlanningStage(plannerAgent, plannerL2Gateway, autonomyProperties, creationTaskService,

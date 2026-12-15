@@ -26,6 +26,9 @@ public final class CandidateCheckpointStore {
 
     private static final Logger log = LoggerFactory.getLogger(CandidateCheckpointStore.class);
 
+    /** 半截稿断点检查点轮次标记（避开正常轮次 1..3 与既有保留轮次；tokens 记 0 防重复计费） */
+    static final int PARTIAL_DRAFT_ROUND = 93;
+
     private final NodeCheckpointService checkpointService;
 
     public CandidateCheckpointStore(NodeCheckpointService checkpointService) {
@@ -95,6 +98,29 @@ public final class CandidateCheckpointStore {
                     ? writing.text() : null;
         } catch (RuntimeException e) {
             log.warn("候选写作检查点不可读取 round={}", round);
+            return null;
+        }
+    }
+
+    /** 半截稿断点产物结构（与 WriterRetryExecutor 落盘的 {"text","partial":true} 对应） */
+    private record PartialWriting(String text, boolean partial) {}
+
+    /**
+     * 恢复跨代半截稿断点：只认 WRITING:93 + partial 标记 + 文本指纹一致 + 达最小长度，
+     * 任一不满足返回 null（走正常整章写作，宁可重写不可用错稿）。
+     */
+    public String recoverPartialWriting(CreationPipelineService.CandidateJournal journal, String inputHash, int minChars) {
+        var saved = journal.recover(StageCode.WRITING, PARTIAL_DRAFT_ROUND, inputHash);
+        if (saved == null) {
+            return null;
+        }
+        try {
+            PartialWriting partial = JsonUtil.fromJson(saved.artifact(), PartialWriting.class);
+            return partial != null && partial.partial() && partial.text() != null
+                    && partial.text().length() >= minChars
+                    && textHash(partial.text()).equals(saved.checkedHash()) ? partial.text() : null;
+        } catch (RuntimeException e) {
+            log.warn("候选半截稿断点不可读取 inputHash={}", inputHash);
             return null;
         }
     }

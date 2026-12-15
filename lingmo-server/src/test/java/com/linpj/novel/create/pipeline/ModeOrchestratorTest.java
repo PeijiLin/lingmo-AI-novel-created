@@ -90,17 +90,31 @@ class ModeOrchestratorTest {
     void fastWritesGateAndSettles() {
         stubGatePassthrough();
         when(contextAssemblyService.assembleWriterContext(any(), any())).thenReturn(mock(WriterContext.class));
-        when(writerCriticLoop.writeFirstDraft(any(), any(), any(), any()))
+        when(writerCriticLoop.writeFirstDraft(any(), any(), any(), any(), any()))
                 .thenReturn(new WriterAgent.WriteResult("FAST正文", 50L));
         StageUsage usage = new StageUsage();
 
-        var outcome = orchestrator().runFast(request(), 42L, emitter, usage);
+        var outcome = orchestrator().runFast(request(), 42L, emitter, usage, Map.of());
 
         assertEquals("FAST正文", outcome.result().text());
         assertFalse(outcome.degraded());
         assertEquals(50, usage.getTotalTokens());
         verify(ledgerSettler).settlePlotLedger(any(), eq("FAST正文"));
         verify(ledgerSettler).settleProposals(any(), eq(42L), eq("WRITING:1"));
+    }
+
+    @Test
+    void runFastReceivesFeatures() {
+        stubGatePassthrough();
+        when(contextAssemblyService.assembleWriterContext(any(), any())).thenReturn(mock(WriterContext.class));
+        when(writerCriticLoop.writeFirstDraft(any(), any(), any(), any(), any()))
+                .thenReturn(new WriterAgent.WriteResult("FAST正文", 50L));
+
+        orchestrator().runFast(request(), 42L, emitter, new StageUsage(), Map.of("partialResume", true));
+
+        org.mockito.ArgumentCaptor<Map<String, Boolean>> captor = org.mockito.ArgumentCaptor.forClass(Map.class);
+        verify(writerCriticLoop).writeFirstDraft(any(), any(), any(), any(), captor.capture());
+        assertEquals(Boolean.TRUE, captor.getValue().get("partialResume"), "FAST 路径须收到合并后的 features");
     }
 
     @Test
@@ -176,7 +190,7 @@ class ModeOrchestratorTest {
     void preciseDualFailureDegradesToSingleDraft() {
         stubPreciseCommon();
         when(writerAgent.writeVariant(any(), anyInt(), any())).thenThrow(new RuntimeException("dual boom"));
-        when(writerRetryExecutor.writeWithRetry(any(), any(), eq(null), eq(null)))
+        when(writerRetryExecutor.writeWithRetry(any(), any(), eq(null), eq(null), eq(null), eq(null), any()))
                 .thenReturn(new WriterAgent.WriteResult("单稿正文", 15L));
         when(writerCriticLoop.reviewDraft(any(), any(), any(), eq("CRITIC:A"), eq("单稿正文"), any(), eq(false)))
                 .thenReturn(new CriticAgent.ReviewResult(report(8, true), 5L));
@@ -193,7 +207,7 @@ class ModeOrchestratorTest {
         when(pipelineFeatures.merged(any())).thenReturn(Map.of());
         when(budgetGuard.openChapterBudget(any(), any(), anyLong())).thenReturn(mock(ChapterBudget.class));
         when(contextAssemblyService.assembleWriterContext(any(), any())).thenReturn(mock(WriterContext.class));
-        when(writerCriticLoop.writeFirstDraft(any(), any(), any(), any()))
+        when(writerCriticLoop.writeFirstDraft(any(), any(), any(), any(), any()))
                 .thenReturn(new WriterAgent.WriteResult("FAST正文", 50L));
         PipelineRequest request = request();
         request.setMode(com.linpj.novel.create.pojo.pipeline.CreationMode.FAST);
@@ -227,7 +241,7 @@ class ModeOrchestratorTest {
         when(pipelineFeatures.merged(any())).thenReturn(Map.of());
         when(budgetGuard.openChapterBudget(any(), any(), anyLong())).thenReturn(mock(ChapterBudget.class));
         when(contextAssemblyService.assembleWriterContext(any(), any())).thenReturn(mock(WriterContext.class));
-        when(writerCriticLoop.writeFirstDraft(any(), any(), any(), any()))
+        when(writerCriticLoop.writeFirstDraft(any(), any(), any(), any(), any()))
                 .thenReturn(new WriterAgent.WriteResult("FAST正文", 10L));
         org.mockito.Mockito.doThrow(new RuntimeException("ledger down")).when(costLedgerService)
                 .ledgerRun(any(), any(), any(), any(), any());

@@ -7,6 +7,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
@@ -39,5 +40,22 @@ class BookLeaseHeartbeatTest {
         }
         verify(renew, times(3)).run();
         verify(future).cancel(false);
+    }
+
+    @Test
+    void configuredThreadCountWithMinimumClamp() throws Exception {
+        // 反射读池大小：心跳池须按配置放大（默认 8），且不小于 2（防误配 1 线程互相饿死）
+        assertEquals(16, poolSize(new BookLeaseHeartbeat(16)));
+        assertEquals(2, poolSize(new BookLeaseHeartbeat(1)));
+    }
+
+    /** 取心跳调度器核心池大小 */
+    private int poolSize(BookLeaseHeartbeat heartbeat) throws Exception {
+        var field = BookLeaseHeartbeat.class.getDeclaredField("scheduler");
+        field.setAccessible(true);
+        var scheduler = (java.util.concurrent.ScheduledThreadPoolExecutor) field.get(heartbeat);
+        int size = scheduler.getCorePoolSize();
+        scheduler.shutdownNow();
+        return size;
     }
 }

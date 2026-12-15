@@ -48,8 +48,21 @@ class CandidateRoundRunnerTest {
     private final ProgressEmitter emitter = mock(ProgressEmitter.class);
 
     private CandidateRoundRunner runner() {
+        return runner(false);
+    }
+
+    /** 带断点续写开关的 runner（默认关 = 存量用例行为） */
+    private CandidateRoundRunner runner(boolean partialResume) {
         return new CandidateRoundRunner(candidateGate, candidateReviewer,
-                new CandidateCheckpointStore(null), writerAgent, PRECISE_REJECTED_ROUND, PRECISE_WINNER_ROUND);
+                new CandidateCheckpointStore(null), writerAgent, PRECISE_REJECTED_ROUND, PRECISE_WINNER_ROUND,
+                partialResume);
+    }
+
+    /** 预置 WRITING:93 半截稿断点检查点 */
+    private CreationPipelineService.CandidateCheckpoint partialCheckpoint(String text) {
+        return new CreationPipelineService.CandidateCheckpoint(
+                JsonUtil.toJson(Map.of("text", text, "partial", true)),
+                CandidateCheckpointStore.textHash(text));
     }
 
     private CandidateSession sessionWith(StubJournal journal) {
@@ -211,8 +224,87 @@ class CandidateRoundRunnerTest {
         verify(candidateGate, times(1)).writeCandidate(any(), any(), any(), any(), any(), anyInt(), any());
     }
 
+    @Test
+    void roundOneRecoversPersistedPartialAndContinues() {
+        StubJournal journal = new StubJournal();
+        String partial = "正文。".repeat(90);
+        journal.recoverByRound.put(CandidateCheckpointStore.PARTIAL_DRAFT_ROUND, partialCheckpoint(partial));
+        when(candidateGate.resumeCandidateWriting(any(), any(), eq(partial), any(), any(), eq(1)))
+                .thenReturn(new WriterAgent.WriteResult(partial + "续写段", 9L));
+        when(candidateReviewer.reviewCandidate(any(), any(), eq(1), any(), any(), any()))
+                .thenReturn(new CriticAgent.ReviewResult(report(8, true), 3L));
+
+        var outcome = runner(true).runCandidateRounds(request(), 42L, emitter, new StageUsage(), outline, null,
+                sessionWith(journal), CreationMode.STANDARD);
+
+        assertEquals(partial + "续写段", outcome.draft());
+        verify(candidateGate, times(1)).resumeCandidateWriting(any(), any(), eq(partial), any(), any(), eq(1));
+        verify(candidateGate, never()).writeCandidate(any(), any(), any(), any(), any(), anyInt(), any());
+    }
+
+    @Test
+    void roundBeyondOneNeverReadsPartialCheckpointAgain() {
+        StubJournal journal = new StubJournal();
+        String partial = "正文。".repeat(90);
+        journal.recoverByRound.put(CandidateCheckpointStore.PARTIAL_DRAFT_ROUND, partialCheckpoint(partial));
+        // 第 1 轮无整稿检查点、断点也不采用（不 stub resume 路径则 mock 返回 null 会 NPE，故 stub 为抛错探针）：
+        // 本例断言点在 recover 调用记录——第 1 轮允许查一次 93（采用或未采用都只查第 1 轮），第 2 轮禁查。
+        when(candidateGate.resumeCandidateWriting(any(), any(), any(), any(), any(), eq(1)))
+                .thenReturn(new WriterAgent.WriteResult(partial + "续写段", 9L));
+        when(candidateGate.writeCandidate(any(), any(), any(), any(), any(), eq(2), any()))
+                .thenReturn(new WriterAgent.WriteResult("第二轮正文", 12L));
+        when(candidateReviewer.reviewCandidate(any(), any(), eq(1), any(), any(), any()))
+                .thenReturn(new CriticAgent.ReviewResult(report(6, false, "HIGH"), 3L));
+        when(candidateReviewer.reviewCandidate(any(), any(), eq(2), any(), any(), any()))
+                .thenReturn(new CriticAgent.ReviewResult(report(8, true), 3L));
+
+        StageUsage usage = new StageUsage();
+        var outcome = runner(true).runCandidateRounds(request(), 42L, emitter, usage, outline, budgetAt(usage, 0),
+                sessionWith(journal), CreationMode.STANDARD);
+
+        assertEquals("第二轮正文", outcome.draft());
+        long partialReads = journal.recoverCalls.stream().filter(c -> c.equals("WRITING:93")).count();
+        assertEquals(1, partialReads, "断点检查只允许在第 1 轮（第 2 轮起禁查）: " + journal.recoverCalls);
+    }
+
+    @Test
+    void disabledFlagSkipsPartialRecovery() {
+        StubJournal journal = new StubJournal();
+        String partial = "正文。".repeat(90);
+        journal.recoverByRound.put(CandidateCheckpointStore.PARTIAL_DRAFT_ROUND, partialCheckpoint(partial));
+        when(candidateGate.writeCandidate(any(), any(), any(), any(), any(), eq(1), any()))
+                .thenReturn(new WriterAgent.WriteResult("正常写作正文", 10L));
+        when(candidateReviewer.reviewCandidate(any(), any(), eq(1), any(), any(), any()))
+                .thenReturn(new CriticAgent.ReviewResult(report(9, true), 5L));
+
+        var outcome = runner(false).runCandidateRounds(request(), 42L, emitter, new StageUsage(), outline, null,
+                sessionWith(journal), CreationMode.STANDARD);
+
+        assertEquals("正常写作正文", outcome.draft());
+        assertFalse(journal.recoverCalls.contains("WRITING:93"), "开关关不得查断点: " + journal.recoverCalls);
+        verify(candidateGate, never()).resumeCandidateWriting(any(), any(), any(), any(), any(), anyInt());
+    }
+
+    @Test
+    void shortPartialCheckpointNotRecovered() {
+        StubJournal journal = new StubJournal();
+        journal.recoverByRound.put(CandidateCheckpointStore.PARTIAL_DRAFT_ROUND, partialCheckpoint("短断点。".repeat(10)));
+        when(candidateGate.writeCandidate(any(), any(), any(), any(), any(), eq(1), any()))
+                .thenReturn(new WriterAgent.WriteResult("正常写作正文", 10L));
+        when(candidateReviewer.reviewCandidate(any(), any(), eq(1), any(), any(), any()))
+                .thenReturn(new CriticAgent.ReviewResult(report(9, true), 5L));
+
+        var outcome = runner(true).runCandidateRounds(request(), 42L, emitter, new StageUsage(), outline, null,
+                sessionWith(journal), CreationMode.STANDARD);
+
+        assertEquals("正常写作正文", outcome.draft());
+        verify(candidateGate, never()).resumeCandidateWriting(any(), any(), any(), any(), any(), anyInt());
+    }
+
     private static final class StubJournal implements CreationPipelineService.CandidateJournal {
         CreationPipelineService.CandidateCheckpoint recoverResult;
+        final Map<Integer, CreationPipelineService.CandidateCheckpoint> recoverByRound = new java.util.HashMap<>();
+        final List<String> recoverCalls = new java.util.ArrayList<>();
         final List<Object> writes = new java.util.ArrayList<>();
 
         @Override public void renew() { }
@@ -220,7 +312,9 @@ class CandidateRoundRunnerTest {
             writes.add(artifact);
         }
         @Override public CreationPipelineService.CandidateCheckpoint recover(StageCode stage, int round, String inputHash) {
-            return recoverResult;
+            recoverCalls.add(stage.name() + ":" + round);
+            var byRound = recoverByRound.get(round);
+            return byRound != null ? byRound : recoverResult;
         }
         @Override public long recordedTokens() { return 0; }
     }

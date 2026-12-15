@@ -40,6 +40,9 @@ public class PipelineFeatures {
     /** 收敛控制器升级：成对比较回滚 + best-of 留档 + 循环预算（关闭 = 现有重写回路） */
     private boolean convergenceGuard = false;
 
+    /** 章节断点续写：超时/中断后从半截稿续写（关闭 = 整章重试现状；超时分类修复不受此开关控制） */
+    private boolean partialResume = false;
+
     public boolean isSummaryTree() {
         return summaryTree;
     }
@@ -80,6 +83,16 @@ public class PipelineFeatures {
         this.convergenceGuard = convergenceGuard;
     }
 
+    /** 是否启用章节断点续写（默认关） */
+    public boolean isPartialResume() {
+        return partialResume;
+    }
+
+    /** 设置章节断点续写开关 */
+    public void setPartialResume(boolean partialResume) {
+        this.partialResume = partialResume;
+    }
+
     /** 全量开关快照（LinkedHashMap 保序：落库与实验数据行字段顺序稳定） */
     public Map<String, Boolean> asMap() {
         Map<String, Boolean> map = new LinkedHashMap<>();
@@ -88,6 +101,7 @@ public class PipelineFeatures {
         map.put("credibility", credibility);
         map.put("ruleRouting", ruleRouting);
         map.put("convergenceGuard", convergenceGuard);
+        map.put("partialResume", partialResume);
         return map;
     }
 

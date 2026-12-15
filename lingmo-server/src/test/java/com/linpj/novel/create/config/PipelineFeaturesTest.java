@@ -20,10 +20,10 @@ class PipelineFeaturesTest {
     void 默认全关_等于现状行为() {
         PipelineFeatures features = new PipelineFeatures();
         Map<String, Boolean> map = features.asMap();
-        assertEquals(5, map.size());
+        assertEquals(6, map.size());
         map.values().forEach(v -> assertFalse(v, "默认全 false：关闭即现状"));
         // 快照键顺序稳定（落库 JSONB 字段顺序可预期）
-        assertEquals("summaryTree, triTimeline, credibility, ruleRouting, convergenceGuard",
+        assertEquals("summaryTree, triTimeline, credibility, ruleRouting, convergenceGuard, partialResume",
                 String.join(", ", map.keySet()));
     }
 
@@ -59,11 +59,20 @@ class PipelineFeaturesTest {
     }
 
     @Test
-    void 开关域只含五个消融机制_降级与安全不可配置关闭() {
+    void partialResumeDefaultsFalseAndMerges() {
+        PipelineFeatures features = new PipelineFeatures();
+        assertFalse(features.isPartialResume(), "partialResume 默认关：关时不进任何续写分支");
+        assertEquals(Boolean.TRUE, features.merged(Map.of("partialResume", true)).get("partialResume"));
+        // 未知键仍忽略（防拼写错误）
+        assertEquals(Boolean.FALSE, features.merged(Map.of("partialResum", true)).get("partialResume"));
+    }
+
+    @Test
+    void 开关域只含消融机制与断点续写_降级与安全不可配置关闭() {
         PipelineFeatures features = new PipelineFeatures();
         Map<String, Boolean> map = features.asMap();
         java.util.Set<String> ablation = java.util.Set.of(
-                "summaryTree", "triTimeline", "credibility", "ruleRouting", "convergenceGuard");
+                "summaryTree", "triTimeline", "credibility", "ruleRouting", "convergenceGuard", "partialResume");
         assertEquals(ablation, map.keySet(), "开关域必须恰好是 5 个消融机制");
 
         // TC-30：降级阶梯与安全层不在开关域内 —— 没有任何键能改它们
@@ -80,6 +89,7 @@ class PipelineFeaturesTest {
         features.setCredibility(true);
         features.setRuleRouting(true);
         features.setConvergenceGuard(true);
+        features.setPartialResume(true);
         assertEquals(ablation, features.asMap().keySet(), "开机制不得扩展开关域");
         features.asMap().values().forEach(v -> assertTrue(v, "全开后快照如实反映"));
     }

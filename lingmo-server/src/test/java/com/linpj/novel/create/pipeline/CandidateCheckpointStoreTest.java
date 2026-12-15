@@ -58,6 +58,41 @@ class CandidateCheckpointStoreTest {
     }
 
     @Test
+    void recoverPartialWritingReturnsTextWhenValid() {
+        String text = "正文。".repeat(90); // 270 字 ≥ 200
+        var journal = mock(CreationPipelineService.CandidateJournal.class);
+        when(journal.recover(StageCode.WRITING, CandidateCheckpointStore.PARTIAL_DRAFT_ROUND, "h1"))
+                .thenReturn(new CreationPipelineService.CandidateCheckpoint(
+                        JsonUtil.toJson(Map.of("text", text, "partial", true)),
+                        CandidateCheckpointStore.textHash(text)));
+
+        assertEquals(text, store.recoverPartialWriting(journal, "h1", 200));
+    }
+
+    @Test
+    void recoverPartialWritingRejectsShortNotPartialAndMismatch() {
+        String shortText = "短断点。".repeat(10); // 40 字 < 200
+        var journal = mock(CreationPipelineService.CandidateJournal.class);
+        when(journal.recover(any(), eq(CandidateCheckpointStore.PARTIAL_DRAFT_ROUND), any()))
+                .thenReturn(new CreationPipelineService.CandidateCheckpoint(
+                        JsonUtil.toJson(Map.of("text", shortText, "partial", true)),
+                        CandidateCheckpointStore.textHash(shortText)));
+        assertNull(store.recoverPartialWriting(journal, "h1", 200), "短断点不得跨代续上");
+
+        String longText = "正文。".repeat(90);
+        when(journal.recover(any(), eq(CandidateCheckpointStore.PARTIAL_DRAFT_ROUND), any()))
+                .thenReturn(new CreationPipelineService.CandidateCheckpoint(
+                        JsonUtil.toJson(Map.of("text", longText)),
+                        CandidateCheckpointStore.textHash(longText)));
+        assertNull(store.recoverPartialWriting(journal, "h1", 200), "未标记 partial 的整稿不得当断点");
+
+        when(journal.recover(any(), eq(CandidateCheckpointStore.PARTIAL_DRAFT_ROUND), any()))
+                .thenReturn(new CreationPipelineService.CandidateCheckpoint(
+                        JsonUtil.toJson(Map.of("text", longText, "partial", true)), "wrong-hash"));
+        assertNull(store.recoverPartialWriting(journal, "h1", 200), "指纹不一致不得恢复");
+    }
+
+    @Test
     void saveCandidateWritingDelegatesToJournal() {
         var journal = mock(CreationPipelineService.CandidateJournal.class);
 

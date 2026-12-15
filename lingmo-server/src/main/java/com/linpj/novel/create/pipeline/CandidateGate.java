@@ -30,25 +30,55 @@ public final class CandidateGate {
     private final CandidateCheckpointStore checkpointStore;
     private final WriterRetryExecutor writerRetryExecutor;
     private final int postGateRound;
+    private final WriterAgent writerAgent;
+    private final boolean partialResume;
 
+    /** 构造安全关口簇（writerAgent 供跨代断点续写直调 continueDraft；partialResume 为部署开关值） */
     public CandidateGate(FinalDraftGate finalDraftGate, CandidateCheckpointStore checkpointStore,
-                         WriterRetryExecutor writerRetryExecutor, int postGateRound) {
+                         WriterRetryExecutor writerRetryExecutor, int postGateRound,
+                         WriterAgent writerAgent, boolean partialResume) {
         this.finalDraftGate = finalDraftGate;
         this.checkpointStore = checkpointStore;
         this.writerRetryExecutor = writerRetryExecutor;
         this.postGateRound = postGateRound;
+        this.writerAgent = writerAgent;
+        this.partialResume = partialResume;
     }
 
     public WriterAgent.WriteResult writeCandidate(WriterContext context, ProgressEmitter emitter,
                                                   ReviewReport review, String draft, CandidateSession candidate,
                                                   int round, String inputHash) {
-        var written = writerRetryExecutor.writeWithRetry(context, emitter, review, draft, candidate.journal, "WRITING:" + round + ":" + inputHash);
+        // 断点落盘只认第 1 轮（跨代恢复也只查第 1 轮）；重写轮同代续写不落盘
+        var resume = new WriterRetryExecutor.ResumeOptions(partialResume, round == 1 ? inputHash : null);
+        var written = writerRetryExecutor.writeWithRetry(context, emitter, review, draft, candidate.journal,
+                "WRITING:" + round + ":" + inputHash, resume);
         String text = DraftTextSanitizer.clean(written.text());
         if (ChapterText.isEmpty(text)) {
             candidate.journal.write(StageCode.WRITING, EMPTY_CANDIDATE_ROUND, Map.of("reason", "EMPTY_DRAFT"),
                     written.tokens(), null, null);
             throw new CreationPipelineService.CandidateRejected("未生成有效候选正文");
         }
+        return new WriterAgent.WriteResult(text, written.tokens());
+    }
+
+    /**
+     * 跨代断点续写：从已落盘半截稿续写一次（经 journal.model 计费），
+     * 清洗后以 resume=partial 标记落账本轮检查点；空稿拒绝与正常写作同口径。
+     */
+    public WriterAgent.WriteResult resumeCandidateWriting(WriterContext context, ProgressEmitter emitter,
+                                                          String partial, String inputHash,
+                                                          CandidateSession candidate, int round) {
+        String node = "WRITING:" + round + ":" + inputHash;
+        var written = candidate.journal.model(node + ":CONT",
+                () -> writerAgent.continueDraft(context, partial, 0, null, null, round, emitter::emitContent));
+        String text = DraftTextSanitizer.clean(written.text());
+        if (ChapterText.isEmpty(text)) {
+            candidate.journal.write(StageCode.WRITING, EMPTY_CANDIDATE_ROUND, Map.of("reason", "EMPTY_RESUMED_DRAFT"),
+                    written.tokens(), null, null);
+            throw new CreationPipelineService.CandidateRejected("断点续写未生成有效候选正文");
+        }
+        candidate.journal.write(StageCode.WRITING, round, Map.of("text", text, "resume", "partial"),
+                written.tokens(), text, inputHash);
         return new WriterAgent.WriteResult(text, written.tokens());
     }
 

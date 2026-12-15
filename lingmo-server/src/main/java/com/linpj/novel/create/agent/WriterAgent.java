@@ -47,16 +47,24 @@ public class WriterAgent {
     public record WriteResult(String text, long tokens) {
     }
 
-    /** Writer wall-clock 超时（设计 4.4：Writer 180s） */
-    private static final Duration WRITE_TIMEOUT = Duration.ofSeconds(180);
+    /** Writer wall-clock 超时默认值（设计 4.4：180s；实例字段便于测试注入短超时） */
+    static final Duration DEFAULT_WRITE_TIMEOUT = Duration.ofSeconds(180);
 
     private final ChatClient chatClient;
     private final ChatClient candidateClient;
     private final RagAdvisorFactory ragAdvisorFactory;
     private final LlmGateway gateway;
     private final MessageWindowChatMemory chatMemory;
+    private final Duration writeTimeout;
 
+    /** 默认构造：超时取 180s */
     public WriterAgent(LlmGateway gateway, MessageWindowChatMemory chatMemory, RagAdvisorFactory ragAdvisorFactory) {
+        this(gateway, chatMemory, ragAdvisorFactory, DEFAULT_WRITE_TIMEOUT);
+    }
+
+    /** 包级构造：注入写超时（供断点续写测试用短超时触发） */
+    WriterAgent(LlmGateway gateway, MessageWindowChatMemory chatMemory, RagAdvisorFactory ragAdvisorFactory,
+                Duration writeTimeout) {
         // Agent 自建 ChatClient：仅 Writer 挂记忆（复用统一 ChatMemory 仓库，conversationId 前缀隔离）；
         // 模型通道经网关按任务路由（主写 PIPELINE、冻结证据候选 BOOK_LEDGER）
         this.gateway = gateway;
@@ -66,6 +74,7 @@ public class WriterAgent {
                 .build();
         this.candidateClient = ChatClient.builder(gateway.chatModel(ModelTask.BOOK_LEDGER)).build();
         this.ragAdvisorFactory = ragAdvisorFactory;
+        this.writeTimeout = writeTimeout;
     }
 
     /**
@@ -94,6 +103,13 @@ public class WriterAgent {
         return writeVariant(context, 1, onChunk);
     }
 
+    /** 首轮写作（带半截稿抓取）：中断时 capture 持有已到达正文；capture 可为 null（行为同旧签名） */
+    public WriteResult write(WriterContext context, Consumer<String> onChunk, WriteCapture capture) {
+        String systemPrompt = buildSystemPrompt(context);
+        String userPrompt = buildUserPrompt(context);
+        return doWrite(context, systemPrompt, userPrompt, onChunk, 1, conversationId(context), capture);
+    }
+
     /**
      * 变体写作（PRECISE 档并行双稿用）：variant=1 标准稿；variant>1 拉开差异的变体稿
      * （大纲微变 + 提升温度种子，缓解双稿趋同风险，设计 10）
@@ -105,7 +121,7 @@ public class WriterAgent {
             userPrompt = userPrompt + "\n\n【变体要求】在严格保持大纲冲突与场景顺序不变的前提下，"
                     + "用更具张力、节奏更锐利的叙事处理完成本章，敢于留白与场景跳跃，避免平铺直叙。";
         }
-        return doWrite(context, systemPrompt, userPrompt, onChunk, variant, conversationId(context));
+        return doWrite(context, systemPrompt, userPrompt, onChunk, variant, conversationId(context), null);
     }
 
     /**
@@ -114,18 +130,64 @@ public class WriterAgent {
      * 无需依赖首写会话记忆，且避免旧稿残留对定向修订的干扰。
      */
     public WriteResult rewrite(WriterContext context, String draft, ReviewReport review, int round, Consumer<String> onChunk) {
+        return rewrite(context, draft, review, round, onChunk, null);
+    }
+
+    /** 定向重写（带半截稿抓取）：中断时 capture 持有已到达正文；capture 可为 null */
+    public WriteResult rewrite(WriterContext context, String draft, ReviewReport review, int round,
+                               Consumer<String> onChunk, WriteCapture capture) {
         String systemPrompt = buildSystemPrompt(context);
         String userPrompt = buildRewritePrompt(context, draft, review, round);
         String memoryKey = conversationId(context) + ":rw" + Math.max(1, round);
-        return doWrite(context, systemPrompt, userPrompt, onChunk, 1, memoryKey);
+        return doWrite(context, systemPrompt, userPrompt, onChunk, 1, memoryKey, capture);
+    }
+
+    /**
+     * 断点续写：从已裁剪到句末的前缀之后继续写，返回"前缀 + 续写正文"。
+     * review 非空时复用定向重写 prompt（保留问题清单与修订约束），否则复用首写 prompt；
+     * 两种变体都追加同一段续写硬约束。token = 断点前已观测 + 本次新增。
+     */
+    public WriteResult continueDraft(WriterContext context, String partial, long partialTokens,
+                                     ReviewReport review, String draft, int round, Consumer<String> onChunk) {
+        String trimmed = trimToSentence(partial);
+        String systemPrompt = buildSystemPrompt(context);
+        String baseUser = review == null ? buildUserPrompt(context)
+                : buildRewritePrompt(context, draft, review, round);
+        String userPrompt = baseUser
+                + "\n\n【已生成正文（断点续写，不得重复）】\n" + trimmed + "\n\n"
+                + "紧接上述断点继续写；不得重复已写内容，不得输出解释、标题或分隔符。直接输出后续正文。";
+        String memoryKey = conversationId(context) + ":cont";
+        WriteResult continuation = doWrite(context, systemPrompt, userPrompt, onChunk, 1, memoryKey, null);
+        return new WriteResult(trimmed + continuation.text(), partialTokens + continuation.tokens());
+    }
+
+    /** 把半截稿尾部裁到最后一个句末标点（向后扫至多 200 字）；找不到则原样返回 */
+    public static String trimToSentence(String partial) {
+        if (partial == null || partial.isEmpty()) {
+            return partial == null ? "" : partial;
+        }
+        int from = Math.max(0, partial.length() - 200);
+        for (int i = partial.length() - 1; i >= from; i--) {
+            char c = partial.charAt(i);
+            if (c == '。' || c == '！' || c == '？' || c == '…' || c == '\n') {
+                return partial.substring(0, i + 1);
+            }
+        }
+        return partial;
     }
 
     // ------------------------------------------------------------------
     // 内部实现
     // ------------------------------------------------------------------
 
+    /** 判断是否 Reactor blockLast 的阻塞等待超时（消息以 "Timeout on blocking read" 开头） */
+    static boolean isBlockTimeout(RuntimeException e) {
+        return e instanceof IllegalStateException && e.getMessage() != null
+                && e.getMessage().startsWith("Timeout on blocking read");
+    }
+
     private WriteResult doWrite(WriterContext context, String systemPrompt, String userPrompt,
-                                 Consumer<String> onChunk, int variant, String memoryKey) {
+                                 Consumer<String> onChunk, int variant, String memoryKey, WriteCapture capture) {
         StringBuilder aggregated = new StringBuilder();
         AtomicLong tokens = new AtomicLong();
 
@@ -155,22 +217,38 @@ public class WriterAgent {
             }
         }
 
-        spec.stream()
-                .chatResponse()
-                .doOnNext(response -> {
-                    if (metered != null) {
-                        metered.observe(response);
-                    }
-                    String chunk = extractText(response);
-                    if (chunk != null && !chunk.isEmpty()) {
-                        aggregated.append(chunk);
-                        if (onChunk != null) {
-                            onChunk.accept(chunk);
+        try {
+            spec.stream()
+                    .chatResponse()
+                    .doOnNext(response -> {
+                        if (metered != null) {
+                            metered.observe(response);
                         }
-                    }
-                    captureUsage(response, tokens);
-                })
-                .blockLast(WRITE_TIMEOUT);
+                        String chunk = extractText(response);
+                        if (chunk != null && !chunk.isEmpty()) {
+                            aggregated.append(chunk);
+                            if (capture != null) {
+                                capture.append(chunk);
+                            }
+                            if (onChunk != null) {
+                                onChunk.accept(chunk);
+                            }
+                        }
+                        if (capture != null) {
+                            capture.observe(response);
+                        }
+                        captureUsage(response, tokens);
+                    })
+                    .blockLast(writeTimeout);
+        } catch (RuntimeException e) {
+            // 阻塞等待超时单独抛 WriterTimeoutException（cause=TimeoutException），供分类为可重试 TIMEOUT；
+            // 其余异常原样透传，行为与改造前一致。半截稿已在 capture 中就地持有。
+            if (isBlockTimeout(e)) {
+                throw new WriterTimeoutException(e.getMessage(),
+                        new java.util.concurrent.TimeoutException(e.getMessage()));
+            }
+            throw e;
+        }
 
         long totalTokens = tokens.get() > 0 ? tokens.get() : estimateTokens(aggregated.toString());
         return new WriteResult(aggregated.toString(), totalTokens);

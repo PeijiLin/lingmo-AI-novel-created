@@ -109,7 +109,7 @@ public final class ModeOrchestrator {
         try {
             ChapterBudget budget = budgetGuard.openChapterBudget(request, usage, startAt);
             PipelineOutcome outcome = switch (request.getMode()) {
-                case FAST -> runFast(request, taskId, emitter, usage);
+                case FAST -> runFast(request, taskId, emitter, usage, features);
                 case STANDARD -> runStandard(request, taskId, emitter, usage, features, budget);
                 case REFINED -> runRefined(request, taskId, emitter, usage, features, budget);
                 case PRECISE -> runPrecise(request, taskId, emitter, usage, features, budget);
@@ -141,12 +141,14 @@ public final class ModeOrchestrator {
         return success;
     }
 
-    public PipelineOutcome runFast(PipelineRequest request, Long taskId, ProgressEmitter emitter, StageUsage usage) {
+    /** FAST 单写链路（features 为合并后开关快照，partialResume 据此透传首写） */
+    public PipelineOutcome runFast(PipelineRequest request, Long taskId, ProgressEmitter emitter, StageUsage usage,
+                                   Map<String, Boolean> features) {
         final int total = 1;
         emitter.emitStage(StageEvent.started(StageCode.WRITING, 1, total));
         creationTaskService.advanceStage(taskId, StageCode.WRITING.name());
         WriterContext writerContext = contextAssemblyService.assembleWriterContext(request, null);
-        WriterAgent.WriteResult result = writerCriticLoop.writeFirstDraft(request, taskId, emitter, writerContext);
+        WriterAgent.WriteResult result = writerCriticLoop.writeFirstDraft(request, taskId, emitter, writerContext, features);
         // 定稿前安全 gate（M4-E3）：命中则修复式改写，改写稿整体重置客户端缓冲后重发
         GatedDraft gated = finalizeGate.gateBeforeFinalize(request, taskId, null, result.text());
         if (gated.repaired()) {
@@ -268,7 +270,8 @@ public final class ModeOrchestrator {
             log.warn("并行双稿失败，降级为单稿: {}", e.getMessage());
             degraded = true;
             emitter.emitStage(StageEvent.revision(StageCode.WRITING, 1));
-            WriterAgent.WriteResult single = writerRetryExecutor.writeWithRetry(writerContext, emitter, null, null);
+            WriterAgent.WriteResult single = writerRetryExecutor.writeWithRetry(writerContext, emitter, null, null,
+                    null, null, WriterCriticLoop.resumeOptions(features));
             resultA = single;
             resultB = null;
         }

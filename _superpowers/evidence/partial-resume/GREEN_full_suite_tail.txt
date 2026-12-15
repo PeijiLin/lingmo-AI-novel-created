@@ -1,0 +1,12 @@
+﻿[INFO] Tests run: 8, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.056 s -- in com.linpj.novel.create.worldstate.WikiCuratorServiceTest
+[INFO] 
+[INFO] Results:
+[INFO] 
+[WARNING] Tests run: 1508, Failures: 0, Errors: 0, Skipped: 3
+[INFO] 
+[INFO] ------------------------------------------------------------------------
+[INFO] BUILD SUCCESS
+[INFO] ------------------------------------------------------------------------
+[INFO] Total time:  56.582 s
+[INFO] Finished at: 2026-12-15T11:05:04+08:00
+[INFO] ------------------------------------------------------------------------

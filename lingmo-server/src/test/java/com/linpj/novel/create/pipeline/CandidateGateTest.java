@@ -47,8 +47,13 @@ class CandidateGateTest {
     private final ProgressEmitter emitter = mock(ProgressEmitter.class);
 
     private CandidateGate gate() {
+        return gate(false);
+    }
+
+    /** 带断点续写开关的 Gate（默认关 = 存量用例行为） */
+    private CandidateGate gate(boolean partialResume) {
         return new CandidateGate(finalDraftGate, new CandidateCheckpointStore(null),
-                new WriterRetryExecutor(writerAgent, null), POST_GATE_ROUND);
+                new WriterRetryExecutor(writerAgent, null), POST_GATE_ROUND, writerAgent, partialResume);
     }
 
     private CandidateSession sessionWith(StubJournal journal) {
@@ -146,14 +151,61 @@ class CandidateGateTest {
         assertTrue(journal.writes.stream().anyMatch(w -> w.round() == CandidateGate.EMPTY_CANDIDATE_ROUND));
     }
 
-    /** 账本桩：model 走接口默认（直接执行 supplier），write/recover 可观测。 */
+    @Test
+    void resumeCandidateWritingContinuesViaJournalAndMarksPartial() {
+        StubJournal journal = new StubJournal();
+        String partial = "正文。".repeat(90);
+        when(writerAgent.continueDraft(any(), eq(partial), org.mockito.ArgumentMatchers.anyLong(),
+                org.mockito.ArgumentMatchers.isNull(), org.mockito.ArgumentMatchers.isNull(), eq(1), any()))
+                .thenReturn(new WriterAgent.WriteResult(partial + "续写段", 9L));
+
+        var result = gate(true).resumeCandidateWriting(mock(WriterContext.class), emitter, partial, "h1",
+                sessionWith(journal), 1);
+
+        assertEquals(partial + "续写段", result.text());
+        // 续写经 journal.model(node + ":CONT") 计费（账本桩记录节点名）
+        assertTrue(journal.modelNodes.stream().anyMatch(n -> n.endsWith(":CONT")), journal.modelNodes.toString());
+        // 合并稿以 resume=partial 落账（供事后抽检续写稿质量）
+        assertTrue(journal.writes.stream().anyMatch(w -> w.round() == 1
+                && Map.of("text", partial + "续写段", "resume", "partial").equals(w.artifact())
+                && "h1".equals(w.hash())), journal.writes.toString());
+    }
+
+    @Test
+    void writeCandidateWithResumeEnabledPersistsPartialAtRound1() {
+        StubJournal journal = new StubJournal();
+        String partial = "正文。".repeat(90);
+        when(writerAgent.write(any(), any(), any(com.linpj.novel.create.agent.WriteCapture.class)))
+                .thenAnswer(inv -> {
+                    com.linpj.novel.create.agent.WriteCapture capture = inv.getArgument(2);
+                    capture.append(partial);
+                    throw new RuntimeException("stream broke");
+                });
+        when(writerAgent.continueDraft(any(), any(), org.mockito.ArgumentMatchers.anyLong(), any(), any(),
+                org.mockito.ArgumentMatchers.anyInt(), any()))
+                .thenAnswer(inv -> new WriterAgent.WriteResult(inv.getArgument(1) + "续写段", 9L));
+
+        var result = gate(true).writeCandidate(mock(WriterContext.class), emitter, null, null,
+                sessionWith(journal), 1, "h1");
+
+        assertEquals(partial + "续写段", result.text());
+        assertTrue(journal.writes.stream().anyMatch(w -> w.round() == CandidateCheckpointStore.PARTIAL_DRAFT_ROUND
+                && "h1".equals(w.hash())), journal.writes.toString());
+    }
+
+    /** 账本桩：model 直接执行 supplier 并记录节点名，write/recover 可观测。 */
     private static final class StubJournal implements CreationPipelineService.CandidateJournal {
         CreationPipelineService.CandidateCheckpoint recoverResult;
         final List<Write> writes = new java.util.ArrayList<>();
+        final List<String> modelNodes = new java.util.ArrayList<>();
 
         record Write(StageCode stage, int round, Object artifact, long tokens, String checkedText, String hash) { }
 
         @Override public void renew() { }
+        @Override public <T> T model(String node, Supplier<T> call) {
+            modelNodes.add(node);
+            return call.get();
+        }
         @Override public void write(StageCode stage, int round, Object artifact, long tokens, String checkedText, String resumeInputHash) {
             writes.add(new Write(stage, round, artifact, tokens, checkedText, resumeInputHash));
         }

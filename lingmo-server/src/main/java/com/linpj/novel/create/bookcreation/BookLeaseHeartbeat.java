@@ -2,6 +2,7 @@ package com.linpj.novel.create.bookcreation;
 
 import jakarta.annotation.PreDestroy;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
@@ -11,22 +12,26 @@ import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
+/** 整书任务租约心跳：周期续约并把续约失败留存给 Watch.check() 在安全点抛出。 */
 @Component
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class BookLeaseHeartbeat {
     private final ScheduledExecutorService scheduler;
 
+    /** 按配置建心跳池（默认 8 线程，最小钳 2）：池太小且续约慢时会互相饿死致租约过期 */
     @Autowired
-    public BookLeaseHeartbeat() {
-        this(createScheduler());
+    public BookLeaseHeartbeat(@Value("${novel.book-creation.heartbeat-threads:8}") int threads) {
+        this(createScheduler(Math.max(2, threads)));
     }
 
+    /** 测试构造：注入既有调度器桩 */
     BookLeaseHeartbeat(ScheduledExecutorService scheduler) {
         this.scheduler = scheduler;
     }
 
-    private static ScheduledExecutorService createScheduler() {
-        var executor = new ScheduledThreadPoolExecutor(2, runnable -> {
+    /** 建固定大小的心跳调度池（守护线程，线程名前缀不变） */
+    private static ScheduledExecutorService createScheduler(int threads) {
+        var executor = new ScheduledThreadPoolExecutor(threads, runnable -> {
             var thread = new Thread(runnable, "book-creation-heartbeat");
             thread.setDaemon(true);
             return thread;
