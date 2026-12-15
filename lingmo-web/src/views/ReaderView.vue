@@ -18,10 +18,10 @@ import { getWikiPage, listWikiPages } from '@/api/wiki'
 import type { BookChapterVo, BookInfoVo, WikiPage, WikiPageDetail } from '@/api/types'
 import { buildAliasIndex, segmentByAliases, type AliasEntry } from '@/utils/aliasHover'
 import {
-  FINISHED_BOOKS_KEY,
   isFinished,
   markFinished,
-  parseFinished,
+  readFinishedStorage,
+  writeFinishedStorage,
   type FinishedMap,
 } from '@/utils/readingFinish'
 import { cn } from '@/utils/cn'
@@ -49,16 +49,16 @@ import {
   getEntry,
   getLatestEntry,
   makeReadingEntry,
-  parseReadingProgress,
-  READ_PROGRESS_KEY,
+  readProgressStorage,
   resolveChapterId,
   setEntry,
+  writeProgressStorage,
 } from '@/utils/readingProgress'
 import {
   markReported,
-  parseReported,
-  READ_REPORTED_KEY,
+  readReportedStorage,
   shouldReport,
+  writeReportedStorage,
   type ReportedMap,
 } from '@/utils/readTracking'
 
@@ -134,8 +134,8 @@ function setTheme(theme: ReaderTheme) {
 
 /* ---------------- 进度与阅读量 ---------------- */
 
-const progressMap = ref(parseReadingProgress(readStorage(READ_PROGRESS_KEY)))
-const reported = ref<ReportedMap>(parseReported(readStorage(READ_REPORTED_KEY, true)))
+const progressMap = ref(readProgressStorage())
+const reported = ref<ReportedMap>(readReportedStorage())
 const readDelta = ref(0)
 
 /* ---------------- 角色浮注（wiki 别名） ---------------- */
@@ -161,7 +161,7 @@ const bodySegments = computed<Array<{ text: string; annotationId?: string; entry
 function saveProgress(chapterId: number, scrollY: number) {
   const entry = makeReadingEntry(chapterId, scrollY)
   progressMap.value = setEntry(progressMap.value, bookId, entry)
-  writeStorage(READ_PROGRESS_KEY, JSON.stringify(progressMap.value))
+  writeProgressStorage(progressMap.value)
   // C4：防抖上云（未登录时自动跳过）
   scheduleProgressUpload(bookId, entry, isFinished(finishedMap.value, bookId))
 }
@@ -173,7 +173,7 @@ const nextChapter = computed(() => (hasNext.value ? chapters.value[idx.value + 1
 /** 章号只拼一次：目录/正文标题/下一章预告共用同一展示名 */
 const labelOf = (ch: BookChapterVo | null | undefined) =>
   chapterLabel(ch?.chapterName, ch?.chapterNum ?? undefined)
-const finishedMap = ref<FinishedMap>(parseFinished(readStorage(FINISHED_BOOKS_KEY)))
+const finishedMap = ref<FinishedMap>(readFinishedStorage())
 const bookFinished = computed(() => isFinished(finishedMap.value, bookId))
 
 /** 书脊已读淡痕：只认本书进度记录里的章节，不靠「当前章之前都算读过」猜测 */
@@ -215,7 +215,7 @@ async function openChapter(chapter: BookChapterVo) {
     })
     if (shouldReport(reported.value, chapterId)) {
       reported.value = markReported(reported.value, chapterId)
-      writeStorage(READ_REPORTED_KEY, JSON.stringify(reported.value), true)
+      writeReportedStorage(reported.value)
       reportChapterRead(chapterId, bookId)
         .then(() => {
           readDelta.value += 1
@@ -247,7 +247,7 @@ function onScroll() {
   const reachedEnd = max <= 0 || progress.value >= 0.9
   if (!hasNext.value && chapters.value.length > 0 && reachedEnd && !bookFinished.value) {
     finishedMap.value = markFinished(finishedMap.value, bookId)
-    writeStorage(FINISHED_BOOKS_KEY, JSON.stringify(finishedMap.value))
+    writeFinishedStorage(finishedMap.value)
     // 首次打开末章即盖章时本地可能尚无进度条目：用当前章现场条目上行，
     // 否则 finished 只能等切章/SPA 离开才同步（整页刷新/关闭会丢这次上行）
     const latest = getLatestEntry(progressMap.value, bookId)
@@ -318,8 +318,8 @@ async function load() {
     const synced = await syncProgressFromCloud(bookId, progressMap.value, finishedMap.value)
     progressMap.value = synced.map
     finishedMap.value = synced.finishedMap
-    writeStorage(READ_PROGRESS_KEY, JSON.stringify(progressMap.value))
-    writeStorage(FINISHED_BOOKS_KEY, JSON.stringify(finishedMap.value))
+    writeProgressStorage(progressMap.value)
+    writeFinishedStorage(finishedMap.value)
     await syncAnnotationsFromCloud(bookId)
     const chapterIds = chapters.value.map((c) => c.id).filter((id): id is number => !!id)
     const savedId = resolveChapterId(getLatestEntry(progressMap.value, bookId), chapterIds)

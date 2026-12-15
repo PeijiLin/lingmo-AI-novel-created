@@ -1,3 +1,5 @@
+import { scopedGetItem, scopedSetItem } from '@/utils/localScope'
+
 export interface Annotation {
   id: string
   bookId: number
@@ -11,7 +13,7 @@ const STORAGE_KEY = 'novel_annotations'
 
 function readAll(): Annotation[] {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
+    const raw = scopedGetItem(STORAGE_KEY)
     const parsed: unknown = JSON.parse(raw ?? '[]')
     if (!Array.isArray(parsed)) return []
     return parsed.filter((a): a is Annotation =>
@@ -28,7 +30,7 @@ function readAll(): Annotation[] {
 }
 
 function writeAll(list: Annotation[]): void {
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(list)) } catch { /* ignore */ }
+  scopedSetItem(STORAGE_KEY, JSON.stringify(list))
 }
 
 export function listAnnotations(bookId: number, chapterId?: number): Annotation[] {

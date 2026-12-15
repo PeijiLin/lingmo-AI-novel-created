@@ -1,4 +1,5 @@
 /** 阅读进度：按 bookId + chapterId 记录章节内滚动位置，兼容旧格式。 */
+import { scopedGetItem, scopedSetItem } from '@/utils/localScope'
 
 export interface ReadingEntry {
   chapterId: number
@@ -10,6 +11,15 @@ export interface ReadingEntry {
 export type ReadingProgressMap = Record<string, ReadingEntry>
 
 export const READ_PROGRESS_KEY = 'novel_read_progress'
+
+/** 按用户命名空间读取进度账本（DEF-08：多账号同浏览器互不可见） */
+export function readProgressStorage(): ReadingProgressMap {
+  return parseReadingProgress(scopedGetItem(READ_PROGRESS_KEY))
+}
+
+export function writeProgressStorage(map: ReadingProgressMap): void {
+  scopedSetItem(READ_PROGRESS_KEY, JSON.stringify(map))
+}
 
 export function progressKey(bookId: number, chapterId: number): string {
   return `${bookId}:${chapterId}`

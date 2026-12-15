@@ -12,6 +12,7 @@ import * as worldApi from '@/api/world'
 import * as wikiApi from '@/api/wiki'
 import type { WikiAnchor, WikiGraphData, WikiPage, WikiPageDetail } from '@/api/types'
 import { useToast } from '@/composables/useToast'
+import { useAuth } from '@/composables/useAuth'
 import { loadChapterIndex } from '@/utils/wikiGraphV2'
 import { describeBootstrapResult } from '@/utils/wikiBootstrap'
 import { wikiBootstrapErrorMessage } from '@/utils/wikiError'
@@ -19,9 +20,13 @@ import { wikiBootstrapErrorMessage } from '@/utils/wikiError'
 const route = useRoute()
 const router = useRouter()
 const toast = useToast()
+const { store } = useAuth()
 const props = defineProps<{ bookId?: number }>()
 const bookId = props.bookId ?? Number(route.params.bookId)
 const bookTitle = ref('')
+/** DEF-14：写操作仅作者可见；以服务端下发的 owned 为准（store.authorId 无填充流程） */
+const owned = ref(false)
+const canEdit = computed(() => owned.value && store.isLoggedIn)
 
 const pages = ref<WikiPage[]>([])
 const graph = ref<WikiGraphData | null>(null)
@@ -126,9 +131,12 @@ const TYPE_LABEL: Record<string, string> = {
 
 async function loadBook() {
   try {
-    bookTitle.value = (await getBookInfo(bookId)).bookName ?? ''
+    const book = await getBookInfo(bookId)
+    bookTitle.value = book.bookName ?? ''
+    owned.value = !!book.owned
   } catch {
     bookTitle.value = '作品'
+    owned.value = false
   }
 }
 
@@ -358,10 +366,10 @@ onMounted(async () => {
       <h1 class="font-book text-lg font-semibold text-ink">{{ bookTitle || '作品' }} · 正典设定</h1>
       <span class="text-xs text-mist">正典页为 AI 写作的权威来源；动态状态仍在世界状态账本</span>
       <div class="ml-auto flex items-center gap-2">
-        <Button variant="outline" size="sm" @click="bootstrap">初始化正典</Button>
+        <Button v-if="canEdit" variant="outline" size="sm" @click="bootstrap">初始化正典</Button>
         <Button variant="outline" size="sm" @click="router.push(`/graph/${bookId}`)">关系谱</Button>
         <Button variant="outline" size="sm" @click="timelineTab = !timelineTab">时间图</Button>
-        <Button variant="cinnabar" size="sm" @click="createOpen = true">新建设定页</Button>
+        <Button v-if="canEdit" variant="cinnabar" size="sm" @click="createOpen = true">新建设定页</Button>
         <Button variant="ghost" size="sm" class="xl:hidden" @click="graphTab = !graphTab">图谱</Button>
       </div>
     </header>
@@ -384,7 +392,7 @@ onMounted(async () => {
             type="button"
             class="mb-1 w-full rounded-md px-2.5 py-2 text-left transition-colors hover:bg-paper"
             :class="page.id === selectedId ? 'bg-ink-indigo/8 text-ink-indigo' : 'text-ink-secondary'"
-            :draggable="page.entityType === 'CHARACTER'"
+            :draggable="canEdit && page.entityType === 'CHARACTER'"
             @dragstart="onPageDragStart($event, page)"
             @click="selectedId = page.id ?? null"
           >
@@ -411,7 +419,7 @@ onMounted(async () => {
                 <span class="text-xs text-mist">v{{ selectedPage.version }} · {{ selectedPage.updatedAt?.slice(0, 10) }}</span>
               </div>
             </div>
-            <div class="flex items-center gap-2">
+            <div v-if="canEdit" class="flex items-center gap-2">
               <Button v-if="!editing" variant="outline" size="sm" @click="editing = true">编辑</Button>
               <template v-else>
                 <Button variant="ghost" size="sm" @click="editing = false">取消</Button>
@@ -448,11 +456,11 @@ onMounted(async () => {
             <div class="mt-2 flex flex-wrap gap-2">
               <span v-for="(alias, index) in aliases" :key="alias" class="flex items-center gap-1 rounded-full bg-paper px-2 py-1 text-xs text-ink-secondary">
                 {{ alias }}
-                <button type="button" class="text-cinnabar" :aria-label="`删除别名 ${alias}`" @click="aliases.splice(index, 1)">×</button>
+                <button v-if="canEdit" type="button" class="text-cinnabar" :aria-label="`删除别名 ${alias}`" @click="aliases.splice(index, 1)">×</button>
               </span>
               <span v-if="!aliases.length" class="text-xs text-mist">暂无别名</span>
             </div>
-            <div class="mt-3 flex gap-2">
+            <div v-if="canEdit" class="mt-3 flex gap-2">
               <Input v-model="aliasInput" placeholder="输入别名后回车添加" @keydown.enter.prevent="addAlias" />
               <Button variant="outline" size="sm" @click="addAlias">添加</Button>
               <Button variant="cinnabar" size="sm" :loading="saving" @click="saveAliases">保存别名</Button>
@@ -467,7 +475,7 @@ onMounted(async () => {
                   <Badge variant="outline" class="text-[10px]">{{ anchor.sourceType }}</Badge>
                   <span v-if="anchor.chapterNum">第 {{ anchor.chapterNum }} 章</span>
                   <span v-if="anchor.confidence != null" class="text-mist">置信度 {{ anchor.confidence }}</span>
-                  <button v-if="anchor.sourceId || anchor.chapterNum" type="button" class="ml-auto text-cinnabar hover:underline" @click="jumpToChapter(anchor)">跳创作台</button>
+                  <button v-if="canEdit && (anchor.sourceId || anchor.chapterNum)" type="button" class="ml-auto text-cinnabar hover:underline" @click="jumpToChapter(anchor)">跳创作台</button>
                 </div>
                 <p class="mt-1 leading-relaxed">{{ anchor.quote || '（无引文）' }}</p>
               </li>
@@ -523,7 +531,7 @@ onMounted(async () => {
       </div>
       <Dialog :open="timelineTab" title="事件时间图" width="lg" @update:open="timelineTab = $event">
         <div class="h-[70vh] w-full">
-          <EventTimeline :events="worldEvents" @jump="(c) => router.push(`/creator/${bookId}?chapter=${c}`)" />
+          <EventTimeline :events="worldEvents" @jump="(c) => canEdit && router.push(`/creator/${bookId}?chapter=${c}`)" />
         </div>
       </Dialog>
     </div>

@@ -60,7 +60,7 @@ describe('useBookPlan · M12 整书规划', () => {
       additionalChapters: 12,
       targetChapterWords: 2500,
     })
-    expect(localStorage.getItem('lingmo:book-plan:8')).toBe('33')
+    expect(localStorage.getItem('guest:lingmo:book-plan:8')).toBe('33')
   })
 
   it('生成规划会持久化 planId 并立即返回 GENERATING 状态', async () => {
@@ -73,7 +73,7 @@ describe('useBookPlan · M12 整书规划', () => {
       intent: { synopsis: '雨夜小城的旧邮差', targetTotalWords: 30000, chapterCount: 12 },
     })
     expect(c.plan.value?.status).toBe('GENERATING')
-    expect(localStorage.getItem('lingmo:book-plan:8')).toBe('31')
+    expect(localStorage.getItem('guest:lingmo:book-plan:8')).toBe('31')
   })
 
   it('GENERATING 期间按 3 秒轮询，进入终点状态后停止', async () => {
@@ -154,7 +154,7 @@ describe('useBookPlan · M12 整书规划', () => {
   })
 
   it('恢复时从 localStorage 读取最近规划', async () => {
-    localStorage.setItem('lingmo:book-plan:8', '31')
+    localStorage.setItem('guest:lingmo:book-plan:8', '31')
     api.getBookPlan.mockResolvedValue(plan('CONFIRMED'))
 
     const c = useBookPlan(8)
@@ -164,12 +164,12 @@ describe('useBookPlan · M12 整书规划', () => {
   })
 
   it('规划的记录失效（404）时清空存储回到空态', async () => {
-    localStorage.setItem('lingmo:book-plan:8', '31')
+    localStorage.setItem('guest:lingmo:book-plan:8', '31')
     api.getBookPlan.mockRejectedValue(Object.assign(new Error('请求数据不存在'), { code: 40400 }))
 
     const c = useBookPlan(8)
     expect(await c.restore()).toBe(false)
-    expect(localStorage.getItem('lingmo:book-plan:8')).toBeNull()
+    expect(localStorage.getItem('guest:lingmo:book-plan:8')).toBeNull()
     expect(c.plan.value).toBeNull()
   })
 
@@ -188,7 +188,7 @@ describe('useBookPlan · M12 整书规划', () => {
     await c.switchPlan(30)
 
     expect(api.getBookPlan).toHaveBeenCalledWith(8, 30)
-    expect(localStorage.getItem('lingmo:book-plan:8')).toBe('30')
+    expect(localStorage.getItem('guest:lingmo:book-plan:8')).toBe('30')
     expect(c.plan.value?.status).toBe('DRAFT')
   })
 
@@ -203,7 +203,7 @@ describe('useBookPlan · M12 整书规划', () => {
     expect(await c.restore()).toBe(true)
 
     expect(api.getBookPlan).toHaveBeenCalledWith(8, 31)
-    expect(localStorage.getItem('lingmo:book-plan:8')).toBe('31')
+    expect(localStorage.getItem('guest:lingmo:book-plan:8')).toBe('31')
     expect(c.plan.value?.status).toBe('CONFIRMED')
   })
 })

@@ -197,7 +197,8 @@ public class UserInfoServiceImpl extends ServiceImpl<UserInfoMapper, UserInfo>
 
         UserInfo existing = this.getOne(new LambdaQueryWrapper<UserInfo>()
                 .eq(UserInfo::getUsername, account));
-        ThrowsUtils.throwIf(existing != null, ErrorCode.PARAMS_ERROR, "账号已存在");
+        // DEF-13：注册失败对外统一文案，不泄露账号是否已存在（防枚举）
+        ThrowsUtils.throwIf(existing != null, ErrorCode.PARAMS_ERROR, "注册失败，请更换账号或稍后重试");
 
         // 密码加密
         String safePassword = PasswordUtil.encryptPassword(password);
@@ -212,8 +213,8 @@ public class UserInfoServiceImpl extends ServiceImpl<UserInfoMapper, UserInfo>
         try {
             this.save(user);
         } catch (org.springframework.dao.DuplicateKeyException e) {
-            // 并发注册时唯一约束兜底：不把数据库异常细节抛给前端
-            throw new BusinessException(ErrorCode.PARAMS_ERROR, "账号已存在");
+            // 并发注册撞唯一键与「账号已存在」同文案，外部无法区分（DEF-13）
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "注册失败，请更换账号或稍后重试");
         }
         return user.getId();
     }

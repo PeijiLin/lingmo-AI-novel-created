@@ -1,8 +1,18 @@
 /** 读完盖章：仅存本地的「已读完」书目，键为 bookId，值为盖章时间戳。 */
+import { scopedGetItem, scopedSetItem } from '@/utils/localScope'
 
 export const FINISHED_BOOKS_KEY = 'novel_finished_books'
 
 export type FinishedMap = Record<number, number>
+
+/** 按用户命名空间读取盖章账本（DEF-08） */
+export function readFinishedStorage(): FinishedMap {
+  return parseFinished(scopedGetItem(FINISHED_BOOKS_KEY))
+}
+
+export function writeFinishedStorage(map: FinishedMap): void {
+  scopedSetItem(FINISHED_BOOKS_KEY, JSON.stringify(map))
+}
 
 export function parseFinished(raw: string | null | undefined): FinishedMap {
   try {

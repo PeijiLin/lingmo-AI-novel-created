@@ -14,9 +14,9 @@ import { listShelfBooks, removeFromBookshelf } from '@/api/shelf'
 import { listMyBookProgress } from '@/api/progress'
 import { getBookInfo } from '@/api/books'
 import type { BookInfoVo, ContinueReadingVo } from '@/api/types'
-import { FINISHED_BOOKS_KEY, isFinished, parseFinished, type FinishedMap } from '@/utils/readingFinish'
+import { readFinishedStorage, isFinished, type FinishedMap } from '@/utils/readingFinish'
 import { countUnfinishedReading, mergeContinueReading, type ContinueReadingItem } from '@/utils/bookshelf'
-import { parseReadingProgress, READ_PROGRESS_KEY } from '@/utils/readingProgress'
+import { readProgressStorage } from '@/utils/readingProgress'
 
 const router = useRouter()
 const toast = useToast()
@@ -28,12 +28,15 @@ const readProgress = ref<Record<number, number>>({})
 const finishedMap = ref<FinishedMap>({})
 
 function loadProgress() {
-  try {
-    readProgress.value = JSON.parse(localStorage.getItem('novel_read_progress') || '{}')
-  } catch {
-    readProgress.value = {}
+  const map = readProgressStorage()
+  const latest: Record<number, number> = {}
+  for (const [key, entry] of Object.entries(map)) {
+    const bookId = Number(key.split(':')[0])
+    if (!Number.isInteger(bookId) || bookId <= 0) continue
+    if (!latest[bookId] || entry.updatedAt > latest[bookId]) latest[bookId] = entry.updatedAt
   }
-  finishedMap.value = parseFinished(localStorage.getItem(FINISHED_BOOKS_KEY))
+  readProgress.value = latest
+  finishedMap.value = readFinishedStorage()
 }
 
 async function loadBooks() {
@@ -77,7 +80,7 @@ async function loadContinue() {
   } catch {
     cloud = []
   }
-  const localMap = parseReadingProgress(localStorage.getItem(READ_PROGRESS_KEY) || '{}')
+  const localMap = readProgressStorage()
   const merged = mergeContinueReading(cloud, localMap, finishedMap.value)
   continueItems.value = merged
   await Promise.all(

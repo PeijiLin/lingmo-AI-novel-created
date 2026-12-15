@@ -18,6 +18,7 @@ import {
   type BookPlanSummary,
   type BookPlanVo,
 } from '@/api/wholeBook'
+import { scopedGetItem, scopedSetItem, scopedRemoveItem } from '@/utils/localScope'
 
 const POLL_INTERVAL_MS = 3000
 
@@ -25,9 +26,22 @@ export function planStorageKey(bookId: number): string {
   return `lingmo:book-plan:${bookId}`
 }
 
+function readPlanStorage(bookId: number): string | null {
+  return typeof localStorage === 'undefined' ? null : scopedGetItem(planStorageKey(bookId))
+}
+
+export function writeStoredPlanId(bookId: number, planId: number): void {
+  if (typeof localStorage === 'undefined') return
+  scopedSetItem(planStorageKey(bookId), String(planId))
+}
+
+export function clearStoredPlanId(bookId: number): void {
+  if (typeof localStorage === 'undefined') return
+  scopedRemoveItem(planStorageKey(bookId))
+}
+
 export function readStoredPlanId(bookId: number): number | null {
-  if (typeof localStorage === 'undefined') return null
-  const raw = localStorage.getItem(planStorageKey(bookId))
+  const raw = readPlanStorage(bookId)
   const id = Number(raw)
   return Number.isFinite(id) && id > 0 ? id : null
 }
@@ -86,7 +100,7 @@ export function useBookPlan(bookId: number) {
           apply(await getBookPlan(bookId, planId))
           return true
         } catch {
-          localStorage.removeItem(planStorageKey(bookId))
+          clearStoredPlanId(bookId)
           plan.value = null
         }
       }
@@ -94,11 +108,11 @@ export function useBookPlan(bookId: number) {
       const target = summaries.find((item) => item.status === 'CONFIRMED')
         ?? summaries.find((item) => item.status === 'DRAFT' || item.status === 'GENERATING')
       if (!target) return false
-      localStorage.setItem(planStorageKey(bookId), String(target.id))
+      writeStoredPlanId(bookId, target.id)
       apply(await getBookPlan(bookId, target.id))
       return true
     } catch {
-      localStorage.removeItem(planStorageKey(bookId))
+      clearStoredPlanId(bookId)
       plan.value = null
       return false
     } finally {
@@ -111,7 +125,7 @@ export function useBookPlan(bookId: number) {
     submitting.value = true
     try {
       const next = await createBookPlan(bookId, { intent, sourcePlanId })
-      localStorage.setItem(planStorageKey(bookId), String(next.id))
+      writeStoredPlanId(bookId, next.id)
       apply(next)
       return next
     } finally {
@@ -136,7 +150,7 @@ export function useBookPlan(bookId: number) {
   async function refineVolume(volumeKey: string): Promise<BookPlanVo> {
     if (!plan.value) throw new Error('尚未创建规划')
     const next = await refineBookVolume(bookId, plan.value.id, volumeKey)
-    localStorage.setItem(planStorageKey(bookId), String(next.id))
+    writeStoredPlanId(bookId, next.id)
     apply(next)
     return next
   }
@@ -151,7 +165,7 @@ export function useBookPlan(bookId: number) {
         additionalChapters,
         targetChapterWords,
       })
-      localStorage.setItem(planStorageKey(bookId), String(next.id))
+      writeStoredPlanId(bookId, next.id)
       apply(next)
       return next
     } finally {
@@ -189,7 +203,7 @@ export function useBookPlan(bookId: number) {
     loading.value = true
     try {
       const next = await getBookPlan(bookId, planId)
-      localStorage.setItem(planStorageKey(bookId), String(next.id))
+      writeStoredPlanId(bookId, next.id)
       apply(next)
       return next
     } finally {

@@ -63,18 +63,18 @@ describe('pendingNotes 持久化', () => {
       { key: 'c', kind: '续写', label: 'l', text: '', anchorPos: 0, savedAt: Date.now() }, // 空正文
       { key: 'd', kind: '续写', label: 'l', text: 't', anchorPos: 0, savedAt: 'NaN' }, // 脏 savedAt
     ])
-    localStorage.setItem('novel_pending_notes:1:11', raw)
+    localStorage.setItem('guest:novel_pending_notes:1:11', raw)
     expect(loadPendingNotes(1, 11)).toHaveLength(2)
 
     // 过期：savedAt 超过 30 天
-    localStorage.setItem('novel_pending_notes:1:12', JSON.stringify([
+    localStorage.setItem('guest:novel_pending_notes:1:12', JSON.stringify([
       record({ key: 'old', savedAt: Date.now() - PENDING_NOTE_MAX_AGE_MS - 1000 }),
     ]))
     expect(loadPendingNotes(1, 12)).toHaveLength(0)
   })
 
   it('损坏的 JSON 读回空数组，不影响主流程', () => {
-    localStorage.setItem('novel_pending_notes:1:11', '{oops')
+    localStorage.setItem('guest:novel_pending_notes:1:11', '{oops')
     expect(loadPendingNotes(1, 11)).toEqual([])
   })
 })

@@ -265,6 +265,14 @@ class BookInfoServiceImplTest {
         assertEquals(5L, result.get(1).getPeriodVisits());
     }
 
+    @Test
+    void 非法榜单周期参数拒绝而非静默归一() {
+        // DEF-16：period 非法值应抛 40000，不再静默回退总榜
+        var ex = assertThrows(com.linpj.novel.create.exception.BusinessException.class,
+                () -> service.queryRanking(20, "DAY' OR 1=1--", null));
+        assertEquals(com.linpj.novel.create.exception.ErrorCode.PARAMS_ERROR.getCode(), ex.getCode());
+    }
+
     /* ---------------- B2 完结标记 ---------------- */
 
     private BookInfoUpdateRequest updateRequest(Integer bookStatus) {

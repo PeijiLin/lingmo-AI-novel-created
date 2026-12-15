@@ -53,7 +53,8 @@ public class AuthInterceptor implements HandlerInterceptor {
         // 否则 Redis 抖动会把全站锁死，且其本就是刷新/记忆链路的既有依赖。
         try {
             if (Boolean.TRUE.equals(stringRedisTemplate.hasKey("blacklist:access_token:" + accessToken))) {
-                throw new BusinessException(ErrorCode.NO_AUTH_ERROR);
+                // DEF-13：凭证无效/过期/登出对外统一 40100，不泄漏凭证状态
+                throw new BusinessException(ErrorCode.NOT_LOGIN_ERROR);
             }
         } catch (BusinessException e) {
             throw e;
@@ -65,7 +66,8 @@ public class AuthInterceptor implements HandlerInterceptor {
             UserStatusContext.set("userId", userId);
             return true;
         } catch (Exception e) {
-            throw new BusinessException(ErrorCode.NO_AUTH_ERROR);
+            // DEF-13：伪造/篡改/过期 token 与「无 token」同码，消除可观察差异
+            throw new BusinessException(ErrorCode.NOT_LOGIN_ERROR);
         }
     }
 

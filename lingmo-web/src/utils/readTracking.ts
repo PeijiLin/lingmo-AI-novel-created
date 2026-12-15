@@ -1,8 +1,18 @@
 /** 阅读量上报去重：同一章节在同一会话内只上报一次。 */
+import { scopedGetItem, scopedSetItem } from '@/utils/localScope'
 
 export const READ_REPORTED_KEY = 'novel_read_reported'
 
 export type ReportedMap = Record<number, true>
+
+/** 按用户命名空间读取会话内上报记录（DEF-08） */
+export function readReportedStorage(): ReportedMap {
+  return parseReported(scopedGetItem(READ_REPORTED_KEY, sessionStorage))
+}
+
+export function writeReportedStorage(map: ReportedMap): void {
+  scopedSetItem(READ_REPORTED_KEY, JSON.stringify(map), sessionStorage)
+}
 
 export function parseReported(raw: string | null | undefined): ReportedMap {
   try {

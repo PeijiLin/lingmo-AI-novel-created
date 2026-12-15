@@ -200,6 +200,11 @@ class UserModelConfigServiceTest {
             super(mapper, crypto, validator, testTimeout);
         }
 
+        TestableService(UserModelConfigMapper mapper, UserModelCrypto crypto, UserModelConfigValidator validator,
+                        java.time.Duration testTimeout, org.springframework.data.redis.core.StringRedisTemplate redis) {
+            super(mapper, crypto, validator, testTimeout, redis);
+        }
+
         @Override
         protected ChatModel chatModelFor(String baseUrl, String apiKey, String model) {
             seenBaseUrl = baseUrl;
@@ -327,6 +332,31 @@ class UserModelConfigServiceTest {
                 new UserModelConfigValidator(false, true, List.of(11434))).featureStatus();
         assertFalse(disabled.selfConfigEnabled());
         assertTrue(disabled.allowLoopback());
+    }
+
+    @Test
+    void testConnectionIsRateLimitedPerUser() {
+        // DEF-11：测试连接出站面需频控（同用户每分钟上限），超限抛 42900
+        var redis = mock(org.springframework.data.redis.core.StringRedisTemplate.class);
+        var valueOps = mock(org.springframework.data.redis.core.ValueOperations.class);
+        when(redis.opsForValue()).thenReturn(valueOps);
+        when(valueOps.increment(anyString())).thenReturn(1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L, 10L, 11L);
+
+        var testable = new TestableService(mapper, crypto, validator,
+                java.time.Duration.ofSeconds(15), redis);
+        testable.stub = mock(ChatModel.class);
+        when(testable.stub.call(any(Prompt.class))).thenReturn(mock(ChatResponse.class));
+
+        var req = new com.linpj.novel.create.pojo.dto.UserModelConfigTestRequest();
+        req.setBaseUrl("https://8.8.8.8/v1");
+        req.setApiKey("sk-draft");
+        req.setModel("m1");
+
+        for (int i = 0; i < 10; i++) {
+            assertTrue(testable.testConnection(7L, req).ok());
+        }
+        BusinessException ex = assertThrows(BusinessException.class, () -> testable.testConnection(7L, req));
+        assertEquals(com.linpj.novel.create.exception.ErrorCode.TOO_MANY_REQUESTS.getCode(), ex.getCode());
     }
 
     @Test

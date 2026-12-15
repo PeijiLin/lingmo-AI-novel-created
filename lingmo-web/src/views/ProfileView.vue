@@ -37,8 +37,8 @@ import {
 } from '@/api/user'
 import { listMyBookProgress } from '@/api/progress'
 import type { AuthorProfileVo, ContinueReadingVo, UserProfileVo } from '@/api/types'
-import { parseReadingProgress, READ_PROGRESS_KEY } from '@/utils/readingProgress'
-import { parseFinished, FINISHED_BOOKS_KEY } from '@/utils/readingFinish'
+import { readProgressStorage } from '@/utils/readingProgress'
+import { readFinishedStorage } from '@/utils/readingFinish'
 import { countUnfinishedReading, mergeContinueReading } from '@/utils/bookshelf'
 import {
   validateAuthorForm,
@@ -75,8 +75,8 @@ const readingCount = ref(0)
 
 async function loadReadingCount() {
   try {
-    const local = parseReadingProgress(localStorage.getItem(READ_PROGRESS_KEY) || '{}')
-    const finished = parseFinished(localStorage.getItem(FINISHED_BOOKS_KEY))
+    const local = readProgressStorage()
+    const finished = readFinishedStorage()
     let cloud: ContinueReadingVo[] = []
     try {
       cloud = await listMyBookProgress()

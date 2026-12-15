@@ -18,6 +18,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
@@ -49,26 +50,42 @@ public class UserModelConfigService {
                 return thread;
             });
 
+    /** 同用户每分钟测试连接上限（防出站探测滥用；与并发信号量叠加）。 */
+    private static final long TEST_LIMIT_PER_MINUTE = 10;
+
     private final UserModelConfigMapper mapper;
     private final UserModelCrypto crypto;
     private final UserModelConfigValidator validator;
     private final Duration testTimeout;
+    private final StringRedisTemplate redisTemplate;
     /** 按用户互斥测试连接：同用户同时在途上限 1，其余快速拒绝（防探测面与线程堆积）。 */
     private final java.util.concurrent.ConcurrentHashMap<Long, java.util.concurrent.Semaphore> testPermits =
             new java.util.concurrent.ConcurrentHashMap<>();
 
     @Autowired
     public UserModelConfigService(UserModelConfigMapper mapper, UserModelCrypto crypto,
+                                  UserModelConfigValidator validator, StringRedisTemplate redisTemplate) {
+        this(mapper, crypto, validator, Duration.ofSeconds(15), redisTemplate);
+    }
+
+    public UserModelConfigService(UserModelConfigMapper mapper, UserModelCrypto crypto,
                                   UserModelConfigValidator validator) {
-        this(mapper, crypto, validator, Duration.ofSeconds(15));
+        this(mapper, crypto, validator, Duration.ofSeconds(15), null);
     }
 
     public UserModelConfigService(UserModelConfigMapper mapper, UserModelCrypto crypto,
                                   UserModelConfigValidator validator, Duration testTimeout) {
+        this(mapper, crypto, validator, testTimeout, null);
+    }
+
+    public UserModelConfigService(UserModelConfigMapper mapper, UserModelCrypto crypto,
+                                  UserModelConfigValidator validator, Duration testTimeout,
+                                  StringRedisTemplate redisTemplate) {
         this.mapper = mapper;
         this.crypto = crypto;
         this.validator = validator;
         this.testTimeout = testTimeout;
+        this.redisTemplate = redisTemplate;
     }
 
     /** 测试连接结果：errorKind 取 AUTH/MODEL/BASE_URL/TIMEOUT/OTHER，成功时为 null。 */
@@ -203,9 +220,31 @@ public class UserModelConfigService {
         return configId == null ? null : mapper.selectById(configId);
     }
 
+    /** 同用户固定窗口限频（Redis，故障放行；无 Redis 的单测实例跳过）。 */
+    private void assertTestRateLimit(Long userId) {
+        if (userId == null || redisTemplate == null) {
+            return;
+        }
+        try {
+            String key = "model_test_rate:" + userId;
+            Long count = redisTemplate.opsForValue().increment(key);
+            if (count != null && count == 1L) {
+                redisTemplate.expire(key, 1, TimeUnit.MINUTES);
+            }
+            if (count != null && count > TEST_LIMIT_PER_MINUTE) {
+                throw new BusinessException(ErrorCode.TOO_MANY_REQUESTS, "测试连接过于频繁，请稍后再试");
+            }
+        } catch (BusinessException e) {
+            throw e;
+        } catch (Exception e) {
+            log.warn("测试连接限流计数失败（放行）: userId={}, error={}", userId, e.getMessage());
+        }
+    }
+
     /** 测试连接（字段可为未保存草稿，留空从已存档位配置补齐）；不落库。 */
     public TestResult testConnection(Long userId, UserModelConfigTestRequest req) {
         requireUser(userId);
+        assertTestRateLimit(userId);
         ThrowsUtils.throwIf(req == null, ErrorCode.PARAMS_ERROR, "请求不能为空");
         CreationMode tierMode = req.getTier() == null || req.getTier().isBlank()
                 ? null : CreationMode.fromValue(req.getTier());

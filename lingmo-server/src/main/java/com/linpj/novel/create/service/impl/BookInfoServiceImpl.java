@@ -713,8 +713,10 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo>
             limit = 20;
         }
         String normalizedPeriod = period == null ? "TOTAL" : period.trim().toUpperCase(java.util.Locale.ROOT);
-        if (!"DAY".equals(normalizedPeriod) && !"WEEK".equals(normalizedPeriod)) {
-            normalizedPeriod = "TOTAL";
+        // DEF-16：非法 period 明确 40000，不再静默归一总榜（前端固定 tab，但公开 API 可传任意值）
+        if (!"DAY".equals(normalizedPeriod) && !"WEEK".equals(normalizedPeriod)
+                && !"TOTAL".equals(normalizedPeriod)) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "榜单周期不合法");
         }
         if ("TOTAL".equals(normalizedPeriod)) {
             LambdaQueryWrapper<BookInfo> rankingWrapper = new LambdaQueryWrapper<>();

@@ -88,7 +88,7 @@ describe('ReaderView · 阅读侧签名', () => {
 
   it('书脊把进度记录里的章节标为已读', async () => {
     localStorage.setItem(
-      'novel_read_progress',
+      'guest:novel_read_progress',
       JSON.stringify({
         '1:11': { chapterId: 11, scrollY: 0, updatedAt: 2 },
         '1:12': { chapterId: 12, scrollY: 0, updatedAt: 1 },
@@ -118,7 +118,7 @@ describe('ReaderView · 阅读侧签名', () => {
 
   it('角色浮注与朱批同时开启时正文只渲染一遍', async () => {
     localStorage.setItem(
-      'novel_annotations',
+      'guest:novel_annotations',
       JSON.stringify([{ id: 'a1', bookId: 1, chapterId: 11, quote: '正文内容', note: '好', createdAt: 1 }]),
     )
     const wrapper = await mountReader()
@@ -155,9 +155,9 @@ describe('ReaderView · 阅读侧签名', () => {
   })
 
   it('读完的书在末章盖「读完」印', async () => {
-    localStorage.setItem('novel_finished_books', JSON.stringify({ 1: 100 }))
+    localStorage.setItem('guest:novel_finished_books', JSON.stringify({ 1: 100 }))
     localStorage.setItem(
-      'novel_read_progress',
+      'guest:novel_read_progress',
       JSON.stringify({ '1:12': { chapterId: 12, scrollY: 0, updatedAt: 1 } }),
     )
     const wrapper = await mountReader()
@@ -170,7 +170,7 @@ describe('ReaderView · 阅读侧签名', () => {
     // jsdom 下 scrollHeight/clientHeight 均为 0 → max=0；短末章整章可见即应视为读完，
     // 不能永远停在 progress=0 而触发不了盖章（真实浏览器短末章冒烟实测）
     localStorage.setItem(
-      'novel_read_progress',
+      'guest:novel_read_progress',
       JSON.stringify({ '1:12': { chapterId: 12, scrollY: 0, updatedAt: 1 } }),
     )
     const wrapper = await mountReader()
@@ -178,7 +178,7 @@ describe('ReaderView · 阅读侧签名', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-finish-seal]').text()).toBe('读完')
-    expect(JSON.parse(localStorage.getItem('novel_finished_books') || '{}')).toHaveProperty('1')
+    expect(JSON.parse(localStorage.getItem('guest:novel_finished_books') || '{}')).toHaveProperty('1')
     wrapper.unmount()
   })
 

@@ -10,6 +10,7 @@ import {
   setTokens,
 } from '@/utils/token'
 import type { TokenPair } from '@/utils/token'
+import { migrateGuestScope } from '@/utils/localScope'
 
 export const useUserStore = defineStore('user', {
   state: () => ({
@@ -25,10 +26,13 @@ export const useUserStore = defineStore('user', {
 
   actions: {
     login(data: TokenPair) {
+      const previousUserId = getUserId()
       this.accessToken = data.access_token
       this.userId = data.userId
       this.isLoggedIn = true
       setTokens(data)
+      // DEF-08：账号切换或游客→登录时，把游客作用域的本地阅读数据并入新账号
+      if (previousUserId !== data.userId) migrateGuestScope()
     },
 
     setAuthor(authorId: number | null) {

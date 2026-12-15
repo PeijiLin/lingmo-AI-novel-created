@@ -17,8 +17,7 @@ import { downloadBlobFile } from '@/utils/download'
 import type { BookChapterVo, BookInfoVo } from '@/api/types'
 import {
   getLatestEntry,
-  parseReadingProgress,
-  READ_PROGRESS_KEY,
+  readProgressStorage,
   resolveChapterId,
 } from '@/utils/readingProgress'
 import { fetchAllPages } from '@/utils/pagination'
@@ -55,14 +54,6 @@ const chapters = ref<BookChapterVo[]>([])
 const loading = ref(true)
 const resumeChapterId = ref<number | undefined>(undefined)
 
-function readProgress(): string | null {
-  try {
-    return localStorage.getItem(READ_PROGRESS_KEY)
-  } catch {
-    return null
-  }
-}
-
 async function load() {
   loading.value = true
   try {
@@ -70,7 +61,7 @@ async function load() {
     chapters.value = await fetchAllPages((pageNum, pageSize) => pageChapters({ pageNum, pageSize, bookInfoId: bookId }))
     const ids = chapters.value.map((c) => c.id).filter((id): id is number => !!id)
     resumeChapterId.value = resolveChapterId(
-      getLatestEntry(parseReadingProgress(readProgress()), bookId),
+      getLatestEntry(readProgressStorage(), bookId),
       ids,
     )
   } catch (err) {

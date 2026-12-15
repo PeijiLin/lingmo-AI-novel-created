@@ -31,7 +31,7 @@ describe('Bookshelf 书架状态', () => {
   })
 
   it('书架为空但有本地进度时显示继续阅读区（不再把在读藏起来）', async () => {
-    localStorage.setItem('novel_read_progress', JSON.stringify({ 3: 120 }))
+    localStorage.setItem('guest:novel_read_progress', JSON.stringify({ 3: 120 }))
     booksApi.getBookInfo.mockResolvedValue({ id: 3, bookName: '残卷' })
     const wrapper = mount(Bookshelf, {
       global: { stubs: { AppShell: { template: '<div><slot /></div>' } } },

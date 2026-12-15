@@ -7,6 +7,7 @@
  * 脏数据静默丢弃。跨设备漫游属后端落库范畴，留作后续增强（见清单备注）。
  */
 import type { AiAction } from '@/composables/useAiCreation'
+import { scopedGetItem, scopedRemoveItem, scopedSetItem } from '@/utils/localScope'
 
 export interface PendingNoteRecord {
   /** 稳定键：恢复时按它去重 */
@@ -47,13 +48,13 @@ export function savePendingNotes(bookId: number, chapterId: number, records: Pen
   try {
     const key = storageKey(bookId, chapterId)
     if (!records.length) {
-      localStorage.removeItem(key)
+      scopedRemoveItem(key)
       return
     }
     const payload = records
       .slice(0, MAX_PER_CHAPTER)
       .map((r) => ({ ...r, savedAt: Date.now() }))
-    localStorage.setItem(key, JSON.stringify(payload))
+    scopedSetItem(key, JSON.stringify(payload))
   } catch {
     // 配额满/隐私模式等：持久化失败绝不影响创作主流程
   }
@@ -61,7 +62,7 @@ export function savePendingNotes(bookId: number, chapterId: number, records: Pen
 
 export function loadPendingNotes(bookId: number, chapterId: number): PendingNoteRecord[] {
   try {
-    const raw = localStorage.getItem(storageKey(bookId, chapterId))
+    const raw = scopedGetItem(storageKey(bookId, chapterId))
     if (!raw) return []
     const parsed: unknown = JSON.parse(raw)
     if (!Array.isArray(parsed)) return []
@@ -75,9 +76,5 @@ export function loadPendingNotes(bookId: number, chapterId: number): PendingNote
 }
 
 export function clearPendingNotes(bookId: number, chapterId: number): void {
-  try {
-    localStorage.removeItem(storageKey(bookId, chapterId))
-  } catch {
-    // ignore
-  }
+  scopedRemoveItem(storageKey(bookId, chapterId))
 }

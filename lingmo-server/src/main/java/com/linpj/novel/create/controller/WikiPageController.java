@@ -13,11 +13,13 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.linpj.novel.create.mapper.novel.BookChapterMapper;
 import com.linpj.novel.create.pojo.entity.BookChapter;
 import com.linpj.novel.create.service.AuthorInfoService;
+import com.linpj.novel.create.service.BookChapterService;
 import com.linpj.novel.create.service.BookInfoService;
 import com.linpj.novel.create.service.retrieval.RetrievalRouter;
 import com.linpj.novel.create.service.wiki.WikiBootstrapService;
 import com.linpj.novel.create.service.wiki.WikiGraphService;
 import com.linpj.novel.create.service.wiki.WikiPageService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -51,7 +53,9 @@ public class WikiPageController {
     private final BookInfoService bookInfoService;
     private final AuthorInfoService authorInfoService;
     private final BookChapterMapper bookChapterMapper;
+    private final BookChapterService bookChapterService;
 
+    /** 兼容既有单测的构造（无可读章节服务时回退到章节行数判定）。 */
     public WikiPageController(WikiPageService wikiPageService,
                               WikiBootstrapService wikiBootstrapService,
                               RetrievalRouter retrievalRouter,
@@ -59,6 +63,19 @@ public class WikiPageController {
                               BookInfoService bookInfoService,
                               AuthorInfoService authorInfoService,
                               BookChapterMapper bookChapterMapper) {
+        this(wikiPageService, wikiBootstrapService, retrievalRouter, wikiGraphService,
+                bookInfoService, authorInfoService, bookChapterMapper, null);
+    }
+
+    @Autowired
+    public WikiPageController(WikiPageService wikiPageService,
+                              WikiBootstrapService wikiBootstrapService,
+                              RetrievalRouter retrievalRouter,
+                              WikiGraphService wikiGraphService,
+                              BookInfoService bookInfoService,
+                              AuthorInfoService authorInfoService,
+                              BookChapterMapper bookChapterMapper,
+                              BookChapterService bookChapterService) {
         this.wikiPageService = wikiPageService;
         this.wikiBootstrapService = wikiBootstrapService;
         this.retrievalRouter = retrievalRouter;
@@ -66,6 +83,7 @@ public class WikiPageController {
         this.bookInfoService = bookInfoService;
         this.authorInfoService = authorInfoService;
         this.bookChapterMapper = bookChapterMapper;
+        this.bookChapterService = bookChapterService;
     }
 
     /** 写接口统一归属校验：book.authorId → author.userId == 当前登录用户 */
@@ -94,8 +112,11 @@ public class WikiPageController {
         return author != null && userId.equals(author.getUserId());
     }
 
-    /** 本书是否已有已发布章节（读者只读通道的开关：未发布书籍的正典对读者不可见） */
+    /** 本书是否已有可读章节（DEF-14：与详情页同一口径，草稿章不算「已发布」） */
     private boolean hasPublishedChapters(Long bookId) {
+        if (bookChapterService != null) {
+            return !bookChapterService.listReadable(bookId).isEmpty();
+        }
         Long count = bookChapterMapper.selectCount(new LambdaQueryWrapper<BookChapter>()
                 .eq(BookChapter::getBookId, bookId));
         return count != null && count > 0;

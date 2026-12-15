@@ -9,6 +9,7 @@ import { Button, Input } from '@/components/ui'
 import { useAuth } from '@/composables/useAuth'
 import { useToast } from '@/composables/useToast'
 import { isAuthenticated } from '@/utils/token'
+import { safeRedirect } from '@/utils/redirect'
 
 const router = useRouter()
 const route = useRoute()
@@ -33,8 +34,7 @@ async function handleLogin() {
   try {
     await login(account.value.trim(), password.value)
     toast.success('欢迎回来')
-    const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/workbench'
-    router.replace(redirect.startsWith('/') ? redirect : '/workbench')
+    router.replace(safeRedirect(route.query.redirect))
   } catch (err) {
     toast.error('登录失败', err instanceof Error ? err.message : '请检查账号与密码')
   } finally {

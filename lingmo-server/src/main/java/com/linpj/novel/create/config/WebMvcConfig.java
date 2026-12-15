@@ -1,6 +1,7 @@
 package com.linpj.novel.create.config;
 
 import com.linpj.novel.create.interceptor.AuthInterceptor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
@@ -19,17 +20,24 @@ public class WebMvcConfig implements WebMvcConfigurer {
 
     private final AuthInterceptor authInterceptor;
     private final Environment environment;
+    private final boolean docsPublicAccess;
 
-    public WebMvcConfig(AuthInterceptor authInterceptor, Environment environment) {
+    public WebMvcConfig(AuthInterceptor authInterceptor, Environment environment,
+                        @Value("${novel.docs.public-access:false}") boolean docsPublicAccess) {
         this.authInterceptor = authInterceptor;
         this.environment = environment;
+        this.docsPublicAccess = docsPublicAccess;
     }
 
     /**
-     * 接口文档路径只有非生产环境才免鉴权放行；prod 下文档端点需登录（BUG-17 收敛）。
+     * 接口文档默认一律需要登录；仅当显式开启 novel.docs.public-access=true 且非 prod 时才免鉴权（DEF-12）。
      */
     static List<String> docExclusions(boolean prod) {
-        if (prod) {
+        return docExclusions(prod, false);
+    }
+
+    static List<String> docExclusions(boolean prod, boolean publicAccess) {
+        if (prod || !publicAccess) {
             return List.of();
         }
         return List.of(
@@ -76,7 +84,7 @@ public class WebMvcConfig implements WebMvcConfigurer {
                 "/favicon.ico",
                 "/static/**"
         ));
-        exclusions.addAll(docExclusions(isProdProfile()));
+        exclusions.addAll(docExclusions(isProdProfile(), docsPublicAccess));
         registry.addInterceptor(authInterceptor)
                 .addPathPatterns("/**")  // 拦截所有请求
                 .excludePathPatterns(exclusions.toArray(new String[0]));

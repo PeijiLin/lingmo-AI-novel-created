@@ -82,7 +82,7 @@ class UserInfoRegistrationAndLoginTest {
         BusinessException e = assertThrows(BusinessException.class,
                 () -> service.userRegister(register("qa_dup_user", "RightPass123!")));
 
-        assertEquals("账号已存在", e.getMessage());
+        assertEquals("注册失败，请更换账号或稍后重试", e.getMessage());
     }
 
     @Test
@@ -94,7 +94,7 @@ class UserInfoRegistrationAndLoginTest {
         BusinessException e = assertThrows(BusinessException.class,
                 () -> service.userRegister(register("qa_race_user", "RightPass123!")));
 
-        assertEquals("账号已存在", e.getMessage());
+        assertEquals("注册失败，请更换账号或稍后重试", e.getMessage());
         verify(service).save(any());
     }
 

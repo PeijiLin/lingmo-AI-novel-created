@@ -52,7 +52,8 @@ class AuthInterceptorPreflightTest {
 
         BusinessException ex = assertThrows(BusinessException.class,
                 () -> interceptor.preHandle(bearerRequest("revoked-token"), mock(HttpServletResponse.class), new Object()));
-        assertEquals(ErrorCode.NO_AUTH_ERROR.getCode(), ex.getCode());
+        // DEF-13：登出黑名单令牌与无 token 同码（40100），不泄漏凭证状态
+        assertEquals(ErrorCode.NOT_LOGIN_ERROR.getCode(), ex.getCode());
     }
 
     @Test
@@ -65,6 +66,20 @@ class AuthInterceptorPreflightTest {
 
         assertTrue(interceptor.preHandle(bearerRequest("good-token"), mock(HttpServletResponse.class), new Object()));
         assertEquals("6", UserStatusContext.getCurrentUserId().toString());
+    }
+
+    @Test
+    void forgedTokenIsRejectedWithSameCodeAsMissingToken() throws Exception {
+        // DEF-13：伪造/篡改 token 与无 token 统一 40100，外部不可区分
+        JwtUtils jwt = mock(JwtUtils.class);
+        when(jwt.getUserIdFromToken("forged")).thenThrow(new RuntimeException("bad signature"));
+        StringRedisTemplate redis = mock(StringRedisTemplate.class);
+        when(redis.hasKey("blacklist:access_token:forged")).thenReturn(Boolean.FALSE);
+        AuthInterceptor interceptor = new AuthInterceptor(jwt, redis);
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> interceptor.preHandle(bearerRequest("forged"), mock(HttpServletResponse.class), new Object()));
+        assertEquals(ErrorCode.NOT_LOGIN_ERROR.getCode(), ex.getCode());
     }
 
     @Test

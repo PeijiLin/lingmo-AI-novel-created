@@ -3,7 +3,7 @@
  * 刷新逻辑在 utils/http.ts（单飞队列），此处仅登录/注册/登出。
  */
 import { http } from '@/utils/http'
-import { setTokens, setAuthorId, clearTokens, getAccessToken } from '@/utils/token'
+import { setAuthorId, clearTokens, getAccessToken } from '@/utils/token'
 import type { LoginResult } from './types'
 
 export interface LoginPayload {
@@ -18,7 +18,7 @@ export async function login(payload: LoginPayload): Promise<LoginResult> {
     refresh_token: String(data.refresh_token ?? ''),
     userId: Number(data.userId),
   }
-  setTokens(result)
+  // 令牌落库与游客数据迁移统一在 stores/user.ts 的 login action，避免两处写 userId 导致迁移判断失效
   return result
 }
 

@@ -8,7 +8,7 @@ const progressApi = vi.hoisted(() => ({
   deleteCloudAnnotation: vi.fn(),
 }))
 vi.mock('@/api/progress', () => progressApi)
-vi.mock('@/utils/token', () => ({ isAuthenticated: () => true }))
+vi.mock('@/utils/token', () => ({ isAuthenticated: () => true, getUserId: () => null }))
 
 import {
   mergeProgress,

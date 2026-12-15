@@ -179,7 +179,7 @@ describe('ProfileView · A6 修改密码', () => {
   })
 
   it('在读之书按合并口径计数（云端未读完 + 本地独有，已读完不计）', async () => {
-    localStorage.setItem('novel_read_progress', JSON.stringify({
+    localStorage.setItem('guest:novel_read_progress', JSON.stringify({
       '9:91': { chapterId: 91, scrollY: 0, updatedAt: 100 },
     }))
     progressApi.listMyBookProgress.mockResolvedValue([

@@ -17,6 +17,10 @@ vi.mock('@/api/books', () => books)
 vi.mock('@/api/wholeBook', () => wholeBook)
 vi.mock('@/composables/useBookPlan', () => ({
   planStorageKey: (bookId: number) => `lingmo:book-plan:${bookId}`,
+  writeStoredPlanId: (bookId: number, planId: number) =>
+    localStorage.setItem(`guest:lingmo:book-plan:${bookId}`, String(planId)),
+  clearStoredPlanId: (bookId: number) =>
+    localStorage.removeItem(`guest:lingmo:book-plan:${bookId}`),
 }))
 vi.mock('@/composables/useAuth', () => ({ useAuth: () => ({ store: { userId: 3 } }) }))
 vi.mock('vue-router', () => ({
@@ -128,7 +132,7 @@ describe('WorkbenchView AI 整书创作入口', () => {
     expect(wholeBook.createBookPlan).toHaveBeenCalledWith(42, expect.objectContaining({
       intent: expect.objectContaining({ synopsis: '一个关于旧邮差的故事', chapterCount: 12 }),
     }))
-    expect(localStorage.getItem('lingmo:book-plan:42')).toBe('7')
+    expect(localStorage.getItem('guest:lingmo:book-plan:42')).toBe('7')
     wrapper.unmount()
   })
 
@@ -152,7 +156,7 @@ describe('WorkbenchView AI 整书创作入口', () => {
     await flushPromises()
 
     // 建书已成功、规划未发起：不写恢复键
-    expect(localStorage.getItem('lingmo:book-plan:43')).toBeNull()
+    expect(localStorage.getItem('guest:lingmo:book-plan:43')).toBeNull()
     wrapper.unmount()
   })
 })
@@ -175,7 +179,7 @@ describe('WorkbenchView · A3 删除作品', () => {
     books.listAuthorBooks.mockResolvedValue([myBook])
     books.listCategories.mockResolvedValue({})
     books.deleteBook.mockResolvedValue(undefined)
-    localStorage.setItem('lingmo:book-plan:7', '99')
+    localStorage.setItem('guest:lingmo:book-plan:7', '99')
     const wrapper = mountView()
     await flushPromises()
 

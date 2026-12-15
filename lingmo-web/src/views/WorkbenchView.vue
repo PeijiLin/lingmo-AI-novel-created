@@ -15,7 +15,7 @@ import { useAuth } from '@/composables/useAuth'
 import { createBook, deleteBook as deleteBookApi, exportBook as exportBookApi, listAuthorBooks, listCategories, updateBook } from '@/api/books'
 import { downloadBlobFile } from '@/utils/download'
 import { createBookPlan, isWholeBookUnavailable } from '@/api/wholeBook'
-import { planStorageKey } from '@/composables/useBookPlan'
+import { clearStoredPlanId, writeStoredPlanId } from '@/composables/useBookPlan'
 import { toCategoryOptions, toCategorySelectOptions } from '@/utils/categoryOptions'
 import { parseTagsInput } from '@/utils/tags'
 import { isServiceUnavailable } from '@/utils/serviceStatus'
@@ -284,7 +284,7 @@ async function confirmDelete() {
     const idx = books.value.findIndex((b) => b.id === target.id)
     if (idx !== -1) books.value.splice(idx, 1)
     // 清理整书规划恢复键，避免残留指向已删书的入口
-    localStorage.removeItem(planStorageKey(target.id))
+    clearStoredPlanId(target.id)
     deleteTarget.value = null
     toast.success('作品已删除', '仅从你的工作台与展示侧隐藏，数据不再对外可见')
   } catch (err) {
@@ -381,7 +381,7 @@ async function handleWholeCreate() {
           volumeChapterCounts: null,
         },
       })
-      localStorage.setItem(planStorageKey(book.id), String(plan.id))
+      writeStoredPlanId(book.id, plan.id)
       closeWholeCreate()
       toast.success('作品已创建，AI 开始生成整书规划', '进入整书工作室查看进度')
       await router.push(`/creation/${book.id}`)

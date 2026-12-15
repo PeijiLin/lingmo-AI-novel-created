@@ -30,7 +30,7 @@ describe('annotations', () => {
   })
 
   it('坏 JSON 返回空', () => {
-    localStorage.setItem('novel_annotations', '{not json')
+    localStorage.setItem('guest:novel_annotations', '{not json')
     expect(listAnnotations(1)).toEqual([])
   })
 
