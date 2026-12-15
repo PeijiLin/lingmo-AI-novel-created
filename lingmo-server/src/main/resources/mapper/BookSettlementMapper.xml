@@ -78,15 +78,27 @@
         WHERE id=#{id} AND wiki_status IN ('PENDING','FAILED')
     </update>
 
+    <!-- 到期行选取：排除被前序未完成章阻挡的行（与 hasPendingPredecessor 同口径：PENDING/FAILED 前序；
+         旧写法按 book_id 取前 N 条，一本被终局 FAILED 卡死的书会永远占满名额、饿死后面的书），
+         并按书只取最早一条到期行，保证一批内各书都有份额。 -->
     <select id="due" resultType="java.lang.Long">
-        SELECT s.id FROM chapter_settlement s
-        WHERE (s.core_status='PENDING' OR (s.core_status='FAILED' AND s.core_failure IS NULL)
-               OR (s.core_status='DONE' AND (
-                   (s.rag_status='FAILED' AND s.rag_attempts&lt;8
-                       AND (s.rag_retry_at IS NULL OR s.rag_retry_at&lt;=clock_timestamp()))
-                   OR (s.wiki_status='FAILED' AND s.wiki_attempts&lt;8
-                       AND (s.wiki_retry_at IS NULL OR s.wiki_retry_at&lt;=clock_timestamp())))))
-        ORDER BY s.book_id, s.ordinal, s.id
+        SELECT d.id FROM (
+            SELECT DISTINCT ON (s.book_id) s.id, s.book_id, s.ordinal
+            FROM chapter_settlement s
+            WHERE (s.core_status='PENDING' OR (s.core_status='FAILED' AND s.core_failure IS NULL)
+                   OR (s.core_status='DONE' AND (
+                       (s.rag_status='FAILED' AND s.rag_attempts&lt;8
+                           AND (s.rag_retry_at IS NULL OR s.rag_retry_at&lt;=clock_timestamp()))
+                       OR (s.wiki_status='FAILED' AND s.wiki_attempts&lt;8
+                           AND (s.wiki_retry_at IS NULL OR s.wiki_retry_at&lt;=clock_timestamp())))))
+              AND NOT EXISTS (
+                  SELECT 1 FROM chapter_settlement p
+                  WHERE p.book_id = s.book_id AND p.ordinal &lt; s.ordinal
+                    AND p.core_status NOT IN ('DONE', 'SUPERSEDED')
+              )
+            ORDER BY s.book_id, s.ordinal, s.id
+        ) d
+        ORDER BY d.book_id, d.ordinal, d.id
         LIMIT #{limit}
     </select>
 </mapper>

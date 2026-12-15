@@ -85,8 +85,13 @@ const totalBooks = ref(0)
 const sortMode = ref<'LATEST' | 'HOTTEST' | 'WORD_COUNT'>('LATEST')
 const hasMore = computed(() => books.value.length < totalBooks.value)
 
+/* 在途请求序号：筛选/排序/关键词多路触发并发拉取时，只有最新一次的响应可生效，
+   否则慢到的旧响应会覆盖新结果、甚至把旧分类的一页拼进新列表（同 useBookRun 轮询守卫口径） */
+let loadSeq = 0
+
 async function loadBooks(append = false) {
   if (!append) pageNum.value = 1
+  const seq = ++loadSeq
   loading.value = true
   try {
     const keyword = searchKeyword.value.trim()
@@ -99,14 +104,16 @@ async function loadBooks(append = false) {
           tag: tagKeyword.value.trim() || undefined,
           sortMode: sortMode.value,
         })
+    if (seq !== loadSeq) return
     const records = page.records ?? []
     books.value = append ? [...books.value, ...records] : records
     totalBooks.value = page.total ?? records.length
   } catch (err) {
+    if (seq !== loadSeq) return
     toast.error('书目加载失败', err instanceof Error ? err.message : undefined)
     if (append) pageNum.value -= 1
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 

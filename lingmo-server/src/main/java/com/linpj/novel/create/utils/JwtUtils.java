@@ -2,13 +2,15 @@ package com.linpj.novel.create.utils;
 
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.SignatureAlgorithm;
+import io.jsonwebtoken.security.Keys;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
+import javax.crypto.SecretKey;
+import java.nio.charset.StandardCharsets;
 import java.util.Date;
 import java.util.Map;
 
@@ -25,12 +27,19 @@ import java.util.Map;
 @Component
 public class JwtUtils {
 
-    private final String signKey;
+    private final SecretKey signKey;
     private final long expireMillis;
 
     public JwtUtils(@Value("${novel.jwt.secret-key}") String signKey,
                     @Value("${novel.jwt.expire-millis:1800000}") long expireMillis) {
-        this.signKey = signKey;
+        // jjwt 0.12：密钥为原始字节（旧 0.9.1 String API 会按 Base64 解码，与配置直觉不一致）；
+        // HS256 要求 ≥256 位，短/空密钥在启动时直接拒绝而不是带弱密钥运行
+        byte[] keyBytes = signKey == null ? new byte[0] : signKey.getBytes(StandardCharsets.UTF_8);
+        if (keyBytes.length < 32) {
+            throw new IllegalArgumentException("JWT 签名密钥长度至少 32 字节（当前 " + keyBytes.length
+                    + "），请通过 NOVEL_JWT_SECRET_KEY 注入足够长的随机密钥");
+        }
+        this.signKey = Keys.hmacShaKeyFor(keyBytes);
         this.expireMillis = expireMillis;
     }
 
@@ -49,9 +58,9 @@ public class JwtUtils {
      */
     public String generateJwt(Map<String, Object> claims) {
         return Jwts.builder()
-                .setClaims(claims)
-                .signWith(SignatureAlgorithm.HS256, signKey)
-                .setExpiration(new Date(System.currentTimeMillis() + expireMillis))
+                .claims(claims)
+                .expiration(new Date(System.currentTimeMillis() + expireMillis))
+                .signWith(signKey, Jwts.SIG.HS256)
                 .compact();
     }
 
@@ -62,9 +71,10 @@ public class JwtUtils {
      */
     public Claims parseJwt(String jwt) {
         return Jwts.parser()
-                .setSigningKey(signKey)
-                .parseClaimsJws(jwt)
-                .getBody();
+                .verifyWith(signKey)
+                .build()
+                .parseSignedClaims(jwt)
+                .getPayload();
     }
 
     public String getUserIdFromToken(String accessToken) {

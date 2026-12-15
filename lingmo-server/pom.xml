@@ -41,8 +41,7 @@
         <knife4j.version>5.9.1</knife4j.version>
         <hutool.version>5.8.16</hutool.version>
         <bcrypt.version>0.10.2</bcrypt.version>
-        <jjwt.version>0.9.1</jjwt.version>
-        <jaxb.version>2.3.0</jaxb.version>
+        <jjwt.version>0.12.6</jjwt.version>
         <spring-ai-alibaba.version>1.1.2.0</spring-ai-alibaba.version>
         <postgresql.version>42.7.3</postgresql.version>
         <lombok.version>1.18.34</lombok.version>
@@ -102,6 +101,12 @@
             <artifactId>spring-boot-starter-web</artifactId>
         </dependency>
 
+        <!-- DTO @NotNull 等约束的校验引擎（此前无 starter 也无 @Valid，注解全是摆设） -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-validation</artifactId>
+        </dependency>
+
         <!-- 可观测基线：健康检查/指标端点（暴露范围见 application.yml，仅 health/info） -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
@@ -139,23 +144,24 @@
         </dependency>
 
         <!--    jwt    -->
-        <!-- jjwt -->
+        <!-- jjwt 0.12.x 三件套：旧 0.9.1 的 String 密钥 API 已废弃且会把密钥当 Base64 解码；
+             0.12 起以原始字节构造 SecretKey。原 jaxb-api/jaxb-impl 仅为 0.9.1 的运行时垫片，一并移除 -->
         <dependency>
             <groupId>io.jsonwebtoken</groupId>
-            <artifactId>jjwt</artifactId>
+            <artifactId>jjwt-api</artifactId>
             <version>${jjwt.version}</version>
         </dependency>
-        <!-- jaxb-impl -->
         <dependency>
-            <groupId>com.sun.xml.bind</groupId>
-            <artifactId>jaxb-impl</artifactId>
-            <version>${jaxb.version}</version>
+            <groupId>io.jsonwebtoken</groupId>
+            <artifactId>jjwt-impl</artifactId>
+            <version>${jjwt.version}</version>
+            <scope>runtime</scope>
         </dependency>
-        <!-- jaxb-api -->
         <dependency>
-            <groupId>javax.xml.bind</groupId>
-            <artifactId>jaxb-api</artifactId>
-            <version>${jaxb.version}</version>
+            <groupId>io.jsonwebtoken</groupId>
+            <artifactId>jjwt-jackson</artifactId>
+            <version>${jjwt.version}</version>
+            <scope>runtime</scope>
         </dependency>
 
         <dependency>

@@ -158,13 +158,24 @@ class EmbeddingIndexServiceTest {
     }
 
     @Test
-    void vectorDeleteFailureDoesNotBreakFlow() {
+    void vectorDeleteFailurePropagatesInsteadOfSwallowing() {
         org.mockito.Mockito.doThrow(new RuntimeException("filter parse error"))
                 .when(vectorStore).delete(anyString());
 
-        // 删除向量失败：吞异常，chunk 行删除照常执行
-        service.deleteSource(9L);
+        // 向量删除失败必须向上抛：静默吞掉会留孤儿向量（chunkId 悬空仍可被相似度召回成陈旧证据）
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, () -> service.deleteSource(9L));
 
-        verify(chunkMapper).delete(any());
+        verify(chunkMapper, never()).delete(any());
+    }
+
+    /** 原子性契约：章节/设定入库与素材入库（indexSourceContent）一样须在事务内（chunk 行整批回滚，不留半截 READY） */
+    @Test
+    void chapterAndSettingIndexingAreTransactional() throws Exception {
+        org.junit.jupiter.api.Assertions.assertTrue(
+                EmbeddingIndexService.class.getMethod("indexChapter", Long.class, Integer.class, String.class)
+                        .isAnnotationPresent(org.springframework.transaction.annotation.Transactional.class));
+        org.junit.jupiter.api.Assertions.assertTrue(
+                EmbeddingIndexService.class.getMethod("indexSettingContent", Long.class, Long.class, String.class)
+                        .isAnnotationPresent(org.springframework.transaction.annotation.Transactional.class));
     }
 }

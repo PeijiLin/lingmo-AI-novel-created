@@ -15,6 +15,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.io.ByteArrayInputStream;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
@@ -55,6 +56,16 @@ class CustomizeKnowledgeBaseUploadTest {
         kb.setBookId(BOOK_ID);
         kb.setUserId(OWNER);
         when(knowledgeBases.getById(KB_ID)).thenReturn(kb);
+    }
+
+    @Test
+    void uploadContentOverSizeLimitRejectedBeforeIngest() {
+        String huge = "x".repeat(500_001);
+
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.uploadContent(huge, KB_ID));
+
+        assertEquals(ErrorCode.PARAMS_ERROR.getCode(), ex.getCode());
+        verify(sources, never()).createManual(any(), any(), anyString());
     }
 
     @Test

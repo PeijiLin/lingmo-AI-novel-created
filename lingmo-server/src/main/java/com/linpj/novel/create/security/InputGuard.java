@@ -32,6 +32,12 @@ public class InputGuard {
     /** 单章目标字数上限（单章超此值物理上不合理，属灌水/误填） */
     static final int MAX_TARGET_WORD_COUNT = 30_000;
 
+    /** 世界设定长度上限（与创作意图同线；设定全文进每轮上下文，超限先截流在入参侧） */
+    static final int MAX_WORLD_SETTING_CHARS = 20_000;
+
+    /** 风格描述长度上限（短语级字段，正常填写远低于此） */
+    static final int MAX_STYLE_CHARS = 2_000;
+
     /** 高置信注入模式（P1：拒绝）——只收"数据/指令通道被污染"的操纵话术，题材词一律不收 */
     private static final Pattern[] INJECTION_PATTERNS = {
             // 指令覆盖话术
@@ -86,6 +92,17 @@ public class InputGuard {
                     "创作意图超长（上限 " + MAX_USER_INPUT_CHARS + " 字，收到 " + request.getUserInput().length()
                             + " 字），上下文窗口无法承载",
                     "提炼本章核心意图（人物/冲突/走向），背景信息存入书籍设定而非创作意图");
+        }
+        if (request.getWorldSetting() != null && request.getWorldSetting().length() > MAX_WORLD_SETTING_CHARS) {
+            return PrecheckVerdict.reject("CONSTRAINT_VIOLATION",
+                    "世界设定超长（上限 " + MAX_WORLD_SETTING_CHARS + " 字，收到 " + request.getWorldSetting().length()
+                            + " 字），上下文窗口无法承载",
+                    "设定存入本书世界观字段或知识库，正文生成时按需注入");
+        }
+        if (request.getStyle() != null && request.getStyle().length() > MAX_STYLE_CHARS) {
+            return PrecheckVerdict.reject("CONSTRAINT_VIOLATION",
+                    "风格描述超长（上限 " + MAX_STYLE_CHARS + " 字，收到 " + request.getStyle().length() + " 字）",
+                    "用短语描述文风（如「冷峻克制、白描见血」）");
         }
 
         // —— 2. 注入模式识别（userInput 是主攻击面；title 顺带）——

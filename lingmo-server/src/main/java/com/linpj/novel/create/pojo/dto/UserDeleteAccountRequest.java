@@ -14,7 +14,7 @@ import java.io.Serializable;
  */
 @Data
 public class UserDeleteAccountRequest implements Serializable {
-    @NotNull
+    @NotNull(message = "密码不能为空")
     @JsonDeserialize(using = StrictStringDeserializer.class)
     private String password;
 }

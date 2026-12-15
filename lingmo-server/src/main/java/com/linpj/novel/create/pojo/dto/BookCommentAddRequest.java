@@ -15,7 +15,7 @@ import java.io.Serializable;
  */
 @Data
 public class BookCommentAddRequest implements Serializable {
-    @NotNull
+    @NotNull(message = "评论内容不能为空")
     @JsonDeserialize(using = StrictStringDeserializer.class)
     private String content;
 

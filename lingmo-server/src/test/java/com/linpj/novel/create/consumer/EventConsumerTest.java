@@ -97,6 +97,20 @@ class EventConsumerTest {
     }
 
     @Test
+    void 抽取文本超限停泊不入库() {
+        String huge = "a".repeat(2_000_001);
+        when(fileUtil.downloadByUrlAsStream(anyString()))
+                .thenAnswer(inv -> new ByteArrayInputStream(huge.getBytes(StandardCharsets.UTF_8)));
+
+        consumer.onEvent(List.of(EVENT), ack);
+
+        // 确定性超限：停泊确认，不 nack 死循环；也不建源行
+        verify(kbSourceService, never()).upsertUpload(any(), any(), anyString(), anyString());
+        verify(ack).acknowledge();
+        verify(ack, never()).nack(any(java.time.Duration.class));
+    }
+
+    @Test
     void 成功入库标记READY并确认() {
         when(fileUtil.downloadByUrlAsStream(anyString())).thenAnswer(inv -> textStream());
         when(embeddingIndexService.indexSourceContent(any(), any(), anyString())).thenReturn(3);

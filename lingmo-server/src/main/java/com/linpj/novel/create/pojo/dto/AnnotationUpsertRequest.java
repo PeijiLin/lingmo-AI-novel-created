@@ -14,13 +14,13 @@ import java.io.Serializable;
  */
 @Data
 public class AnnotationUpsertRequest implements Serializable {
-    @NotNull
+    @NotNull(message = "标注标识不能为空")
     @JsonDeserialize(using = StrictStringDeserializer.class)
     private String clientId;
 
     private Long chapterId;
 
-    @NotNull
+    @NotNull(message = "标注引用不能为空")
     @JsonDeserialize(using = StrictStringDeserializer.class)
     private String quote;
 

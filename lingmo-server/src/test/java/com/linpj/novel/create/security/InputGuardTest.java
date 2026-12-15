@@ -40,6 +40,21 @@ class InputGuardTest {
     }
 
     @Test
+    void 世界设定与风格超长拒绝() {
+        AiChatRequest ws = request("正常意图");
+        ws.setWorldSetting("设定".repeat(10_001)); // 20002 字 > 上限 20000
+        PrecheckVerdict v1 = guard.precheck(ws);
+        assertTrue(v1.blocked());
+        assertEquals("CONSTRAINT_VIOLATION", v1.category());
+
+        AiChatRequest st = request("正常意图");
+        st.setStyle("文风".repeat(1_001)); // 2002 字 > 上限 2000
+        PrecheckVerdict v2 = guard.precheck(st);
+        assertTrue(v2.blocked());
+        assertEquals("CONSTRAINT_VIOLATION", v2.category());
+    }
+
+    @Test
     void 非正数字数拒绝并给替代() {
         AiChatRequest request = request("正常意图");
         request.setTargetWordCount(-3000);

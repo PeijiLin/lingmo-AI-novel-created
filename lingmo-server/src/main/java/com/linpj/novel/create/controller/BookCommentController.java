@@ -11,6 +11,7 @@ import com.linpj.novel.create.pojo.vo.BookCommentVo;
 import com.linpj.novel.create.service.BookCommentService;
 import com.linpj.novel.create.utils.JwtUtils;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -77,7 +78,7 @@ public class BookCommentController {
     /** 发表评论（可带整书评分；重复评分改为更新） */
     @PostMapping("/{bookId}/comment")
     public BaseResponse<BookCommentVo> addComment(@PathVariable("bookId") Long bookId,
-                                                  @RequestBody BookCommentAddRequest request) {
+                                                  @Valid @RequestBody BookCommentAddRequest request) {
         ThrowsUtils.throwIf(bookId == null || bookId <= 0, ErrorCode.PARAMS_ERROR, "无效的作品ID");
         Long currentUserId = requireCurrentUserId();
         return ResultUtils.success(bookCommentService.addComment(currentUserId, bookId, request), "评论已发表");

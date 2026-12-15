@@ -46,6 +46,9 @@ public class EventConsumer {
 
     private static final Logger logger = LoggerFactory.getLogger(EventConsumer.class);
 
+    /** 抽取文本上限（与同步上传 CustomizeKnowledgeBaseServiceImpl 同口径，切块/向量化全量物化须先截流） */
+    static final int MAX_EXTRACTED_TEXT_CHARS = 2_000_000;
+
     private final KnowledgeBaseService knowledgeBaseService;
 
     private final KbSourceService kbSourceService;
@@ -114,6 +117,12 @@ public class EventConsumer {
             }
             if (content == null || content.isBlank()) {
                 logger.warn("文档内容为空或解析失败: file={}", fileUrl);
+                return;
+            }
+            if (content.length() > MAX_EXTRACTED_TEXT_CHARS) {
+                // 确定性超限：停泊确认不重投（与同步上传同一上限口径）；源行尚未建立，不留 PARSING 残行
+                logger.warn("文档抽取文本超限停泊（上限 {} 字，实际 {} 字）: file={}",
+                        MAX_EXTRACTED_TEXT_CHARS, content.length(), fileUrl);
                 return;
             }
             source = kbSourceService.upsertUpload(

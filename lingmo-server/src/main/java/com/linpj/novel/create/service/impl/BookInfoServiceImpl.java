@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.google.gson.reflect.TypeToken;
@@ -218,6 +219,10 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo>
         if (request == null || StringUtils.isBlank(request.getBookName())) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "书名不能为空");
         }
+        // 与编辑路径同口径的长度闸门（建书入口此前对简介/方向无任何上限）
+        ThrowsUtils.throwIf(request.getBookName().trim().length() > 100, ErrorCode.PARAMS_ERROR, "书名不能超过 100 字");
+        ThrowsUtils.throwIf(request.getBookDesc() != null && request.getBookDesc().trim().length() > 5_000,
+                ErrorCode.PARAMS_ERROR, "简介不能超过 5000 字");
         Long currentUserId = UserStatusContext.getCurrentUserId();
         ThrowsUtils.throwIf(currentUserId == null, ErrorCode.NOT_LOGIN_ERROR, "请先登录再创建作品");
         // 显式作者 ID 仅在它属于当前账号时使用。
@@ -242,8 +247,10 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo>
             bookInfo.setCategoryName(category.getName());
             bookInfo.setWorkDirection(category.getWorkDirection());
         } else {
-            bookInfo.setWorkDirection(StringUtils.isNotBlank(request.getWorkDirection())
-                    ? request.getWorkDirection().trim() : "男频");
+            String workDirection = StringUtils.isNotBlank(request.getWorkDirection())
+                    ? request.getWorkDirection().trim() : "男频";
+            ThrowsUtils.throwIf(workDirection.length() > 20, ErrorCode.PARAMS_ERROR, "作品方向不能超过 20 字");
+            bookInfo.setWorkDirection(workDirection);
         }
         List<String> createTags = normalizeTags(request.getTags());
         if (createTags != null) {
@@ -647,23 +654,33 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo>
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void incrementReadingCount(Long bookId, Long userId) {
+        incrementReadingCount(bookId, userId, null);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void incrementReadingCount(Long bookId, Long userId, String clientIp) {
         ThrowsUtils.throwIf(bookId == null || bookId <= 0, ErrorCode.PARAMS_ERROR);
-        // 同一用户 10 分钟内对同书只计一次访问（前端已按章去重，这里再兜底挡住接口直刷榜）
+        // 同一用户/IP 10 分钟内对同书只计一次访问（前端已按章去重，这里再兜底挡住接口直刷榜；
+        // 公开端点匿名调用同样按 IP 去重，否则脚本循环 POST 即可刷榜）
         Long currentUserId = userId != null && userId > 0 ? userId : UserStatusContext.getCurrentUserId();
-        if (currentUserId != null && currentUserId > 0) {
-            Boolean first = redisTemplate.opsForValue().setIfAbsent(
-                    "read:count:" + currentUserId + ":" + bookId, "1", Duration.ofMinutes(10));
+        String dedupKey = currentUserId != null && currentUserId > 0
+                ? "read:count:" + currentUserId + ":" + bookId
+                : (clientIp != null && !clientIp.isBlank() ? "read:count:anon:" + clientIp.trim() + ":" + bookId : null);
+        if (dedupKey != null) {
+            Boolean first = redisTemplate.opsForValue().setIfAbsent(dedupKey, "1", Duration.ofMinutes(10));
             if (Boolean.FALSE.equals(first)) {
                 return;
             }
         }
-        BookInfo bookInfo = this.getById(bookId);
-        if (bookInfo == null) {
+        // 原子自增单列更新：并发不丢计数，也不会用整行旧值覆盖并发编辑；已软删书不计数
+        boolean updated = this.update(new LambdaUpdateWrapper<BookInfo>()
+                .eq(BookInfo::getId, bookId)
+                .eq(BookInfo::getIsDeleted, 0)
+                .setSql("visit_count = COALESCE(visit_count, 0) + 1"));
+        if (!updated) {
             return;
         }
-        long visit = bookInfo.getVisitCount() == null ? 0L : bookInfo.getVisitCount();
-        bookInfo.setVisitCount(visit + 1);
-        this.updateById(bookInfo);
         // T9：同步当日统计（与累计值同事务；统计表不可用绝不阻断阅读计数主链路）
         try {
             incrementDailyVisit(bookId);

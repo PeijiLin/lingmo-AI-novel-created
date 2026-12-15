@@ -210,7 +210,8 @@ public class ReadingController {
                 // 令牌无效时按匿名处理，不阻断正常阅读计数
             }
         }
-        bookInfoService.incrementReadingCount(toLong(payload == null ? null : payload.get("bookId")), userId);
+        bookInfoService.incrementReadingCount(toLong(payload == null ? null : payload.get("bookId")), userId,
+                request == null ? null : request.getRemoteAddr());
         return ResultUtils.success();
     }
 

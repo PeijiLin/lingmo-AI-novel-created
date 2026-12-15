@@ -10,6 +10,7 @@ import com.linpj.novel.create.pojo.dto.ReadProgressPutRequest;
 import com.linpj.novel.create.pojo.vo.AnnotationVo;
 import com.linpj.novel.create.pojo.vo.ReadProgressVo;
 import com.linpj.novel.create.service.ReadingSyncService;
+import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -68,7 +69,7 @@ public class ReadingSyncController {
 
     @PostMapping("/annotations")
     public BaseResponse<?> upsertAnnotation(@PathVariable("bookId") Long bookId,
-                                            @RequestBody AnnotationUpsertRequest request) {
+                                            @Valid @RequestBody AnnotationUpsertRequest request) {
         requireValidBookId(bookId);
         readingSyncService.upsertAnnotation(requireCurrentUserId(), bookId, request);
         return ResultUtils.success(null, "批注已同步");

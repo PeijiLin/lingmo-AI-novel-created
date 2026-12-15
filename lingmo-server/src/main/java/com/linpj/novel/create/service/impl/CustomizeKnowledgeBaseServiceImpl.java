@@ -40,6 +40,12 @@ public class CustomizeKnowledgeBaseServiceImpl implements CustomizeKnowledgeBase
 
     private static final Logger logger = LoggerFactory.getLogger(CustomizeKnowledgeBaseServiceImpl.class);
 
+    /** 纯文本直投上限（域外粘贴的整本/超长文本按块付费，先在入参侧截流） */
+    static final int MAX_TEXT_CONTENT_CHARS = 500_000;
+
+    /** 文件抽取文本上限（同步与异步摄取共用口径：切块/向量化全量物化，超限明确拒绝） */
+    static final int MAX_EXTRACTED_TEXT_CHARS = 2_000_000;
+
     private final KnowledgeBaseService knowledgeBaseService;
     private final KbSourceService kbSourceService;
     private final EmbeddingIndexService embeddingIndexService;
@@ -109,6 +115,10 @@ public class CustomizeKnowledgeBaseServiceImpl implements CustomizeKnowledgeBase
         if (content == null || content.isBlank()) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "内容不能为空");
         }
+        if (content.length() > MAX_TEXT_CONTENT_CHARS) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR,
+                    "文本内容过长（上限 " + MAX_TEXT_CONTENT_CHARS + " 字），请拆分后分次录入");
+        }
         requireEmbeddingConfigured();
         NovelKbSource source = kbSourceService.createManual(byId.getBookId(), byId.getUserId(), content);
         int chunks;
@@ -134,6 +144,10 @@ public class CustomizeKnowledgeBaseServiceImpl implements CustomizeKnowledgeBase
     private void ingestUpload(KnowledgeBase kb, String fileName, String content) {
         if (content == null || content.isBlank()) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "文件内容为空或无法解析");
+        }
+        if (content.length() > MAX_EXTRACTED_TEXT_CHARS) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR,
+                    "文件解析文本过长（上限 " + MAX_EXTRACTED_TEXT_CHARS + " 字），请拆分文件后重试");
         }
         NovelKbSource source = kbSourceService.upsertUpload(kb.getBookId(), kb.getUserId(), fileName, null);
         int chunks;

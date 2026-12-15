@@ -82,6 +82,7 @@ public class EmbeddingIndexService {
      *
      * @return 本次入库块数
      */
+    @Transactional(rollbackFor = Exception.class)
     public int indexSettingContent(Long bookId, Long pageId, String canonical) {
         if (pageId == null) {
             return 0;
@@ -123,6 +124,7 @@ public class EmbeddingIndexService {
                 .eq(NovelRagChunk::getChunkType, KIND_CHAPTER)) > 0;
     }
 
+    @Transactional(rollbackFor = Exception.class)
     public int indexChapter(Long bookId, Integer chapterNum, String content) {
         if (bookId == null || chapterNum == null || content == null || content.isBlank()) {
             return 0;
@@ -257,8 +259,9 @@ public class EmbeddingIndexService {
         try {
             vectorStore.delete(filterExpression);
         } catch (Exception e) {
-            // 向量删除失败只告警：chunk 行已删，残留向量会被过滤键天然隔离（bookId 必带）
-            log.warn("向量删除失败（残留向量按 bookId 隔离，不影响检索隔离）: filter={}", filterExpression, e);
+            // 不再静默吞：残留向量带已删 chunk 的 chunkId 仍可能被相似度召回成陈旧证据；
+            // 上抛让调用方（消费者 nack / 事务回滚 chunk 行删除）走重试，成功路径上无陈旧残留
+            throw new IllegalStateException("向量删除失败: filter=" + filterExpression, e);
         }
     }
 

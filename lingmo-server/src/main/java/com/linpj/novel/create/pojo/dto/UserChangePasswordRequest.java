@@ -15,13 +15,13 @@ import java.io.Serializable;
  */
 @Data
 public class UserChangePasswordRequest implements Serializable {
-    @NotNull
+    @NotNull(message = "旧密码不能为空")
     @JsonDeserialize(using = StrictStringDeserializer.class)
     private String oldPassword;
-    @NotNull
+    @NotNull(message = "新密码不能为空")
     @JsonDeserialize(using = StrictStringDeserializer.class)
     private String newPassword;
-    @NotNull
+    @NotNull(message = "确认密码不能为空")
     @JsonDeserialize(using = StrictStringDeserializer.class)
     private String checkPassword;
 }

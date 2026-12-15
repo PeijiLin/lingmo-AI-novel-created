@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+    branches: [master, feat/**]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (mvn test)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: maven
+          cache-dependency-path: lingmo-server/pom.xml
+      - name: Maven test
+        working-directory: lingmo-server
+        run: mvn -B test
+
+  frontend:
+    name: Frontend (type-check + unit + build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: lingmo-web/package-lock.json
+      - name: Install
+        working-directory: lingmo-web
+        run: npm ci
+      - name: Type check
+        working-directory: lingmo-web
+        run: npm run type-check
+      - name: Unit tests
+        working-directory: lingmo-web
+        run: npm run test:unit -- --run
+      - name: Build
+        working-directory: lingmo-web
+        run: npm run build

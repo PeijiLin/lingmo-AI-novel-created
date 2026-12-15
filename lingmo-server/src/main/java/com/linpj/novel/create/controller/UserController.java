@@ -13,6 +13,7 @@ import com.linpj.novel.create.pojo.vo.UserProfileVo;
 import com.linpj.novel.create.service.UserInfoService;
 import com.linpj.novel.create.utils.CommonHandle;
 import jakarta.annotation.Resource;
+import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Map;
@@ -33,7 +34,7 @@ public class UserController {
      * @return 用户 id
      */
     @PostMapping("/register")
-    public BaseResponse<Long> userRegister(@RequestBody UserRegisterRequest userRegisterRequest) {
+    public BaseResponse<Long> userRegister(@Valid @RequestBody UserRegisterRequest userRegisterRequest) {
         ThrowsUtils.throwIf(CommonHandle.isNull(userRegisterRequest), ErrorCode.PARAMS_ERROR);
         return ResultUtils.success( userInfoService.userRegister(userRegisterRequest));
     }
@@ -90,7 +91,7 @@ public class UserController {
      * 前端应强制重新登录。未登录由拦截器/服务层 NOT_LOGIN 拒绝。
      */
     @PutMapping("/password")
-    public BaseResponse<?> changePassword(@RequestBody UserChangePasswordRequest request,
+    public BaseResponse<?> changePassword(@Valid @RequestBody UserChangePasswordRequest request,
                                           @RequestHeader(value = "Authorization", required = false) String authHeader) {
         ThrowsUtils.throwIf(CommonHandle.isNull(request), ErrorCode.PARAMS_ERROR);
         userInfoService.changePassword(request, authHeader);
@@ -105,7 +106,7 @@ public class UserController {
 
     /** 注销账号（C5）：须以当前密码确认；成功后账号匿名化且全部登录态已撤销 */
     @DeleteMapping("/account")
-    public BaseResponse<?> deleteAccount(@RequestBody UserDeleteAccountRequest request,
+    public BaseResponse<?> deleteAccount(@Valid @RequestBody UserDeleteAccountRequest request,
                                          @RequestHeader(value = "Authorization", required = false) String authHeader) {
         ThrowsUtils.throwIf(CommonHandle.isNull(request), ErrorCode.PARAMS_ERROR);
         userInfoService.deleteAccount(request.getPassword(), authHeader);

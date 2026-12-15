@@ -7,6 +7,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
@@ -45,6 +46,15 @@ public class ExceptionHandler {
     public BaseResponse<?> handleDataIntegrity(DataIntegrityViolationException e) {
         log.warn("数据完整性冲突: {}", e.getMessage());
         return ResultUtils.error(ErrorCode.PARAMS_ERROR, "请求参数不合法");
+    }
+
+    /** @Valid 校验失败：参数错误信封，msg 取首个字段的约束文案（字段级白话提示，不回显提交值） */
+    @org.springframework.web.bind.annotation.ExceptionHandler(MethodArgumentNotValidException.class)
+    public BaseResponse<?> handleValidation(MethodArgumentNotValidException e) {
+        var first = e.getBindingResult().getFieldError();
+        String msg = first == null ? "请求参数校验失败" : first.getDefaultMessage();
+        log.warn("参数校验失败: field={}, msg={}", first == null ? "?" : first.getField(), msg);
+        return ResultUtils.error(ErrorCode.PARAMS_ERROR, msg == null ? "请求参数校验失败" : msg);
     }
 
     /** 请求体 JSON 语法/类型错误：参数错误，且不回显反序列化内部细节 */

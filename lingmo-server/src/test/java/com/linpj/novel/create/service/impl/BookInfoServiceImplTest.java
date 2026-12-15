@@ -43,7 +43,10 @@ import java.time.Duration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
@@ -164,16 +167,32 @@ class BookInfoServiceImplTest {
         when(redisTemplate.opsForValue()).thenReturn(values);
         when(values.setIfAbsent(any(), any(), org.mockito.ArgumentMatchers.<Duration>any()))
                 .thenReturn(true, false);
-        BookInfo book = new BookInfo();
-        book.setId(11L);
-        book.setVisitCount(5L);
-        doReturn(book).when(service).getById(11L);
-        doReturn(true).when(service).updateById(any(BookInfo.class));
+        doReturn(true).when(service).update(org.mockito.ArgumentMatchers.<Wrapper<BookInfo>>any());
 
         service.incrementReadingCount(11L);
         service.incrementReadingCount(11L);
 
-        verify(service, org.mockito.Mockito.times(1)).updateById(any(BookInfo.class));
+        // 原子自增：只走一条带 visit_count 自增的 update，不再读改写整行
+        verify(service, org.mockito.Mockito.times(1)).update(org.mockito.ArgumentMatchers.<Wrapper<BookInfo>>any());
+        verify(service, never()).updateById(any(BookInfo.class));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void anonymousReadingCountDedupedByIp() {
+        UserStatusContext.clear(); // 防其他用例残留登录态污染匿名分支
+        ValueOperations<String, Object> values = org.mockito.Mockito.mock(ValueOperations.class);
+        when(redisTemplate.opsForValue()).thenReturn(values);
+        when(values.setIfAbsent(any(), any(), org.mockito.ArgumentMatchers.<Duration>any()))
+                .thenReturn(true, false);
+        doReturn(true).when(service).update(org.mockito.ArgumentMatchers.<Wrapper<BookInfo>>any());
+
+        service.incrementReadingCount(11L, null, "1.2.3.4");
+        service.incrementReadingCount(11L, null, "1.2.3.4");
+
+        verify(service, org.mockito.Mockito.times(1)).update(org.mockito.ArgumentMatchers.<Wrapper<BookInfo>>any());
+        verify(values, org.mockito.Mockito.atLeastOnce())
+                .setIfAbsent(eq("read:count:anon:1.2.3.4:11"), eq("1"), org.mockito.ArgumentMatchers.<Duration>any());
     }
 
     /* ---------------- T9 排行分榜（日统计） ---------------- */
@@ -184,11 +203,7 @@ class BookInfoServiceImplTest {
         ValueOperations<String, Object> values = org.mockito.Mockito.mock(ValueOperations.class);
         when(redisTemplate.opsForValue()).thenReturn(values);
         when(values.setIfAbsent(any(), any(), org.mockito.ArgumentMatchers.<Duration>any())).thenReturn(true);
-        BookInfo book = new BookInfo();
-        book.setId(11L);
-        book.setVisitCount(5L);
-        doReturn(book).when(service).getById(11L);
-        doReturn(true).when(service).updateById(any(BookInfo.class));
+        doReturn(true).when(service).update(org.mockito.ArgumentMatchers.<Wrapper<BookInfo>>any());
 
         com.linpj.novel.create.mapper.novel.BookVisitDailyMapper dailyMapper =
                 org.mockito.Mockito.mock(com.linpj.novel.create.mapper.novel.BookVisitDailyMapper.class);
@@ -571,6 +586,24 @@ class BookInfoServiceImplTest {
         tooLong.setAuthorId(5L);
         tooLong.setTags(java.util.List.of("标".repeat(21)));
         assertThrows(BusinessException.class, () -> service.createBook(tooLong));
+        verify(service, never()).save(any(BookInfo.class));
+    }
+
+    @Test
+    void 建书简介与方向超限被拒() {
+        stubAuthorForCreate();
+        BookCreateRequest tooLongDesc = new BookCreateRequest();
+        tooLongDesc.setBookName("雾港夜行");
+        tooLongDesc.setAuthorId(5L);
+        tooLongDesc.setBookDesc("介".repeat(5001));
+        BusinessException descError = assertThrows(BusinessException.class, () -> service.createBook(tooLongDesc));
+        assertEquals(ErrorCode.PARAMS_ERROR.getCode(), descError.getCode());
+
+        BookCreateRequest tooLongDir = new BookCreateRequest();
+        tooLongDir.setBookName("雾港夜行");
+        tooLongDir.setAuthorId(5L);
+        tooLongDir.setWorkDirection("方向".repeat(11)); // 22 字 > 上限 20
+        assertThrows(BusinessException.class, () -> service.createBook(tooLongDir));
         verify(service, never()).save(any(BookInfo.class));
     }
 

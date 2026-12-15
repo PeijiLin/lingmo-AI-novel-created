@@ -126,4 +126,31 @@ describe('Discover · B5 标签筛选', () => {
     expect(booksApi.pageBooks).toHaveBeenLastCalledWith(expect.objectContaining({ sortMode: 'HOTTEST', pageNum: 1 }))
     wrapper.unmount()
   })
+
+  it('在途慢响应回来时不会覆盖更新的请求结果（序号守卫）', async () => {
+    const resolvers: Array<(v: any) => void> = []
+    booksApi.pageBooks.mockImplementation(() => new Promise((resolve) => { resolvers.push(resolve) }))
+    const wrapper = mount(Discover, {
+      global: { stubs: { AppShell: { template: '<div><slot /></div>' } } },
+    })
+    await flushPromises() // 等 onMounted 发出首个在途请求
+    resolvers[0]!({ records: [{ id: 1, bookName: '初始结果' }], total: 1 })
+    await flushPromises()
+    expect(wrapper.text()).toContain('初始结果')
+
+    // 连续切换两次排序：产生两个在途请求 A（旧）、B（新）
+    await wrapper.get('select[aria-label="排序方式"]').setValue('HOTTEST')
+    await wrapper.get('select[aria-label="排序方式"]').setValue('WORD_COUNT')
+    expect(resolvers.length).toBe(3)
+
+    // 新请求 B 先回，旧请求 A 后回（乱序到达）
+    resolvers[2]!({ records: [{ id: 3, bookName: '新排序结果' }], total: 1 })
+    await flushPromises()
+    resolvers[1]!({ records: [{ id: 2, bookName: '旧排序结果' }], total: 1 })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('新排序结果')
+    expect(wrapper.text()).not.toContain('旧排序结果')
+    wrapper.unmount()
+  })
 })

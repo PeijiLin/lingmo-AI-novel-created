@@ -82,6 +82,9 @@ public interface BookInfoService extends IService<BookInfo> {
     /** 带已解析用户 ID 的计数（公开读端点拦截器不填充上下文时由控制器从 Bearer 解析后传入） */
     void incrementReadingCount(Long bookId, Long userId);
 
+    /** 带客户端 IP 的计数：无登录态时按 IP+书去重（公开端点可匿名刷榜，须挡） */
+    void incrementReadingCount(Long bookId, Long userId, String clientIp);
+
     /**
      * 轻量榜单：按阅读量倒序
      * @param limit 返回条数

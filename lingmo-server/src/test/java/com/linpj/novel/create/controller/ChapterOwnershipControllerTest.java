@@ -116,7 +116,7 @@ class ChapterOwnershipControllerTest {
 
         reading.incrementReading(java.util.Map.of("bookId", 15), request);
 
-        verify(books).incrementReadingCount(15L, 13L);
+        verify(books).incrementReadingCount(15L, 13L, request.getRemoteAddr());
     }
 
     @Test

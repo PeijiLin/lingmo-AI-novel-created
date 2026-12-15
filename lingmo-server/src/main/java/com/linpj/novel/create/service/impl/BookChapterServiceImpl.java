@@ -3,6 +3,8 @@ package com.linpj.novel.create.service.impl;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.linpj.novel.create.constant.CacheConsts;
+import com.linpj.novel.create.exception.ErrorCode;
+import com.linpj.novel.create.exception.ThrowsUtils;
 import com.linpj.novel.create.mapper.novel.BookChapterMapper;
 import com.linpj.novel.create.pojo.dto.ChapterPageRequest;
 import com.linpj.novel.create.pojo.entity.BookChapter;
@@ -32,7 +34,14 @@ public class BookChapterServiceImpl extends ServiceImpl<BookChapterMapper, BookC
 
     @Override
     public Page<BookChapterVo> queryBookChapterById(ChapterPageRequest chapterPageRequest) {
-        // 构建缓存键
+        // 分页归一（同 pageBookList 口径）：null 走缺省、pageSize<1 拒绝（负数会被 MP 当不限量全量返回）、
+        // 超大钳制 500（前端 fetchAllPages 以 200 拉全量，上限须不低于 200 以免页码错位）
+        long pageNum = chapterPageRequest.getPageNum() == null ? 1L : chapterPageRequest.getPageNum().longValue();
+        long pageSize = chapterPageRequest.getPageSize() == null ? 10L : chapterPageRequest.getPageSize().longValue();
+        ThrowsUtils.throwIf(pageSize < 1, ErrorCode.PARAMS_ERROR, "pageSize 须为正整数");
+        chapterPageRequest.setPageNum((int) Math.min(Math.max(1, pageNum), Integer.MAX_VALUE));
+        chapterPageRequest.setPageSize((int) Math.min(pageSize, 500));
+        // 构建缓存键（用归一化后的值，键与查询同口径）
         String cacheKey = String.format("%s:%s:%s:%s",
                 CacheConsts.BOOK_CHAPTER_LIST_CACHE_KEY,
                 chapterPageRequest.getBookInfoId(),

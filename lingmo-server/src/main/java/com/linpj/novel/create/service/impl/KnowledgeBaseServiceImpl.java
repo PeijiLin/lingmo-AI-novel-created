@@ -146,6 +146,9 @@ public class KnowledgeBaseServiceImpl extends ServiceImpl<KnowledgeBaseMapper, K
         if (StringUtils.isBlank(knowledgeBaseDto.getName())) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
+        if (knowledgeBaseDto.getDescription() != null && knowledgeBaseDto.getDescription().length() > 500) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "知识库描述不能超过 500 字");
+        }
         if (UserStatusContext.getCurrentUserId() == null) {
             throw new BusinessException(ErrorCode.NOT_LOGIN_ERROR);
         }
@@ -167,6 +170,12 @@ public class KnowledgeBaseServiceImpl extends ServiceImpl<KnowledgeBaseMapper, K
         if (currentUserId == null) {
             throw new BusinessException(ErrorCode.NOT_LOGIN_ERROR);
         }
+        // 分页归一（同章节分页口径）：负 pageSize 拒绝防 MP 不限量全量、null 缺省、超大钳制 100
+        long pageNum = pageRequest.getPageNum() == null ? 1L : pageRequest.getPageNum().longValue();
+        long pageSize = pageRequest.getPageSize() == null ? 10L : pageRequest.getPageSize().longValue();
+        ThrowsUtils.throwIf(pageSize < 1, ErrorCode.PARAMS_ERROR, "pageSize 须为正整数");
+        pageRequest.setPageNum((int) Math.min(Math.max(1, pageNum), Integer.MAX_VALUE));
+        pageRequest.setPageSize((int) Math.min(pageSize, 100));
         LambdaQueryWrapper<KnowledgeBase> wrapper = new LambdaQueryWrapper<KnowledgeBase>()
                 .eq(KnowledgeBase::getUserId, currentUserId);
         // 支持按 bookId 过滤（前端知识库详情按书取库）
