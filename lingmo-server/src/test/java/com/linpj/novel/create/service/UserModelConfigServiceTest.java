@@ -298,4 +298,55 @@ class UserModelConfigServiceTest {
         assertEquals("saved-model", testable.seenModel);
         assertFalse(result.message().contains("sk-saved-secret-9999"));
     }
+
+    @Test
+    void saveWithoutCryptoReportsConfigErrorWithoutEnvVarLeak() {
+        // DEF-03：未配置加密 Key 时保存应报「配置类错误」，不向用户暴露环境变量名
+        var noCrypto = new UserModelCrypto((String) null);
+        var noCryptoService = new UserModelConfigService(mapper, noCrypto, validator);
+        when(mapper.selectOne(any())).thenReturn(null);
+        var req = new com.linpj.novel.create.pojo.dto.UserModelConfigUpsertRequest();
+        req.setBaseUrl("https://8.8.8.8/v1");
+        req.setApiKey("sk-x");
+        req.setModel("m1");
+
+        var ex = assertThrows(BusinessException.class,
+                () -> noCryptoService.upsertForUser(7L, "FAST", req));
+        assertEquals(50001, ex.getCode());
+        assertFalse(ex.getMessage().contains("NOVEL_USER_MODEL_ENCRYPTION_KEY"));
+        assertTrue(ex.getMessage().contains("未启用"));
+    }
+
+    @Test
+    void featureStatusReflectsCryptoAndLoopbackFlags() {
+        // DEF-03：前端预检接口——自配启用与回环放行状态可查询
+        var enabled = service.featureStatus();
+        assertTrue(enabled.selfConfigEnabled());
+
+        var disabled = new UserModelConfigService(mapper, new UserModelCrypto((String) null),
+                new UserModelConfigValidator(false, true, List.of(11434))).featureStatus();
+        assertFalse(disabled.selfConfigEnabled());
+        assertTrue(disabled.allowLoopback());
+    }
+
+    @Test
+    void testConnectionErrorDoesNotEchoInternalUrl() {
+        // DEF-04：连接错误信息不得回显完整内部 URL（探测面收敛）
+        var testable = new TestableService(mapper, crypto, validator);
+        var model = mock(ChatModel.class);
+        when(model.call(any(Prompt.class))).thenThrow(new RuntimeException(
+                "I/O error on POST request for \"http://127.0.0.1:9/v1/v1/chat/completions\": Connection refused"));
+        testable.stub = model;
+
+        var req = new com.linpj.novel.create.pojo.dto.UserModelConfigTestRequest();
+        req.setBaseUrl("https://8.8.8.8/v1");
+        req.setApiKey("sk-draft");
+        req.setModel("m1");
+
+        var result = testable.testConnection(7L, req);
+        assertFalse(result.ok());
+        assertFalse(result.message().contains("http://"), "不得回显 URL: " + result.message());
+        assertFalse(result.message().contains("https://"), "不得回显 URL: " + result.message());
+        assertTrue(result.message().contains("Connection refused"));
+    }
 }

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const userApi = vi.hoisted(() => ({
   listMyModelConfigs: vi.fn(),
+  getMyModelStatus: vi.fn(),
   saveMyModelConfig: vi.fn(),
   deleteMyModelConfig: vi.fn(),
   testMyModelConfig: vi.fn(),
@@ -51,6 +52,8 @@ function buttonByText(wrapper: ReturnType<typeof mount>, text: string) {
 describe('MyModelConfigCard · 四档模型配置', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    // DEF-03：能力状态预检默认放行（专项用例单独覆盖未启用拦截）
+    userApi.getMyModelStatus.mockResolvedValue({ selfConfigEnabled: true, allowLoopback: true })
     userApi.saveMyModelConfig.mockResolvedValue(configuredFast)
     userApi.deleteMyModelConfig.mockResolvedValue(undefined)
     userApi.testMyModelConfig.mockResolvedValue({ ok: true, latencyMs: 120, message: '连接成功' })
@@ -175,6 +178,23 @@ describe('MyModelConfigCard · 四档模型配置', () => {
     await wrapper.findAll('[data-tier-delete="FAST"]')[0].trigger('click')
     await flushPromises()
     expect(userApi.deleteMyModelConfig).toHaveBeenCalledWith('FAST')
+    wrapper.unmount()
+  })
+
+  it('DEF-03：功能未启用时点配置被预检拦截，不打开弹窗', async () => {
+    userApi.getMyModelStatus.mockResolvedValue({ selfConfigEnabled: false, allowLoopback: false })
+    const wrapper = await mountCard([
+      configuredFast,
+      unconfigured('STANDARD'),
+      unconfigured('REFINED'),
+      unconfigured('PRECISE'),
+    ])
+    await wrapper.findAll('[data-tier-config="FAST"]')[0].trigger('click')
+    await flushPromises()
+    const warnToasts = toastSpies.warning.mock.calls.filter((c) => String(c[0]).includes('自配模型未启用'))
+    expect(warnToasts.length).toBeGreaterThan(0)
+    // 弹窗不应打开（Dialog 打开才会渲染出 API Key 输入框）
+    expect(wrapper.find('[aria-label="API Key"]').exists()).toBe(false)
     wrapper.unmount()
   })
 })

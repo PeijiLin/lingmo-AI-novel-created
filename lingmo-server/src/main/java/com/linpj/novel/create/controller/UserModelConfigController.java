@@ -38,6 +38,12 @@ public class UserModelConfigController {
         return ResultUtils.success(service.listForUser(currentUserId()));
     }
 
+    /** 自配能力状态（DEF-03 前端预检：未启用时前端置灰配置入口）。 */
+    @GetMapping("/status")
+    public BaseResponse<UserModelConfigService.FeatureStatus> status() {
+        return ResultUtils.success(service.featureStatus());
+    }
+
     /** 按档位保存（apiKey 留空表示保持已存 Key）。 */
     @PutMapping("/{tier}")
     public BaseResponse<UserModelConfigVo> upsert(@PathVariable String tier,

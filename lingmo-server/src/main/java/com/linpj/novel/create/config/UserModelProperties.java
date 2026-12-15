@@ -19,6 +19,17 @@ public class UserModelProperties {
     /** 是否允许 baseUrl 指向 RFC1918 私有地址（默认 false，SSRF 防线） */
     private boolean allowPrivateBaseUrl = false;
 
+    /**
+     * 是否允许 baseUrl 指向本机回环（127.0.0.1/localhost）。
+     * DEF-04（2026-12-15 测试）：默认 false——测试连接可探测后端主机回环端口，
+     * 属已认证 SSRF 面；确需本地模型（如 Ollama）时管理员显式开启，
+     * 且仅放行 loopback-allowed-ports 白名单端口。
+     */
+    private boolean allowLoopbackBaseUrl = false;
+
+    /** 回环放行时的端口白名单（默认 11434 = Ollama） */
+    private java.util.List<Integer> loopbackAllowedPorts = java.util.List.of(11434);
+
     public String getEncryptionKey() {
         return encryptionKey;
     }
@@ -33,5 +44,22 @@ public class UserModelProperties {
 
     public void setAllowPrivateBaseUrl(boolean allowPrivateBaseUrl) {
         this.allowPrivateBaseUrl = allowPrivateBaseUrl;
+    }
+
+    public boolean isAllowLoopbackBaseUrl() {
+        return allowLoopbackBaseUrl;
+    }
+
+    public void setAllowLoopbackBaseUrl(boolean allowLoopbackBaseUrl) {
+        this.allowLoopbackBaseUrl = allowLoopbackBaseUrl;
+    }
+
+    public java.util.List<Integer> getLoopbackAllowedPorts() {
+        return loopbackAllowedPorts;
+    }
+
+    public void setLoopbackAllowedPorts(java.util.List<Integer> loopbackAllowedPorts) {
+        this.loopbackAllowedPorts = loopbackAllowedPorts == null
+                ? java.util.List.of() : java.util.List.copyOf(loopbackAllowedPorts);
     }
 }

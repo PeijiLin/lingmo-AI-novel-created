@@ -1,5 +1,7 @@
 /** 个人资料表单的字段级校验，返回错误文案或 null。 */
 
+import { weakPasswordReason } from './passwordPolicy'
+
 export interface FieldError {
   field: string
   message: string
@@ -58,6 +60,10 @@ export function validatePasswordChangeForm(form: {
     errors.push({ field: 'newPassword', message: '新密码长度须为 6-64 位' })
   } else if (form.newPassword === form.oldPassword) {
     errors.push({ field: 'newPassword', message: '新密码不能与旧密码相同' })
+  } else {
+    // DEF-05：弱口令拦截与服务端同规则（提交前止损，服务端仍为最终裁决）
+    const weak = weakPasswordReason(null, form.newPassword)
+    if (weak) errors.push({ field: 'newPassword', message: `新密码过于简单：${weak}` })
   }
   if (form.newPassword && form.checkPassword !== form.newPassword) {
     errors.push({ field: 'checkPassword', message: '两次输入的新密码不一致' })

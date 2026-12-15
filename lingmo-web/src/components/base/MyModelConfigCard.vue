@@ -40,10 +40,11 @@ import { Badge, Button, Card, Dialog, Input, Skeleton } from '@/components/ui'
 import { useToast } from '@/composables/useToast'
 import {
   deleteMyModelConfig,
+  getMyModelStatus,
   saveMyModelConfig,
   testMyModelConfig,
 } from '@/api/user'
-import type { CreationMode, UserModelConfigVo, UserModelTestResult } from '@/api/types'
+import type { CreationMode, UserModelConfigVo, UserModelFeatureStatus, UserModelTestResult } from '@/api/types'
 
 const toast = useToast()
 
@@ -79,6 +80,14 @@ const PRESETS: Preset[] = [
 const loading = ref(true)
 /** 加载失败态：与「全部未配置」严格分离，避免失败时伪装成平台默认。 */
 const loadFailed = ref(false)
+/** 自配能力状态（DEF-03）：未启用时置灰配置入口；回环未放行时隐藏本地模型预设。 */
+const featureStatus = ref<UserModelFeatureStatus | null>(null)
+const selfConfigEnabled = computed(() => featureStatus.value?.selfConfigEnabled !== false)
+const presets = computed(() =>
+  featureStatus.value?.allowLoopback
+    ? PRESETS
+    : PRESETS.filter((p) => !p.baseUrl.includes('127.0.0.1') && !p.baseUrl.includes('localhost')),
+)
 const configs = ref<UserModelConfigVo[]>(
   TIERS.map((t) => ({ tier: t.mode, configured: false })),
 )
@@ -96,6 +105,14 @@ function errorText(err: unknown): string {
 async function load() {
   loading.value = true
   const request = fetchModelConfigsShared()
+  // DEF-03：能力状态预检——失败不阻断列表展示（后端保存时仍会拦截）
+  getMyModelStatus()
+    .then((status) => {
+      featureStatus.value = status
+    })
+    .catch(() => {
+      featureStatus.value = null
+    })
   try {
     const list = await request
     loadFailed.value = false
@@ -126,6 +143,11 @@ const editingDef = computed(() => TIERS.find((t) => t.mode === editingTier.value
 const editingExisting = computed(() => byTier.value.get(editingTier.value))
 
 function openConfig(mode: CreationMode) {
+  // DEF-03：功能未启用时提前拦下，避免用户填完表单才在保存时报错
+  if (!selfConfigEnabled.value) {
+    toast.warning('自配模型未启用', '服务端未配置加密 Key，请联系管理员开启后再使用')
+    return
+  }
   editingTier.value = mode
   const existing = byTier.value.get(mode)
   form.baseUrl = existing?.configured ? existing.baseUrl ?? '' : ''
@@ -136,7 +158,7 @@ function openConfig(mode: CreationMode) {
 }
 
 function applyPreset(label: string) {
-  const preset = PRESETS.find((p) => p.label === label)
+  const preset = presets.value.find((p) => p.label === label)
   if (!preset) return
   form.baseUrl = preset.baseUrl
   form.model = preset.model

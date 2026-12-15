@@ -20,7 +20,7 @@ public class CrossOrigin implements WebMvcConfigurer {
     private final String allowedOriginPatterns;
 
     public CrossOrigin(@org.springframework.beans.factory.annotation.Value(
-            "${novel.cors.allowed-origin-patterns:http://localhost:5173}") String allowedOriginPatterns) {
+            "${novel.cors.allowed-origin-patterns:http://localhost:5173,http://localhost:5174}") String allowedOriginPatterns) {
         this.allowedOriginPatterns = allowedOriginPatterns;
     }
 

@@ -12,6 +12,7 @@ import type {
   UserModelConfigTestRequest,
   UserModelConfigUpsertRequest,
   UserModelConfigVo,
+  UserModelFeatureStatus,
   UserModelTestResult,
   UserProfileUpdateRequest,
   UserProfileVo,
@@ -79,6 +80,11 @@ export function updateMyAuthorProfile(payload: AuthorProfileUpdateRequest): Prom
 /** 四档模型配置总览（未配档位 configured=false，前端展示为平台默认） */
 export function listMyModelConfigs(): Promise<UserModelConfigVo[]> {
   return http.get<UserModelConfigVo[]>('/user/model-configs')
+}
+
+/** 自配能力状态（DEF-03 前端预检：未启用时置灰配置入口） */
+export function getMyModelStatus(): Promise<UserModelFeatureStatus> {
+  return http.get<UserModelFeatureStatus>('/user/model-configs/status')
 }
 
 /** 按档位保存（apiKey 留空表示保持已存 Key 不变） */

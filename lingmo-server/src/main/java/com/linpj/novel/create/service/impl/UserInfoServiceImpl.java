@@ -21,6 +21,7 @@ import com.linpj.novel.create.service.UserInfoService;
 import com.linpj.novel.create.utils.CommonHandle;
 import com.linpj.novel.create.utils.FileUtil;
 import com.linpj.novel.create.utils.JwtUtils;
+import com.linpj.novel.create.utils.PasswordPolicy;
 import com.linpj.novel.create.utils.PasswordUtil;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
@@ -343,6 +344,8 @@ public class UserInfoServiceImpl extends ServiceImpl<UserInfoMapper, UserInfo>
 
         int newLen = StringUtils.length(request.getNewPassword());
         ThrowsUtils.throwIf(newLen < 6 || newLen > 64, ErrorCode.PARAMS_ERROR, "新密码长度须为 6-64 位");
+        // DEF-05：弱口令策略与注册共用，改密不得绕过（123456 等常见口令一律拒绝）
+        PasswordPolicy.requireAcceptable(user.getUsername(), request.getNewPassword());
         ThrowsUtils.throwIf(PasswordUtil.verifyPassword(request.getNewPassword(), user.getPassword()),
                 ErrorCode.PARAMS_ERROR, "新密码不能与旧密码相同");
 
@@ -485,5 +488,7 @@ public class UserInfoServiceImpl extends ServiceImpl<UserInfoMapper, UserInfo>
         if (passwordLen < 6 || passwordLen > 64) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "密码不符合");
         }
+        // DEF-05：弱口令策略（常见弱口令/纯数字/连续重复模式/与用户名相同）
+        PasswordPolicy.requireAcceptable(account, password);
     }
 }

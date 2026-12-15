@@ -271,6 +271,14 @@ public class UserModelConfigService {
         return BookChatModel.create(baseUrl, apiKey, model, testTimeout);
     }
 
+    /** 自配能力状态（DEF-03 前端预检）：加密 Key 是否配置、回环 baseUrl 是否放行。 */
+    public record FeatureStatus(boolean selfConfigEnabled, boolean allowLoopback) {
+    }
+
+    public FeatureStatus featureStatus() {
+        return new FeatureStatus(crypto.isConfigured(), validator.isLoopbackAllowed());
+    }
+
     private UserModelConfig find(Long userId, String tier) {
         return mapper.selectOne(new LambdaQueryWrapper<UserModelConfig>()
                 .eq(UserModelConfig::getUserId, userId)
@@ -291,8 +299,10 @@ public class UserModelConfigService {
 
     private void requireCryptoForWrite() {
         if (!crypto.isConfigured()) {
-            throw new BusinessException(ErrorCode.SYSTEM_ERROR,
-                    "用户自配模型功能未启用：服务端未配置 NOVEL_USER_MODEL_ENCRYPTION_KEY");
+            // DEF-03：归类为配置类错误（50001），不向用户暴露环境变量名（运维提示进日志）
+            log.warn("用户自配模型保存被拒：服务端未配置 NOVEL_USER_MODEL_ENCRYPTION_KEY");
+            throw new BusinessException(ErrorCode.OPERATION_ERROR,
+                    "用户自配模型功能未启用，请联系管理员开启");
         }
     }
 
@@ -314,12 +324,13 @@ public class UserModelConfigService {
         return "OTHER";
     }
 
-    /** 错误信息脱敏：抹掉明文 Key 并截断，防止经由接口回显给前端。 */
+    /** 错误信息脱敏：抹掉明文 Key、抹掉完整 URL（DEF-04：不回显内部出站地址），并截断。 */
     private String sanitize(String message, String apiKey) {
         String text = message == null || message.isBlank() ? "未知错误" : message.trim();
         if (apiKey != null && !apiKey.isBlank()) {
             text = text.replace(apiKey, "***");
         }
+        text = text.replaceAll("https?://\\S+", "[接口地址]");
         return text.length() > 200 ? text.substring(0, 200) : text;
     }
 }

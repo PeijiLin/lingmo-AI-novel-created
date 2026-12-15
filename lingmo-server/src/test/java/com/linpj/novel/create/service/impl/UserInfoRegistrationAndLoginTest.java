@@ -99,6 +99,19 @@ class UserInfoRegistrationAndLoginTest {
     }
 
     @Test
+    void weakPasswordRegistrationIsRejected() {
+        // DEF-05：常见弱口令与纯数字不得注册（123456 被接受即回归）
+        doReturn(null).when(service).getOne(any());
+
+        BusinessException weak = assertThrows(BusinessException.class,
+                () -> service.userRegister(register("qa_weak_user", "123456")));
+        assertEquals(40000, weak.getCode());
+        BusinessException digits = assertThrows(BusinessException.class,
+                () -> service.userRegister(register("qa_weak_user", "20261215")));
+        assertEquals(40000, digits.getCode());
+    }
+
+    @Test
     void numericPasswordInJsonIsRejected() {
         // QA D7：数字型密码不得被 Jackson 强转成字符串蒙混注册
         ObjectMapper mapper = new ObjectMapper();

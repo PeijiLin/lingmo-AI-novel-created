@@ -31,4 +31,12 @@ class CrossOriginCorsTest {
         assertThat(cors.checkOrigin("http://localhost:5173")).isEqualTo("http://localhost:5173");
         assertThat(cors.checkOrigin("https://app.example.com")).isEqualTo("https://app.example.com");
     }
+
+    @Test
+    void devPorts5173And5174AreListedTogether() {
+        // DEF-02：Vite 端口漂移（5173→5174）不应导致开发环境整体 403
+        CorsConfiguration cors = mapping("http://localhost:5173,http://localhost:5174");
+        assertThat(cors.checkOrigin("http://localhost:5174")).isEqualTo("http://localhost:5174");
+        assertThat(cors.checkOrigin("http://localhost:5175")).isNull();
+    }
 }

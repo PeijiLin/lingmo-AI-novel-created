@@ -8,6 +8,7 @@ import { Feather } from 'lucide-vue-next'
 import { Button, Input } from '@/components/ui'
 import { useAuth } from '@/composables/useAuth'
 import { useToast } from '@/composables/useToast'
+import { weakPasswordReason } from '@/utils/passwordPolicy'
 
 const router = useRouter()
 const toast = useToast()
@@ -42,6 +43,12 @@ async function handleRegister() {
   }
   if (password.value.length < 6) {
     toast.warning('密码至少 6 位')
+    return
+  }
+  // DEF-05：弱口令拦截（与服务端同规则，提交前止损）
+  const weak = weakPasswordReason(name, password.value)
+  if (weak) {
+    toast.warning(`密码过于简单：${weak}`)
     return
   }
   if (password.value !== confirmPassword.value) {

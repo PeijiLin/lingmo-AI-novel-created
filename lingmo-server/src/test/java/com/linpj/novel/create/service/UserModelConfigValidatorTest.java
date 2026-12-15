@@ -3,12 +3,16 @@ package com.linpj.novel.create.service;
 import com.linpj.novel.create.exception.BusinessException;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 class UserModelConfigValidatorTest {
 
     private final UserModelConfigValidator strict = new UserModelConfigValidator(false);
     private final UserModelConfigValidator allowPrivate = new UserModelConfigValidator(true);
+    private final UserModelConfigValidator allowLoopback =
+            new UserModelConfigValidator(false, true, List.of(11434));
 
     @Test
     void acceptsPublicHttpsAndStripsTrailingSlash() {
@@ -17,9 +21,27 @@ class UserModelConfigValidatorTest {
     }
 
     @Test
-    void acceptsLoopbackHttpForLocalModels() {
-        assertEquals("http://127.0.0.1:11434/v1", strict.normalizeBaseUrl("http://127.0.0.1:11434/v1"));
-        assertDoesNotThrow(() -> strict.normalizeBaseUrl("http://localhost:11434/v1"));
+    void loopbackIsRejectedByDefault() {
+        // DEF-04：回环默认拒绝，不再无条件放行（探测面收敛）
+        assertThrows(BusinessException.class, () -> strict.normalizeBaseUrl("http://127.0.0.1:9/v1"));
+        assertThrows(BusinessException.class, () -> strict.normalizeBaseUrl("http://localhost:11434/v1"));
+    }
+
+    @Test
+    void loopbackAllowedOnlyOnWhitelistedPortsWhenEnabled() {
+        // 开关开启时：仅放行白名单端口（默认 11434，Ollama），其它端口仍拒
+        assertEquals("http://127.0.0.1:11434/v1", allowLoopback.normalizeBaseUrl("http://127.0.0.1:11434/v1"));
+        assertDoesNotThrow(() -> allowLoopback.normalizeBaseUrl("http://localhost:11434/v1"));
+        assertThrows(BusinessException.class, () -> allowLoopback.normalizeBaseUrl("http://127.0.0.1:9/v1"));
+        assertThrows(BusinessException.class, () -> allowLoopback.normalizeBaseUrl("http://127.0.0.1/v1"));
+    }
+
+    @Test
+    void rejectsPathTraversalInBaseUrl() {
+        // DEF-04：禁止 URL 路径穿越（.. / 双斜杠段）
+        assertThrows(BusinessException.class, () -> allowLoopback.normalizeBaseUrl("http://127.0.0.1:11434/v1/../v2"));
+        assertThrows(BusinessException.class, () -> strict.normalizeBaseUrl("https://8.8.8.8/v1//v2"));
+        assertThrows(BusinessException.class, () -> strict.normalizeBaseUrl("https://8.8.8.8/.."));
     }
 
     @Test

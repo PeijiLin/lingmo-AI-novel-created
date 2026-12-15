@@ -74,6 +74,18 @@ class UserInfoChangePasswordTest {
     }
 
     @Test
+    void weakNewPasswordIsRejected() {
+        // DEF-05：改密不得绕过弱口令策略（123456 / 纯数字一律拒绝）
+        BusinessException weak = assertThrows(BusinessException.class,
+                () -> service.changePassword(request("OldPass123!", "123456"), "Bearer t"));
+        assertEquals(ErrorCode.PARAMS_ERROR.getCode(), weak.getCode());
+        BusinessException digits = assertThrows(BusinessException.class,
+                () -> service.changePassword(request("OldPass123!", "20261215"), "Bearer t"));
+        assertEquals(ErrorCode.PARAMS_ERROR.getCode(), digits.getCode());
+        verify(service, never()).updateById(any(UserInfo.class));
+    }
+
+    @Test
     void 成功改密后新密码落库且全部RefreshToken被撤销() {
         when(setOps.members("user:refresh_tokens:6")).thenReturn(Set.of("tok1", "tok2"));
 

@@ -90,7 +90,10 @@ async function parseEnvelope<T>(res: Response): Promise<Envelope<T> | null> {
   try {
     return JSON.parse(text) as Envelope<T>
   } catch {
-    // 非 JSON 响应（网关错误页等）包装成系统错误
+    // 非 JSON 响应（网关错误页等）包装成系统错误；403 纯文本多为跨域拒绝，明示真实语义（DEF-02）
+    if (res.status === 403) {
+      return { code: 50000, msg: '跨域或来源被拒（HTTP 403）：请检查前端地址与后端 CORS 配置' }
+    }
     return { code: 50000, msg: `响应解析失败（HTTP ${res.status}）` }
   }
 }

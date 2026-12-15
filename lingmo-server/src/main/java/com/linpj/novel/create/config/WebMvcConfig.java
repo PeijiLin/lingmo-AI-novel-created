@@ -68,6 +68,8 @@ public class WebMvcConfig implements WebMvcConfigurer {
                 // 找回密码申请单（T6）：匿名提交与编号查状态，防枚举设计见 PasswordResetService
                 "/user/password-reset/**",
                 // 运维探活：仅 health/info 免鉴权（暴露范围由 management 配置收敛，详情不下发）
+                "/health",
+                "/health/diagnostics", // DEF-01：实例自检探针（只读 JVM/连接池内存态指标）
                 "/actuator/health",
                 "/actuator/health/**",
                 "/actuator/info",

@@ -403,6 +403,12 @@ export interface UserModelTestResult {
   message?: string
 }
 
+/** 自配能力状态（DEF-03 前端预检） */
+export interface UserModelFeatureStatus {
+  selfConfigEnabled: boolean
+  allowLoopback: boolean
+}
+
 /* ---------------- AI 创作流水线 ---------------- */
 
 /** 四档创作模式（后端 CreationMode） */

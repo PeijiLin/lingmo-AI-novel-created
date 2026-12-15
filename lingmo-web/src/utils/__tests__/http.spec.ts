@@ -243,4 +243,30 @@ describe('文件下载（responseType: blob）', () => {
     expect(kit.calls.filter((c) => c.url.endsWith('/user/refresh-token'))).toHaveLength(1)
     expect(bearerOf(kit.calls[2])).toBe('Bearer new')
   })
+
+  it('非 JSON 的 HTTP 403（跨域拒绝）给出明确语义', async () => {
+    // DEF-02：CORS 白名单外的来源会收到纯文本 403「Invalid CORS request」，
+    // 不应再展示为含糊的「响应解析失败」
+    const kit = makeDeps({ access: 't0', refresh: 'r0' }, [])
+    kit.setHandlers([
+      () => new Response(new Blob(['Invalid CORS request']), { status: 403 }),
+    ])
+    const client = createHttpClient(kit.deps)
+
+    const err = await client.get('/book/page').catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(ApiClientError)
+    expect((err as ApiClientError).message).toContain('跨域或来源被拒')
+  })
+
+  it('非 JSON 的其它错误仍走解析失败文案', async () => {
+    const kit = makeDeps({ access: 't0', refresh: 'r0' }, [])
+    kit.setHandlers([
+      () => new Response(new Blob(['<html>bad gateway</html>']), { status: 502 }),
+    ])
+    const client = createHttpClient(kit.deps)
+
+    const err = await client.get('/book/page').catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(ApiClientError)
+    expect((err as ApiClientError).message).toContain('响应解析失败（HTTP 502）')
+  })
 })
