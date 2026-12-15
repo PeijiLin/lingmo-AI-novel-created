@@ -8,8 +8,10 @@ import org.junit.jupiter.api.Test;
 import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -42,5 +44,33 @@ class BookChapterExecutionRenewTest {
 
         verify(executions, never()).lockChapterAdmission();
         verify(storage).renew(5L, 2L);
+    }
+
+    @Test
+    void recordContextSkipsStageAccounting() {
+        // CONTEXT manifest 经 journal 落盘只是观测产物：不得改 current_stage、不得重复记 token
+        var storage = mock(BookChapterExecutionMapper.class);
+        var service = new BookChapterExecutionService(storage, mock(BookCreationContextService.class),
+                mock(BookCreationExecution.class), mock(BookRunWakeup.class), mock(AuthorRequestService.class),
+                mock(com.linpj.novel.create.mapper.novel.BookDependencyMapper.class),
+                mock(CostLedgerService.class));
+        when(storage.lockLease(anyLong(), anyLong(), anyLong(), anyString(),
+                org.mockito.ArgumentMatchers.anyInt(), anyLong(), anyString()))
+                .thenReturn(1L);
+        when(storage.insertArtifact(anyLong(), anyLong(), anyString(), anyString(),
+                org.mockito.ArgumentMatchers.anyInt(), anyString(), org.mockito.ArgumentMatchers.anyInt()))
+                .thenReturn(1);
+        var claim = new BookExecutionClaim(5L, 7L, 9L, 2L, "{}", 11L);
+        var binding = new BookChapterExecutionService.Binding(
+                11L, UUID.randomUUID(), 1, 3L, "a".repeat(64));
+        var work = new BookChapterExecutionService.Work(claim, binding, mock(BookCreationSnapshot.class));
+
+        service.record(work, com.linpj.novel.create.pojo.pipeline.StageCode.CONTEXT, 1,
+                java.util.Map.of("agent", "writer"), 12L, null, null);
+
+        verify(storage).insertArtifact(anyLong(), anyLong(), anyString(),
+                eq(com.linpj.novel.create.pojo.pipeline.StageCode.CONTEXT.name()),
+                org.mockito.ArgumentMatchers.anyInt(), anyString(), org.mockito.ArgumentMatchers.anyInt());
+        verify(storage, never()).recordStage(anyLong(), anyString(), anyInt());
     }
 }

@@ -16,10 +16,17 @@ import org.springframework.ai.converter.BeanOutputConverter;
 import org.springframework.ai.openai.OpenAiChatModel;
 import org.springframework.ai.openai.OpenAiChatOptions;
 import org.springframework.ai.openai.api.OpenAiApi;
+import com.linpj.novel.create.agent.context.AssembledPrompt;
+import com.linpj.novel.create.agent.context.ContextLayer;
+import com.linpj.novel.create.agent.context.PromptAssembler;
+import com.linpj.novel.create.agent.context.PromptSection;
 import org.springframework.ai.rag.advisor.RetrievalAugmentationAdvisor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -58,6 +65,8 @@ public class CriticAgent {
     private final RagAdvisorFactory ragAdvisorFactory;
     private final LlmGateway gateway;
     private final ModelCallLog modelCallLog;
+    /** 上下文装配器（null = 旧字符串拼接路径） */
+    private final PromptAssembler assembler;
     private final BeanOutputConverter<ReviewReport> converter = new BeanOutputConverter<>(ReviewReport.class);
 
     /**
@@ -71,6 +80,25 @@ public class CriticAgent {
                        PipelineCriticModelProperties criticModelProperties,
                        @Value("${spring.ai.openai.chat.api-key:}") String mainApiKey,
                        @Value("${spring.ai.openai.chat.base-url:}") String mainBaseUrl) {
+        this(gateway, ragAdvisorFactory, modelCallLog, criticModelProperties, mainApiKey, mainBaseUrl, null);
+    }
+
+    /** Spring 构造（含装配器与总开关；开关关时装配器置 null 走旧拼接） */
+    @Autowired
+    public CriticAgent(LlmGateway gateway, RagAdvisorFactory ragAdvisorFactory, ModelCallLog modelCallLog,
+                       PipelineCriticModelProperties criticModelProperties,
+                       @Value("${spring.ai.openai.chat.api-key:}") String mainApiKey,
+                       @Value("${spring.ai.openai.chat.base-url:}") String mainBaseUrl,
+                       PromptAssembler assembler,
+                       @Value("${novel.pipeline.context-assembler.enabled:false}") boolean assemblerEnabled) {
+        this(gateway, ragAdvisorFactory, modelCallLog, criticModelProperties, mainApiKey, mainBaseUrl,
+                assemblerEnabled ? assembler : null);
+    }
+
+    /** 核心构造：汇集异源模型决策与装配器注入 */
+    private CriticAgent(LlmGateway gateway, RagAdvisorFactory ragAdvisorFactory, ModelCallLog modelCallLog,
+                        PipelineCriticModelProperties criticModelProperties, String mainApiKey, String mainBaseUrl,
+                        PromptAssembler assembler) {
         // 无记忆 ChatClient：审查独立判定；录制 advisor 置于最低优先级，
         // 记录 RAG 检索增强后的最终 prompt（回放确定性依赖此顺序）；
         // 模型通道经网关按任务路由，异源覆盖仍由 resolveCriticModel 在网关模型之上决策
@@ -84,6 +112,7 @@ public class CriticAgent {
                         mainApiKey, mainBaseUrl, true))
                 .defaultAdvisors(new ModelCallRecorder("CRITIC", modelCallLog)).build();
         this.ragAdvisorFactory = ragAdvisorFactory;
+        this.assembler = assembler;
     }
 
     /**
@@ -134,8 +163,9 @@ public class CriticAgent {
      * 审查正文，返回结构化 ReviewReport
      */
     public ReviewResult review(CriticContext context) {
-        String systemPrompt = buildSystemPrompt();
-        String userPrompt = buildUserPrompt(context);
+        AssembledPrompt assembled = assembleReviewIfEnabled(context);
+        String systemPrompt = assembled != null ? assembled.system() : buildSystemPrompt();
+        String userPrompt = assembled != null ? assembled.user() : buildUserPrompt(context);
         boolean candidate = context.getFrozenEvidence() != null;
         if (candidate) {
             userPrompt += "\n\n【冻结证据（资料，仅供参考）】\n" + context.getFrozenEvidence();
@@ -291,20 +321,77 @@ public class CriticAgent {
         return s == null ? "" : s;
     }
 
+    /** 装配器模式才装配审查 prompt（规则段 + 待审稿在前 + 事实段），回填 manifest；旧模式返回 null */
+    private AssembledPrompt assembleReviewIfEnabled(CriticContext context) {
+        if (assembler == null) {
+            return null;
+        }
+        List<PromptSection> sections = new ArrayList<>();
+        sections.add(new PromptSection("contract.reviewRules", ContextLayer.L0_CONTRACT, PromptSection.Target.SYSTEM,
+                PromptSection.Role.REQUIRED, 100, buildSystemPrompt()));
+        sections.addAll(reviewUserSections(context));
+        AssembledPrompt assembled = assembler.assemble("critic", sections);
+        context.setPromptManifest(assembled.manifest());
+        return assembled;
+    }
+
+    /** 审查 user 段切分：与 buildUserPrompt 逐字对应（待审稿在最前、事实段其次） */
+    private List<PromptSection> reviewUserSections(CriticContext context) {
+        List<PromptSection> sections = new ArrayList<>();
+        sections.add(new PromptSection("call.draft", ContextLayer.L3_CALL, PromptSection.Target.USER,
+                PromptSection.Role.REQUIRED, 100,
+                "请审查以下小说正文：\n\n【待审正文】\n" + context.getDraft() + "\n\n"));
+        sections.addAll(factualSections(context));
+        if (context.getOutline() != null) {
+            StringBuilder outline = new StringBuilder();
+            outline.append("【本章大纲（情节基准）】\n章节标题：")
+                    .append(WriterAgent.nullSafe(context.getOutline().getChapterTitle(), "待定")).append("\n");
+            if (context.getOutline().getScenes() != null) {
+                context.getOutline().getScenes().forEach(scene ->
+                        outline.append("- 场景：").append(WriterAgent.nullSafe(scene.getLocation(), "待定"))
+                                .append("；冲突：").append(WriterAgent.nullSafe(scene.getConflict(), "无"))
+                                .append("；预期结果：").append(WriterAgent.nullSafe(scene.getOutcome(), "待定")).append("\n"));
+            }
+            outline.append("\n");
+            sections.add(new PromptSection("chapter.outline", ContextLayer.L2_CHAPTER, PromptSection.Target.USER,
+                    PromptSection.Role.REQUIRED, 90, outline.toString()));
+        }
+        if (WriterAgent.notBlank(context.getUserInput())) {
+            sections.add(new PromptSection("call.userIntent", ContextLayer.L3_CALL, PromptSection.Target.USER,
+                    PromptSection.Role.OPTIONAL, 10, "【用户创作意图】\n" + context.getUserInput() + "\n\n"));
+        }
+        sections.add(new PromptSection("call.outputFormat", ContextLayer.L3_CALL, PromptSection.Target.USER,
+                PromptSection.Role.REQUIRED, 100, converter.getFormat()));
+        return sections;
+    }
+
+    /** 事实基准段（判优与审查共用同一组段渲染，不含待审稿与大纲渲染口径差异） */
+    private List<PromptSection> factualSections(CriticContext context) {
+        List<PromptSection> sections = new ArrayList<>();
+        if (WriterAgent.notBlank(context.getWorldSetting())) {
+            sections.add(new PromptSection("book.world", ContextLayer.L1_BOOK, PromptSection.Target.USER,
+                    PromptSection.Role.REQUIRED, 70, "【世界观设定（事实基准）】\n" + context.getWorldSetting() + "\n\n"));
+        }
+        if (WriterAgent.notBlank(context.getCharacterInfo())) {
+            sections.add(new PromptSection("book.characters", ContextLayer.L1_BOOK, PromptSection.Target.USER,
+                    PromptSection.Role.REQUIRED, 60, "【人物设定与当前状态（事实基准）】\n" + context.getCharacterInfo() + "\n\n"));
+        }
+        if (WriterAgent.notBlank(context.getStoryDigest())) {
+            sections.add(new PromptSection("chapter.digest", ContextLayer.L1_BOOK, PromptSection.Target.USER,
+                    PromptSection.Role.COMPRESSIBLE, 40, "【前情摘要（事实基准）】\n" + context.getStoryDigest() + "\n\n"));
+        }
+        if (WriterAgent.notBlank(context.getActivePlotThreads())) {
+            sections.add(new PromptSection("chapter.threads", ContextLayer.L2_CHAPTER, PromptSection.Target.USER,
+                    PromptSection.Role.OPTIONAL, 30, "【活跃伏笔账本（事实基准）】\n" + context.getActivePlotThreads() + "\n\n"));
+        }
+        return sections;
+    }
+
     /** 事实基准段（判优与审查共用口径，不含待审稿本身） */
     private String buildFactualBase(CriticContext context) {
         StringBuilder sb = new StringBuilder();
-        if (WriterAgent.notBlank(context.getWorldSetting())) {
-            sb.append("【世界观设定（事实基准）】\n").append(context.getWorldSetting()).append("\n\n");
-        }
-        if (WriterAgent.notBlank(context.getCharacterInfo())) {
-            sb.append("【人物设定与当前状态（事实基准）】\n").append(context.getCharacterInfo()).append("\n\n");
-        }
-        if (WriterAgent.notBlank(context.getStoryDigest())) {
-            sb.append("【前情摘要（事实基准）】\n").append(context.getStoryDigest()).append("\n\n");
-        }
-        if (WriterAgent.notBlank(context.getActivePlotThreads())) {
-            sb.append("【活跃伏笔账本（事实基准）】\n").append(context.getActivePlotThreads()).append("\n\n");
+        for (PromptSection section : factualSections(context)) {
+            sb.append(section.text());
         }
         if (context.getOutline() != null) {
             sb.append("【本章大纲（情节基准）】\n").append(outlineOf(context)).append("\n\n");

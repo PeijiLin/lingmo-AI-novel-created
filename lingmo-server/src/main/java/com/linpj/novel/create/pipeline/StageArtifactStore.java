@@ -3,12 +3,15 @@ package com.linpj.novel.create.pipeline;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.linpj.novel.create.mapper.novel.CreationStageArtifactMapper;
 import com.linpj.novel.create.pojo.entity.CreationStageArtifact;
+import com.linpj.novel.create.agent.context.PromptManifest;
 import com.linpj.novel.create.pojo.pipeline.StageCode;
 import com.linpj.novel.create.utils.DraftTextSanitizer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -46,6 +49,62 @@ public final class StageArtifactStore {
         } catch (Exception e) {
             // 埋点落库失败不中断管道，仅记录日志
             log.error("阶段产物落库失败: taskId={}, stage={}", taskId, stage, e);
+        }
+    }
+
+    /** 把装配清单转为产物结构（agent/版本/系统指纹/估算输入与各段计量），供落盘与候选 journal 共用 */
+    public static Map<String, Object> manifestArtifact(PromptManifest manifest) {
+        Map<String, Object> artifact = new LinkedHashMap<>();
+        artifact.put("agent", manifest.agent());
+        artifact.put("promptVersion", manifest.promptVersion());
+        artifact.put("systemHash", manifest.systemHash());
+        artifact.put("inputTokensEst", manifest.inputTokensEst());
+        List<Map<String, Object>> sections = new ArrayList<>();
+        for (PromptManifest.SectionStat stat : manifest.sections()) {
+            Map<String, Object> section = new LinkedHashMap<>();
+            section.put("id", stat.id());
+            section.put("layer", stat.layer());
+            section.put("hash", stat.hash());
+            section.put("chars", stat.chars());
+            section.put("tokens", stat.tokens());
+            section.put("trimmed", stat.trimmed());
+            section.put("trimKind", stat.trimKind());
+            sections.add(section);
+        }
+        artifact.put("sections", sections);
+        return artifact;
+    }
+
+    /** 装配清单落 CONTEXT 产物（旁路观测：inputFingerprint=systemHash，失败静默不阻断生成） */
+    public void saveManifest(Long taskId, String agent, int round, PromptManifest manifest) {
+        if (taskId == null || manifest == null) {
+            return;
+        }
+        try {
+            CreationStageArtifact record = new CreationStageArtifact();
+            record.setTaskId(taskId);
+            record.setStage(StageCode.CONTEXT.name());
+            record.setRound(round);
+            record.setArtifact(manifestArtifact(manifest));
+            record.setTokens(manifest.inputTokensEst());
+            record.setElapsedMs(0L);
+            record.setInputFingerprint(manifest.systemHash());
+            artifactMapper.insert(record);
+        } catch (Exception e) {
+            log.warn("装配清单落库失败（旁路观测，不影响生成）: taskId={}, agent={}, error={}", taskId, agent, e.getMessage());
+        }
+    }
+
+    /** 候选链路：把装配清单经 journal 落 CONTEXT 产物（观测旁路，失败只 WARN 不影响生成） */
+    public static void saveManifestToJournal(CreationPipelineService.CandidateJournal journal, int round,
+                                             PromptManifest manifest) {
+        if (journal == null || manifest == null) {
+            return;
+        }
+        try {
+            journal.write(StageCode.CONTEXT, round, manifestArtifact(manifest), manifest.inputTokensEst(), null, null);
+        } catch (Exception e) {
+            log.warn("候选装配清单落盘失败（旁路观测，不影响生成）: round={}, error={}", round, e.getMessage());
         }
     }
 

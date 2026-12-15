@@ -194,6 +194,7 @@ public final class WriterCriticLoop {
             creationTaskService.advanceStage(taskId, StageCode.WRITING.name());
             WriterAgent.WriteResult rewriteResult = writerRetryExecutor.writeWithRetry(writerContext, emitter, report, draft,
                     null, null, resumeOptions(features));
+            saveManifestIfPresent(taskId, "writer", round + 1, writerContext.getPromptManifest());
             artifactStore.saveArtifact(taskId, StageCode.WRITING, round + 1,
                     Map.of("text", rewriteResult.text()), rewriteResult.tokens());
             usage.addTokens(rewriteResult.tokens());
@@ -273,6 +274,23 @@ public final class WriterCriticLoop {
      * （writeWithRetry 的重试+流式拦截语义保留——L2 试点绝不阻断管道）。
      * 重写轮次与 PRECISE 双稿保持 L1（绞杀者逐步，R2b/R3 再评估）。
      */
+    /** 把装配清单落 CONTEXT 产物（清单缺位时跳过；存储故障已在 store 内静默） */
+    private void saveManifestIfPresent(Long taskId, String agent, int round,
+                                       com.linpj.novel.create.agent.context.PromptManifest manifest) {
+        if (taskId != null && manifest != null && artifactStore != null) {
+            artifactStore.saveManifest(taskId, agent, round, manifest);
+        }
+    }
+
+    /** 从节点 id（如 CRITIC:1）解析轮次序号；解析失败回落 1 */
+    private static int roundOfNode(String nodeId) {
+        try {
+            return Integer.parseInt(nodeId.substring(nodeId.lastIndexOf(':') + 1));
+        } catch (Exception e) {
+            return 1;
+        }
+    }
+
     /** 由合并后的 features 构造断点续写选项（主链路读请求级值；未开 = DISABLED 等价） */
     static WriterRetryExecutor.ResumeOptions resumeOptions(Map<String, Boolean> features) {
         return new WriterRetryExecutor.ResumeOptions(
@@ -296,7 +314,10 @@ public final class WriterCriticLoop {
                 log.warn("Writer L2 网关异常（安全网回 L1）: taskId={}, error={}", taskId, e.getMessage());
             }
         }
-        return writerRetryExecutor.writeWithRetry(writerContext, emitter, null, null, null, null, resumeOptions(features));
+        WriterAgent.WriteResult result = writerRetryExecutor.writeWithRetry(writerContext, emitter, null, null,
+                null, null, resumeOptions(features));
+        saveManifestIfPresent(taskId, "writer", 1, writerContext.getPromptManifest());
+        return result;
     }
 
     /**
@@ -330,6 +351,7 @@ public final class WriterCriticLoop {
                     if (announceReview) {
                         emitter.emitStage(StageEvent.review(reviewed.report()));
                     }
+                    saveManifestIfPresent(taskId, "critic", roundOfNode(criticNodeId), criticContext.getPromptManifest());
                     return reviewed;
                 }
             } catch (Exception e) {
@@ -338,6 +360,7 @@ public final class WriterCriticLoop {
             }
         }
         CriticAgent.ReviewResult result = reviewDraftL1(criticContext);
+        saveManifestIfPresent(taskId, "critic", roundOfNode(criticNodeId), criticContext.getPromptManifest());
         // 六维墨评随 SSE 下发：前端在审校阶段即时画横条，低于阈值的维度点朱砂
         if (announceReview && result != null && result.report() != null) {
             emitter.emitStage(StageEvent.review(result.report()));

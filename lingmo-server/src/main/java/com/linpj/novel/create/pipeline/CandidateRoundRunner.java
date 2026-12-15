@@ -134,6 +134,8 @@ public final class CandidateRoundRunner {
             } else {
                 draft = restored;
             }
+            // 装配清单旁路落盘（恢复稿路径 manifest 为空自动跳过）
+            StageArtifactStore.saveManifestToJournal(candidate.journal, round, writerContext.getPromptManifest());
             usage.setStages(usage.getStages() + 1);
             review = candidateReviewer.reviewCandidate(draft, outline, round, candidate, usage, budget).report();
             adoptedRound = round;

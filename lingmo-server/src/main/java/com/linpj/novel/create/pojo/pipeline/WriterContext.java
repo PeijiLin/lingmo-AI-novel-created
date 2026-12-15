@@ -54,4 +54,7 @@ public class WriterContext implements Serializable {
 
     /** 本次运行的模型引用（组装时由 PipelineRequest 盖章）；null = 平台默认 */
     private ModelRef modelRef;
+
+    /** 最近一次装配清单（上下文装配器模式由 WriterAgent 回填，供 pipeline 落 CONTEXT 产物；不参与序列化） */
+    private transient com.linpj.novel.create.agent.context.PromptManifest promptManifest;
 }

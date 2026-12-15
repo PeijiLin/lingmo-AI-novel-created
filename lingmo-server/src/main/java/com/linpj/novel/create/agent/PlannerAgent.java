@@ -8,8 +8,17 @@ import com.linpj.novel.create.config.gateway.LlmGateway;
 import com.linpj.novel.create.config.gateway.ModelTask;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.converter.BeanOutputConverter;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
+import com.linpj.novel.create.agent.context.AssembledPrompt;
+import com.linpj.novel.create.agent.context.ContextLayer;
+import com.linpj.novel.create.agent.context.PromptAssembler;
+import com.linpj.novel.create.agent.context.PromptSection;
+
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -32,8 +41,24 @@ public class PlannerAgent {
     private final BeanOutputConverter<ChapterOutline> converter = new BeanOutputConverter<>(ChapterOutline.class);
     private final LlmGateway gateway;
     private final ModelCallLog modelCallLog;
+    /** 上下文装配器（null = 旧字符串拼接路径） */
+    private final PromptAssembler assembler;
 
+    /** 旧构造：走旧拼接路径 */
     public PlannerAgent(LlmGateway gateway, ModelCallLog modelCallLog) {
+        this(gateway, modelCallLog, null);
+    }
+
+    /** Spring 构造（含装配器与总开关；开关关时装配器置 null 走旧拼接） */
+    @Autowired
+    public PlannerAgent(LlmGateway gateway, ModelCallLog modelCallLog, PromptAssembler assembler,
+                        @Value("${novel.pipeline.context-assembler.enabled:false}") boolean assemblerEnabled) {
+        this(gateway, modelCallLog, assemblerEnabled ? assembler : null);
+    }
+
+    /** 核心构造：汇集客户端构建与装配器注入 */
+    private PlannerAgent(LlmGateway gateway, ModelCallLog modelCallLog, PromptAssembler assembler) {
+        this.assembler = assembler;
         // 无记忆 ChatClient + 调用录制（禁用录制时为直通透传）
         this.gateway = gateway;
         this.modelCallLog = modelCallLog;
@@ -56,8 +81,9 @@ public class PlannerAgent {
      * 规划章节大纲
      */
     public PlanResult plan(PlannerContext context) {
-        String systemPrompt = buildSystemPrompt();
-        String userPrompt = buildUserPrompt(context);
+        AssembledPrompt assembled = assemblePlanIfEnabled(context);
+        String systemPrompt = assembled != null ? assembled.system() : buildSystemPrompt();
+        String userPrompt = assembled != null ? assembled.user() : buildUserPrompt(context);
 
         ChatResponse response = Objects.requireNonNull(
                 clientFor(context.getModelRef()).prompt()
@@ -74,6 +100,56 @@ public class PlannerAgent {
             tokens = WriterAgent.estimateTokens(json);
         }
         return new PlanResult(outline, tokens);
+    }
+
+    /** 装配器模式才装配规划 prompt（策划规则段 + 五字段段 + 格式段），回填 manifest；旧模式返回 null */
+    private AssembledPrompt assemblePlanIfEnabled(PlannerContext context) {
+        if (assembler == null) {
+            return null;
+        }
+        List<PromptSection> sections = new ArrayList<>();
+        sections.add(new PromptSection("contract.plannerRules", ContextLayer.L0_CONTRACT, PromptSection.Target.SYSTEM,
+                PromptSection.Role.REQUIRED, 100, buildSystemPrompt()));
+        sections.addAll(planUserSections(context));
+        AssembledPrompt assembled = assembler.assemble("planner", sections);
+        context.setPromptManifest(assembled.manifest());
+        return assembled;
+    }
+
+    /** 规划 user 段切分：与 buildUserPrompt 逐字对应 */
+    private List<PromptSection> planUserSections(PlannerContext context) {
+        List<PromptSection> sections = new ArrayList<>();
+        sections.add(new PromptSection("call.intro", ContextLayer.L3_CALL, PromptSection.Target.USER,
+                PromptSection.Role.REQUIRED, 100,
+                "请为小说《" + WriterAgent.nullSafe(context.getTitle(), "未命名") + "》规划下一章大纲。\n\n"));
+        if (WriterAgent.notBlank(context.getWorldSetting())) {
+            sections.add(new PromptSection("book.world", ContextLayer.L1_BOOK, PromptSection.Target.USER,
+                    PromptSection.Role.REQUIRED, 70, "【世界观设定】\n" + context.getWorldSetting() + "\n\n"));
+        }
+        if (WriterAgent.notBlank(context.getCharacterInfo())) {
+            sections.add(new PromptSection("book.characters", ContextLayer.L1_BOOK, PromptSection.Target.USER,
+                    PromptSection.Role.REQUIRED, 60,
+                    "【角色列表（characterIds 从中选择）】\n" + context.getCharacterInfo() + "\n\n"));
+        }
+        if (WriterAgent.notBlank(context.getStoryDigest())) {
+            sections.add(new PromptSection("chapter.digest", ContextLayer.L1_BOOK, PromptSection.Target.USER,
+                    PromptSection.Role.COMPRESSIBLE, 40, "【前情摘要】\n" + context.getStoryDigest() + "\n\n"));
+        }
+        if (WriterAgent.notBlank(context.getActivePlotThreads())) {
+            sections.add(new PromptSection("chapter.threads", ContextLayer.L2_CHAPTER, PromptSection.Target.USER,
+                    PromptSection.Role.REQUIRED, 80,
+                    "【活跃伏笔清单（threadId 从中选择）】\n" + context.getActivePlotThreads() + "\n\n"));
+        }
+        if (WriterAgent.notBlank(context.getStyle())) {
+            sections.add(new PromptSection("book.style", ContextLayer.L1_BOOK, PromptSection.Target.USER,
+                    PromptSection.Role.OPTIONAL, 20, "【风格要求】\n" + context.getStyle() + "\n\n"));
+        }
+        sections.add(new PromptSection("call.userIntent", ContextLayer.L3_CALL, PromptSection.Target.USER,
+                PromptSection.Role.REQUIRED, 100,
+                "【用户创作意图】\n" + WriterAgent.nullSafe(context.getUserInput(), "（无特定要求，按前情自然推进）") + "\n\n"));
+        sections.add(new PromptSection("call.outputFormat", ContextLayer.L3_CALL, PromptSection.Target.USER,
+                PromptSection.Role.REQUIRED, 100, converter.getFormat()));
+        return sections;
     }
 
     private String buildSystemPrompt() {

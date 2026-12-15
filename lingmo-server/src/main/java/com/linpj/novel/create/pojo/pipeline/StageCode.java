@@ -10,6 +10,8 @@ public enum StageCode {
     WRITING,
     CRITIC,
     POLISHING,
+    /** 上下文装配清单产物（观测用，不推进管道阶段） */
+    CONTEXT,
     COMPLETED,
     FAILED
 }

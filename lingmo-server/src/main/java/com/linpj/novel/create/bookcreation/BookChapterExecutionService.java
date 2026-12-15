@@ -134,7 +134,8 @@ public class BookChapterExecutionService {
                 resumeInputHash, usage) != 1) {
             throw new IllegalStateException("候选检查点未写入");
         }
-        if (storage.recordStage(claim.taskId(), stage.name(), usage) != 1) {
+        // CONTEXT 清单只是观测产物：不改任务 current_stage、不重复记账（其余阶段维持既有记账语义）
+        if (stage != StageCode.CONTEXT && storage.recordStage(claim.taskId(), stage.name(), usage) != 1) {
             throw new BookLeaseLost();
         }
     }

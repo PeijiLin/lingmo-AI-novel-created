@@ -46,4 +46,7 @@ public class CriticContext implements Serializable {
 
     /** 本次运行的模型引用（组装时由 PipelineRequest 盖章）；null = 平台默认 */
     private ModelRef modelRef;
+
+    /** 最近一次装配清单（装配器模式由 CriticAgent 回填；不参与序列化） */
+    private transient com.linpj.novel.create.agent.context.PromptManifest promptManifest;
 }

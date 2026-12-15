@@ -102,6 +102,7 @@ public final class PlanningStage {
                 return cardOutline;
             }
             planned = result.outline();
+            StageArtifactStore.saveManifestToJournal(candidate.journal, 1, plannerContext.getPromptManifest());
             candidate.journal.write(StageCode.PLANNING, 1, planned, result.tokens(),
                     JsonUtil.toJson(planned), inputHash);
             usage.addTokens(result.tokens());
@@ -133,6 +134,9 @@ public final class PlanningStage {
         try {
             PlannerContext plannerContext = contextAssemblyService.assemblePlannerContext(request);
             PlannerAgent.PlanResult planResult = planDraft(request, taskId, plannerContext);
+            if (plannerContext.getPromptManifest() != null && artifactStore != null) {
+                artifactStore.saveManifest(taskId, "planner", 1, plannerContext.getPromptManifest());
+            }
             ChapterOutline outline = planResult.outline();
             usage.addTokens(planResult.tokens());
             usage.setStages(usage.getStages() + 1);
