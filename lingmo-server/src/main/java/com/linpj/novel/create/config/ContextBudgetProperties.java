@@ -21,6 +21,9 @@ public class ContextBudgetProperties {
     /** L2 章节层上限（token 估算） */
     private int l2Max = 3000;
 
+    /** 生成式压缩总开关（默认关；开启且注入压缩实现时，超限 COMPRESSIBLE 段走压缩而非截尾） */
+    private boolean summarizeEnabled = false;
+
     /** L0 配额 */
     public int getL0Max() {
         return l0Max;
@@ -51,8 +54,18 @@ public class ContextBudgetProperties {
         this.l2Max = l2Max;
     }
 
+    /** 生成式压缩是否启用 */
+    public boolean isSummarizeEnabled() {
+        return summarizeEnabled;
+    }
+
+    /** 设置生成式压缩开关 */
+    public void setSummarizeEnabled(boolean summarizeEnabled) {
+        this.summarizeEnabled = summarizeEnabled;
+    }
+
     /** 转装配器预算（启用裁剪） */
     public PromptBudget toPromptBudget() {
-        return new PromptBudget(l0Max, l1Max, l2Max, true);
+        return new PromptBudget(l0Max, l1Max, l2Max, true, summarizeEnabled);
     }
 }

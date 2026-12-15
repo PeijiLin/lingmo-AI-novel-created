@@ -116,6 +116,46 @@ class PromptAssemblerTest {
     }
 
     @Test
+    void summarizeEnabledUsesSummarizerForCompressibleOverCap() {
+        var props = new com.linpj.novel.create.config.ContextBudgetProperties();
+        props.setL1Max(16);
+        props.setSummarizeEnabled(true);
+        SectionSummarizer summarizer = (id, text, maxTokens) -> "摘要[" + id + "]";
+        var assembler = new PromptAssembler(props, summarizer);
+        String comp = "一二三四五六七八九十甲乙丙丁戊己"; // 15 tok，超配额 16-7(req)=9
+        var assembled = assembler.assemble("writer", List.of(
+                section("req", ContextLayer.L1_BOOK, PromptSection.Target.SYSTEM, PromptSection.Role.REQUIRED, 100, "必备段落内容必"),
+                section("digest", ContextLayer.L1_BOOK, PromptSection.Target.SYSTEM, PromptSection.Role.COMPRESSIBLE, 10, comp)));
+
+        assertEquals("必备段落内容必摘要[digest]", assembled.system());
+        var stat = assembled.manifest().sections().get(1);
+        assertTrue(stat.trimmed());
+        assertEquals("summarize", stat.trimKind());
+    }
+
+    @Test
+    void summarizeEnabledWithoutSummarizerFallsBackToTail() {
+        var budget = new PromptBudget(1000, 16, 1000, true, true);
+        String comp = "一二三四五六七八九十甲乙丙丁戊己";
+        var assembled = new PromptAssembler().assemble("writer", List.of(
+                section("req", ContextLayer.L1_BOOK, PromptSection.Target.SYSTEM, PromptSection.Role.REQUIRED, 100, "必备段落内容必"),
+                section("digest", ContextLayer.L1_BOOK, PromptSection.Target.SYSTEM, PromptSection.Role.COMPRESSIBLE, 10, comp)), budget);
+
+        assertEquals("tail", assembled.manifest().sections().get(1).trimKind(),
+                "无压缩器实现时回退截尾，禁止假装生成式压缩");
+    }
+
+    @Test
+    void manifestCarriesCachePrefixEstimate() {
+        var assembled = new PromptAssembler().assemble("writer", List.of(
+                section("contract.rules", ContextLayer.L0_CONTRACT, PromptSection.Target.SYSTEM, PromptSection.Role.REQUIRED, 100, "规则内容规则内容"), // 8字→8tok
+                section("book.world", ContextLayer.L1_BOOK, PromptSection.Target.SYSTEM, PromptSection.Role.REQUIRED, 70, "世界观内容世界"), // 7字→7tok
+                section("call.task", ContextLayer.L3_CALL, PromptSection.Target.USER, PromptSection.Role.REQUIRED, 100, "写第一章")));
+        // 可缓存前缀估算 = L0+L1 段 token 合计（非 provider 确认命中）
+        assertEquals(15, assembled.manifest().cacheHitTokensEst());
+    }
+
+    @Test
     void requiredSectionNeverTrimmedEvenOverBudget() {
         String req = "必备段落内容必备段落内容"; // 超配额也保留
         var budget = new PromptBudget(1000, 1, 1000, true);

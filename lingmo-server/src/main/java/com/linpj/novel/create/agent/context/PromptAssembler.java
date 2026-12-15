@@ -18,15 +18,25 @@ public final class PromptAssembler {
     /** 默认预算（无参构造不限量；Spring 构造按配置配额启用裁剪） */
     private final PromptBudget defaultBudget;
 
+    /** 段落压缩实现（null = 未注入实现，超限 COMPRESSIBLE 段回退截尾） */
+    private final SectionSummarizer summarizer;
+
     /** 无参构造：不限量（逐字 parity 与单测路径） */
     public PromptAssembler() {
         this.defaultBudget = PromptBudget.UNLIMITED;
+        this.summarizer = null;
     }
 
-    /** Spring 构造：按配置配额启用分层裁剪 */
+    /** Spring 构造：按配置配额启用分层裁剪（压缩实现本期不注入，开关开启亦回退截尾） */
     @Autowired
     public PromptAssembler(ContextBudgetProperties properties) {
+        this(properties, null);
+    }
+
+    /** 带压缩实现的构造（测试与未来 LLM 压缩实现注入点） */
+    public PromptAssembler(ContextBudgetProperties properties, SectionSummarizer summarizer) {
         this.defaultBudget = properties == null ? PromptBudget.UNLIMITED : properties.toPromptBudget();
+        this.summarizer = summarizer;
     }
 
     /** 装配中单个段的可变工作态（裁剪只改副本，不动调用方传入的不可变段） */
@@ -56,13 +66,14 @@ public final class PromptAssembler {
         }
         if (budget.trimEnabled()) {
             for (ContextLayer layer : List.of(ContextLayer.L0_CONTRACT, ContextLayer.L1_BOOK, ContextLayer.L2_CHAPTER)) {
-                trimLayer(works, layer, budget.capFor(layer));
+                trimLayer(works, layer, budget);
             }
         }
         StringBuilder system = new StringBuilder();
         StringBuilder user = new StringBuilder();
         List<PromptManifest.SectionStat> stats = new ArrayList<>();
         int inputTokens = 0;
+        int cachePrefixTokens = 0;
         for (Work work : works) {
             if (work.section.target() == PromptSection.Target.SYSTEM) {
                 system.append(work.text);
@@ -71,16 +82,20 @@ public final class PromptAssembler {
             }
             int tokens = TokenEstimator.estimateTokens(work.text);
             inputTokens += tokens;
+            if (work.section.layer() == ContextLayer.L0_CONTRACT || work.section.layer() == ContextLayer.L1_BOOK) {
+                cachePrefixTokens += tokens;
+            }
             stats.add(new PromptManifest.SectionStat(work.section.id(), work.section.layer().name(),
                     PromptManifest.hashOf(work.text), work.text.length(), tokens, work.trimmed, work.trimKind));
         }
         PromptManifest manifest = new PromptManifest(agent, PromptManifest.VERSION,
-                PromptManifest.hashOf(system.toString()), inputTokens, List.copyOf(stats));
+                PromptManifest.hashOf(system.toString()), inputTokens, cachePrefixTokens, List.copyOf(stats));
         return new AssembledPrompt(system.toString(), user.toString(), manifest);
     }
 
     /** 单层裁剪：先按 priority 升序 drop OPTIONAL，仍超则对最低优先级 COMPRESSIBLE 截尾保尾 */
-    private void trimLayer(List<Work> works, ContextLayer layer, int cap) {
+    private void trimLayer(List<Work> works, ContextLayer layer, PromptBudget budget) {
+        int cap = budget.capFor(layer);
         while (layerTokens(works, layer) > cap) {
             Work optional = lowestPriority(works, layer, PromptSection.Role.OPTIONAL);
             if (optional != null) {
@@ -95,13 +110,20 @@ public final class PromptAssembler {
             }
             int others = layerTokens(works, layer) - TokenEstimator.estimateTokens(compressible.text);
             int allowed = Math.max(0, cap - others);
-            String kept = tailToFit(compressible.text, allowed);
+            boolean useSummarize = budget.summarizeEnabled() && summarizer != null;
+            String kept;
+            if (useSummarize) {
+                String summarized = summarizer.summarize(compressible.section.id(), compressible.text, allowed);
+                kept = summarized == null ? "" : tailToFit(summarized, allowed);
+            } else {
+                kept = tailToFit(compressible.text, allowed);
+            }
             if (kept.isEmpty()) {
                 compressible.text = "";
                 compressible.trimKind = "drop";
             } else {
                 compressible.text = kept;
-                compressible.trimKind = "tail";
+                compressible.trimKind = useSummarize ? "summarize" : "tail";
             }
             compressible.trimmed = true;
             if (TokenEstimator.estimateTokens(compressible.text) > 0) {

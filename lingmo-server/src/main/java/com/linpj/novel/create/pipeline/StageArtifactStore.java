@@ -59,6 +59,7 @@ public final class StageArtifactStore {
         artifact.put("promptVersion", manifest.promptVersion());
         artifact.put("systemHash", manifest.systemHash());
         artifact.put("inputTokensEst", manifest.inputTokensEst());
+        artifact.put("cacheHitTokensEst", manifest.cacheHitTokensEst());
         List<Map<String, Object>> sections = new ArrayList<>();
         for (PromptManifest.SectionStat stat : manifest.sections()) {
             Map<String, Object> section = new LinkedHashMap<>();

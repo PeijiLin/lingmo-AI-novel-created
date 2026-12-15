@@ -7,10 +7,11 @@ import java.util.List;
 
 /**
  * 一次调用的装配审计清单：记录每段的指纹与计量，回答「这次调用收到了什么」。
+ * cacheHitTokensEst 为 L0+L1 稳定前缀的 token 估算（可缓存前缀上界），非 provider 确认命中数。
  * 不含正文，正文仍在创作产物中归档。promptVersion 变更 = 缓存失效，发布时必须同步更新。
  */
 public record PromptManifest(String agent, String promptVersion, String systemHash, int inputTokensEst,
-                             List<SectionStat> sections) {
+                             int cacheHitTokensEst, List<SectionStat> sections) {
 
     /** 当前装配契约版本（文案/顺序/裁剪口径变更时必须升版） */
     public static final String VERSION = "v2-p1";
