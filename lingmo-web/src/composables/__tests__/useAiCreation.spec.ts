@@ -58,6 +58,49 @@ describe('useAiCreation · SSE 缓冲语义', () => {
     expect(script.options?.idleTimeoutMs).toBeGreaterThanOrEqual(300_000)
   })
 
+  it('DEF-07：完成的朱批带 key/bookId/chapterId，可供按章持久化恢复', async () => {
+    const { ai, run } = playback([
+      { type: 'stage', stage: { code: 'WRITING', status: 'STARTED', index: 1, total: 2 } },
+      { type: 'content', text: '生成的正文' },
+      { type: 'stage', stage: { code: 'COMPLETED', status: 'COMPLETED', degraded: false } },
+    ])
+    ;(ai as unknown as { notes: Array<{ bookId?: number }> }).notes.length // 触发响应式可用性
+    await ai.run({
+      request: { bookId: 7, chapterId: 42, userInput: '续写' },
+      action: '续写',
+      anchorPos: 3,
+      label: '本章末尾',
+    })
+
+    const note = ai.notes[0]
+    expect(note.status).toBe('ready')
+    expect(note.text).toBe('生成的正文')
+    expect(note.key).toBeTruthy()
+    expect(note.bookId).toBe(7)
+    expect(note.chapterId).toBe(42)
+  })
+
+  it('DEF-07：restoreNotes 恢复 ready 朱批并按 key 去重', () => {
+    const { ai } = playback([])
+    const record = {
+      key: 'persisted-key',
+      bookId: 7,
+      chapterId: 42,
+      kind: '续写' as const,
+      label: '本章末尾',
+      text: '恢复的正文',
+      anchorPos: 0,
+    }
+    ai.restoreNotes([record])
+    ai.restoreNotes([record]) // 重复恢复不得叠加
+    ai.restoreNotes([{ ...record, key: 'another', kind: '审校' }])
+
+    expect(ai.notes).toHaveLength(2)
+    expect(ai.notes[0].text).toBe('恢复的正文') // 后恢复的在最前
+    expect(ai.notes[1].key).toBe('persisted-key')
+    expect(ai.notes[1].status).toBe('ready')
+  })
+
   it('REVIEW 事件填充六维墨评摘要，不改变正文缓冲', async () => {
     const { ai, run } = playback([
       { type: 'stage', stage: { code: 'WRITING', status: 'STARTED', index: 1, total: 2 } },

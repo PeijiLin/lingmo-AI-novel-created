@@ -854,14 +854,28 @@ class BookInfoServiceImplTest {
         return new MockMultipartFile("file", filename, contentType, new byte[size]);
     }
 
+    /** DEF-09：真实可解码图片字节（ImageIO 生成），供“合法上传”路径用 */
+    private static byte[] realImageBytes(String format) {
+        try {
+            java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(2, 2, java.awt.image.BufferedImage.TYPE_INT_RGB);
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            javax.imageio.ImageIO.write(img, format, out);
+            return out.toByteArray();
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     @Test
     void 上传封面回写picUrl并清理旧对象() {
         installFileUtil();
         bookWithCover("http://minio/bucket/old.png");
-        when(fileUtil.upload(any(MultipartFile.class))).thenReturn("http://minio/bucket/new.png");
+        when(fileUtil.upload(any(byte[].class), anyString(), anyString()))
+                .thenReturn("http://minio/bucket/new.png");
         doReturn(true).when(service).updateById(any(BookInfo.class));
 
-        String result = service.uploadBookCover(6L, image("cover.png", "image/png", 1024));
+        String result = service.uploadBookCover(6L,
+                new MockMultipartFile("file", "cover.png", "image/png", realImageBytes("png")));
 
         assertEquals("http://minio/bucket/new.png", result);
         ArgumentCaptor<BookInfo> captor = ArgumentCaptor.forClass(BookInfo.class);
@@ -874,10 +888,12 @@ class BookInfoServiceImplTest {
     void 无旧封面时不尝试删除对象() {
         installFileUtil();
         bookWithCover(null);
-        when(fileUtil.upload(any(MultipartFile.class))).thenReturn("http://minio/bucket/new.jpg");
+        when(fileUtil.upload(any(byte[].class), anyString(), anyString()))
+                .thenReturn("http://minio/bucket/new.jpg");
         doReturn(true).when(service).updateById(any(BookInfo.class));
 
-        service.uploadBookCover(6L, image("cover.jpg", "image/jpeg", 512));
+        service.uploadBookCover(6L,
+                new MockMultipartFile("file", "cover.jpg", "image/jpeg", realImageBytes("jpg")));
 
         verify(fileUtil, never()).deleteByUrl(any());
     }
@@ -893,7 +909,8 @@ class BookInfoServiceImplTest {
         assertThrows(BusinessException.class,
                 () -> service.uploadBookCover(6L, image("empty.png", "image/png", 0)));
         assertThrows(BusinessException.class, () -> service.uploadBookCover(6L, null));
-        verify(fileUtil, never()).upload(any());
+        verify(fileUtil, never()).upload(any(MultipartFile.class));
+        verify(fileUtil, never()).upload(any(byte[].class), anyString(), anyString());
         verify(service, never()).updateById(any(BookInfo.class));
     }
 
@@ -909,7 +926,11 @@ class BookInfoServiceImplTest {
                 () -> service.uploadBookCover(6L, image("fake.png", "text/plain", 100)));
         assertThrows(BusinessException.class,
                 () -> service.uploadBookCover(6L, image("noext", "image/png", 100)));
-        verify(fileUtil, never()).upload(any());
+        // DEF-09：纯文本改名为 png 同样被拒（魔数/解码校验）
+        assertThrows(BusinessException.class,
+                () -> service.uploadBookCover(6L, image("text.png", "image/png", 100)));
+        verify(fileUtil, never()).upload(any(MultipartFile.class));
+        verify(fileUtil, never()).upload(any(byte[].class), anyString(), anyString());
     }
 
     @Test
@@ -921,18 +942,21 @@ class BookInfoServiceImplTest {
                 () -> service.uploadBookCover(6L, image("cover.png", "image/png", 100)));
 
         assertEquals(ErrorCode.NOT_FOUND_ERROR.getCode(), error.getCode());
-        verify(fileUtil, never()).upload(any());
+        verify(fileUtil, never()).upload(any(MultipartFile.class));
+        verify(fileUtil, never()).upload(any(byte[].class), anyString(), anyString());
     }
 
     @Test
     void 落库失败时清理刚上传的新对象且不删除旧封面() {
         installFileUtil();
         bookWithCover("http://minio/bucket/old.png");
-        when(fileUtil.upload(any(MultipartFile.class))).thenReturn("http://minio/bucket/new.png");
+        when(fileUtil.upload(any(byte[].class), anyString(), anyString()))
+                .thenReturn("http://minio/bucket/new.png");
         doReturn(false).when(service).updateById(any(BookInfo.class));
 
         assertThrows(BusinessException.class,
-                () -> service.uploadBookCover(6L, image("cover.png", "image/png", 100)));
+                () -> service.uploadBookCover(6L,
+                        new MockMultipartFile("file", "cover.png", "image/png", realImageBytes("png"))));
 
         verify(fileUtil).deleteByUrl("http://minio/bucket/new.png");
         verify(fileUtil, never()).deleteByUrl("http://minio/bucket/old.png");

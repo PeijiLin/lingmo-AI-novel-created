@@ -74,9 +74,12 @@ public class AuthorInfoServiceImpl extends ServiceImpl<AuthorInfoMapper, AuthorI
         ThrowsUtils.throwIf(StringUtils.isBlank(request.getPenName()), ErrorCode.PARAMS_ERROR, "笔名不能为空");
         String penName = request.getPenName().trim();
         ThrowsUtils.throwIf(penName.length() < 1 || penName.length() > 20, ErrorCode.PARAMS_ERROR, "笔名长度须为 1-20 字");
+        // DEF-15：纯文本字段统一拒绝 <> 标记字符（与书名策略一致）
+        com.linpj.novel.create.utils.PlainTextGuard.requireNoMarkup(penName, "笔名");
         if (request.getWorkDirection() != null) {
             String direction = request.getWorkDirection().trim();
             ThrowsUtils.throwIf(direction.length() > 20, ErrorCode.PARAMS_ERROR, "创作方向长度不能超过 20 字");
+            com.linpj.novel.create.utils.PlainTextGuard.requireNoMarkup(direction, "创作方向");
             request.setWorkDirection(direction);
         }
         String email = StringUtils.trimToNull(request.getEmail());

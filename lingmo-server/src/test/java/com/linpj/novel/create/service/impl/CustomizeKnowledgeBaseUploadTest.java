@@ -82,7 +82,10 @@ class CustomizeKnowledgeBaseUploadTest {
         when(ownership.requireOwnedBook(BOOK_ID)).thenReturn(new com.linpj.novel.create.pojo.entity.BookInfo());
         MultipartFile file = mock(MultipartFile.class);
         when(file.getOriginalFilename()).thenReturn("../../evil.txt");
-        when(file.getInputStream()).thenReturn(new ByteArrayInputStream("hello world".getBytes()));
+        // DEF-10：守卫与 Tika 各读一次流，mock 需返回两个独立实例
+        when(file.getInputStream()).thenReturn(
+                new ByteArrayInputStream("hello world".getBytes()),
+                new ByteArrayInputStream("hello world".getBytes()));
         NovelKbSource source = new NovelKbSource();
         source.setId(9L);
         when(sources.upsertUpload(eq(BOOK_ID), eq(OWNER), eq("evil.txt"), any())).thenReturn(source);
@@ -134,7 +137,10 @@ class CustomizeKnowledgeBaseUploadTest {
         when(ownership.requireOwnedBook(BOOK_ID)).thenReturn(new com.linpj.novel.create.pojo.entity.BookInfo());
         MultipartFile file = mock(MultipartFile.class);
         when(file.getOriginalFilename()).thenReturn("ok.txt");
-        when(file.getInputStream()).thenReturn(new ByteArrayInputStream("hello world content for chunking".getBytes()));
+        // DEF-10：守卫与 Tika 各读一次流，mock 需返回两个独立实例
+        when(file.getInputStream()).thenReturn(
+                new ByteArrayInputStream("hello world content for chunking".getBytes()),
+                new ByteArrayInputStream("hello world content for chunking".getBytes()));
         NovelKbSource source = new NovelKbSource();
         source.setId(9L);
         source.setNewlyCreated(true);

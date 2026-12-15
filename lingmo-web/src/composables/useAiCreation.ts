@@ -36,6 +36,11 @@ export interface VermilionNote {
   status: 'streaming' | 'ready' | 'adopted' | 'dismissed'
   /** POLISHING 草稿态：后续 REVISION 会整稿替换，此期间不可采纳/保存 */
   draft?: boolean
+  /** DEF-07 持久化键：刷新后按 key 去重恢复 */
+  key?: string
+  /** DEF-07 归属：待采纳朱批按「书:章」落盘（localStorage，见 utils/pendingNotes） */
+  bookId?: number
+  chapterId?: number
 }
 
 export interface AiRunState {
@@ -62,6 +67,13 @@ export interface AiRunState {
 }
 
 let noteSeq = 0
+
+/** DEF-07：朱批持久化稳定键（恢复时按 key 去重） */
+function newNoteKey(): string {
+  return typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2)}`
+}
 
 export interface RunOptions {
   request: Omit<AiChatRequest, 'mode' | 'maxRewriteRounds'> & { mode?: CreationMode; maxRewriteRounds?: number }
@@ -144,7 +156,8 @@ export function useAiCreation() {
     state.lastEventAt = 0
   }
 
-  function openNote(action: AiAction, label: string, anchorPos: number): number {
+  function openNote(action: AiAction, label: string, anchorPos: number,
+                   stamp?: { key?: string; bookId?: number; chapterId?: number }): number {
     const id = ++noteSeq
     notes.unshift({
       id,
@@ -153,6 +166,9 @@ export function useAiCreation() {
       text: '',
       anchorPos,
       status: 'streaming',
+      key: stamp?.key,
+      bookId: stamp?.bookId,
+      chapterId: stamp?.chapterId,
     })
     return id
   }
@@ -170,7 +186,11 @@ export function useAiCreation() {
     const { request, action, anchorPos, label } = options
     const mode = request.mode ?? 'FAST'
     resetRun(action, mode, 'sync')
-    const noteId = openNote(action, label, anchorPos)
+    const noteId = openNote(action, label, anchorPos, {
+      key: newNoteKey(),
+      bookId: request.bookId,
+      chapterId: request.chapterId,
+    })
     abortController = new AbortController()
     const batcher = createContentBatcher((event) => handleSseEvent(event, noteId))
 
@@ -283,6 +303,9 @@ export function useAiCreation() {
               text: draft.text,
               anchorPos: options.anchorPos ?? 0,
               status: 'ready',
+              key: newNoteKey(),
+              bookId: request.bookId,
+              chapterId: request.chapterId,
             })
           }
         } catch (err) {
@@ -331,6 +354,38 @@ export function useAiCreation() {
     }
   }
 
+  /**
+   * DEF-07：恢复持久化的待采纳朱批（刷新/重进创作台后可继续采纳或放弃）。
+   * 按 key 去重，重复恢复不会叠加；恢复的润色朱批因选区已失效，采纳时走既有「附于章末」降级。
+   */
+  function restoreNotes(records: Array<{
+    key: string
+    bookId: number
+    chapterId: number
+    kind: AiAction
+    label: string
+    text: string
+    anchorPos: number
+    draft?: boolean
+  }>) {
+    const existing = new Set(notes.map((n) => n.key).filter((k): k is string => !!k))
+    for (const record of records) {
+      if (!record.key || existing.has(record.key)) continue
+      notes.unshift({
+        id: ++noteSeq,
+        kind: record.kind,
+        label: record.label,
+        text: record.text,
+        anchorPos: record.anchorPos,
+        status: 'ready',
+        draft: record.draft ?? false,
+        key: record.key,
+        bookId: record.bookId,
+        chapterId: record.chapterId,
+      })
+    }
+  }
+
   return {
     state: readonly(state) as unknown as AiRunState,
     notes,
@@ -340,5 +395,6 @@ export function useAiCreation() {
     dismissNote,
     adoptNote,
     clearFinishedNotes,
+    restoreNotes,
   }
 }

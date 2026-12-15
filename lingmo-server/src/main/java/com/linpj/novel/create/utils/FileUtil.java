@@ -73,6 +73,35 @@ public class FileUtil {
     }
 
     /**
+     * 字节数组上传（DEF-09 配套）：上传经过 ImageGuard 净化的字节（jpg/png 重编码产物等）。
+     * filename 只用于生成对象名与分桶后缀，内容已由调用方校验。
+     */
+    public String upload(byte[] bytes, String filename, String contentType) {
+        if (bytes == null || bytes.length == 0) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "文件内容为空");
+        }
+        String objectName = generateObjectName(filename);
+        String bucketName = determineSuffix(filename);
+        if (bucketName == null || bucketName.isEmpty()) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "存储桶名称不能为空");
+        }
+        try {
+            ensureBucket(bucketName);
+            minioClient.putObject(
+                    PutObjectArgs.builder()
+                            .bucket(bucketName)
+                            .object(objectName)
+                            .stream(new java.io.ByteArrayInputStream(bytes), bytes.length, -1)
+                            .contentType(contentType)
+                            .build()
+            );
+            return generatePreviewUrl(bucketName, objectName);
+        } catch (Exception e) {
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "文件上传失败");
+        }
+    }
+
+    /**
      * 桶懒创建（B0-2 配套：换部署环境后桶不必预建——首个上传自动建桶）。
      * 失败不做独立包装：探测/建桶异常与上传异常同走 catch 的"文件上传失败"语义。
      */

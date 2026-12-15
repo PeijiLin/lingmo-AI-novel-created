@@ -77,6 +77,13 @@ public class CustomizeKnowledgeBaseServiceImpl implements CustomizeKnowledgeBase
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "文件内容为空或无法解析");
         }
         String fileName = safeFileName(file.getOriginalFilename());
+        // DEF-10：扩展名白名单 + 文件名危险段拒绝 + 内容魔数/嗅探三重校验（evil.html/双扩展/伪二进制拒于入库前）
+        try (InputStream headIn = file.getInputStream()) {
+            byte[] head = headIn.readNBytes(8192);
+            com.linpj.novel.create.utils.KbUploadGuard.requireAcceptable(fileName, head);
+        } catch (java.io.IOException e) {
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "素材入库失败，请稍后重试");
+        }
         File tempFile = null;
         try {
             tempFile = File.createTempFile("upload_", "_" + fileName);

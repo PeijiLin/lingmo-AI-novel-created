@@ -119,6 +119,8 @@ public class CreateBookServiceImpl extends ServiceImpl<CreateBookMapper, CreateB
         String title = createBookAddRequest.getTitle();
         title = (title == null || title.trim().isEmpty()) ? "第" + number + "章" : title.trim();
         ThrowsUtils.throwIf(title.length() > 50, ErrorCode.PARAMS_ERROR, "章节标题不能超过50字");
+        // DEF-15：纯文本字段统一拒绝 <> 标记字符（与书名策略一致）
+        com.linpj.novel.create.utils.PlainTextGuard.requireNoMarkup(title, "章节标题");
         String synopsis = createBookAddRequest.getSynopsis() == null ? "" : createBookAddRequest.getSynopsis().trim();
         ThrowsUtils.throwIf(synopsis.length() > 200, ErrorCode.PARAMS_ERROR, "章节简介不能超过200字");
 
@@ -164,6 +166,8 @@ public class CreateBookServiceImpl extends ServiceImpl<CreateBookMapper, CreateB
         if (createBook.getTitle() != null) {
             ThrowsUtils.throwIf(createBook.getTitle().isBlank(), ErrorCode.PARAMS_ERROR, "章节标题不能为空");
             ThrowsUtils.throwIf(createBook.getTitle().length() > 50, ErrorCode.PARAMS_ERROR, "章节标题不能超过50字");
+            // DEF-15：纯文本字段统一拒绝 <> 标记字符（与书名策略一致）
+            com.linpj.novel.create.utils.PlainTextGuard.requireNoMarkup(createBook.getTitle(), "章节标题");
         }
         if (createBook.getSynopsis() != null) {
             ThrowsUtils.throwIf(createBook.getSynopsis().length() > 200, ErrorCode.PARAMS_ERROR, "章节简介不能超过200字");

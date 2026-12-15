@@ -23,6 +23,8 @@ import com.linpj.novel.create.utils.FileUtil;
 import com.linpj.novel.create.utils.JwtUtils;
 import com.linpj.novel.create.utils.PasswordPolicy;
 import com.linpj.novel.create.utils.PasswordUtil;
+import com.linpj.novel.create.utils.ImageGuard;
+import com.linpj.novel.create.utils.PlainTextGuard;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
@@ -312,6 +314,8 @@ public class UserInfoServiceImpl extends ServiceImpl<UserInfoMapper, UserInfo>
         if (request.getNickName() != null) {
             int nickLen = StringUtils.length(request.getNickName().trim());
             ThrowsUtils.throwIf(nickLen < 1 || nickLen > 20, ErrorCode.PARAMS_ERROR, "昵称长度须为 1-20 字");
+            // DEF-15：纯文本字段统一拒绝 <> 标记字符（与书名策略一致）
+            PlainTextGuard.requireNoMarkup(request.getNickName().trim(), "昵称");
             user.setNickName(request.getNickName().trim());
         }
         if (request.getUserSex() != null) {
@@ -374,9 +378,16 @@ public class UserInfoServiceImpl extends ServiceImpl<UserInfoMapper, UserInfo>
         String contentType = file.getContentType() == null ? "" : file.getContentType().toLowerCase(java.util.Locale.ROOT);
         ThrowsUtils.throwIf(!AVATAR_CONTENT_TYPES.contains(contentType), ErrorCode.PARAMS_ERROR,
                 "头像类型不受支持，仅支持 jpg、png、webp 图片");
+        // DEF-09：魔数 + 可解码校验，jpg/png 重编码落库（剥离附加数据），杜绝纯文本改名图片入库
+        byte[] sanitized;
+        try {
+            sanitized = ImageGuard.sanitize(file.getBytes(), extension);
+        } catch (java.io.IOException e) {
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "头像文件读取失败");
+        }
 
         String oldPhoto = user.getUserPhoto();
-        String newPhoto = fileUtil.upload(file);
+        String newPhoto = fileUtil.upload(sanitized, "avatar." + extension, contentType);
         UserInfo patch = new UserInfo();
         patch.setId(user.getId());
         patch.setUserPhoto(newPhoto);

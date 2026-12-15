@@ -363,7 +363,14 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo>
         ThrowsUtils.throwIf(bookInfo == null, ErrorCode.NOT_FOUND_ERROR, "作品不存在");
         String oldPicUrl = bookInfo.getPicUrl();
 
-        String newPicUrl = fileUtil.upload(file);
+        // DEF-09：魔数 + 可解码校验，jpg/png 重编码落库（剥离附加数据），杜绝纯文本改名图片入库
+        byte[] sanitized;
+        try {
+            sanitized = com.linpj.novel.create.utils.ImageGuard.sanitize(file.getBytes(), extension);
+        } catch (java.io.IOException e) {
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "封面文件读取失败");
+        }
+        String newPicUrl = fileUtil.upload(sanitized, "cover." + extension, contentType);
         BookInfo update = new BookInfo();
         update.setId(bookInfo.getId());
         update.setPicUrl(newPicUrl);

@@ -38,6 +38,7 @@ import { playSound, unlockSound } from '@/utils/sound'
 import { consumePendingContext } from '@/utils/wikiGraphV2'
 import { parsePositiveInt } from '@/utils/validation'
 import { loadCreatorPrefs, saveCreatorPrefs } from '@/utils/creatorPrefs'
+import { clearPendingNotes, loadPendingNotes, savePendingNotes } from '@/utils/pendingNotes'
 
 const route = useRoute()
 const router = useRouter()
@@ -127,6 +128,8 @@ watch(
       ai.clearFinishedNotes()
       polishRanges.clear()
     }
+    // DEF-07：进入章节时恢复该章持久化的待采纳朱批
+    if (chapter?.id) restorePendingNotes(chapter.id)
   },
 )
 
@@ -452,6 +455,12 @@ onBeforeUnmount(() => {
   window.removeEventListener('beforeunload', onBeforeUnload)
   document.removeEventListener('visibilitychange', onVisibilityChange)
   clearAutoSaveTimer()
+  // DEF-07：离开创作台前把在途的去抖落盘立即冲刷，避免最后 500ms 的状态丢失
+  if (pendingNoteSyncTimer) {
+    clearTimeout(pendingNoteSyncTimer)
+    pendingNoteSyncTimer = null
+    syncPendingNotes()
+  }
 })
 
 /* ---------------- 章节操作 ---------------- */
@@ -551,6 +560,56 @@ function onWordCountChange(count: number) {
 /* ---------------- AI 流水线（朱批闭环） ---------------- */
 
 const ai = useAiCreation()
+
+/* ---------------- DEF-07：待采纳朱批持久化（刷新后可恢复采纳/放弃） ---------------- */
+
+/** 本章会话内已恢复过的章节：避免切章往返时重复注入 */
+const restoredChapters = new Set<number>()
+let pendingNoteSyncTimer: ReturnType<typeof setTimeout> | null = null
+
+/** 把当前待采纳朱批按各自章节落盘；当前章无待采纳时清空该章存储 */
+function syncPendingNotes() {
+  const pending = ai.notes.filter((n) => n.status === 'ready' && n.text && n.key && n.bookId && n.chapterId)
+  const groups = new Map<number, typeof pending>()
+  for (const note of pending) {
+    const list = groups.get(note.chapterId!) ?? []
+    list.push(note)
+    groups.set(note.chapterId!, list)
+  }
+  const currentId = currentChapter.value?.id
+  if (currentId && !groups.has(currentId)) {
+    clearPendingNotes(bookId, currentId)
+  }
+  for (const [chapterId, list] of groups) {
+    savePendingNotes(bookId, chapterId, list.map((n) => ({
+      key: n.key!,
+      kind: n.kind,
+      label: n.label,
+      text: n.text,
+      anchorPos: n.anchorPos,
+      draft: n.draft,
+      savedAt: Date.now(),
+    })))
+  }
+}
+
+/** 进入章节时恢复该章持久化的待采纳朱批（按 key 去重） */
+function restorePendingNotes(chapterId: number) {
+  if (restoredChapters.has(chapterId)) return
+  restoredChapters.add(chapterId)
+  const records = loadPendingNotes(bookId, chapterId)
+  if (records.length) {
+    // 存储按「书:章」分键，身份即键本身：恢复时补全 bookId/chapterId
+    ai.restoreNotes(records.map((r) => ({ ...r, bookId, chapterId })))
+    toast.success('已恢复待采纳朱批', `共 ${records.length} 条，可继续采纳或放弃（润色稿因选区失效将附于章末）`)
+  }
+}
+
+// 朱批状态高频变更（流式），拖 500ms 去抖落盘；采纳/放弃后自动改写/清空对应章存储
+watch(ai.notes, () => {
+  if (pendingNoteSyncTimer) clearTimeout(pendingNoteSyncTimer)
+  pendingNoteSyncTimer = setTimeout(syncPendingNotes, 500)
+}, { deep: true })
 
 const creatorPrefs = loadCreatorPrefs()
 const mode = ref<CreationMode>(creatorPrefs.mode)

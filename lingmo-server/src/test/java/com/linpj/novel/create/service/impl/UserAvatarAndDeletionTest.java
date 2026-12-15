@@ -29,6 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -90,12 +91,25 @@ class UserAvatarAndDeletionTest {
         return new MockMultipartFile("file", filename, contentType, new byte[size]);
     }
 
+    /** DEF-09：真实可解码图片字节（ImageIO 生成），供“合法上传”路径用 */
+    private static byte[] realImageBytes(String format) {
+        try {
+            java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(2, 2, java.awt.image.BufferedImage.TYPE_INT_RGB);
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            javax.imageio.ImageIO.write(img, format, out);
+            return out.toByteArray();
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     @Test
     void 上传头像回写userPhoto并清理旧头像对象() {
         alice.setUserPhoto("http://minio/bucket/old.jpg");
-        when(fileUtil.upload(any(MultipartFile.class))).thenReturn("http://minio/bucket/new.jpg");
+        when(fileUtil.upload(any(byte[].class), anyString(), anyString())).thenReturn("http://minio/bucket/new.jpg");
 
-        UserProfileVo vo = service.uploadAvatar(image("me.jpg", "image/jpeg", 100));
+        UserProfileVo vo = service.uploadAvatar(
+                new MockMultipartFile("file", "me.jpg", "image/jpeg", realImageBytes("jpg")));
 
         assertEquals("http://minio/bucket/new.jpg", vo.getUserPhoto());
         ArgumentCaptor<UserInfo> captor = ArgumentCaptor.forClass(UserInfo.class);
@@ -110,17 +124,18 @@ class UserAvatarAndDeletionTest {
                 () -> service.uploadAvatar(image("big.png", "image/png", 2 * 1024 * 1024 + 1)));
         assertThrows(BusinessException.class,
                 () -> service.uploadAvatar(image("anim.gif", "image/gif", 100)));
-        verify(fileUtil, never()).upload(any());
+        verify(fileUtil, never()).upload(any(byte[].class), anyString(), anyString());
         verify(service, never()).updateById(any(UserInfo.class));
     }
 
     @Test
     void 头像落库失败清理新对象并抛错() {
         doReturn(false).when(service).updateById(any(UserInfo.class));
-        when(fileUtil.upload(any(MultipartFile.class))).thenReturn("http://minio/bucket/new.jpg");
+        when(fileUtil.upload(any(byte[].class), anyString(), anyString())).thenReturn("http://minio/bucket/new.jpg");
 
         assertThrows(BusinessException.class,
-                () -> service.uploadAvatar(image("me.jpg", "image/jpeg", 100)));
+                () -> service.uploadAvatar(
+                        new MockMultipartFile("file", "me.jpg", "image/jpeg", realImageBytes("jpg"))));
 
         verify(fileUtil).deleteByUrl("http://minio/bucket/new.jpg");
     }
