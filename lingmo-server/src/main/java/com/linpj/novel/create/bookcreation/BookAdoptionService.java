@@ -189,8 +189,8 @@ public class BookAdoptionService {
         }
         if (!Objects.equals(snapshot.placeholderId(), chosen.draftId())
                 || !Objects.equals(snapshot.placeholderRevision(), chosen.expectedContentRevision())
-                || (actual == null ? chosen.draftId() != null : !Objects.equals(actual.getId(), chosen.draftId())
-                    || !Objects.equals(actual.getContentRevision(), chosen.expectedContentRevision()) || !emptyPlaceholder(actual))) {
+                || (actual != null && (!Objects.equals(actual.getId(), chosen.draftId())
+                    || !Objects.equals(actual.getContentRevision(), chosen.expectedContentRevision())))) {
             throw conflict(run, "DRAFT_VERSION", key, ordinal, actual, "目标草稿已新增、填入正文或修改，原稿保持可编辑");
         }
         var bound = inputs.lockConfirmedItem(run.id(), key);
@@ -214,7 +214,8 @@ public class BookAdoptionService {
         int words = ChapterText.countWords(text);
         Long draftId = selection.draftId();
         long version;
-        if (draftId == null) {
+        // 草稿不存在（占位章被删）或无占位绑定：创建新草稿
+        if (draftId == null || chapter.draft() == null) {
             draftId = adoption.insertDraft(run.bookId(), chapter.ordinal(), authorId, chapter.snapshot().card().title(),
                     document, words);
             if (draftId == null) {
@@ -224,7 +225,7 @@ public class BookAdoptionService {
         } else {
             if (adoption.fillPlaceholder(run.bookId(), draftId, chapter.ordinal(), selection.expectedContentRevision(),
                     document, words) != 1) {
-                throw conflict(run, "DRAFT_VERSION", selection.chapterKey(), chapter.ordinal(), chapter.draft(), "草稿版本已变化");
+                throw conflict(run, "DRAFT_VERSION", selection.chapterKey(), chapter.ordinal(), chapter.draft(), "草稿版本已变化，请清空草稿后重试");
             }
             version = Math.incrementExact(selection.expectedContentRevision());
         }

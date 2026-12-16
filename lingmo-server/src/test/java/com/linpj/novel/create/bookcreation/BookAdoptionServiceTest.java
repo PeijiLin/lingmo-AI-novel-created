@@ -122,17 +122,26 @@ class BookAdoptionServiceTest {
     }
 
     @Test
-    void preservesAPlaceholderThatContainsNonTextEditorContent() {
+    void overwritesPlaceholderWithNonTextEditorContentViaFillPlaceholder() {
         when(runs.lockOwned(8L, 31L)).thenReturn(run("PAUSED", 4, null));
         when(runs.chapters(31L)).thenReturn(List.of(candidate(first, 1, 81, 71, "READY")));
         when(drafts.selectList(any())).thenReturn(List.of(draft(51, 1, 2,
                 Map.of("type", "doc", "content", List.of(Map.of("type", "horizontalRule"))))));
         ready(first, 1, 81, 71, 51L, 2L);
-        var conflict = assertThrows(BookAdoptionService.Conflict.class, () -> service.adopt(8, 31,
-                new BookAdoptionRequest(4, List.of(new Selection(first, 81, 1, 51L, 2L)))));
-        assertEquals("DRAFT_VERSION", conflict.result().conflicts().get(0).type());
-        verify(storage, never()).fillPlaceholder(anyLong(), anyLong(), anyInt(), anyLong(), anyString(), anyInt());
-        verifyNoInteractions(outbox);
+        when(storage.fillPlaceholder(eq(8L), eq(51L), eq(1), eq(2L), anyString(), eq(4))).thenReturn(1);
+        when(storage.insertSettlement(eq(8L), eq(31L), eq(1), eq(81L), eq(51L), eq(3L), anyString(), eq(13L))).thenReturn(61L);
+        when(storage.markAdopted(eq(31L), anyString(), anyLong(), eq(1))).thenReturn(1);
+        when(runs.transition(31L, 4L, "PAUSED", null, null)).thenReturn(1);
+        when(storage.record(eq(31L), eq(4L), anyString(), anyString())).thenReturn(1);
+
+        var adopted = service.adopt(8L, 31L,
+                new BookAdoptionRequest(4, List.of(new Selection(first, 81, 1, 51L, 2L))));
+
+        assertEquals(51L, adopted.chapters().get(0).draftId());
+        assertEquals(3L, adopted.chapters().get(0).contentRevision());
+        verify(storage).fillPlaceholder(eq(8L), eq(51L), eq(1), eq(2L), anyString(), eq(4));
+        verify(outbox).enqueue("chapter-settlement:51:3", BookAdoptionService.SETTLEMENT_EVENT, "8",
+                new BookAdoptionService.SettlementEvent(61, 8, 51, 3, 1));
     }
 
     private static BookCreationRunMapper.Run run(String status, long version, String detail) {
