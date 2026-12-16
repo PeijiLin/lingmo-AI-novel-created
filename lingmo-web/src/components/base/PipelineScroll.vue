@@ -126,7 +126,7 @@ function nodeClass(seg: (typeof segments.value)[number]): string {
 
     <span v-if="outcome === 'faded'" class="scroll-faded" aria-hidden="true">墨尽</span>
 
-    <p v-if="booting" data-boot class="m-0 mt-1.5 animate-pulse text-center text-[11px] text-mist">
+    <p v-if="booting" data-boot class="m-0 mt-1.5 animate-pulse text-center text-caption text-ink-tertiary">
       管道启动中…
     </p>
   </div>

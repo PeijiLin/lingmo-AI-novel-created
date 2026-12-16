@@ -224,7 +224,7 @@ function submit() {
           :degraded="gen.state.degraded"
           :aborted="gen.state.aborted"
         />
-        <span class="shrink-0 text-xs text-mist">{{ countWords(gen.state.streamText) }} 字</span>
+        <span class="shrink-0 text-xs text-ink-tertiary">{{ countWords(gen.state.streamText) }} 字</span>
       </div>
       <div
         ref="bodyRef"
@@ -233,9 +233,9 @@ function submit() {
         @scroll="onBodyScroll"
       >
         <StreamingInkText :text="gen.state.streamText" streaming />
-        <p v-if="!gen.state.streamText" class="text-xs text-mist">正在策划与落笔…</p>
+        <p v-if="!gen.state.streamText" class="text-xs text-ink-tertiary">正在策划与落笔…</p>
       </div>
-      <p class="text-xs text-mist">可随时停止接收；服务端可能仍在收尾，本次消耗不可退。</p>
+      <p class="text-xs text-ink-tertiary">可随时停止接收；服务端可能仍在收尾，本次消耗不可退。</p>
       <div class="flex justify-end gap-2">
         <Button variant="outline" @click="stopGenerate">停止</Button>
         <Button variant="ghost" @click="confirmClose = true">收起</Button>
@@ -253,7 +253,7 @@ function submit() {
               class="text-cinnabar hover:underline"
               @click="form.title = aiSuggestion.title"
             >用 AI 章名</button>
-            <span :class="titleLength > 50 ? 'text-cinnabar' : 'text-mist'">{{ titleLength }}/50</span>
+            <span :class="titleLength > 50 ? 'text-cinnabar' : 'text-ink-tertiary'">{{ titleLength }}/50</span>
           </span>
         </span>
         <Input v-model="form.title" placeholder="第1章" maxlength="50" />
@@ -279,7 +279,7 @@ function submit() {
             </button>
             <span
               v-if="!(phase === 'review' && !form.synopsis)"
-              :class="synopsisLength > 200 ? 'text-cinnabar' : 'text-mist'"
+              :class="synopsisLength > 200 ? 'text-cinnabar' : 'text-ink-tertiary'"
             >{{ synopsisLength }}/200</span>
           </span>
         </span>
@@ -289,7 +289,7 @@ function submit() {
       <div class="block">
         <span class="mb-1 flex items-center justify-between text-xs text-ink-secondary">
           <span>正文</span>
-          <span class="text-mist">{{ bodyWordCount }} 字</span>
+          <span class="text-ink-tertiary">{{ bodyWordCount }} 字</span>
         </span>
         <Textarea v-model="form.body" :rows="8" placeholder="落笔即开篇；也可创建后在稿纸中继续写…" />
         <div class="mt-2 flex flex-wrap items-center gap-3 text-xs">
@@ -305,7 +305,7 @@ function submit() {
         </div>
         <details
           v-if="phase === 'review' && aiSuggestion.body && aiSuggestion.body !== form.body"
-          class="mt-2 rounded-md border border-dashed border-mist-line px-3 py-2 text-xs text-mist"
+          class="mt-2 rounded-md border border-dashed border-mist-line px-3 py-2 text-xs text-ink-tertiary"
         >
           <summary class="cursor-pointer select-none text-ink-secondary">AI 建议正文（未替换你的正文）</summary>
           <p class="mt-2 line-clamp-4 whitespace-pre-wrap leading-5">{{ aiSuggestion.body }}</p>
@@ -326,9 +326,9 @@ function submit() {
       <p v-if="phase === 'review' && gen.state.outlineFallback" class="text-xs text-cinnabar">
         大纲不可用，已用默认章名与正文首段填充简介，可手动修改。
       </p>
-      <p v-if="phase === 'review' && gen.state.degraded" class="text-xs text-mist">本次生成发生预算或链路降级，内容仍可编辑后采用。</p>
+      <p v-if="phase === 'review' && gen.state.degraded" class="text-xs text-ink-tertiary">本次生成发生预算或链路降级，内容仍可编辑后采用。</p>
 
-      <details class="rounded-md border border-dashed border-mist-line px-3 py-2 text-xs text-mist">
+      <details class="rounded-md border border-dashed border-mist-line px-3 py-2 text-xs text-ink-tertiary">
         <summary class="cursor-pointer select-none text-ink-secondary">AI 辅助生成</summary>
         <div class="mt-3 space-y-3">
           <Textarea v-model="form.idea" :rows="2" placeholder="创作想法（可留空，服务端会用默认意图）" />
@@ -350,7 +350,7 @@ function submit() {
       <p v-else>本次 AI 结果尚未写入章节，关闭后需重新生成；建议先复制或保存为 .txt。</p>
       <div class="mt-2 flex justify-end gap-2">
         <Button variant="ghost" size="sm" @click="confirmClose = false">{{ phase === 'generating' ? '继续生成' : '继续编辑' }}</Button>
-        <Button variant="cinnabar" size="sm" @click="forceClose">确认关闭</Button>
+        <Button variant="default" size="sm" @click="forceClose">确认关闭</Button>
       </div>
     </div>
 
@@ -366,7 +366,7 @@ function submit() {
       <template v-else>
         <Button variant="ghost" :disabled="props.creating" @click="emit('update:open', false)">取消</Button>
         <Button variant="outline" :disabled="props.creating || gen.state.running" @click="startGenerate">AI 生成</Button>
-        <Button variant="cinnabar" :loading="props.creating" @click="submit">直接创建</Button>
+        <Button variant="default" :loading="props.creating" @click="submit">直接创建</Button>
       </template>
     </template>
   </Dialog>

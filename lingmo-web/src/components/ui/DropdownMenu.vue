@@ -25,7 +25,7 @@ const open = defineModel<boolean>('open', { default: false })
         :align="align ?? 'end'"
         :side-offset="6"
         :class="cn(
-          'z-50 min-w-40 overflow-hidden rounded-md border border-mist-line bg-paper-surface p-1 shadow-card-hover',
+          'z-[var(--z-dropdown)] min-w-40 overflow-hidden rounded-md border border-mist-line bg-paper-surface p-1 shadow-overlay',
         )"
       >
         <slot />

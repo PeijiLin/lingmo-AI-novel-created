@@ -11,10 +11,10 @@ import {
   Download,
   RefreshCw,
   ShieldOff,
-  TriangleAlert,
 } from 'lucide-vue-next'
-import AppShell from '@/layouts/AppShell.vue'
-import { Badge, Button, Card, Input, Tabs, TabsList, TabsPane, TabsTrigger } from '@/components/ui'
+import { Badge, Button, Card, Input, PageHeader, Tabs, TabsList, TabsPane, TabsTrigger } from '@/components/ui'
+import InkEmpty from '@/components/base/InkEmpty.vue'
+import InkError from '@/components/base/InkError.vue'
 import { useToast } from '@/composables/useToast'
 import { useCost } from '@/composables/useCost'
 import { useRuleExemption } from '@/composables/useRuleExemption'
@@ -56,7 +56,11 @@ onMounted(async () => {
   }
 })
 
+// 页签面板常驻（Tabs unmount-on-hide=false），切回时不重复拉数；仅首次进入该页签加载，刷新按钮仍可强制刷新
+const loadedTabs = new Set<string>(['cost'])
 watch(activeTab, (tab) => {
+  if (loadedTabs.has(tab)) return
+  loadedTabs.add(tab)
   if (tab === 'cost') void cost.load()
   else void exemption.load()
 })
@@ -151,17 +155,18 @@ async function handleRevoke(row: NovelRuleExemption) {
 </script>
 
 <template>
-  <AppShell>
-    <div class="flex items-center gap-3">
-      <Button variant="ghost" size="sm" @click="router.push('/workbench')">
-        <ArrowLeft class="size-3.5" />
-        工作台
-      </Button>
-      <div>
-        <h1 class="font-book text-xl font-semibold text-ink">质量治理 · {{ book?.bookName || '作品' }}</h1>
-        <p class="mt-1 text-xs text-ink-secondary">成本账本与规则豁免（叙诡保护区）</p>
-      </div>
-    </div>
+  <div>
+    <PageHeader
+      :title="`质量治理 · ${book?.bookName || '作品'}`"
+      description="成本账本与规则豁免（叙诡保护区）"
+    >
+      <template #actions>
+        <Button variant="ghost" size="sm" @click="router.push('/workbench')">
+          <ArrowLeft class="size-3.5" />
+          工作台
+        </Button>
+      </template>
+    </PageHeader>
 
     <Tabs v-model="activeTab" class="mt-5">
       <TabsList>
@@ -184,16 +189,19 @@ async function handleRevoke(row: NovelRuleExemption) {
               <RefreshCw class="size-3.5" />
               刷新
             </Button>
-            <Button variant="cinnabar" size="sm" :loading="cost.exporting.value" @click="handleDownload">
+            <Button variant="default" size="sm" :loading="cost.exporting.value" @click="handleDownload">
               <Download class="size-3.5" />
               导出 CSV
             </Button>
           </div>
 
-          <p v-if="cost.error.value" class="mt-3 flex items-center gap-1.5 rounded-md bg-cinnabar-wash px-3 py-2 text-xs text-cinnabar">
-            <TriangleAlert class="size-3.5" />
-            {{ cost.error.value }}
-          </p>
+          <InkError
+            v-if="cost.error.value"
+            class="mt-3"
+            title="成本账本加载失败"
+            :description="cost.error.value"
+            @retry="cost.load(true)"
+          />
 
           <div v-else-if="cost.rows.value.length" class="mt-3 overflow-x-auto">
             <table class="w-full min-w-[42rem] text-left text-xs">
@@ -217,16 +225,16 @@ async function handleRevoke(row: NovelRuleExemption) {
                   <td class="px-3 py-2 text-ink-secondary">{{ row.totalTokens.toLocaleString() }}</td>
                   <td class="px-3 py-2 text-ink">{{ formatCostCell(row.cost, row.priced) }}</td>
                   <td class="px-3 py-2">
-                    <Badge :variant="row.priced ? 'cinnabar' : 'outline'">{{ row.priced ? '已计价' : '未计价' }}</Badge>
+                    <Badge :variant="row.priced ? 'success' : 'outline'">{{ row.priced ? '已计价' : '未计价' }}</Badge>
                   </td>
                 </tr>
               </tbody>
             </table>
-            <p v-if="cost.rows.value.some((row) => !row.priced)" class="mt-2 text-[11px] text-mist">
+            <p v-if="cost.rows.value.some((row) => !row.priced)" class="mt-2 text-caption text-ink-tertiary">
               「—」表示模型尚未配置价目：token 已如实记账，成本待价目配置后才会显示。
             </p>
           </div>
-          <p v-else-if="!cost.loading.value" class="py-10 text-center text-xs text-mist">本书暂无成本记录。</p>
+          <InkEmpty v-else-if="!cost.loading.value" title="本书暂无成本记录。" />
         </Card>
       </TabsPane>
 
@@ -234,7 +242,7 @@ async function handleRevoke(row: NovelRuleExemption) {
       <TabsPane value="rules">
         <Card class="p-4">
           <h2 class="font-book text-sm font-semibold text-ink">登记豁免 / 保护区</h2>
-          <p class="mt-1 text-[11px] leading-4 text-ink-secondary">
+          <p class="mt-1 text-caption leading-4 text-ink-secondary">
             不填章节区间表示整本豁免；填写起止章表示叙诡保护区。留空复核时间表示长期有效。
           </p>
           <div class="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
@@ -271,7 +279,7 @@ async function handleRevoke(row: NovelRuleExemption) {
             </label>
           </div>
           <div class="mt-3 flex justify-end">
-            <Button variant="cinnabar" size="sm" @click="handleExempt">
+            <Button variant="default" size="sm" @click="handleExempt">
               <ShieldOff class="size-3.5" />
               登记
             </Button>
@@ -281,7 +289,7 @@ async function handleRevoke(row: NovelRuleExemption) {
         <Card class="mt-3 p-4">
           <div class="flex items-center gap-2">
             <h2 class="font-book text-sm font-semibold text-ink">清单</h2>
-            <Badge v-if="exemption.due.value.length" variant="cinnabar">到期复核 {{ exemption.due.value.length }}</Badge>
+            <Badge v-if="exemption.due.value.length" variant="default">到期复核 {{ exemption.due.value.length }}</Badge>
             <Button
               variant="ghost"
               size="sm"
@@ -294,10 +302,13 @@ async function handleRevoke(row: NovelRuleExemption) {
             </Button>
           </div>
 
-          <p v-if="exemption.error.value" class="mt-3 flex items-center gap-1.5 rounded-md bg-cinnabar-wash px-3 py-2 text-xs text-cinnabar">
-            <TriangleAlert class="size-3.5" />
-            {{ exemption.error.value }}
-          </p>
+          <InkError
+            v-if="exemption.error.value"
+            class="mt-3"
+            title="豁免清单加载失败"
+            :description="exemption.error.value"
+            @retry="exemption.load(true)"
+          />
 
           <ul v-else-if="exemption.items.value.length" class="mt-3 space-y-2">
             <li
@@ -308,7 +319,7 @@ async function handleRevoke(row: NovelRuleExemption) {
               <BookOpen class="size-3.5 shrink-0 text-cinnabar" />
               <div class="min-w-0 flex-1">
                 <p class="truncate text-[13px] font-medium text-ink">{{ row.ruleId }}</p>
-                <p class="truncate text-[11px] text-ink-secondary">
+                <p class="truncate text-caption text-ink-secondary">
                   {{ row.reason || '未填原因' }}
                   <span v-if="row.chapterFrom || row.chapterTo">
                     · 第 {{ row.chapterFrom ?? '?' }}—{{ row.chapterTo ?? '?' }} 章
@@ -322,9 +333,9 @@ async function handleRevoke(row: NovelRuleExemption) {
               <Button variant="ghost" size="sm" @click="handleRevoke(row)">撤销</Button>
             </li>
           </ul>
-          <p v-else-if="!exemption.loading.value" class="py-10 text-center text-xs text-mist">暂无豁免记录。</p>
+          <InkEmpty v-else-if="!exemption.loading.value" title="暂无豁免记录。" />
         </Card>
       </TabsPane>
     </Tabs>
-  </AppShell>
+  </div>
 </template>

@@ -6,16 +6,16 @@ export const buttonVariants = cva(
   {
     variants: {
       variant: {
-        /** 品牌主色：常规关键动作 */
+        /** 品牌主色（默认主按钮）：全站常规关键动作，一屏最多一个实心主按钮 */
         default: 'bg-ink-indigo text-paper-surface shadow-card hover:bg-ink-indigo/90',
-        /** 朱砂：唯一强调，仅用于最关键动作（开始创作 / 采纳朱批） */
+        /** 朱砂：印章级强调，仅白名单场景可用——发布章节、采纳朱批/采用 AI 稿、整书确认规划、危险确认弹窗确认 */
         cinnabar: 'bg-cinnabar text-paper-surface shadow-card hover:bg-cinnabar/90',
         /** 纸面描边：次级动作 */
         outline: 'border border-mist-line bg-paper-surface text-ink hover:border-ink-indigo/40 hover:text-ink-indigo',
         /** 幽灵：工具条 / 图标按钮 */
         ghost: 'text-ink-secondary hover:bg-paper hover:text-ink',
         /** 链接形态 */
-        link: 'text-ink-indigo underline-offset-4 hover:text-cinnabar hover:underline',
+        link: 'text-ink-indigo underline-offset-4 hover:text-ink hover:underline',
       },
       size: {
         default: 'h-9 rounded-md px-4 text-sm',

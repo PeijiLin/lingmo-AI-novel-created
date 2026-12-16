@@ -10,25 +10,34 @@ export const badgeVariants = cva(
         default: 'bg-ink-indigo/10 text-ink-indigo',
         /** 朱砂：数据高亮 / 朱批语义 */
         cinnabar: 'bg-cinnabar/10 text-cinnabar',
+        /** 成功：须配文字说明 */
+        success: 'bg-success-wash text-success',
+        /** 警告：须配文字说明 */
+        warning: 'bg-warning-wash text-warning',
         /** 描边 */
         outline: 'border border-mist-line text-ink-secondary',
         /** 辅助灰 */
-        mist: 'bg-paper text-mist',
+        mist: 'bg-paper text-ink-tertiary',
+      },
+      size: {
+        default: 'px-1.5 py-0.5 text-xs',
+        sm: 'px-1 py-px text-caption',
       },
     },
-    defaultVariants: { variant: 'default' },
+    defaultVariants: { variant: 'default', size: 'default' },
   },
 )
 
 export type BadgeVariant = VariantProps<typeof badgeVariants>['variant']
+export type BadgeSize = VariantProps<typeof badgeVariants>['size']
 </script>
 
 <script setup lang="ts">
 import { cn } from '@/utils/cn'
 
-defineProps<{ variant?: BadgeVariant }>()
+defineProps<{ variant?: BadgeVariant; size?: BadgeSize }>()
 </script>
 
 <template>
-  <span :class="cn(badgeVariants({ variant }))"><slot /></span>
+  <span :class="cn(badgeVariants({ variant, size }))"><slot /></span>
 </template>

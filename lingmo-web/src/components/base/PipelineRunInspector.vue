@@ -94,7 +94,7 @@ function nodeLabel(node: string) {
           <Badge v-if="summary.task?.currentStage" variant="outline">
             {{ stageNames[summary.task.currentStage] ?? summary.task.currentStage }}
           </Badge>
-          <Badge v-if="summary.task?.degraded" variant="cinnabar">已降级</Badge>
+          <Badge v-if="summary.task?.degraded" variant="default">已降级</Badge>
         </div>
         <div class="mt-2 flex flex-wrap gap-4 text-xs text-ink-secondary">
           <span v-if="summary.task?.totalTokens">tokens {{ summary.task.totalTokens.toLocaleString() }}</span>
@@ -111,7 +111,7 @@ function nodeLabel(node: string) {
             {{ nodeLabel(node) }}
           </Badge>
         </div>
-        <p v-else class="mt-2 text-xs text-mist">本运行暂无成功节点记录。</p>
+        <p v-else class="mt-2 text-xs text-ink-tertiary">本运行暂无成功节点记录。</p>
       </section>
 
       <!-- 阶段产物 -->
@@ -132,15 +132,15 @@ function nodeLabel(node: string) {
                 <td class="px-3 py-2 text-ink">{{ stageNames[artifact.stage] ?? artifact.stage }}</td>
                 <td class="px-3 py-2 text-ink-secondary">{{ artifact.round }}</td>
                 <td class="px-3 py-2 text-ink-secondary">{{ artifact.tokens.toLocaleString() }}</td>
-                <td class="px-3 py-2 text-mist">{{ artifact.createdAt }}</td>
+                <td class="px-3 py-2 text-ink-tertiary">{{ artifact.createdAt }}</td>
               </tr>
             </tbody>
           </table>
         </div>
-        <p v-else class="mt-2 text-xs text-mist">本运行暂无阶段产物记录。</p>
+        <p v-else class="mt-2 text-xs text-ink-tertiary">本运行暂无阶段产物记录。</p>
       </section>
     </div>
 
-    <div v-else class="py-10 text-center text-sm text-mist">暂无运行详情。</div>
+    <div v-else class="py-10 text-center text-sm text-ink-tertiary">暂无运行详情。</div>
   </Sheet>
 </template>

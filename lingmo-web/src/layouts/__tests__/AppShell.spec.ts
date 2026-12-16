@@ -52,7 +52,7 @@ describe('AppShell · 主导航完整性', () => {
     notificationApi.markAllNotificationsRead.mockResolvedValue(0)
   })
 
-  it('主导航包含排行入口（/ranking 不再是孤儿路由）', async () => {
+  it('主导航收为四项（创作/书架/发现/知识库），排行归入发现页分段', async () => {
     const router = memoryRouter()
     await router.push('/workbench')
     await router.isReady()
@@ -68,13 +68,17 @@ describe('AppShell · 主导航完整性', () => {
     await flushPromises()
     const navLinks = wrapper.findAll('nav[aria-label="主导航"] a')
     const byHref = new Map(navLinks.map((a) => [a.attributes('href'), a.text()]))
-    expect(byHref.get('/ranking')).toContain('排行')
-    expect(byHref.get('/workbench')).toContain('创作工作台')
+    expect(Array.from(byHref.keys())).toEqual(['/workbench', '/bookshelf', '/discover', '/knowledgeBaseList'])
     expect(byHref.get('/discover')).toContain('发现')
+    expect(byHref.get('/workbench')).toContain('创作')
+    // /ranking 仍可直达且归属「发现」高亮
+    await router.push('/ranking')
+    await flushPromises()
+    expect(wrapper.find('nav[aria-label="主导航"] a[aria-current="page"]').attributes('href')).toBe('/discover')
     wrapper.unmount()
   })
 
-  it('在工作台不重复显示「开始创作」、在发现页不重复显示顶栏搜索（T17 降噪）', async () => {
+  it('顶栏不再重复「开始创作」，窄屏搜索收成图标展开；发现页隐藏顶栏搜索', async () => {
     const router = memoryRouter()
     await router.push('/workbench')
     await router.isReady()
@@ -92,15 +96,18 @@ describe('AppShell · 主导航完整性', () => {
     expect(wrapper.find('input[data-shell-search]').exists()).toBe(true)
     // T19：搜索框带 ⌘K 命令面板提示
     expect(wrapper.text()).toContain('⌘K')
+    // <lg 搜索图标默认收起展开行
+    expect(wrapper.find('button[aria-label="搜索"]').exists()).toBe(true)
+    expect(wrapper.find('[data-mobile-search-form]').exists()).toBe(false)
 
     await router.push('/discover')
     await flushPromises()
     expect(wrapper.find('input[data-shell-search]').exists()).toBe(false)
-    expect(wrapper.findAll('button').some((b) => b.text().includes('开始创作'))).toBe(true)
+    expect(wrapper.find('button[aria-label="搜索"]').exists()).toBe(false)
     wrapper.unmount()
   })
 
-  it('移动端底部导航包含与桌面相同的五项入口（小屏不再无处可去）', async () => {
+  it('移动端底部导航包含五项入口（含「我的」）', async () => {
     const router = memoryRouter()
     await router.push('/discover')
     await router.isReady()
@@ -118,7 +125,7 @@ describe('AppShell · 主导航完整性', () => {
     expect(bottomNav.exists()).toBe(true)
     expect(bottomNav.classes()).toContain('sm:hidden')
     const hrefs = bottomNav.findAll('a').map((a) => a.attributes('href'))
-    expect(hrefs).toEqual(['/workbench', '/bookshelf', '/discover', '/ranking', '/knowledgeBaseList'])
+    expect(hrefs).toEqual(['/workbench', '/bookshelf', '/discover', '/knowledgeBaseList', '/profile'])
     wrapper.unmount()
   })
 

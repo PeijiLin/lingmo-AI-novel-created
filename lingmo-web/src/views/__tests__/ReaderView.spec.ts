@@ -13,7 +13,10 @@ const wiki = vi.hoisted(() => ({ listWikiPages: vi.fn(), getWikiPage: vi.fn() })
 vi.mock('@/api/wiki', () => wiki)
 
 const route = vi.hoisted(() => ({ params: { id: '1' }, query: {} as Record<string, string> }))
-vi.mock('vue-router', () => ({ useRoute: () => route }))
+vi.mock('vue-router', () => ({
+  useRoute: () => route,
+  RouterLink: { props: ['to'], template: '<a :href="typeof to === \'string\' ? to : to.path"><slot /></a>' },
+}))
 
 vi.mock('@/composables/useToast', () => ({
   useToast: () => ({ error: vi.fn(), success: vi.fn(), warning: vi.fn() }),

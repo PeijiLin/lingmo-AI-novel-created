@@ -37,12 +37,12 @@ const widthClass = {
   <DialogRoot :open="open" @update:open="emit('update:open', $event)">
     <DialogPortal>
       <DialogOverlay
-        class="fixed inset-0 z-40 bg-ink/25 backdrop-blur-[1px] transition-opacity duration-200 ease-[var(--ease-paper)] data-[state=closed]:opacity-0 data-[state=open]:opacity-100"
+        class="fixed inset-0 z-[var(--z-overlay)] bg-ink/25 backdrop-blur-[1px] transition-opacity duration-200 ease-[var(--ease-paper)] data-[state=closed]:opacity-0 data-[state=open]:opacity-100"
       />
       <DialogContent
         :class="cn(
-          'fixed top-1/2 left-1/2 z-50 w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2',
-          'rounded-lg border border-mist-line bg-paper-surface shadow-card-hover',
+          'fixed top-1/2 left-1/2 z-[var(--z-overlay)] w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2',
+          'rounded-lg border border-mist-line bg-paper-surface shadow-overlay',
           'transition-all duration-200 ease-[var(--ease-paper)] data-[state=closed]:opacity-0 data-[state=open]:opacity-100',
           widthClass,
           props.contentClass,

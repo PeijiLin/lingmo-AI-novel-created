@@ -60,8 +60,8 @@ async function onChange(event: Event) {
     <div class="relative aspect-[3/4] w-24 shrink-0 overflow-hidden rounded-md border border-mist-line bg-paper">
       <img v-if="picUrl" :src="picUrl" alt="当前封面" class="size-full object-cover" />
       <div v-else class="flex size-full flex-col items-center justify-center gap-1 px-2 text-center">
-        <ImagePlus class="size-4 text-mist" />
-        <span class="text-[10px] leading-tight text-mist">暂无封面</span>
+        <ImagePlus class="size-4 text-ink-tertiary" />
+        <span class="text-caption leading-tight text-ink-tertiary">暂无封面</span>
       </div>
     </div>
     <div class="min-w-0">

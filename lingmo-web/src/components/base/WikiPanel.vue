@@ -4,7 +4,7 @@
  */
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Badge, Button, Dialog, Input, Select, Textarea } from '@/components/ui'
+import { Badge, Button, ConfirmDialog, Dialog, Input, Select, Textarea } from '@/components/ui'
 import WikiGraph from '@/components/base/WikiGraph.vue'
 import EventTimeline from '@/components/base/EventTimeline.vue'
 import { getBookInfo } from '@/api/books'
@@ -12,6 +12,7 @@ import * as worldApi from '@/api/world'
 import * as wikiApi from '@/api/wiki'
 import type { WikiAnchor, WikiGraphData, WikiPage, WikiPageDetail } from '@/api/types'
 import { useToast } from '@/composables/useToast'
+import { useConfirm } from '@/composables/useConfirm'
 import { useAuth } from '@/composables/useAuth'
 import { loadChapterIndex } from '@/utils/wikiGraphV2'
 import { describeBootstrapResult } from '@/utils/wikiBootstrap'
@@ -45,7 +46,7 @@ const graphTab = ref(false)
 const timelineTab = ref(false)
 const worldEvents = ref<import('@/api/types').WorldEventVo[]>([])
 const aliasInput = ref('')
-const confirmDelete = ref(false)
+const { state: deleteConfirm, confirm: openDeleteConfirm, settle: settleDelete } = useConfirm()
 const form = reactive({ title: '', canonical: '', attrsText: '' })
 
 /* ---------------- P2 v2 图谱筛选 ---------------- */
@@ -289,7 +290,7 @@ async function removePage() {
   if (!selectedId.value) return
   try {
     await wikiApi.deleteWikiPage(selectedId.value)
-    confirmDelete.value = false
+    settleDelete(false)
     selectedId.value = null
     detail.value = null
     toast.success('设定页已删除')
@@ -364,12 +365,12 @@ onMounted(async () => {
   <div class="flex h-full min-h-0 flex-col bg-paper">
     <header class="flex shrink-0 flex-wrap items-center gap-2 border-b border-mist-line bg-paper-surface px-4 py-3">
       <h1 class="font-book text-lg font-semibold text-ink">{{ bookTitle || '作品' }} · 正典设定</h1>
-      <span class="text-xs text-mist">正典页为 AI 写作的权威来源；动态状态仍在世界状态账本</span>
+      <span class="text-xs text-ink-tertiary">正典页为 AI 写作的权威来源；动态状态仍在世界状态账本</span>
       <div class="ml-auto flex items-center gap-2">
         <Button v-if="canEdit" variant="outline" size="sm" @click="bootstrap">初始化正典</Button>
         <Button variant="outline" size="sm" @click="router.push(`/graph/${bookId}`)">关系谱</Button>
         <Button variant="outline" size="sm" @click="timelineTab = !timelineTab">时间图</Button>
-        <Button v-if="canEdit" variant="cinnabar" size="sm" @click="createOpen = true">新建设定页</Button>
+        <Button v-if="canEdit" variant="default" size="sm" @click="createOpen = true">新建设定页</Button>
         <Button variant="ghost" size="sm" class="xl:hidden" @click="graphTab = !graphTab">图谱</Button>
       </div>
     </header>
@@ -382,8 +383,8 @@ onMounted(async () => {
           <Input v-model="keyword" placeholder="搜索标题…" />
         </div>
         <nav class="min-h-0 flex-1 overflow-y-auto p-2" aria-label="正典页列表">
-          <p v-if="loading" class="px-2 py-3 text-xs text-mist">装载中…</p>
-          <p v-else-if="filteredPages.length === 0" class="px-2 py-4 text-xs leading-relaxed text-mist">
+          <p v-if="loading" class="px-2 py-3 text-xs text-ink-tertiary">装载中…</p>
+          <p v-else-if="filteredPages.length === 0" class="px-2 py-4 text-xs leading-relaxed text-ink-tertiary">
             还没有设定页。点右上角「初始化正典」从作品简介与角色卡生成，或手动新建。
           </p>
           <button
@@ -397,16 +398,16 @@ onMounted(async () => {
             @click="selectedId = page.id ?? null"
           >
             <span class="flex items-center gap-1.5">
-              <Badge variant="outline" class="text-[10px]">{{ TYPE_LABEL[page.entityType || ''] || page.entityType }}</Badge>
+              <Badge variant="outline" class="text-caption">{{ TYPE_LABEL[page.entityType || ''] || page.entityType }}</Badge>
               <span class="truncate text-[13px]">{{ page.title || '未命名' }}</span>
-              <span class="ml-auto text-[10px] text-mist">v{{ page.version ?? 1 }}</span>
+              <span class="ml-auto text-caption text-ink-tertiary">v{{ page.version ?? 1 }}</span>
             </span>
           </button>
         </nav>
       </aside>
 
       <main class="min-h-0 flex-1 overflow-y-auto p-4">
-        <p v-if="!selectedPage" class="py-16 text-center text-sm text-mist">从左侧选择一页正典设定。</p>
+        <p v-if="!selectedPage" class="py-16 text-center text-sm text-ink-tertiary">从左侧选择一页正典设定。</p>
         <template v-else>
           <div class="flex flex-wrap items-start gap-2">
             <div class="min-w-0 flex-1">
@@ -416,18 +417,18 @@ onMounted(async () => {
                 <Badge :variant="selectedPage.status === 'CANON' ? 'default' : selectedPage.status === 'DRAFT' ? 'outline' : 'cinnabar'">
                   {{ selectedPage.status === 'CANON' ? '正典' : selectedPage.status === 'DRAFT' ? '草稿' : '已废弃' }}
                 </Badge>
-                <span class="text-xs text-mist">v{{ selectedPage.version }} · {{ selectedPage.updatedAt?.slice(0, 10) }}</span>
+                <span class="text-xs text-ink-tertiary">v{{ selectedPage.version }} · {{ selectedPage.updatedAt?.slice(0, 10) }}</span>
               </div>
             </div>
             <div v-if="canEdit" class="flex items-center gap-2">
               <Button v-if="!editing" variant="outline" size="sm" @click="editing = true">编辑</Button>
               <template v-else>
                 <Button variant="ghost" size="sm" @click="editing = false">取消</Button>
-                <Button variant="cinnabar" size="sm" :loading="saving" @click="savePage">保存</Button>
+                <Button variant="default" size="sm" :loading="saving" @click="savePage">保存</Button>
               </template>
               <Button v-if="selectedPage.status === 'DRAFT'" variant="outline" size="sm" @click="changeStatus('CANON')">恢复为正典</Button>
               <Button v-else-if="selectedPage.status === 'CANON'" variant="ghost" size="sm" @click="changeStatus('DEPRECATED')">废弃</Button>
-              <Button v-if="selectedPage.entityType !== 'CHARACTER'" variant="ghost" size="sm" @click="confirmDelete = true">删除</Button>
+              <Button v-if="selectedPage.entityType !== 'CHARACTER'" variant="ghost" size="sm" @click="openDeleteConfirm({ title: '删除设定页', danger: true, confirmText: '确认删除' })">删除</Button>
             </div>
           </div>
 
@@ -435,10 +436,10 @@ onMounted(async () => {
             <h3 class="font-book text-sm font-semibold text-ink">硬事实</h3>
             <div v-if="!editing && attrEntries.length" class="mt-2 flex flex-wrap gap-2">
               <span v-for="entry in attrEntries" :key="entry.key" class="rounded-md border border-mist-line bg-paper px-2 py-1 text-xs text-ink-secondary">
-                <span class="text-mist">{{ entry.key }}</span> · {{ entry.value }}
+                <span class="text-ink-tertiary">{{ entry.key }}</span> · {{ entry.value }}
               </span>
             </div>
-            <p v-else-if="!editing" class="mt-2 text-xs text-mist">暂无硬事实。</p>
+            <p v-else-if="!editing" class="mt-2 text-xs text-ink-tertiary">暂无硬事实。</p>
             <Textarea v-else v-model="form.attrsText" :rows="4" placeholder='{"gender": "男"}' />
           </section>
 
@@ -451,19 +452,19 @@ onMounted(async () => {
           <section class="mt-4 rounded-lg border border-mist-line bg-paper-surface p-4">
             <div class="flex items-center justify-between">
               <h3 class="font-book text-sm font-semibold text-ink">别名</h3>
-              <span class="text-[11px] text-mist">全量覆盖 · 冲突项会跳过并提示</span>
+              <span class="text-caption text-ink-tertiary">全量覆盖 · 冲突项会跳过并提示</span>
             </div>
             <div class="mt-2 flex flex-wrap gap-2">
               <span v-for="(alias, index) in aliases" :key="alias" class="flex items-center gap-1 rounded-full bg-paper px-2 py-1 text-xs text-ink-secondary">
                 {{ alias }}
                 <button v-if="canEdit" type="button" class="text-cinnabar" :aria-label="`删除别名 ${alias}`" @click="aliases.splice(index, 1)">×</button>
               </span>
-              <span v-if="!aliases.length" class="text-xs text-mist">暂无别名</span>
+              <span v-if="!aliases.length" class="text-xs text-ink-tertiary">暂无别名</span>
             </div>
             <div v-if="canEdit" class="mt-3 flex gap-2">
               <Input v-model="aliasInput" placeholder="输入别名后回车添加" @keydown.enter.prevent="addAlias" />
               <Button variant="outline" size="sm" @click="addAlias">添加</Button>
-              <Button variant="cinnabar" size="sm" :loading="saving" @click="saveAliases">保存别名</Button>
+              <Button variant="default" size="sm" :loading="saving" @click="saveAliases">保存别名</Button>
             </div>
           </section>
 
@@ -472,15 +473,15 @@ onMounted(async () => {
             <ol v-if="sortedAnchors.length" class="mt-2 space-y-2">
               <li v-for="anchor in sortedAnchors" :key="anchor.id" class="rounded-md border border-mist-line/60 bg-paper/60 px-3 py-2 text-xs text-ink-secondary">
                 <div class="flex items-center gap-2">
-                  <Badge variant="outline" class="text-[10px]">{{ anchor.sourceType }}</Badge>
+                  <Badge variant="outline" class="text-caption">{{ anchor.sourceType }}</Badge>
                   <span v-if="anchor.chapterNum">第 {{ anchor.chapterNum }} 章</span>
-                  <span v-if="anchor.confidence != null" class="text-mist">置信度 {{ anchor.confidence }}</span>
+                  <span v-if="anchor.confidence != null" class="text-ink-tertiary">置信度 {{ anchor.confidence }}</span>
                   <button v-if="canEdit && (anchor.sourceId || anchor.chapterNum)" type="button" class="ml-auto text-cinnabar hover:underline" @click="jumpToChapter(anchor)">跳创作台</button>
                 </div>
                 <p class="mt-1 leading-relaxed">{{ anchor.quote || '（无引文）' }}</p>
               </li>
             </ol>
-            <p v-else class="mt-2 text-xs text-mist">暂无依据。作者录入的设定可留空，章节策展后会自动追加。</p>
+            <p v-else class="mt-2 text-xs text-ink-tertiary">暂无依据。作者录入的设定可留空，章节策展后会自动追加。</p>
           </section>
         </template>
       </main>
@@ -492,17 +493,17 @@ onMounted(async () => {
               v-for="t in GRAPH_ENTITY_TYPES"
               :key="t.value"
               type="button"
-              class="rounded-full border px-2 py-0.5 text-[10px] transition-colors"
-              :class="graphEntityTypes.includes(t.value) ? 'border-cinnabar bg-cinnabar-wash text-cinnabar' : 'border-mist-line text-mist hover:text-ink'"
+              class="rounded-full border px-2 py-0.5 text-caption transition-colors"
+              :class="graphEntityTypes.includes(t.value) ? 'border-cinnabar bg-cinnabar-wash text-cinnabar' : 'border-mist-line text-ink-tertiary hover:text-ink'"
               :aria-pressed="graphEntityTypes.includes(t.value)"
               @click="toggleGraphType(t.value)"
             >{{ t.label }}</button>
           </div>
-          <label class="flex items-center gap-2 text-[10px] text-mist">
+          <label class="flex items-center gap-2 text-caption text-ink-tertiary">
             <input v-model="graphOnlyChapter" type="checkbox" />
             只看本章
           </label>
-          <label v-if="graphOnlyChapter" class="flex items-center gap-2 text-[10px] text-mist">
+          <label v-if="graphOnlyChapter" class="flex items-center gap-2 text-caption text-ink-tertiary">
             第 {{ graphChapter }} 章
             <input v-model.number="graphChapter" type="range" min="1" :max="maxChapter" class="flex-1" />
           </label>
@@ -557,18 +558,18 @@ onMounted(async () => {
       </div>
       <template #footer>
         <Button variant="ghost" @click="createOpen = false">取消</Button>
-        <Button variant="cinnabar" :disabled="!createForm.title.trim()" @click="createPage">创建</Button>
+        <Button variant="default" :disabled="!createForm.title.trim()" @click="createPage">创建</Button>
       </template>
     </Dialog>
 
-    <Dialog :open="confirmDelete" title="删除设定页" width="sm" @update:open="confirmDelete = $event">
+    <ConfirmDialog
+      v-bind="deleteConfirm"
+      @update:open="(v) => !v && settleDelete(false)"
+      @confirm="removePage"
+    >
       <p class="text-sm leading-relaxed text-ink-secondary">
         删除「{{ selectedPage?.title }}」会同时清理别名、依据锚点与图谱边，不可恢复。角色页请通过删除角色卡清理。
       </p>
-      <template #footer>
-        <Button variant="ghost" @click="confirmDelete = false">取消</Button>
-        <Button variant="cinnabar" @click="removePage">确认删除</Button>
-      </template>
-    </Dialog>
+    </ConfirmDialog>
   </div>
 </template>

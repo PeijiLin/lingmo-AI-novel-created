@@ -54,9 +54,9 @@ function onInputKey(e: KeyboardEvent) {
           @click="palette.execute(cmd)"
         >
           <div class="font-medium">{{ cmd.label }}</div>
-          <div v-if="cmd.hint" class="text-[10px] text-mist">{{ cmd.hint }}</div>
+          <div v-if="cmd.hint" class="text-caption text-ink-tertiary">{{ cmd.hint }}</div>
         </li>
-        <li v-if="palette.filtered.value.length === 0" class="px-3 py-6 text-center text-xs text-mist">
+        <li v-if="palette.filtered.value.length === 0" class="px-3 py-6 text-center text-xs text-ink-tertiary">
           没有匹配的命令。
         </li>
       </ul>

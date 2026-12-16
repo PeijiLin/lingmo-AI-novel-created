@@ -1,12 +1,15 @@
 <script setup lang="ts">
 /**
- * 作品详情（规范 4.2 阅读入口：封面 + 目录 + 开始阅读 + 参与创作）
+ * 作品详情（纸墨 2.0）：封面 + 目录 + 单一主按钮（继续阅读第 N 章 / 开始阅读）
+ * + 参与创作；加入书架降为描边。加载失败走 InkError，不再与「不存在」混淆。
  */
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { BookOpen, Download, Feather, Plus, Star, Trash2 } from 'lucide-vue-next'
-import AppShell from '@/layouts/AppShell.vue'
 import { Button, Skeleton, Textarea } from '@/components/ui'
+import BookCover from '@/components/base/BookCover.vue'
+import InkEmpty from '@/components/base/InkEmpty.vue'
+import InkError from '@/components/base/InkError.vue'
 import { useToast } from '@/composables/useToast'
 import { useAuth } from '@/composables/useAuth'
 import { addToBookshelf } from '@/api/shelf'
@@ -52,10 +55,12 @@ const bookId = Number(route.params.id)
 const book = ref<BookInfoVo | null>(null)
 const chapters = ref<BookChapterVo[]>([])
 const loading = ref(true)
+const errorMessage = ref<string | null>(null)
 const resumeChapterId = ref<number | undefined>(undefined)
 
 async function load() {
   loading.value = true
+  errorMessage.value = null
   try {
     book.value = await getBookInfo(bookId)
     chapters.value = await fetchAllPages((pageNum, pageSize) => pageChapters({ pageNum, pageSize, bookInfoId: bookId }))
@@ -65,11 +70,30 @@ async function load() {
       ids,
     )
   } catch (err) {
+    errorMessage.value = err instanceof Error ? err.message : '请稍后重试'
     toast.error('作品加载失败', err instanceof Error ? err.message : undefined)
   } finally {
     loading.value = false
   }
 }
+
+/** 有进度且不是首章（或仅非首章也算进度）：找出第几章，供主按钮文案使用 */
+const resumeIndex = computed(() => {
+  if (!resumeChapterId.value) return -1
+  return chapters.value.findIndex((c) => c.id === resumeChapterId.value)
+})
+
+/** 主按钮的阅读起点：有进度优先进度章，否则首章 */
+const readingTargetId = computed(() => {
+  if (resumeIndex.value >= 0) return resumeChapterId.value
+  return chapters.value[0]?.id
+})
+
+const primaryLabel = computed(() => {
+  if (!chapters.value.length) return '尚无章节'
+  if (resumeIndex.value >= 0) return `继续阅读第 ${resumeIndex.value + 1} 章`
+  return '开始阅读'
+})
 
 function startReading(chapterId?: number) {
   router.push(chapterId ? `/reader/${bookId}?chapterId=${chapterId}` : `/reader/${bookId}`)
@@ -150,32 +174,34 @@ onMounted(() => {
 </script>
 
 <template>
-  <AppShell>
+  <div>
     <div v-if="loading" class="space-y-4">
       <Skeleton class="h-56 w-full rounded-lg" />
       <Skeleton class="h-8 w-1/3" />
       <Skeleton class="h-4 w-2/3" />
     </div>
 
+    <InkError
+      v-else-if="errorMessage"
+      title="作品加载失败"
+      :description="errorMessage"
+      @retry="load"
+    />
+
     <div v-else-if="book" class="flex flex-col gap-8 md:flex-row">
-      <!-- 封面 -->
+      <!-- 封面（4/5 统一书封） -->
       <div class="shrink-0">
-        <img
-          v-if="book.picUrl"
+        <BookCover
           :src="book.picUrl"
-          :alt="book.bookName"
-          class="aspect-[3/4] w-44 rounded-lg border border-mist-line object-cover shadow-card md:w-52"
+          :title="book.bookName"
+          class="aspect-[4/5] w-44 rounded-lg border border-mist-line shadow-card md:w-52"
         />
-        <div v-else class="flex aspect-[3/4] w-44 flex-col items-center justify-center gap-3 rounded-lg border border-mist-line bg-paper-surface shadow-card md:w-52">
-          <span class="flex size-9 items-center justify-center rounded-sm bg-cinnabar/90 font-book text-sm font-bold text-paper-surface">书</span>
-          <span class="vertical-title px-2 text-center font-book text-sm leading-5 font-semibold text-ink">{{ book.bookName }}</span>
-        </div>
       </div>
 
       <!-- 信息 -->
       <div class="min-w-0 flex-1">
-        <h1 class="font-book text-2xl font-semibold text-ink">{{ book.bookName }}</h1>
-        <p class="mt-1 text-sm text-ink-secondary">
+        <h1 class="font-book text-h1 font-semibold text-ink">{{ book.bookName }}</h1>
+        <p class="mt-1 text-body text-ink-secondary">
           <RouterLink
             v-if="book.authorId"
             :to="`/author/${book.authorId}`"
@@ -186,7 +212,7 @@ onMounted(() => {
           </RouterLink>
           <span v-else>{{ book.authorName || '佚名' }}</span>
         </p>
-        <p class="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-mist">
+        <p class="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-caption text-ink-tertiary">
           <span v-if="book.workDirection?.trim()">{{ book.workDirection.trim() }}</span>
           <span v-if="book.categoryName">{{ book.categoryName }}</span>
           <span v-if="book.wordCount">{{ book.wordCount }} 字</span>
@@ -195,16 +221,17 @@ onMounted(() => {
           <span v-if="book.lastChapterUpdateTime">最近更新 {{ formatCommentTime(book.lastChapterUpdateTime) }}</span>
           <span v-if="book.bookStatus === 1">已完结</span>
         </p>
-        <p v-if="book.bookDesc" class="mt-4 max-w-xl text-sm leading-relaxed text-ink-secondary">{{ book.bookDesc }}</p>
+        <p v-if="book.bookDesc" class="mt-4 max-w-xl text-body leading-relaxed text-ink-secondary">{{ book.bookDesc }}</p>
 
         <div class="mt-6 flex flex-wrap items-center gap-3">
           <Button
-            variant="cinnabar"
+            variant="default"
             size="lg"
-            @click="startReading(resumeChapterId && resumeChapterId !== chapters[0]?.id ? resumeChapterId : chapters[0]?.id)"
+            :disabled="!chapters.length"
+            @click="startReading(readingTargetId)"
           >
             <BookOpen class="size-4" />
-            {{ chapters.length ? (resumeChapterId && resumeChapterId !== chapters[0]?.id ? '继续阅读' : '开始阅读') : '尚无章节' }}
+            {{ primaryLabel }}
           </Button>
           <Button v-if="store.isLoggedIn" variant="outline" @click="joinShelf">
             <Plus class="size-4" />
@@ -213,20 +240,20 @@ onMounted(() => {
           <!-- 创作类入口仅作者本人可见（访客点了只会撞归属校验，白白困惑） -->
           <RouterLink v-if="isOwnBook" :to="`/creator/${bookId}`">
             <Button variant="ghost">
-              <Feather class="size-4 text-cinnabar" />
+              <Feather class="size-4 text-ink-secondary" />
               参与创作
             </Button>
           </RouterLink>
           <RouterLink v-if="isOwnBook" :to="`/creation/${bookId}`">
             <Button variant="ghost" data-book-creation-entry>
-              <BookOpen class="size-4 text-cinnabar" />
+              <BookOpen class="size-4 text-ink-secondary" />
               整书创作
             </Button>
           </RouterLink>
         </div>
 
         <div v-if="isOwnBook" class="mt-4 flex flex-wrap items-center gap-3">
-          <span class="text-xs text-mist">导出全书（仅作者）：</span>
+          <span class="text-caption text-ink-tertiary">导出全书（仅作者）：</span>
           <Button variant="outline" size="sm" :loading="exporting" data-export-published-txt @click="handleExport('txt', 'published')">
             <Download class="size-3.5" />
             发布版 TXT
@@ -247,30 +274,33 @@ onMounted(() => {
       </div>
     </div>
 
-    <div v-else class="py-16 text-center text-sm text-ink-secondary">作品不存在或已被下架。</div>
+    <InkEmpty v-else title="作品不存在或已被下架。" />
 
     <!-- 目录 -->
-    <section v-if="chapters.length" class="mt-10" aria-label="目录">
-      <h2 class="font-book text-base font-semibold text-ink">目录</h2>
+    <section v-if="book && chapters.length" class="mt-10" aria-label="目录">
+      <h2 class="font-book text-body-lg font-semibold text-ink">目录</h2>
       <ul class="mt-3 grid gap-px overflow-hidden rounded-lg border border-mist-line bg-mist-line">
-        <li v-for="ch in chapters" :key="ch.id" class="bg-paper-surface">
+        <li v-for="(ch, index) in chapters" :key="ch.id" class="bg-paper-surface">
           <button
             type="button"
             class="flex w-full items-center justify-between px-4 py-2.5 text-left transition-colors duration-150 ease-[var(--ease-paper)] hover:bg-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ink-indigo/40"
             @click="startReading(ch.id)"
           >
-            <span class="truncate text-[13px] text-ink">{{ ch.chapterName }}</span>
-            <span v-if="ch.wordCount" class="shrink-0 pl-3 text-[10px] text-mist">{{ ch.wordCount }}字</span>
+            <span class="flex min-w-0 items-center gap-3">
+              <span class="w-8 shrink-0 text-caption text-ink-tertiary tabular-nums">{{ index + 1 }}</span>
+              <span class="truncate text-body text-ink">{{ ch.chapterName }}</span>
+            </span>
+            <span v-if="ch.wordCount" class="shrink-0 pl-3 text-caption text-ink-tertiary">{{ ch.wordCount }}字</span>
           </button>
         </li>
       </ul>
     </section>
 
     <!-- 评论+评分（C2）：score 为总分 10 制，真实均分 = score/2（五星） -->
-    <section class="mt-10" aria-label="评论">
+    <section v-if="book" class="mt-10" aria-label="评论">
       <div class="flex flex-wrap items-baseline gap-3">
-        <h2 class="font-book text-base font-semibold text-ink">评论</h2>
-        <span v-if="book" class="text-xs text-mist">
+        <h2 class="font-book text-body-lg font-semibold text-ink">评论</h2>
+        <span class="text-caption text-ink-tertiary">
           <template v-if="book.score">评分 {{ (book.score / 2).toFixed(1) }} / 5</template>
           <template v-else>暂无评分</template>
           · 共 {{ book.commentCount ?? comments.length }} 条评论
@@ -278,11 +308,11 @@ onMounted(() => {
       </div>
 
       <div class="mt-4 space-y-4">
-        <p v-if="!store.isLoggedIn" class="text-sm text-ink-secondary">
+        <p v-if="!store.isLoggedIn" class="text-body text-ink-secondary">
           登录后可以发表评论、给出评分并加入书架。
           <RouterLink
             :to="{ path: '/login', query: { redirect: route.fullPath } }"
-            class="font-medium text-ink-indigo hover:text-cinnabar"
+            class="font-medium text-ink-indigo hover:text-ink"
           >去登录</RouterLink>
         </p>
         <div v-if="store.isLoggedIn">
@@ -307,27 +337,25 @@ onMounted(() => {
               >
                 <Star
                   class="size-5"
-                  :class="star <= selectedScore ? 'fill-cinnabar text-cinnabar' : 'text-mist'"
+                  :class="star <= selectedScore ? 'fill-cinnabar text-cinnabar' : 'text-ink-tertiary'"
                 />
               </button>
-              <span v-if="selectedScore" class="text-xs text-mist">{{ selectedScore }} 星</span>
+              <span v-if="selectedScore" class="text-caption text-ink-tertiary">{{ selectedScore }} 星</span>
             </div>
-            <Button variant="cinnabar" size="sm" :loading="submittingComment" data-submit-comment @click="handleSubmitComment">
+            <Button variant="default" size="sm" :loading="submittingComment" data-submit-comment @click="handleSubmitComment">
               发表评论
             </Button>
           </div>
         </div>
 
-        <p v-if="comments.length === 0" class="py-8 text-center text-sm text-ink-secondary">
-          还没有评论，来写第一条。
-        </p>
+        <InkEmpty v-if="comments.length === 0" title="还没有评论，来写第一条。" />
         <ul v-else class="space-y-3">
           <li
             v-for="comment in comments"
             :key="comment.id"
             class="rounded-lg border border-mist-line bg-paper-surface px-4 py-3"
           >
-            <div class="flex items-center gap-2 text-xs text-mist">
+            <div class="flex items-center gap-2 text-caption text-ink-tertiary">
               <span class="font-medium text-ink-secondary">{{ comment.authorName || '佚名' }}</span>
               <span v-if="comment.score" class="inline-flex items-center gap-0.5 text-cinnabar">
                 <Star class="size-3 fill-cinnabar" />
@@ -339,24 +367,17 @@ onMounted(() => {
                 type="button"
                 :data-delete-comment="comment.id"
                 :aria-label="`删除评论 ${comment.id}`"
-                class="ml-auto inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-mist transition-colors hover:text-cinnabar focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cinnabar/40"
+                class="ml-auto inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-ink-tertiary transition-colors hover:text-cinnabar focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cinnabar/40"
                 @click="handleDeleteComment(comment.id)"
               >
                 <Trash2 class="size-3.5" />
                 删除
               </button>
             </div>
-            <p class="mt-1.5 whitespace-pre-wrap text-sm leading-6 text-ink">{{ comment.content }}</p>
+            <p class="mt-1.5 whitespace-pre-wrap text-body leading-6 text-ink">{{ comment.content }}</p>
           </li>
         </ul>
       </div>
     </section>
-  </AppShell>
+  </div>
 </template>
-
-<style scoped>
-.vertical-title {
-  writing-mode: vertical-rl;
-  letter-spacing: 0.15em;
-}
-</style>

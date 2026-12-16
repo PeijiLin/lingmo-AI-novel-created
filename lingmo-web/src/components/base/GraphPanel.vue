@@ -271,7 +271,7 @@ onBeforeUnmount(stopPlay)
       <div class="flex h-full min-h-0 flex-col bg-paper">
       <header class="flex shrink-0 flex-wrap items-center gap-2 border-b border-mist-line bg-paper-surface px-4 py-3">
         <h1 class="font-book text-lg font-semibold text-ink">人物关系谱</h1>
-        <span class="text-xs text-mist">角色印章与关系墨线随章节生长</span>
+        <span class="text-xs text-ink-tertiary">角色印章与关系墨线随章节生长</span>
         <Button variant="ghost" size="sm" class="ml-auto" @click="router.push(`/knowledgeBase/${bookId}`)">
           <ArrowLeft class="size-3.5" />
           知识库
@@ -279,17 +279,17 @@ onBeforeUnmount(stopPlay)
       </header>
 
       <main class="min-h-0 flex-1 p-4">
-        <p v-if="loading" class="px-4 py-10 text-center text-xs text-mist">装载中…</p>
+        <p v-if="loading" class="px-4 py-10 text-center text-xs text-ink-tertiary">装载中…</p>
         <p v-else-if="error" class="px-4 py-10 text-center text-xs text-cinnabar">加载失败：{{ error }}</p>
         <div v-else class="h-full overflow-hidden rounded-lg border border-mist-line bg-paper-surface">
-          <div class="flex flex-wrap items-center gap-2 border-b border-mist-line px-3 py-2 text-[10px] text-mist">
+          <div class="flex flex-wrap items-center gap-2 border-b border-mist-line px-3 py-2 text-caption text-ink-tertiary">
             <Button variant="ghost" size="sm" :aria-pressed="multiSelectMode" @click="multiSelectMode = !multiSelectMode; multiSelected = new Set()">
               {{ multiSelectMode ? '退出多选' : '多选带入' }}
             </Button>
             <span v-if="multiSelectMode">已选 {{ multiSelected.size }}/3（⌘/Ctrl 之外的点击切换）</span>
             <Button
               v-if="multiSelectMode"
-              variant="cinnabar"
+              variant="default"
               size="sm"
               :disabled="multiSelected.size < 2"
               @click="bringContextToChapter"
@@ -330,7 +330,7 @@ onBeforeUnmount(stopPlay)
           <Play v-else class="size-3.5" />
           {{ playing ? '暂停' : '播放演化' }}
         </Button>
-        <span class="text-[11px] text-mist">1 — {{ maxChapter }} 章</span>
+        <span class="text-caption text-ink-tertiary">1 — {{ maxChapter }} 章</span>
       </footer>
     </div>
 
@@ -364,14 +364,14 @@ onBeforeUnmount(stopPlay)
             >
               <div class="flex items-center gap-2">
                 <span class="font-book text-[13px] text-ink">{{ otherName(rel) }}</span>
-                <Badge variant="outline" class="text-[10px]">{{ rel.relationshipType ?? '关系' }}</Badge>
-                <span v-if="rel.intensity != null" class="ml-auto text-mist">强度 {{ rel.intensity }}</span>
+                <Badge variant="outline" class="text-caption">{{ rel.relationshipType ?? '关系' }}</Badge>
+                <span v-if="rel.intensity != null" class="ml-auto text-ink-tertiary">强度 {{ rel.intensity }}</span>
               </div>
               <p class="mt-1">{{ rangeLabel(rel) }}</p>
               <p v-if="rel.description" class="mt-0.5 leading-relaxed">{{ rel.description }}</p>
             </li>
           </ul>
-          <p v-else class="mt-2 text-xs text-mist">暂无关系边。</p>
+          <p v-else class="mt-2 text-xs text-ink-tertiary">暂无关系边。</p>
         </section>
 
         <section>
@@ -379,7 +379,7 @@ onBeforeUnmount(stopPlay)
           <Button v-if="selectedWikiPage" variant="outline" size="sm" class="mt-2" @click="router.push(`/wiki/${bookId}`)">
             查看正典页
           </Button>
-          <p v-else class="mt-2 text-xs text-mist">该角色尚未同步正典页。</p>
+          <p v-else class="mt-2 text-xs text-ink-tertiary">该角色尚未同步正典页。</p>
           <Button
             v-if="selectedId != null && conflictIds.includes(selectedId)"
             data-open-review
@@ -390,7 +390,7 @@ onBeforeUnmount(stopPlay)
           >
             查看冲突
           </Button>
-          <p v-if="anchorsLoading" class="mt-2 text-xs text-mist">依据装载中…</p>
+          <p v-if="anchorsLoading" class="mt-2 text-xs text-ink-tertiary">依据装载中…</p>
           <ul v-else-if="sortedAnchors.length" class="mt-2 space-y-1">
             <li v-for="anchor in sortedAnchors" :key="anchor.id" class="rounded-md bg-paper px-2.5 py-1.5 text-xs text-ink-secondary">
               <span v-if="anchor.chapterNum">第 {{ anchor.chapterNum }} 章 · </span>
@@ -405,7 +405,7 @@ onBeforeUnmount(stopPlay)
               </button>
             </li>
           </ul>
-          <p v-else class="mt-2 text-xs text-mist">暂无章节依据。</p>
+          <p v-else class="mt-2 text-xs text-ink-tertiary">暂无章节依据。</p>
         </section>
       </div>
     </Sheet>

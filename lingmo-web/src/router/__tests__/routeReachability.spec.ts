@@ -15,9 +15,10 @@ function readSrc(rel: string): string {
 describe('路由可达性 · 每条业务路由都有站内入口', () => {
   const paths = router.getRoutes().map((r) => r.path)
 
-  it('排行路由存在且 AppShell 主导航引用 /ranking', () => {
+  it('排行路由仍可直达，且发现页提供发现/排行分段入口（命令面板也保留排行）', () => {
     expect(paths).toContain('/ranking')
-    expect(readSrc('layouts/AppShell.vue')).toContain("to: '/ranking'")
+    expect(readSrc('views/Discover.vue')).toContain('/ranking')
+    expect(readSrc('App.vue')).toContain("router.push('/ranking')")
   })
 
   it('治理路由存在且工作台书卡提供成本与治理入口', () => {

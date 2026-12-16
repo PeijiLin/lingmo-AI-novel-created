@@ -54,7 +54,7 @@ onBeforeUnmount(() => pause())
   <div class="flex h-full min-h-0 flex-col bg-paper-surface p-4">
     <div class="mb-3 flex items-center gap-2">
       <span class="font-book text-sm font-semibold text-ink">演示模式</span>
-      <span class="text-[10px] text-mist">运行 #{{ runId ?? '—' }}</span>
+      <span class="text-caption text-ink-tertiary">运行 #{{ runId ?? '—' }}</span>
       <div class="ml-auto flex gap-2">
         <Button size="sm" variant="ghost" @click="reset">重置</Button>
         <Button size="sm" :variant="playing ? 'outline' : 'cinnabar'" @click="playing ? pause() : play()" :disabled="steps.length === 0">
@@ -63,9 +63,9 @@ onBeforeUnmount(() => pause())
         <Button size="sm" variant="ghost" @click="exit">退出</Button>
       </div>
     </div>
-    <p v-if="loading" class="text-xs text-mist">加载中…</p>
+    <p v-if="loading" class="text-xs text-ink-tertiary">加载中…</p>
     <p v-else-if="error" class="text-xs text-cinnabar">{{ error }}</p>
-    <div v-else-if="steps.length === 0" class="text-xs text-mist">没有可回放的阶段。</div>
+    <div v-else-if="steps.length === 0" class="text-xs text-ink-tertiary">没有可回放的阶段。</div>
     <div v-else class="flex-1 overflow-y-auto space-y-3">
       <div
         v-for="(s, i) in steps"
@@ -73,7 +73,7 @@ onBeforeUnmount(() => pause())
         class="rounded-md border p-3 transition-colors"
         :class="i === active ? 'border-cinnabar bg-cinnabar-wash' : i < active ? 'border-mist-line bg-paper' : 'border-mist-line/40 opacity-50'"
       >
-        <div class="text-[10px] font-semibold text-ink">{{ s.code }}</div>
+        <div class="text-caption font-semibold text-ink">{{ s.code }}</div>
         <p v-if="s.text" class="mt-1 whitespace-pre-wrap text-sm text-ink">{{ s.text }}</p>
       </div>
     </div>

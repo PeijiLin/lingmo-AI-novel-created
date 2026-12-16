@@ -97,7 +97,7 @@ function labelFor(index: number): string {
       <span
         v-if="hovered !== null"
         data-spine-label
-        class="pointer-events-none absolute top-0 right-full mr-3 -translate-y-1/2 rounded-sm border border-mist-line bg-paper-surface px-2 py-1 text-[10px] whitespace-nowrap text-ink-secondary shadow-card"
+        class="pointer-events-none absolute top-0 right-full mr-3 -translate-y-1/2 rounded-sm border border-mist-line bg-paper-surface px-2 py-1 text-caption whitespace-nowrap text-ink-secondary shadow-card"
         :style="{ top: tickTop(hovered) }"
       >
         {{ labelFor(hovered) }}

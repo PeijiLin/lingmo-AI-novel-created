@@ -2,12 +2,18 @@ import { ref } from 'vue'
 
 export type ToastVariant = 'default' | 'success' | 'error' | 'warning'
 
+export interface ToastAction {
+  label: string
+  onClick: () => void | Promise<void>
+}
+
 export interface ToastItem {
   id: number
   title: string
   description?: string
   variant: ToastVariant
   duration: number
+  action?: ToastAction
 }
 
 const toasts = ref<ToastItem[]>([])
@@ -18,7 +24,10 @@ function dismiss(id: number) {
   if (idx !== -1) toasts.value.splice(idx, 1)
 }
 
-function push(title: string, options?: { description?: string; variant?: ToastVariant; duration?: number }) {
+function push(
+  title: string,
+  options?: { description?: string; variant?: ToastVariant; duration?: number; action?: ToastAction },
+) {
   const id = ++seq
   const item: ToastItem = {
     id,
@@ -26,6 +35,7 @@ function push(title: string, options?: { description?: string; variant?: ToastVa
     description: options?.description,
     variant: options?.variant ?? 'default',
     duration: options?.duration ?? 3200,
+    action: options?.action,
   }
   toasts.value.push(item)
   if (item.duration > 0) setTimeout(() => dismiss(id), item.duration)
@@ -41,6 +51,9 @@ export function useToast() {
     success: (title: string, description?: string) => push(title, { description, variant: 'success' }),
     error: (title: string, description?: string) => push(title, { description, variant: 'error', duration: 5000 }),
     warning: (title: string, description?: string) => push(title, { description, variant: 'warning', duration: 4200 }),
+    /** 可撤销提示：5 秒内可点「撤销」 */
+    undo: (title: string, onUndo: () => void, description?: string) =>
+      push(title, { description, duration: 5000, action: { label: '撤销', onClick: onUndo } }),
   }
 }
 

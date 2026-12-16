@@ -55,23 +55,23 @@ function submit() {
       <label class="block">
         <span class="mb-1 flex items-center justify-between text-xs text-ink-secondary">
           <span>章节名</span>
-          <span :class="titleLength > 50 ? 'text-cinnabar' : 'text-mist'">{{ titleLength }}/50</span>
+          <span :class="titleLength > 50 ? 'text-cinnabar' : 'text-ink-tertiary'">{{ titleLength }}/50</span>
         </span>
         <Input v-model="form.title" placeholder="章节标题" maxlength="50" @keydown.enter="submit" />
       </label>
       <label class="block">
         <span class="mb-1 flex items-center justify-between text-xs text-ink-secondary">
           <span>简介</span>
-          <span :class="synopsisLength > 200 ? 'text-cinnabar' : 'text-mist'">{{ synopsisLength }}/200</span>
+          <span :class="synopsisLength > 200 ? 'text-cinnabar' : 'text-ink-tertiary'">{{ synopsisLength }}/200</span>
         </span>
         <Textarea v-model="form.synopsis" :rows="4" maxlength="200" placeholder="本章梗概…" />
       </label>
-      <p class="text-xs leading-relaxed text-mist">仅保存标题与简介，不会产生定稿结算或触发 AI 回灌。</p>
+      <p class="text-xs leading-relaxed text-ink-tertiary">仅保存标题与简介，不会产生定稿结算或触发 AI 回灌。</p>
     </div>
 
     <template #footer>
       <Button variant="ghost" :disabled="saving" @click="emit('update:open', false)">取消</Button>
-      <Button variant="cinnabar" :loading="saving" @click="submit">保存</Button>
+      <Button variant="default" :loading="saving" @click="submit">保存</Button>
     </template>
   </Dialog>
 </template>

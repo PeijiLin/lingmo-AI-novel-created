@@ -22,7 +22,7 @@ const model = defineModel<string>()
     :maxlength="maxlength"
     :class="cn(
       'w-full resize-y rounded-md border border-mist-line bg-paper-surface px-3 py-2 text-sm leading-relaxed text-ink',
-      'placeholder:text-mist transition-colors duration-150 ease-[var(--ease-paper)]',
+      'placeholder:text-ink-tertiary transition-colors duration-150 ease-[var(--ease-paper)]',
       'hover:border-mist focus:border-ink-indigo/50 focus:outline-none focus:ring-2 focus:ring-ink-indigo/20',
       'disabled:cursor-not-allowed disabled:bg-paper disabled:opacity-60',
     )"

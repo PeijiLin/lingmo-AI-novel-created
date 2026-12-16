@@ -39,8 +39,8 @@ function adopt(draft: DraftView, i: number) {
   <div data-draft-compare class="rounded-md border border-mist-line bg-paper-surface px-3 py-2.5">
     <div class="flex items-baseline gap-2">
       <h4 class="font-book text-xs font-semibold text-ink">双稿对照</h4>
-      <span class="text-[10px] text-mist">墨色深浅 = token 密度</span>
-      <span v-if="winner" class="ml-auto text-[10px] text-cinnabar">{{ winner === 'A' ? '甲稿' : winner === 'B' ? '乙稿' : winner }}胜出</span>
+      <span class="text-caption text-ink-tertiary">墨色深浅 = token 密度</span>
+      <span v-if="winner" class="ml-auto text-caption text-cinnabar">{{ winner === 'A' ? '甲稿' : winner === 'B' ? '乙稿' : winner }}胜出</span>
     </div>
 
     <template v-if="drafts.length">
@@ -56,10 +56,10 @@ function adopt(draft: DraftView, i: number) {
         >
           <div class="flex items-center gap-1.5">
             <span class="font-book text-[12px] font-semibold text-ink">{{ labelOf(i) }}</span>
-            <Badge v-if="winnerOf(draft, i)" variant="outline" class="border-cinnabar/40 text-[9px] text-cinnabar">择优</Badge>
-            <span v-if="draft.rejected" class="text-[9px] text-mist">未采纳</span>
+            <Badge v-if="winnerOf(draft, i)" variant="outline" class="border-cinnabar/40 text-caption text-cinnabar">择优</Badge>
+            <span v-if="draft.rejected" class="text-caption text-ink-tertiary">未采纳</span>
           </div>
-          <p class="mt-1 flex-1 whitespace-pre-wrap text-[10px] leading-4 text-ink-secondary">{{ previewOf(draft) || '（空稿）' }}</p>
+          <p class="mt-1 flex-1 whitespace-pre-wrap text-caption leading-4 text-ink-secondary">{{ previewOf(draft) || '（空稿）' }}</p>
           <span class="mt-1 block h-1 rounded-full bg-mist-line/60">
             <span
               data-ink-density
@@ -67,18 +67,18 @@ function adopt(draft: DraftView, i: number) {
               :style="{ width: densityOf(draft) }"
             />
           </span>
-          <span class="mt-1 text-right text-[9px] text-mist">{{ draft.tokens ?? 0 }} tokens</span>
+          <span class="mt-1 text-right text-caption text-ink-tertiary">{{ draft.tokens ?? 0 }} tokens</span>
           <span
             v-if="chosen === i"
             data-adopted-seal
             class="motion-seal absolute right-2 top-1.5 font-book text-sm font-bold text-cinnabar"
           >用</span>
-          <Button variant="ghost" size="sm" data-adopt-draft class="mt-1 w-full text-[10px]" @click="adopt(draft, i)">
+          <Button variant="ghost" size="sm" data-adopt-draft class="mt-1 w-full text-caption" @click="adopt(draft, i)">
             用此稿
           </Button>
         </div>
       </div>
     </template>
-    <p v-else class="mt-2 text-[11px] text-mist">等待双稿落定后在此并排对照。</p>
+    <p v-else class="mt-2 text-caption text-ink-tertiary">等待双稿落定后在此并排对照。</p>
   </div>
 </template>

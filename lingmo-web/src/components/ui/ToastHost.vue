@@ -22,7 +22,7 @@ const variantClass = {
 
 <template>
   <Teleport to="body">
-    <div class="pointer-events-none fixed top-4 left-1/2 z-[70] flex w-full max-w-sm -translate-x-1/2 flex-col gap-2 px-4">
+    <div class="pointer-events-none fixed top-4 left-1/2 z-[var(--z-toast)] flex w-full max-w-sm -translate-x-1/2 flex-col gap-2 px-4">
       <TransitionGroup
         enter-active-class="transition-all duration-200 ease-[var(--ease-paper)]"
         enter-from-class="-translate-y-2 opacity-0"
@@ -32,10 +32,10 @@ const variantClass = {
         <div
           v-for="item in toasts"
           :key="item.id"
-          role="status"
+          :role="item.variant === 'error' ? 'alert' : 'status'"
           :data-toast-variant="item.variant"
           :class="cn(
-            'pointer-events-auto flex items-start gap-2.5 rounded-md border border-mist-line bg-paper-surface px-3.5 py-2.5 shadow-card-hover',
+            'pointer-events-auto flex items-start gap-2.5 rounded-md border border-mist-line bg-paper-surface px-3.5 py-2.5 shadow-overlay',
           )"
         >
           <component
@@ -51,8 +51,17 @@ const variantClass = {
             <p v-if="item.description" class="mt-0.5 text-xs leading-relaxed text-ink-secondary">{{ item.description }}</p>
           </div>
           <button
+            v-if="item.action"
             type="button"
-            class="shrink-0 rounded-sm p-0.5 text-mist transition-colors hover:text-ink"
+            data-toast-action
+            class="shrink-0 rounded-sm px-2 py-1 text-caption font-medium text-ink-indigo transition-colors hover:bg-paper hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+            @click="dismiss(item.id); item.action.onClick()"
+          >
+            {{ item.action.label }}
+          </button>
+          <button
+            type="button"
+            class="shrink-0 rounded-sm p-0.5 text-ink-tertiary transition-colors hover:text-ink"
             aria-label="关闭提示"
             @click="dismiss(item.id)"
           >

@@ -55,10 +55,18 @@ function mountCreator() {
   return shallowMount(CreatorView, {
     global: {
       stubs: {
-        CreationShell: { template: '<main><slot name="title" /><slot name="actions" /><slot name="left" /><slot name="right" /><slot /></main>' },
+        CreationShell: { template: '<main><slot name="header" /><slot name="title" /><slot name="actions" /><slot name="left" /><slot name="right" /><slot /></main>' },
+        CreatorTopBar: false,
+        PublishDialog: false,
+        CreatorOverlays: false,
         DraftPaper: paper,
         PipelinePanel: PipelinePanelStub,
         Button: false,
+        DropdownMenu: { template: '<div><slot name="trigger" /><slot /></div>' },
+        DropdownItem: {
+          emits: ['select'],
+          template: '<button type="button" v-bind="$attrs" @click="$emit(\'select\', $event)"><slot /></button>',
+        },
         Dialog: {
           props: ['open'],
           template: '<section v-if="open"><slot /><slot name="footer" /></section>',
@@ -320,7 +328,7 @@ describe('CreatorView · A1 自动保存与未保存保护', () => {
     const local = mount(CreatorView, {
       global: {
         stubs: {
-          CreationShell: { template: '<main><slot name="title" /><slot name="actions" /><slot name="left" /><slot name="right" /><slot /></main>' },
+          CreationShell: { template: '<main><slot name="header" /><slot name="title" /><slot name="actions" /><slot name="left" /><slot name="right" /><slot /></main>' },
           DraftPaper: paper,
           PipelinePanel: PipelinePanelStub,
           Sheet: { props: ['open', 'title'], template: '<div v-if="open"><slot /><slot name="footer" /></div>' },

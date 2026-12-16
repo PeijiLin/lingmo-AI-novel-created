@@ -1,3 +1,6 @@
+import '@fontsource/noto-serif-sc/400.css'
+import '@fontsource/noto-serif-sc/600.css'
+import 'lxgw-wenkai-webfont/lxgwwenkai-regular.css'
 import './assets/main.css'
 
 import { createApp } from 'vue'

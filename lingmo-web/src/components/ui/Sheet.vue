@@ -33,11 +33,11 @@ const sideIsRight = computed(() => props.side !== 'left')
   <DialogRoot :open="open" @update:open="emit('update:open', $event)">
     <DialogPortal>
       <DialogOverlay
-        class="fixed inset-0 z-40 bg-ink/25 transition-opacity duration-200 ease-[var(--ease-paper)] data-[state=closed]:opacity-0 data-[state=open]:opacity-100"
+        class="fixed inset-0 z-[var(--z-overlay)] bg-ink/25 transition-opacity duration-200 ease-[var(--ease-paper)] data-[state=closed]:opacity-0 data-[state=open]:opacity-100"
       />
       <DialogContent
         :class="cn(
-          'fixed top-0 z-50 flex h-full flex-col bg-paper-surface shadow-card-hover',
+          'fixed top-0 z-[var(--z-overlay)] flex h-full flex-col bg-paper-surface shadow-overlay',
           'transition-transform duration-250 ease-[var(--ease-paper)]',
           sideIsRight
             ? 'right-0 data-[state=closed]:translate-x-full data-[state=open]:translate-x-0'

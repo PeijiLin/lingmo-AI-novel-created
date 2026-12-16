@@ -68,7 +68,7 @@ function titleOf(edge: RelationEdgeView): string {
   <div class="flex h-full min-h-0 flex-col">
     <div class="flex items-center gap-2 border-b border-mist-line px-3 py-2">
       <span class="font-book text-xs font-semibold text-ink">人物关系谱</span>
-      <span class="text-[10px] text-mist">{{ nodes.length }} 位角色 · {{ visibleEdges.length }} 条关系</span>
+      <span class="text-caption text-ink-tertiary">{{ nodes.length }} 位角色 · {{ visibleEdges.length }} 条关系</span>
       <div class="ml-auto flex items-center gap-1">
         <Button variant="ghost" size="sm" aria-label="放大" @click="scale = Math.min(1.8, scale + 0.2)">+</Button>
         <Button variant="ghost" size="sm" aria-label="缩小" @click="scale = Math.max(0.6, scale - 0.2)">−</Button>
@@ -142,7 +142,7 @@ function titleOf(edge: RelationEdgeView): string {
                 stroke-width="1.5"
                 :stroke-dasharray="node.synced ? undefined : '3 3'"
               />
-              <text :y="nodeRadius(node.degree) + 14" text-anchor="middle" class="fill-ink font-book text-[10px]">
+              <text :y="nodeRadius(node.degree) + 14" text-anchor="middle" class="fill-ink font-book text-caption">
                 {{ node.name }}
               </text>
               <title>{{ node.name }} · {{ node.degree }} 条关系</title>
@@ -151,14 +151,14 @@ function titleOf(edge: RelationEdgeView): string {
         </svg>
         <p
           v-if="visibleEdges.length === 0"
-          class="pointer-events-none absolute inset-x-4 bottom-4 text-center text-[11px] leading-relaxed text-mist"
+          class="pointer-events-none absolute inset-x-4 bottom-4 text-center text-caption leading-relaxed text-ink-tertiary"
         >
           {{ EMPTY_HINT }}
         </p>
       </template>
     </div>
 
-    <div class="flex flex-wrap items-center gap-3 border-t border-mist-line px-3 py-2 text-[10px] text-mist">
+    <div class="flex flex-wrap items-center gap-3 border-t border-mist-line px-3 py-2 text-caption text-ink-tertiary">
       <span class="flex items-center gap-1"><span class="h-px w-4 bg-ink-indigo" />当前</span>
       <span class="flex items-center gap-1"><span class="h-px w-4 border-t border-dashed border-mist" />历史失效</span>
       <span class="flex items-center gap-1"><span class="size-2 rounded-full border border-dashed border-mist" />未同步正典</span>

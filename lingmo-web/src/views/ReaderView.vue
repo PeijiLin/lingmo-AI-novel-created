@@ -7,7 +7,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ArrowLeft, BookOpen, List, Minus, Plus, Settings2 } from 'lucide-vue-next'
-import AppShell from '@/layouts/AppShell.vue'
+import ReaderShell from '@/layouts/ReaderShell.vue'
 import { Button, Sheet } from '@/components/ui'
 import SpineInk from '@/components/base/SpineInk.vue'
 import InkEmpty from '@/components/base/InkEmpty.vue'
@@ -75,6 +75,7 @@ const current = ref<BookChapterVo | null>(null)
 const content = ref('')
 const loading = ref(false)
 const dirOpen = ref(false)
+const catalogOpen = ref(true)
 const progress = ref(0)
 
 /* ---------------- 阅读偏好 ---------------- */
@@ -189,6 +190,24 @@ const pageKey = computed(() => current.value?.id ?? 0)
 function onSpineSelect(index: number) {
   const target = chapters.value[index]
   if (target) void openChapter(target)
+}
+
+/** 目录按钮：≥lg 折叠/展开左侧常驻目录；<lg 打开抽屉 */
+function openCatalog() {
+  if (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(min-width: 1024px)').matches
+  ) {
+    catalogOpen.value = !catalogOpen.value
+  } else {
+    dirOpen.value = true
+  }
+}
+
+function selectChapter(ch: BookChapterVo) {
+  dirOpen.value = false
+  void openChapter(ch)
 }
 
 async function openChapter(chapter: BookChapterVo) {
@@ -367,11 +386,67 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <AppShell>
-    <!-- 阅读栏：主题仅作用于本页容器（不含全局与目录抽屉） -->
-    <div class="reader-surface" :data-theme="settings.theme">
+  <ReaderShell
+    :theme="settings.theme"
+    :back-to="`/book/${bookId}`"
+    back-label="作品详情"
+    :force-show-bar="settingsOpen"
+    :catalog-open="catalogOpen"
+  >
+    <template #title>
+      <h2 class="min-w-0 truncate text-center font-book text-body font-semibold text-ink">
+        {{ book?.bookName }}{{ current ? ` · ${current.chapterName}` : '' }}
+      </h2>
+    </template>
+    <template #actions>
+      <span class="hidden text-caption text-ink-tertiary sm:inline">{{ (book?.visitCount ?? 0) + readDelta }} 阅读</span>
+      <button
+        type="button"
+        aria-label="目录"
+        :aria-expanded="catalogOpen"
+        class="inline-flex h-8 items-center gap-1 rounded-md px-2 text-xs text-ink-secondary transition-colors hover:bg-paper hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+        @click="openCatalog"
+      >
+        <List class="size-4" />
+        <span class="hidden lg:inline">目录</span>
+      </button>
+      <button
+        type="button"
+        aria-label="阅读设置"
+        :aria-expanded="settingsOpen"
+        class="inline-flex size-8 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-paper hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+        @click="settingsOpen = !settingsOpen"
+      >
+        <Settings2 class="size-4" />
+      </button>
+    </template>
+    <template #catalog>
+      <div class="flex h-full flex-col">
+        <div class="flex items-center justify-between border-b border-mist-line px-3 py-2.5">
+          <span class="text-xs font-medium text-ink">目录</span>
+          <span class="text-caption text-ink-tertiary">{{ chapters.length }} 章</span>
+        </div>
+        <ul class="flex-1 space-y-0.5 overflow-y-auto px-2 py-2">
+          <li v-for="ch in chapters" :key="ch.id">
+            <button
+              type="button"
+              :class="cn(
+                'flex w-full items-center justify-between rounded-md px-2.5 py-2 text-left text-body-sm transition-colors duration-150 ease-[var(--ease-paper)]',
+                'hover:bg-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40',
+                current?.id === ch.id ? 'bg-ink-indigo/8 text-ink-indigo' : 'text-ink-secondary',
+              )"
+              @click="selectChapter(ch)"
+            >
+              <span class="truncate">{{ labelOf(ch) }}</span>
+              <BookOpen v-if="current?.id === ch.id" class="size-3.5 shrink-0 text-cinnabar" />
+            </button>
+          </li>
+        </ul>
+      </div>
+    </template>
+
       <!-- 窄屏顶部墨线；宽屏由右侧书脊承担进度 -->
-      <div class="pointer-events-none fixed inset-x-0 top-0 z-40 h-0.5 bg-mist-line lg:hidden">
+      <div class="pointer-events-none fixed inset-x-0 top-0 z-[var(--z-bottom-nav)] h-0.5 bg-mist-line lg:hidden">
         <div
           data-reading-progress
           class="h-full origin-left bg-ink-indigo transition-transform duration-150 ease-[var(--ease-paper)]"
@@ -389,32 +464,6 @@ onBeforeUnmount(() => {
       />
 
       <div class="mx-auto max-w-2xl px-6 py-8 sm:px-8">
-      <div class="flex items-center justify-between gap-2">
-        <button
-          type="button"
-          class="inline-flex shrink-0 items-center gap-1 rounded-sm text-xs text-ink-secondary transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
-          @click="dirOpen = true"
-        >
-          <List class="size-3.5" />
-          目录
-        </button>
-        <h2 class="min-w-0 flex-1 truncate text-center font-book text-base font-semibold text-ink">
-          {{ book?.bookName }}{{ current ? ` · ${current.chapterName}` : '' }}
-        </h2>
-        <div class="flex shrink-0 items-center gap-2">
-          <span class="text-[10px] text-mist">{{ (book?.visitCount ?? 0) + readDelta }} 阅读</span>
-          <button
-            type="button"
-            aria-label="阅读设置"
-            :aria-expanded="settingsOpen"
-            class="inline-flex size-7 items-center justify-center rounded-sm text-ink-secondary transition-colors hover:bg-paper hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
-            @click="settingsOpen = !settingsOpen"
-          >
-            <Settings2 class="size-4" />
-          </button>
-        </div>
-      </div>
-
       <!-- 阅读偏好面板 -->
       <div
         v-if="settingsOpen"
@@ -554,7 +603,7 @@ onBeforeUnmount(() => {
           <ArrowLeft class="size-4" />
           上一章
         </Button>
-        <span class="text-xs text-mist">{{ idx + 1 }} / {{ chapters.length }}</span>
+        <span class="text-xs text-ink-tertiary">{{ idx + 1 }} / {{ chapters.length }}</span>
       </nav>
 
       <!-- 章末：墨尽分隔 + 下一章折页预告；末章盖「读完」印 -->
@@ -566,7 +615,7 @@ onBeforeUnmount(() => {
           @click="go(1)"
         >
           <span>
-            <span class="block text-[10px] tracking-wide text-mist">下一章 · 折页预告</span>
+            <span class="block text-caption tracking-wide text-ink-tertiary">下一章 · 折页预告</span>
             <span class="font-book text-sm text-ink">{{ labelOf(nextChapter) }}</span>
           </span>
           <span class="font-book text-xs text-cinnabar">翻过去 →</span>
@@ -581,7 +630,6 @@ onBeforeUnmount(() => {
           aria-label="已读完"
         >读完</span>
       </section>
-    </div>
     </div>
 
     <!-- 目录抽屉 -->
@@ -604,7 +652,7 @@ onBeforeUnmount(() => {
         </li>
       </ul>
     </Sheet>
-  </AppShell>
+  </ReaderShell>
 </template>
 
 <style scoped>

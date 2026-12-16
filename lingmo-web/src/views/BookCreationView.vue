@@ -215,7 +215,7 @@ function onDirectorError(err: unknown) {
             </Button>
           </div>
         </section>
-        <p class="px-1 text-[10px] leading-4 text-mist">
+        <p class="px-1 text-caption leading-4 text-ink-tertiary">
           采用与发布始终由作者主动操作；卡点答复与规划裁定携带版本校验，过期答复会被拒绝。
         </p>
       </aside>

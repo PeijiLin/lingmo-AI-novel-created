@@ -4,8 +4,8 @@
  */
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { Feather } from 'lucide-vue-next'
-import { Button, Input } from '@/components/ui'
+import { Eye, EyeOff, Feather } from 'lucide-vue-next'
+import { Button, FormField, Input } from '@/components/ui'
 import { useAuth } from '@/composables/useAuth'
 import { useToast } from '@/composables/useToast'
 import { weakPasswordReason } from '@/utils/passwordPolicy'
@@ -30,7 +30,7 @@ const strength = computed(() => {
   if (/[^a-zA-Z0-9]/.test(p)) s += 1
   s = Math.min(s, 4)
   if (s <= 1) return { score: s, label: '较弱', color: 'var(--cinnabar)' }
-  if (s === 2) return { score: s, label: '尚可', color: 'var(--mist)' }
+  if (s === 2) return { score: s, label: '尚可', color: 'var(--ink-tertiary)' }
   if (s === 3) return { score: s, label: '良好', color: 'var(--ink-indigo)' }
   return { score: s, label: '强', color: 'var(--ink-indigo)' }
 })
@@ -80,42 +80,40 @@ async function handleRegister() {
 
     <div class="w-full max-w-sm rounded-lg border border-mist-line bg-paper-surface px-6 py-6 shadow-card">
       <form class="space-y-4" @submit.prevent="handleRegister">
-        <label class="block">
-          <span class="mb-1.5 block text-xs font-medium text-ink">用户名</span>
-          <Input v-model="account" placeholder="2-16 位字母、数字、下划线" autocomplete="username" maxlength="16" />
-        </label>
-        <label class="block">
-          <span class="mb-1.5 block text-xs font-medium text-ink">密码</span>
-          <Input v-model="password" :type="showPassword ? 'text' : 'password'" placeholder="至少 6 位" autocomplete="new-password" />
-          <span v-if="password" class="mt-1 flex items-center gap-2 text-[11px]" :style="{ color: strength.color }">
+        <FormField v-slot="{ id }" label="用户名">
+          <Input :id="id" v-model="account" placeholder="2-16 位字母、数字、下划线" autocomplete="username" maxlength="16" />
+        </FormField>
+        <FormField v-slot="{ id }" label="密码">
+          <Input :id="id" v-model="password" :type="showPassword ? 'text' : 'password'" placeholder="至少 6 位" autocomplete="new-password" />
+          <span v-if="password" class="mt-1 flex items-center gap-2 text-caption" :style="{ color: strength.color }">
             <span class="h-1 w-12 overflow-hidden rounded-full bg-mist-line">
               <span class="block h-full transition-all duration-300" :style="{ width: `${strength.score * 25}%`, background: strength.color }" />
             </span>
             {{ strength.label }}
           </span>
-        </label>
-        <label class="block">
-          <span class="mb-1.5 block text-xs font-medium text-ink">确认密码</span>
+        </FormField>
+        <FormField v-slot="{ id }" label="确认密码">
           <div class="relative">
-            <Input v-model="confirmPassword" :type="showPassword ? 'text' : 'password'" placeholder="再次输入密码" autocomplete="new-password" />
+            <Input :id="id" v-model="confirmPassword" :type="showPassword ? 'text' : 'password'" placeholder="再次输入密码" autocomplete="new-password" />
             <button
               type="button"
-              class="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-mist transition-colors hover:text-ink"
+              class="absolute right-2 top-1/2 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded-sm text-ink-tertiary transition-colors hover:bg-paper hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
               :aria-label="showPassword ? '隐藏密码' : '显示密码'"
               @click="showPassword = !showPassword"
             >
-              {{ showPassword ? '隐' : '显' }}
+              <EyeOff v-if="showPassword" class="size-4" aria-hidden="true" />
+              <Eye v-else class="size-4" aria-hidden="true" />
             </button>
           </div>
-        </label>
-        <Button type="submit" variant="cinnabar" class="w-full" size="lg" :loading="submitting">
+        </FormField>
+        <Button type="submit" variant="default" class="w-full" size="lg" :loading="submitting">
           <template v-if="!submitting"><Feather class="size-4" />注册并开笔</template>
         </Button>
       </form>
 
       <div class="mt-5 border-t border-mist-line pt-4 text-center text-xs text-ink-secondary">
         已有账号？
-        <RouterLink to="/login" class="font-medium text-ink-indigo hover:text-cinnabar">返回登录</RouterLink>
+        <RouterLink to="/login" class="font-medium text-ink-indigo hover:text-ink">返回登录</RouterLink>
       </div>
     </div>
   </div>

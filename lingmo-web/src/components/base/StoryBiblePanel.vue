@@ -157,7 +157,7 @@ const knowledgeBaseHref = computed(() => `/knowledgeBase/${props.bookId}`)
         你可以编辑后应用——人物落到知识库角色卡、设定落到正典页，并进入后续规划与写作。
       </p>
       <Textarea v-model="hint" :rows="2" class="mt-3" placeholder="补充提示（可选）：题材、基调、必须出现的人物或地点…" data-bible-hint />
-      <Button class="mt-3 w-full" variant="cinnabar" :loading="generating" data-bible-generate @click="handleGenerate">
+      <Button class="mt-3 w-full" variant="default" :loading="generating" data-bible-generate @click="handleGenerate">
         <Wand2 class="size-4" />
         AI 生成设定集
       </Button>
@@ -185,7 +185,7 @@ const knowledgeBaseHref = computed(() => `/knowledgeBase/${props.bookId}`)
       </Button>
 
       <!-- 生成中占位 -->
-      <div v-else-if="bible.status === 'GENERATING'" class="py-8 text-center text-xs text-mist" data-bible-generating>
+      <div v-else-if="bible.status === 'GENERATING'" class="py-8 text-center text-xs text-ink-tertiary" data-bible-generating>
         正在从简介推导世界观、人物与设定…
       </div>
 
@@ -250,17 +250,17 @@ const knowledgeBaseHref = computed(() => `/knowledgeBase/${props.bookId}`)
           >
             <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
               <label class="block">
-                <span class="mb-0.5 block text-[10px] text-ink-secondary">姓名</span>
+                <span class="mb-0.5 block text-caption text-ink-secondary">姓名</span>
                 <Input v-if="isDraft" v-model="character.name" data-bible-character-name />
                 <p v-else class="text-sm text-ink">{{ character.name }}</p>
               </label>
               <label class="block">
-                <span class="mb-0.5 block text-[10px] text-ink-secondary">定位</span>
+                <span class="mb-0.5 block text-caption text-ink-secondary">定位</span>
                 <Input v-if="isDraft" v-model="character.role" />
                 <p v-else class="text-sm text-ink">{{ character.role || '—' }}</p>
               </label>
               <label class="block">
-                <span class="mb-0.5 block text-[10px] text-ink-secondary">年龄</span>
+                <span class="mb-0.5 block text-caption text-ink-secondary">年龄</span>
                 <input
                   v-if="isDraft"
                   v-model.number="character.age"
@@ -272,24 +272,24 @@ const knowledgeBaseHref = computed(() => `/knowledgeBase/${props.bookId}`)
                 <p v-else class="text-sm text-ink">{{ character.age ?? '—' }}</p>
               </label>
               <label class="block">
-                <span class="mb-0.5 block text-[10px] text-ink-secondary">职业</span>
+                <span class="mb-0.5 block text-caption text-ink-secondary">职业</span>
                 <Input v-if="isDraft" v-model="character.occupation" />
                 <p v-else class="text-sm text-ink">{{ character.occupation || '—' }}</p>
               </label>
             </div>
             <div class="mt-2 space-y-1.5">
               <label class="block">
-                <span class="mb-0.5 block text-[10px] text-ink-secondary">性格</span>
+                <span class="mb-0.5 block text-caption text-ink-secondary">性格</span>
                 <Input v-if="isDraft" v-model="character.personality" />
                 <p v-else class="text-xs leading-5 text-ink-secondary">{{ character.personality || '—' }}</p>
               </label>
               <label class="block">
-                <span class="mb-0.5 block text-[10px] text-ink-secondary">目标</span>
+                <span class="mb-0.5 block text-caption text-ink-secondary">目标</span>
                 <Input v-if="isDraft" v-model="character.goals" />
                 <p v-else class="text-xs leading-5 text-ink-secondary">{{ character.goals || '—' }}</p>
               </label>
               <label class="block">
-                <span class="mb-0.5 block text-[10px] text-ink-secondary">人物弧光</span>
+                <span class="mb-0.5 block text-caption text-ink-secondary">人物弧光</span>
                 <Input v-if="isDraft" v-model="character.arc" />
                 <p v-else class="text-xs leading-5 text-ink-secondary">{{ character.arc || '—' }}</p>
               </label>
@@ -298,7 +298,7 @@ const knowledgeBaseHref = computed(() => `/knowledgeBase/${props.bookId}`)
               删除
             </Button>
           </article>
-          <p v-if="!form.characters.length" class="py-4 text-center text-xs text-mist">暂无人物</p>
+          <p v-if="!form.characters.length" class="py-4 text-center text-xs text-ink-tertiary">暂无人物</p>
         </section>
 
         <!-- 设定 -->
@@ -314,7 +314,7 @@ const knowledgeBaseHref = computed(() => `/knowledgeBase/${props.bookId}`)
           >
             <div class="grid grid-cols-[7rem_1fr] gap-2">
               <label class="block">
-                <span class="mb-0.5 block text-[10px] text-ink-secondary">类型</span>
+                <span class="mb-0.5 block text-caption text-ink-secondary">类型</span>
                 <select
                   v-if="isDraft"
                   v-model="setting.entityType"
@@ -328,13 +328,13 @@ const knowledgeBaseHref = computed(() => `/knowledgeBase/${props.bookId}`)
                 <p v-else class="text-sm text-ink">{{ setting.entityType === 'LOCATION' ? '地点' : setting.entityType === 'FACTION' ? '势力' : setting.entityType === 'ITEM' ? '物品' : '世界规则' }}</p>
               </label>
               <label class="block">
-                <span class="mb-0.5 block text-[10px] text-ink-secondary">标题</span>
+                <span class="mb-0.5 block text-caption text-ink-secondary">标题</span>
                 <Input v-if="isDraft" v-model="setting.title" data-bible-setting-title />
                 <p v-else class="text-sm font-semibold text-ink">{{ setting.title }}</p>
               </label>
             </div>
             <label class="mt-2 block">
-              <span class="mb-0.5 block text-[10px] text-ink-secondary">正式描述（正典）</span>
+              <span class="mb-0.5 block text-caption text-ink-secondary">正式描述（正典）</span>
               <Textarea v-if="isDraft" v-model="setting.canonical" :rows="2" />
               <p v-else class="text-xs leading-5 text-ink-secondary">{{ setting.canonical || '—' }}</p>
             </label>
@@ -342,7 +342,7 @@ const knowledgeBaseHref = computed(() => `/knowledgeBase/${props.bookId}`)
               删除
             </Button>
           </article>
-          <p v-if="!form.settings.length" class="py-4 text-center text-xs text-mist">暂无设定</p>
+          <p v-if="!form.settings.length" class="py-4 text-center text-xs text-ink-tertiary">暂无设定</p>
         </section>
 
         <!-- 操作 -->
@@ -350,13 +350,13 @@ const knowledgeBaseHref = computed(() => `/knowledgeBase/${props.bookId}`)
           <Button variant="outline" class="flex-1" :loading="saving" data-bible-save @click="handleSave">
             保存修改
           </Button>
-          <Button variant="cinnabar" class="flex-1" :loading="confirming" data-bible-confirm @click="handleConfirm">
+          <Button variant="default" class="flex-1" :loading="confirming" data-bible-confirm @click="handleConfirm">
             <Check class="size-4" />
             确认设定集
           </Button>
         </div>
         <div v-else-if="confirmedNotApplied" class="flex gap-2" data-bible-apply-row>
-          <Button variant="cinnabar" class="flex-1" :loading="applying" data-bible-apply @click="handleApply">
+          <Button variant="default" class="flex-1" :loading="applying" data-bible-apply @click="handleApply">
             <BookMarked class="size-4" />
             应用到知识库与作品
           </Button>
@@ -370,10 +370,10 @@ const knowledgeBaseHref = computed(() => `/knowledgeBase/${props.bookId}`)
             正典页：新建 {{ bible.appliedReport.createdPages }} / 更新 {{ bible.appliedReport.updatedPages }}；
             世界观：{{ bible.appliedReport.worldSettingApplied ? '已写入' : '未覆盖' }}
           </p>
-          <ul v-if="bible.appliedReport.conflicts.length" class="mt-1 list-disc space-y-0.5 pl-4 text-[10px] leading-4 text-cinnabar">
+          <ul v-if="bible.appliedReport.conflicts.length" class="mt-1 list-disc space-y-0.5 pl-4 text-caption leading-4 text-cinnabar">
             <li v-for="(item, index) in bible.appliedReport.conflicts" :key="index">{{ item }}</li>
           </ul>
-          <p class="mt-1 text-[10px] text-mist">
+          <p class="mt-1 text-caption text-ink-tertiary">
             落地后的日常编辑以知识库为准；同名角色/页面不会覆盖你已填的内容。
           </p>
         </section>

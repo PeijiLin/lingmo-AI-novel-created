@@ -5,33 +5,51 @@
  * 职责：从确认规划创建任务 → 试写确认/暂停/继续/取消 → 章节进度轮询 → 候选正文审阅
  * → 连续范围批量采用 → 失败章重试（提取/重跑/带反馈换版重写 + 影响确认）。
  * 与 WholeBookPanel（规划职责）分离：本组件挂在其 CONFIRMED 分支下方。
+ *
+ * 本文件只保留数据流与事件编排；展示拆在 components/creation/Run*.vue。
  */
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { Ban, BookOpen, Check, ChevronDown, ChevronUp, ClipboardCheck, Pause, Play, RefreshCw, RotateCcw } from 'lucide-vue-next'
-import { Badge, Button, Input, Textarea } from '@/components/ui'
+import { Button, Textarea } from '@/components/ui'
 import { useBookRun } from '@/composables/useBookRun'
 import {
   adoptionConflicts,
   createBookReview,
   getBookPlan,
   getRunActivity,
+  respondAuthorRequest,
   resolveContinuityIssue,
   resolveContinuityIssues,
+  resolvePlanProposal,
   getBookReview,
   getRewriteImpact,
   getRunChapterCandidate,
   getCreationCapabilities,
   type AdoptionSelection,
+  type AuthorRequest,
   type BookExecutionMode,
-  type BookReviewIssue,
   type BookVolumeSummary,
   type BookRunCandidate,
   type BookRunChapter,
   type BookVolumeReview,
   type CreationMode,
+  type PlanProposal,
   type RunActivity,
   type RunActivityEvent,
 } from '@/api/wholeBook'
+import RunActivityFeed from '@/components/creation/RunActivityFeed.vue'
+import RunChapterList from '@/components/creation/RunChapterList.vue'
+import RunModeDialog from '@/components/creation/RunModeDialog.vue'
+import RunProgressCard from '@/components/creation/RunProgressCard.vue'
+import RunStartForm from '@/components/creation/RunStartForm.vue'
+import RunVolumeReview from '@/components/creation/RunVolumeReview.vue'
+import {
+  adoptable,
+  RUN_STATUS_LABEL,
+  RUN_WAITING_LABEL,
+  stageLabel,
+  type BookAdoptionConflictItem,
+  type PendingCheck,
+} from '@/components/creation/runShared'
 
 const props = defineProps<{
   bookId: number
@@ -63,26 +81,14 @@ onMounted(async () => {
 
 /* ---------------- 无任务：创建表单 ---------------- */
 
-const trialEnabled = ref(true)
-const executionMode = ref<BookExecutionMode>('WORKFLOW')
-const qualityMode = ref<CreationMode>('STANDARD')
-
-/** 质量档：后端当前只接入 STANDARD（章内 L2 适配完成前其余档位不可选） */
-const qualityOptions: Array<{ value: CreationMode; label: string; ready: boolean }> = [
-  { value: 'STANDARD', label: '标准', ready: true },
-  { value: 'FAST', label: '快速', ready: false },
-  { value: 'REFINED', label: '精修', ready: false },
-  { value: 'PRECISE', label: '精确定稿', ready: false },
-]
-
-async function handleCreate() {
+async function handleCreate(payload: { trialEnabled: boolean; executionMode: BookExecutionMode; mode: CreationMode }) {
   if (!props.confirmedPlanId) return
   try {
     await create(props.confirmedPlanId, {
       planVersion: props.confirmedPlanVersion ?? undefined,
-      trialEnabled: trialEnabled.value,
-      executionMode: executionMode.value,
-      mode: qualityMode.value,
+      trialEnabled: payload.trialEnabled,
+      executionMode: payload.executionMode,
+      mode: payload.mode,
     })
   } catch (err) {
     emit('error', err)
@@ -96,29 +102,6 @@ const planMatches = computed(
 /* ---------------- 任务视图 ---------------- */
 
 const detail = computed(() => run.value)
-
-const statusLabel: Record<string, string> = {
-  QUEUED: '排队中',
-  RUNNING: '生成中',
-  WAITING_CONFIRMATION: '待确认',
-  PAUSING: '暂停中',
-  PAUSED: '已暂停',
-  NEEDS_ATTENTION: '需处理',
-  READY: '已完成',
-  CANCELLED: '已取消',
-}
-
-/** 等待原因（A2/A4 新增 DECIDING 与作者卡点） */
-const waitingLabel: Record<string, string> = {
-  DECIDING: '导演决策中',
-  WAITING_CHILD: '等待子任务',
-  TRIAL: '待确认试写',
-  AUTHOR_QUESTION: '等待作者答复',
-  REWRITE_AUTHORIZATION: '等待重写授权',
-  PLAN_CHANGE: '等待规划裁定',
-  REVIEW_PENDING: '等待卷末审查',
-  CONTINUITY: '等待连续性',
-}
 
 /* ---------------- 当前进度与活动（P0/P1） ---------------- */
 
@@ -188,17 +171,6 @@ onBeforeUnmount(() => {
   }
 })
 
-const STAGE_LABEL: Record<string, string> = {
-  PLANNING: '规划',
-  WRITING: '写作',
-  CRITIC: '评审',
-  POLISHING: '润色',
-}
-
-function stageLabel(stage?: string | null): string {
-  return stage ? STAGE_LABEL[stage] ?? stage : '准备中'
-}
-
 const progress = computed(() => {
   const fromActivity = activity.value?.progress
   if (fromActivity) return fromActivity
@@ -219,24 +191,17 @@ const progressPercent = computed(() => {
 
 const currentLine = computed(() => {
   const current = activity.value?.current
-  if (current?.waitingReason) return waitingLabel[current.waitingReason] ?? current.waitingReason
+  if (current?.waitingReason) return RUN_WAITING_LABEL[current.waitingReason] ?? current.waitingReason
   if (current?.chapterOrdinal) {
     const round = current.round ? ` · 第 ${current.round} 轮` : ''
     return `第 ${current.chapterOrdinal} 章 · ${stageLabel(current.stage)}${round}`
   }
-  if (current?.runStatus) return statusLabel[current.runStatus] ?? current.runStatus
-  if (detail.value) return statusLabel[detail.value.run.status] ?? detail.value.run.status
+  if (current?.runStatus) return RUN_STATUS_LABEL[current.runStatus] ?? current.runStatus
+  if (detail.value) return RUN_STATUS_LABEL[detail.value.run.status] ?? detail.value.run.status
   return '—'
 })
 
 const recentEvent = computed<RunActivityEvent | null>(() => activity.value?.events?.[0] ?? null)
-
-const activityTabs = [
-  { key: 'all' as const, label: '全部' },
-  { key: 'chapter' as const, label: '当前章' },
-  { key: 'tools' as const, label: '工具与决策' },
-  { key: 'canon' as const, label: '正典' },
-]
 
 const activityEvents = computed(() => {
   const events = activity.value?.events ?? []
@@ -253,17 +218,6 @@ const activityEvents = computed(() => {
   return events
 })
 
-function formatTime(at?: string | null): string {
-  if (!at) return ''
-  const date = new Date(at)
-  return Number.isNaN(date.getTime()) ? '' : date.toLocaleTimeString('zh-CN', { hour12: false })
-}
-
-function canonPages(event: RunActivityEvent): Array<{ id?: number; title?: string; version?: number }> {
-  const pages = event.data?.pages
-  return Array.isArray(pages) ? (pages as Array<{ id?: number; title?: string; version?: number }>) : []
-}
-
 function focusChapterActivity(chapter: BookRunChapter) {
   activityChapter.value = chapter.ordinal
   activityTab.value = 'chapter'
@@ -276,8 +230,6 @@ const knowledgeBaseHref = computed(() => `/knowledgeBase/${props.bookId}`)
 const awaitingTrial = computed(
   () => detail.value?.run.status === 'WAITING_CONFIRMATION' && detail.value.run.waitingReason === 'TRIAL',
 )
-
-const trialEnd = ref('')
 
 async function handleResume(endOrdinal?: number) {
   try {
@@ -292,6 +244,77 @@ async function handlePause() {
     await pause()
   } catch (err) {
     emit('error', err)
+  }
+}
+
+/* ---------------- 待处理卡点（就地答复/裁定，携带期望版本） ---------------- */
+
+const pendingRequest = computed<AuthorRequest | null>(() => detail.value?.pending?.authorRequest ?? null)
+const pendingProposal = computed<PlanProposal | null>(() => detail.value?.pending?.planProposal ?? null)
+const pendingBusy = ref(false)
+
+async function answerPending(text: string): Promise<boolean> {
+  const current = detail.value
+  const request = pendingRequest.value
+  if (!current || !request) return false
+  pendingBusy.value = true
+  try {
+    await respondAuthorRequest(props.bookId, current.run.id, request.requestId, {
+      expectedVersion: request.version,
+      replyType: 'ANSWER',
+      text,
+      candidateId: request.candidateId ?? null,
+    })
+    await restore()
+    return true
+  } catch (err) {
+    emit('error', err)
+    return false
+  } finally {
+    pendingBusy.value = false
+  }
+}
+
+async function decidePending(replyType: 'APPROVE' | 'REJECT'): Promise<boolean> {
+  const current = detail.value
+  const request = pendingRequest.value
+  if (!current || !request) return false
+  pendingBusy.value = true
+  try {
+    await respondAuthorRequest(props.bookId, current.run.id, request.requestId, {
+      expectedVersion: request.version,
+      replyType,
+      text: null,
+      candidateId: request.candidateId ?? null,
+    })
+    await restore()
+    return true
+  } catch (err) {
+    emit('error', err)
+    return false
+  } finally {
+    pendingBusy.value = false
+  }
+}
+
+async function resolvePendingProposal(accept: boolean): Promise<boolean> {
+  const current = detail.value
+  const proposal = pendingProposal.value
+  if (!current || !proposal) return false
+  pendingBusy.value = true
+  try {
+    await resolvePlanProposal(props.bookId, current.run.id, proposal.proposalId, {
+      expectedVersion: proposal.version,
+      accept,
+      note: null,
+    })
+    await restore()
+    return true
+  } catch (err) {
+    emit('error', err)
+    return false
+  } finally {
+    pendingBusy.value = false
   }
 }
 
@@ -340,11 +363,6 @@ async function handleRestart() {
 
 /* ---------------- 章节进度与采用选择 ---------------- */
 
-/** 可采用章：候选就绪且连续性通过；采用须从首个未采用章连续选择 */
-function adoptable(chapter: BookRunChapter): boolean {
-  return chapter.status === 'READY' && chapter.continuityReady && !!chapter.candidateId
-}
-
 const firstAdoptableOrdinal = computed(() => {
   const chapters = detail.value?.chapters ?? []
   for (const chapter of chapters) {
@@ -354,6 +372,21 @@ const firstAdoptableOrdinal = computed(() => {
   }
   return null
 })
+
+/** 阻断章：首个未采用且不可采用的章节（采用必须从该章开始连续选择） */
+const blockingChapter = computed(() => {
+  const chapters = detail.value?.chapters ?? []
+  for (const chapter of chapters) {
+    if (chapter.status === 'ADOPTED') continue
+    return chapter
+  }
+  return null
+})
+
+/** 存在阻断章且尚未就绪时，采用操作被阻塞 */
+const adoptionBlocked = computed(
+  () => blockingChapter.value != null && !adoptable(blockingChapter.value) && blockingChapter.value.status !== 'ADOPTED',
+)
 
 const selectedOrdinals = ref<number[]>([])
 
@@ -391,7 +424,6 @@ const selectionComplete = computed(
 )
 
 const adoptionConflictsList = ref<BookAdoptionConflictItem[]>([])
-interface BookAdoptionConflictItem { type: string; ordinal?: number | null; message: string }
 
 /** 组装选择：逐章拉候选详情取得占位章绑定（draftId/expectedContentRevision 必须成对） */
 async function handleAdopt() {
@@ -475,18 +507,6 @@ async function handleAdjudicate(checkId?: string) {
 }
 
 /* ---------------- 待裁定问题汇总与批量放行 ---------------- */
-
-type PendingCheck = {
-  chapterOrdinal: number
-  chapterKey: string
-  candidateId: number
-  candidateRevision: number
-  checkId: string
-  kind?: string
-  description?: string
-  verdict?: string
-  reason?: string | null
-}
 
 const pendingChecks = ref<PendingCheck[]>([])
 const scanning = ref(false)
@@ -625,23 +645,6 @@ async function retryExtraction(chapter: BookRunChapter) {
 
 const volumeReview = ref<BookVolumeReview | null>(null)
 const reviewBusy = ref(false)
-
-const reviewStatusLabel: Record<string, string> = { GENERATING: '审查中', DONE: '已完成', FAILED: '失败' }
-const reviewKindLabel: Record<string, string> = {
-  CONFLICT: '跨章冲突',
-  FORESHADOW: '伏笔',
-  CHARACTER_ARC: '人物弧光',
-  TIMELINE: '时间线',
-  PLAN_DEVIATION: '计划偏差',
-  CONTINUITY_MISSING: '连续性缺失',
-  OTHER: '其他',
-}
-
-const reviewIssues = computed<BookReviewIssue[]>(() => {
-  const report = volumeReview.value?.report
-  if (!report) return []
-  return [...(report.deterministicIssues ?? []), ...(report.modelIssues ?? [])]
-})
 
 async function loadReview() {
   if (!detail.value) return
@@ -808,325 +811,62 @@ async function confirmSwitchRun() {
 <template>
   <div class="space-y-4" data-run-panel>
     <!-- 无任务：从确认规划创建 -->
-    <section v-if="!detail && !loading" aria-label="启动整书任务">
-      <p class="text-sm leading-6 text-ink-secondary">
-        规划已确认，可启动整书任务连续生成剩余章节。
-      </p>
-      <fieldset class="mt-4">
-        <legend class="text-xs font-semibold text-ink">执行模式</legend>
-        <label class="mt-2 flex items-start gap-2 rounded border border-mist-line bg-paper-surface/60 px-3 py-2">
-          <input v-model="executionMode" type="radio" value="WORKFLOW" class="mt-0.5" data-execution-mode-workflow />
-          <span class="text-xs leading-5 text-ink-secondary">
-            工作流
-            <span class="block text-[10px] text-mist">固定流程按章推进，稳定可预期</span>
-          </span>
-        </label>
-        <label class="mt-1.5 flex items-start gap-2 rounded border border-mist-line bg-paper-surface/60 px-3 py-2">
-          <input v-model="executionMode" type="radio" value="AUTONOMOUS" class="mt-0.5" data-execution-mode-autonomous />
-          <span class="text-xs leading-5 text-ink-secondary">
-            自主导演
-            <span class="block text-[10px] text-mist">导演按任务黑板选择动作（问询/提案/重写），费用与决策次数可见；需后端开启自主创作</span>
-          </span>
-        </label>
-      </fieldset>
+    <RunStartForm v-if="!detail && !loading" :creating="creating" @create="handleCreate" />
 
-      <fieldset class="mt-3">
-        <legend class="text-xs font-semibold text-ink">质量档</legend>
-        <div class="mt-2 flex flex-wrap gap-1.5">
-          <label
-            v-for="option in qualityOptions"
-            :key="option.value"
-            :class="[
-              'flex items-center gap-1.5 rounded border px-2.5 py-1.5 text-xs transition-colors',
-              option.ready
-                ? 'cursor-pointer border-mist-line text-ink-secondary hover:border-ink-indigo/40'
-                : 'cursor-not-allowed border-dashed border-mist-line text-mist',
-            ]"
-          >
-            <input
-              v-model="qualityMode"
-              type="radio"
-              :value="option.value"
-              :disabled="!option.ready"
-              :data-quality-mode="option.value"
-            />
-            {{ option.label }}
-            <span v-if="!option.ready" class="text-[10px]">待接入</span>
-          </label>
-        </div>
-      </fieldset>
+    <div v-else-if="detail" class="space-y-4">
+      <RunProgressCard
+        :detail="detail"
+        :current-line="currentLine"
+        :activity="activity"
+        :activity-loading="activityLoading"
+        :progress="progress"
+        :progress-percent="progressPercent"
+        :recent-event="recentEvent"
+        :plan-matches="planMatches"
+        :confirmed-plan-version="confirmedPlanVersion"
+        :awaiting-trial="awaitingTrial"
+        :actions="detail.run.actions"
+        :busy="busy"
+        :creating="creating"
+        :retrying="retrying"
+        :pending-request="pendingRequest"
+        :pending-proposal="pendingProposal"
+        :pending-busy="pendingBusy"
+        :answer="answerPending"
+        :decision="decidePending"
+        :resolve-proposal="resolvePendingProposal"
+        @pause="handlePause"
+        @resume="handleResume"
+        @retry-step="retryStep"
+        @cancel="openCancelConfirm"
+      />
 
-      <label class="mt-3 flex items-start gap-2 rounded border border-mist-line bg-paper-surface/60 px-3 py-2">
-        <input v-model="trialEnabled" type="checkbox" class="mt-0.5" data-trial-enabled />
-        <span class="text-xs leading-5 text-ink-secondary">
-          先试写第一章
-          <span class="block text-[10px] text-mist">任务先生成首章候选，你确认后继续剩余章节（推荐）</span>
-        </span>
-      </label>
-      <Button class="mt-4 w-full" variant="cinnabar" :loading="creating" data-create-run @click="handleCreate">
-        <BookOpen class="size-4" />
-        启动整书任务
-      </Button>
-    </section>
-
-    <div v-else-if="detail">
-      <!-- 任务状态头 -->
-      <header class="flex flex-wrap items-center gap-2" data-run-header>
-        <Badge>{{ statusLabel[detail.run.status] ?? detail.run.status }}</Badge>
-        <span v-if="detail.run.waitingReason" class="text-xs text-ink-secondary" data-run-waiting>
-          {{ waitingLabel[detail.run.waitingReason] ?? detail.run.waitingReason }}
-        </span>
-        <span class="text-xs text-ink-secondary">
-          第 {{ detail.run.startOrdinal }}–{{ detail.run.endOrdinal }} 章 · 已用 {{ detail.usage.usedTokens }} tokens
-        </span>
-        <span v-if="!planMatches" class="text-[10px] text-cinnabar">规划已派生新版本，本任务基于旧确认版</span>
-        <span v-if="detail.run.detail" class="w-full text-xs text-cinnabar">{{ detail.run.detail }}</span>
-      </header>
-
-      <!-- 当前进度：现在在做什么 + 已采用/规划 -->
-      <section class="rounded border border-mist-line bg-paper/60 p-3" aria-label="当前进度" data-run-progress>
-        <div class="flex flex-wrap items-center gap-2">
-          <div class="min-w-0 flex-1">
-            <p class="text-xs font-semibold text-ink">{{ currentLine }}</p>
-            <p class="mt-0.5 text-[10px] text-mist">
-              <template v-if="activity?.current?.node">角色 {{ activity.current.node }} · </template>
-              <template v-if="activity?.current?.activeModelCall">模型调用中 · </template>
-              已用 {{ detail.usage.usedTokens }} tokens
-            </p>
-          </div>
-          <span class="text-xs text-ink-secondary" data-run-progress-count>
-            已采用 {{ progress.adopted }} / 规划 {{ progress.total }} 章
-          </span>
-        </div>
-        <div class="mt-2 h-1.5 overflow-hidden rounded-full bg-mist-line/50" data-run-progress-bar>
-          <div class="h-full rounded-full bg-cinnabar transition-[width]" :style="{ width: `${progressPercent}%` }" />
-        </div>
-        <p v-if="recentEvent" class="mt-1.5 truncate text-[10px] text-ink-secondary" data-run-last-action>
-          最近动作：{{ recentEvent.label }}
-          <template v-if="recentEvent.chapterOrdinal"> · 第 {{ recentEvent.chapterOrdinal }} 章</template>
-        </p>
-        <p v-else-if="activityLoading" class="mt-1.5 text-[10px] text-mist">正在读取过程…</p>
-      </section>
-
-      <!-- 待处理卡点（刷新不丢；详细答复/裁定在「导演」工作区） -->
-      <section
-        v-if="detail.pending?.authorRequest || detail.pending?.planProposal"
-        class="rounded border border-cinnabar-line bg-cinnabar-wash/50 p-3"
-        aria-label="待处理卡点"
-        data-run-pending
-      >
-        <h4 class="text-xs font-semibold text-ink">待处理卡点</h4>
-        <p v-if="detail.pending?.authorRequest" class="mt-1 text-xs leading-5 text-ink-secondary">
-          {{ detail.pending.authorRequest.requestType === 'REWRITE_AUTHORIZATION' ? '重写授权：' : '作者问询：' }}
-          {{ detail.pending.authorRequest.question }}
-        </p>
-        <p v-else-if="detail.pending?.planProposal" class="mt-1 text-xs leading-5 text-ink-secondary">
-          规划变更提案：{{ detail.pending.planProposal.reason }}
-        </p>
-        <p class="mt-1 text-[10px] text-mist">请到「导演」工作区答复或裁定。</p>
-      </section>
-
-      <!-- 试写确认 -->
-      <section
-        v-if="awaitingTrial"
-        class="rounded border border-cinnabar-line bg-cinnabar-wash/50 p-3"
-        aria-label="试写确认"
-        data-trial-confirm
-      >
-        <h4 class="text-xs font-semibold text-ink">首章试写已生成，请确认后继续</h4>
-        <p class="mt-1 text-xs leading-5 text-ink-secondary">
-          可先在下方章节列表审阅首章候选；确认后按规划范围继续，或指定末章缩减任务。
-        </p>
-        <div class="mt-3 flex flex-wrap items-center gap-2">
-          <div class="flex items-center gap-1">
-            <Input v-model="trialEnd" class="h-7 w-20" inputmode="numeric" placeholder="末章" data-trial-end />
-            <Button variant="outline" size="sm" :disabled="!trialEnd" :loading="busy" data-trial-confirm-scope @click="handleResume(Number(trialEnd) || undefined)">
-              缩减到该章
-            </Button>
-          </div>
-          <Button variant="cinnabar" size="sm" :loading="busy" data-trial-confirm-all @click="handleResume()">
-            <Play class="size-3.5" />
-            确认继续全范围
-          </Button>
-          <Button variant="ghost" size="sm" :loading="busy" data-trial-pause @click="handlePause()">
-            <Pause class="size-3.5" />
-            暂停
-          </Button>
-        </div>
-      </section>
-
-      <!-- 任务操作 -->
-      <div v-if="can('pause') || can('resume') || can('cancel') || can('retry-step')" class="flex flex-wrap gap-2" data-run-actions>
-        <Button v-if="can('pause')" variant="outline" size="sm" :loading="busy" data-run-pause @click="handlePause">
-          <Pause class="size-3.5" />
-          暂停任务
-        </Button>
-        <Button v-if="can('resume') && !awaitingTrial" variant="outline" size="sm" :loading="busy" data-run-resume @click="handleResume(undefined)">
-          <Play class="size-3.5" />
-          继续任务
-        </Button>
-        <Button
-          v-if="can('retry-step') && (detail.chapters.find((c) => c.status === 'NEEDS_ATTENTION')?.ordinal)"
-          variant="outline"
-          size="sm"
-          :loading="retrying"
-          data-run-retry-step
-          @click="retryStep(detail.chapters.find((c) => c.status === 'NEEDS_ATTENTION')!)"
-        >
-          <RotateCcw class="size-3.5" />
-          重试失败章
-        </Button>
-        <Button v-if="can('cancel')" variant="ghost" size="sm" :loading="busy" data-run-cancel @click="openCancelConfirm">
-          <Ban class="size-3.5" />
-          取消任务
-        </Button>
-      </div>
-
-      <!-- 取消确认：取消为终结态，未确认不调接口 -->
-      <section v-if="cancelConfirmOpen" class="rounded border border-cinnabar-line bg-cinnabar-wash/50 p-3" data-cancel-dialog>
-        <h4 class="text-xs font-semibold text-ink">确认取消整书任务？</h4>
-        <p class="mt-1 text-xs leading-5 text-ink-secondary">
-          取消后不可恢复：未交付与未就绪的章节会作废，已采用的正文保留。之后可在当前确认规划上重新启动。
-        </p>
-        <div class="mt-2 flex justify-end gap-2">
-          <Button variant="ghost" size="sm" data-cancel-dismiss @click="dismissCancelConfirm">继续任务</Button>
-          <Button variant="cinnabar" size="sm" :loading="busy" data-cancel-confirm @click="confirmCancel">确认取消</Button>
-        </div>
-      </section>
-
-      <!-- 已取消：不可恢复，但给出基于当前确认规划的重启出口 -->
-      <section v-if="isCancelled" class="rounded border border-mist-line bg-paper/60 p-3" data-run-cancelled>
-        <h4 class="text-xs font-semibold text-ink">任务已取消</h4>
-        <p class="mt-1 text-xs leading-5 text-ink-secondary">
-          已取消任务不可恢复，未交付章节已作废；已采用的正文保留。
-        </p>
-        <p v-if="!planMatches && confirmedPlanId" class="mt-1 text-xs leading-5 text-cinnabar" data-restart-plan-hint>
-          当前确认规划已是第 {{ confirmedPlanVersion }} 版，重新启动将基于当前新版规划。
-        </p>
-        <div class="mt-2 flex flex-wrap items-center gap-3">
-          <span class="text-[10px] text-mist">执行模式</span>
-          <label class="flex items-center gap-1.5 text-xs text-ink-secondary">
-            <input v-model="restartMode" type="radio" value="WORKFLOW" data-restart-mode-workflow />
-            工作流（逐章推进，默认）
-          </label>
-          <label class="flex items-center gap-1.5 text-xs text-ink-secondary">
-            <input v-model="restartMode" type="radio" value="AUTONOMOUS" data-restart-mode-autonomous />
-            自主导演
-          </label>
-        </div>
-        <Button class="mt-2 w-full" variant="cinnabar" :loading="creating" data-restart-run @click="handleRestart">
-          <RefreshCw class="size-4" />
-          基于当前确认规划重新启动
-        </Button>
-      </section>
-
-      <!-- A6 章末切换模式：来源任务已结束，创建后继并复用已采用前缀 -->
-      <section v-if="canSwitchRun" class="rounded border border-mist-line bg-paper/60 p-3" data-switch-run>
-        <div v-if="!switchOpen" class="flex flex-wrap items-center gap-2">
-          <Button variant="outline" size="sm" data-switch-open @click="openSwitchRun">
-            <RefreshCw class="size-3.5" />
-            切换模式继续
-          </Button>
-          <span class="text-[10px] text-mist">已采用章节会复用，新任务从正文前缀之后继续</span>
-        </div>
-        <div v-else class="space-y-2">
-          <p class="text-xs leading-5 text-ink-secondary">
-            为剩余章节创建后继任务：已采用章节复用，新起点由后端按正文前缀重算；来源任务将归档为已取代。
-          </p>
-          <div class="flex flex-wrap gap-3">
-            <label class="flex items-center gap-1.5 text-xs text-ink-secondary">
-              <input v-model="switchMode" type="radio" value="WORKFLOW" data-switch-mode-workflow />
-              工作流
-            </label>
-            <label class="flex items-center gap-1.5 text-xs text-ink-secondary">
-              <input v-model="switchMode" type="radio" value="AUTONOMOUS" data-switch-mode-autonomous />
-              自主导演
-            </label>
-          </div>
-          <div class="flex flex-wrap gap-2">
-            <Button size="sm" variant="cinnabar" :loading="creating" data-switch-confirm @click="confirmSwitchRun">
-              确认切换
-            </Button>
-            <Button size="sm" variant="ghost" @click="switchOpen = false">取消</Button>
-          </div>
-        </div>
-      </section>
+      <RunModeDialog
+        v-model:restart-mode="restartMode"
+        v-model:switch-mode="switchMode"
+        v-model:switch-open="switchOpen"
+        :cancel-confirm-open="cancelConfirmOpen"
+        :is-cancelled="isCancelled"
+        :plan-matches="planMatches"
+        :confirmed-plan-id="confirmedPlanId"
+        :confirmed-plan-version="confirmedPlanVersion"
+        :can-switch-run="canSwitchRun"
+        :creating="creating"
+        :busy="busy"
+        @cancel-dismiss="dismissCancelConfirm"
+        @cancel-confirm="confirmCancel"
+        @restart="handleRestart"
+        @switch-confirm="confirmSwitchRun"
+      />
 
       <!-- 卷末审查（L5） -->
-      <section
-        v-if="can('review') || volumeReview"
-        class="rounded border border-mist-line bg-paper/60 p-3"
-        aria-label="卷末审查"
-        data-volume-review
-      >
-        <div class="flex flex-wrap items-center gap-2">
-          <h4 class="text-xs font-semibold text-ink">卷末审查</h4>
-          <Badge v-if="volumeReview" variant="outline" data-review-status>
-            第 {{ volumeReview.version }} 版 · {{ reviewStatusLabel[volumeReview.status] ?? volumeReview.status }}
-          </Badge>
-          <span v-if="volumeReview && !volumeReview.scopeComplete" class="text-[10px] text-mist">
-            仅覆盖本卷一部分（第 {{ volumeReview.startOrdinal }}–{{ volumeReview.endOrdinal }} 章）
-          </span>
-          <Button
-            v-if="can('review') && volumeReview?.status !== 'GENERATING'"
-            class="ml-auto"
-            variant="outline"
-            size="sm"
-            :loading="reviewBusy"
-            data-review-create
-            @click="handleCreateReview"
-          >
-            <ClipboardCheck class="size-3.5" />
-            发起卷末审查
-          </Button>
-        </div>
-        <p v-if="volumeReview?.status === 'GENERATING'" class="mt-2 text-xs text-ink-secondary">审查进行中，完成后自动刷新…</p>
-        <p v-else-if="volumeReview?.status === 'FAILED'" class="mt-2 text-xs text-cinnabar" data-review-failed>
-          审查失败：{{ volumeReview.failureReason }}
-        </p>
-        <template v-else-if="volumeReview?.report">
-          <p v-if="volumeReview.report.summary" class="mt-2 text-xs leading-5 text-ink-secondary" data-review-summary>
-            {{ volumeReview.report.summary }}
-          </p>
-          <p class="mt-1 text-[10px] text-mist">
-            阻断 {{ volumeReview.report.blockingCount }} · 警告 {{ volumeReview.report.warningCount }} · 提示 {{ volumeReview.report.infoCount }}
-          </p>
-          <ul v-if="reviewIssues.length" class="mt-2 space-y-1.5" data-review-issues>
-            <li
-              v-for="(issue, index) in reviewIssues"
-              :key="index"
-              class="rounded border border-mist-line bg-paper px-2 py-1.5"
-            >
-              <div class="flex flex-wrap items-center gap-1.5">
-                <Badge variant="outline" :class="issue.severity === 'BLOCKING' ? 'text-cinnabar' : ''">
-                  {{ issue.severity === 'BLOCKING' ? '阻断' : issue.severity === 'WARNING' ? '警告' : '提示' }}
-                </Badge>
-                <button
-                  type="button"
-                  class="text-xs font-semibold text-cinnabar underline-offset-2 hover:underline"
-                  :data-review-jump="issue.chapterOrdinal"
-                  @click="jumpToChapter(issue.chapterOrdinal)"
-                >
-                  第 {{ issue.chapterOrdinal }} 章
-                </button>
-                <span class="text-[10px] text-ink-secondary">
-                  {{ reviewKindLabel[issue.kind] ?? issue.kind }}
-                  <template v-if="issue.relatedOrdinals?.length"> · 关联第 {{ issue.relatedOrdinals.join('、') }} 章</template>
-                </span>
-                <span class="text-[10px] text-mist">{{ issue.source === 'DETERMINISTIC' ? '确定性预检' : '模型审查' }}</span>
-              </div>
-              <p class="mt-0.5 text-xs leading-5 text-ink-secondary">{{ issue.description }}</p>
-              <blockquote v-if="issue.quote" class="mt-1 border-l-2 border-mist-line pl-2 text-xs leading-5 text-ink-secondary">
-                「{{ issue.quote }}」<span v-if="!issue.quoteVerified" class="text-mist">（引文未核实）</span>
-              </blockquote>
-            </li>
-          </ul>
-          <p v-else class="mt-2 text-xs text-ink-secondary">未发现问题。</p>
-        </template>
-        <p v-else class="mt-2 text-xs text-ink-secondary">
-          章节就绪后可发起卷末审查：检查跨章冲突、伏笔回收、时间线与计划偏差。
-        </p>
-      </section>
+      <RunVolumeReview
+        :volume-review="volumeReview"
+        :review-busy="reviewBusy"
+        :can-review="can('review')"
+        @create-review="handleCreateReview"
+        @jump-chapter="jumpToChapter"
+      />
 
       <!-- 分卷导航与继续生成（P0：不再要求必须存在下一卷） -->
       <section v-if="planVolumes.length || nextSegment || planExhausted" aria-label="分卷导航" data-volume-nav>
@@ -1145,7 +885,7 @@ async function confirmSwitchRun() {
         <Button
           v-if="nextSegment"
           class="mt-2 w-full"
-          variant="cinnabar"
+          variant="default"
           :loading="creating"
           data-next-volume
           @click="handleStartNextSegment"
@@ -1164,226 +904,49 @@ async function confirmSwitchRun() {
       </section>
 
       <!-- 活动：阶段 / 工具 / 决策 / 正典 / 结算（过程可回看） -->
-      <section class="rounded border border-mist-line bg-paper/60 p-3" aria-label="任务活动" data-run-activity>
-        <div class="flex flex-wrap items-center gap-2">
-          <h4 class="text-xs font-semibold text-ink">过程</h4>
-          <div class="ml-auto flex flex-wrap gap-1">
-            <button
-              v-for="tab in activityTabs"
-              :key="tab.key"
-              type="button"
-              class="rounded px-2 py-1 text-[10px] transition-colors"
-              :class="activityTab === tab.key ? 'bg-cinnabar-wash text-cinnabar' : 'text-ink-secondary hover:bg-paper'"
-              :data-activity-tab="tab.key"
-              @click="activityTab = tab.key"
-            >
-              {{ tab.label }}
-            </button>
-            <button
-              v-if="activityChapter"
-              type="button"
-              class="rounded px-2 py-1 text-[10px] text-mist hover:text-ink"
-              data-activity-clear-chapter
-              @click="activityChapter = null"
-            >
-              清除第 {{ activityChapter }} 章筛选
-            </button>
-          </div>
-        </div>
-        <p v-if="activityError && !activity" class="mt-2 text-[10px] text-cinnabar">过程信息暂不可用，任务本身不受影响。</p>
-        <ul v-else-if="activityEvents.length" class="mt-2 max-h-72 space-y-1.5 overflow-y-auto pr-1" data-activity-list>
-          <li
-            v-for="event in activityEvents"
-            :key="event.id"
-            class="rounded border border-mist-line/60 bg-paper px-2 py-1.5"
-            :data-activity-kind="event.kind"
-          >
-            <div class="flex flex-wrap items-center gap-1.5">
-              <span class="rounded px-1.5 py-0.5 text-[9px] font-semibold" :class="{
-                'bg-cinnabar-wash text-cinnabar': event.kind === 'STAGE',
-                'bg-mist-line/40 text-ink-secondary': event.kind === 'TOOL' || event.kind === 'DECISION',
-                'bg-ink-indigo/10 text-ink-indigo': event.kind === 'CANON',
-                'bg-amber-100 text-amber-800': event.kind === 'SETTLEMENT',
-              }">
-                {{ event.kind === 'STAGE' ? '阶段' : event.kind === 'TOOL' ? '工具' : event.kind === 'DECISION' ? '决策' : event.kind === 'CANON' ? '正典' : '结算' }}
-              </span>
-              <span class="text-xs text-ink">{{ event.label }}</span>
-              <span v-if="event.chapterOrdinal" class="text-[10px] text-ink-secondary">第 {{ event.chapterOrdinal }} 章</span>
-              <span class="ml-auto text-[9px] text-mist">{{ formatTime(event.at) }}</span>
-            </div>
-            <p v-if="event.detail" class="mt-0.5 line-clamp-2 text-[10px] leading-4 text-ink-secondary">{{ event.detail }}</p>
-            <div v-if="event.kind === 'CANON' && canonPages(event).length" class="mt-1 flex flex-wrap gap-1">
-              <a
-                v-for="page in canonPages(event)"
-                :key="String(page.id ?? page.title)"
-                :href="knowledgeBaseHref"
-                class="rounded border border-mist-line px-1.5 py-0.5 text-[9px] text-ink-secondary hover:border-ink-indigo/40 hover:text-ink"
-                data-activity-canon
-              >
-                {{ page.title ?? '正典页' }}<template v-if="page.version"> · v{{ page.version }}</template>
-              </a>
-            </div>
-            <p v-if="event.kind === 'SETTLEMENT'" class="mt-1 text-[9px] text-mist">
-              摘要 {{ event.data?.core ?? '-' }} · RAG {{ event.data?.rag ?? '-' }} · Wiki {{ event.data?.wiki ?? '-' }}
-            </p>
-          </li>
-        </ul>
-        <p v-else class="mt-2 text-[10px] text-mist">
-          {{ activityLoading ? '正在读取过程…' : '暂无过程记录；任务开始后会显示阶段、工具与正典。' }}
-        </p>
-      </section>
+      <RunActivityFeed
+        :activity="activity"
+        :loading="activityLoading"
+        :error="activityError"
+        :tab="activityTab"
+        :chapter="activityChapter"
+        :events="activityEvents"
+        :knowledge-base-href="knowledgeBaseHref"
+        @update:tab="activityTab = $event"
+        @clear-chapter="activityChapter = null"
+      />
 
-      <!-- 章节进度列表 -->
-      <section class="mt-2" aria-label="章节进度">
-        <div class="flex items-center gap-2">
-          <h4 class="text-xs font-semibold text-ink-secondary">章节（{{ detail.chapters.length }}）</h4>
-          <span v-if="selectionComplete" class="text-[10px] text-cinnabar" data-selection-hint>
-            已选 {{ selectedOrdinals.length }} 章（连续）
-          </span>
-        </div>
-        <div class="mt-2 space-y-1.5">
-          <div v-for="chapter in detail.chapters" :key="chapter.chapterKey" class="rounded border border-mist-line bg-paper/60 px-3 py-2" :data-run-chapter-ordinal="chapter.ordinal">
-            <div class="flex flex-wrap items-center gap-2">
-              <label v-if="adoptable(chapter) && (!firstAdoptableOrdinal || chapter.ordinal >= firstAdoptableOrdinal)" class="flex items-center gap-1.5">
-                <input
-                  type="checkbox"
-                  :checked="selectedOrdinals.includes(chapter.ordinal)"
-                  :data-adopt-check="chapter.ordinal"
-                  @change="toggleSelect(chapter.ordinal)"
-                />
-              </label>
-              <span class="font-book text-xs font-semibold text-cinnabar">第 {{ chapter.ordinal }} 章</span>
-              <Badge variant="outline">
-                {{ chapter.status === 'ADOPTED' ? `已采用·v${chapter.adoptedContentRevision}` : statusLabel[chapter.status] ?? chapter.status }}
-              </Badge>
-              <span
-                v-if="chapter.status === 'RUNNING' && chapter.currentStage"
-                class="rounded bg-cinnabar-wash px-1.5 py-0.5 text-[9px] text-cinnabar"
-                data-chapter-stage
-              >
-                {{ stageLabel(chapter.currentStage) }}中
-              </span>
-              <span class="text-[10px] text-ink-secondary">
-                {{ chapter.actualWords ? `${chapter.actualWords}/${chapter.targetWords} 字` : `目标 ${chapter.targetWords} 字` }}
-                <template v-if="chapter.candidateId"> · 候选 v{{ chapter.attempt }}</template>
-                <template v-if="chapter.qualityMode"> · {{ chapter.qualityMode === 'PRECISE' ? '精确提档' : '精修提档' }}</template>
-                <template v-if="chapter.tokensUsed"> · {{ chapter.tokensUsed }} tokens</template>
-                <template v-if="chapter.continuityReady"> · 连续性通过</template>
-              </span>
-              <span v-if="chapter.failureReason" class="text-[10px] text-cinnabar">
-                {{ chapter.failureReason }}<template v-if="chapter.retryAt">（稍后可重试）</template>
-              </span>
-              <div class="ml-auto flex items-center gap-1">
-                <!-- 需处理章：重跑 / 提取重试 / 换版重写 -->
-                <Button v-if="chapter.status === 'NEEDS_ATTENTION'" variant="ghost" size="sm" :aria-label="`重跑第 ${chapter.ordinal} 章`" :loading="retrying" @click="retryStep(chapter)">
-                  <RotateCcw class="size-3.5" />
-                </Button>
-                <Button v-if="chapter.status === 'NEEDS_ATTENTION' && chapter.candidateId" variant="ghost" size="sm" :aria-label="`重试提取第 ${chapter.ordinal} 章`" :loading="retrying" @click="retryExtraction(chapter)">
-                  <RefreshCw class="size-3.5" />
-                </Button>
-                <Button v-if="adoptable(chapter)" variant="ghost" size="sm" :aria-label="`换版重写第 ${chapter.ordinal} 章`" data-rewrite-open @click="openRewrite(chapter)">
-                  重写
-                </Button>
-                <Button variant="ghost" size="sm" :aria-label="`查看第 ${chapter.ordinal} 章过程`" data-chapter-activity @click="focusChapterActivity(chapter)">
-                  过程
-                </Button>
-                <Button variant="ghost" size="sm" :aria-label="`查看第 ${chapter.ordinal} 章候选`" @click="openChapter(chapter)">
-                  <ChevronDown v-if="openOrdinal !== chapter.ordinal" class="size-3.5" />
-                  <ChevronUp v-else class="size-3.5" />
-                </Button>
-              </div>
-            </div>
-
-            <!-- 候选正文审阅 -->
-            <div v-if="openOrdinal === chapter.ordinal" class="mt-2 border-t border-mist-line pt-2" :data-candidate-view="chapter.ordinal">
-              <div v-if="candidateLoading" class="py-4 text-center text-xs text-ink-secondary">候选正文加载中…</div>
-              <template v-else-if="candidateText">
-                <p v-if="candidateText.continuity?.report?.summary" class="mb-2 rounded bg-cinnabar-wash/50 px-2 py-1 text-xs leading-5 text-ink-secondary" data-candidate-summary>
-                  连续性摘要：{{ candidateText.continuity.report.summary }}
-                </p>
-                <p v-for="warning in candidateText.continuity?.report?.warnings ?? []" :key="warning" class="mb-1 text-xs text-cinnabar">
-                  {{ warning }}
-                </p>
-                <div
-                  v-for="check in (candidateText.continuity?.report?.checks ?? []).filter((c) => c.verdict !== 'PASS')"
-                  :key="check.checkId ?? check.description"
-                  class="mb-1 flex flex-wrap items-center gap-1.5"
-                  :data-continuity-check="check.checkId"
-                >
-                  <span class="text-xs text-cinnabar">
-                    {{ check.description }}（{{ check.verdict }}）{{ check.reason ? `：${check.reason}` : '' }}
-                  </span>
-                  <span v-if="check.adjudicated" class="text-[10px] text-mist">已裁定误报</span>
-                  <Button
-                    v-else
-                    variant="ghost"
-                    size="sm"
-                    :disabled="!check.checkId"
-                    :loading="adjudicating"
-                    :data-adjudicate="check.checkId"
-                    @click="handleAdjudicate(check.checkId)"
-                  >
-                    裁定误报
-                  </Button>
-                </div>
-                <pre class="max-h-80 overflow-y-auto whitespace-pre-wrap rounded bg-paper px-3 py-2 font-book text-sm leading-7 text-ink" data-candidate-text>{{ candidateText.text }}</pre>
-              </template>
-              <div v-else-if="chapter.candidateId == null" class="py-2 text-xs text-ink-secondary">本章尚未生成候选稿。</div>
-            </div>
-          </div>
-        </div>
-
-        <!-- 待裁定汇总：跨章收集 UNKNOWN/未通过判定，一次批量放行 -->
-        <div class="mt-3 rounded border border-mist-line p-2" data-pending-checks>
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-xs text-ink-secondary">待裁定连续性问题</span>
-            <Button variant="ghost" size="sm" :loading="scanning" data-scan-issues @click="scanPendingChecks">
-              汇总待裁定
-            </Button>
-          </div>
-          <ul v-if="pendingChecks.length" class="mt-1 space-y-1">
-            <li
-              v-for="check in pendingChecks"
-              :key="check.chapterKey + check.checkId"
-              class="text-xs leading-5 text-cinnabar"
-              :data-pending-check="check.checkId"
-            >
-              第 {{ check.chapterOrdinal }} 章 · {{ check.description || check.kind }}（{{ check.verdict }}）
-              {{ check.reason ? `：${check.reason}` : '' }}
-            </li>
-            <li class="pt-1">
-              <Button
-                variant="ghost"
-                size="sm"
-                :loading="batchAdjudicating"
-                data-batch-adjudicate
-                @click="adjudicateAllPending"
-              >
-                {{ confirmingBatch ? `确认全部放行（${pendingChecks.length} 项）` : '全部按误报放行' }}
-              </Button>
-            </li>
-          </ul>
-          <p v-else-if="scanned" class="mt-1 text-xs text-mist">没有待裁定项。</p>
-        </div>
-
-        <!-- 批量采用 -->
-        <Button
-          v-if="selectionComplete && selectedOrdinals.length > 0"
-          class="mt-3 w-full"
-          variant="cinnabar"
-          :loading="adopting"
-          data-adopt-run
-          @click="handleAdopt"
-        >
-          <Check class="size-4" />
-          采用 {{ selectedOrdinals.length }} 章（第 {{ selectedOrdinals[0] }}–{{ selectedOrdinals[selectedOrdinals.length - 1] }} 章）
-        </Button>
-        <ul v-if="adoptionConflictsList.length" class="mt-2 space-y-1" data-adopt-conflicts>
-          <li v-for="(conflict, index) in adoptionConflictsList" :key="index" class="text-xs text-cinnabar">
-            {{ conflict.ordinal ? `第 ${conflict.ordinal} 章：` : '' }}{{ conflict.message }}
-          </li>
-        </ul>
-      </section>
+      <!-- 章节进度列表 + 采用 -->
+      <RunChapterList
+        :detail="detail"
+        :first-adoptable-ordinal="firstAdoptableOrdinal"
+        :selected-ordinals="selectedOrdinals"
+        :blocking-chapter="blockingChapter"
+        :adoption-blocked="adoptionBlocked"
+        :selection-complete="selectionComplete"
+        :adopting="adopting"
+        :retrying="retrying"
+        :scanning="scanning"
+        :scanned="scanned"
+        :batch-adjudicating="batchAdjudicating"
+        :confirming-batch="confirmingBatch"
+        :pending-checks="pendingChecks"
+        :open-ordinal="openOrdinal"
+        :candidate-text="candidateText"
+        :candidate-loading="candidateLoading"
+        :adjudicating="adjudicating"
+        :adoption-conflicts-list="adoptionConflictsList"
+        @toggle-select="toggleSelect"
+        @adopt="handleAdopt"
+        @open-chapter="openChapter"
+        @adjudicate="handleAdjudicate"
+        @scan-issues="scanPendingChecks"
+        @batch-adjudicate="adjudicateAllPending"
+        @retry-step="retryStep"
+        @retry-extraction="retryExtraction"
+        @rewrite-open="openRewrite"
+        @focus-activity="focusChapterActivity"
+      />
 
       <!-- 换版重写确认 -->
       <div v-if="rewriteState.chapterKey" class="rounded border border-cinnabar-line bg-cinnabar-wash/50 p-3" data-rewrite-dialog>
@@ -1391,18 +954,18 @@ async function confirmSwitchRun() {
         <p v-if="rewriteState.loaded" class="mt-1 text-xs leading-5 text-ink-secondary">
           重写将作废之后的 {{ rewriteState.laterCount }} 个候选章节卡，后章基于新稿重新生成。
         </p>
-        <ul v-if="rewriteState.evidence.length" class="mt-1 space-y-0.5 text-[10px] leading-4 text-ink-secondary" data-rewrite-evidence>
+        <ul v-if="rewriteState.evidence.length" class="mt-1 space-y-0.5 text-caption leading-4 text-ink-secondary" data-rewrite-evidence>
           <li v-for="item in rewriteState.evidence" :key="`${item.ordinal}-${item.reason}`">
             第 {{ item.ordinal }} 章：{{ item.reason }}
           </li>
         </ul>
-        <p v-else-if="rewriteState.loaded && rewriteState.conservative" class="mt-1 text-[10px] text-mist">
+        <p v-else-if="rewriteState.loaded && rewriteState.conservative" class="mt-1 text-caption text-ink-tertiary">
           暂无依赖证据，按保守范围失效。
         </p>
         <Textarea v-model="rewriteState.reason" class="mt-2" :rows="2" placeholder="重写方向与反馈（如：节奏太拖，直接从冲突爆发写起）" data-rewrite-reason />
         <div class="mt-2 flex justify-end gap-2">
           <Button variant="ghost" size="sm" @click="cancelRewrite">取消</Button>
-          <Button variant="cinnabar" size="sm" :disabled="!rewriteState.reason.trim()" :loading="retrying" data-rewrite-confirm @click="confirmRewrite">
+          <Button variant="default" size="sm" :disabled="!rewriteState.reason.trim()" :loading="retrying" data-rewrite-confirm @click="confirmRewrite">
             确认重写
           </Button>
         </div>

@@ -191,7 +191,7 @@ function label(node: WikiGraphNode): string {
   <div class="flex h-full min-h-0 flex-col">
     <div class="flex items-center gap-2 border-b border-mist-line px-3 py-2">
       <span class="font-book text-xs font-semibold text-ink">知识图谱</span>
-      <span v-if="aggregated" class="rounded-full bg-cinnabar-wash px-2 py-0.5 text-[10px] text-cinnabar">按类型聚合</span>
+      <span v-if="aggregated" class="rounded-full bg-cinnabar-wash px-2 py-0.5 text-caption text-cinnabar">按类型聚合</span>
       <div class="ml-auto flex items-center gap-1">
         <Button variant="ghost" size="sm" :aria-pressed="mode === 'center'" @click="mode = 'center'">中心</Button>
         <Button variant="ghost" size="sm" :aria-pressed="mode === 'panorama'" @click="mode = 'panorama'">全景</Button>
@@ -231,14 +231,14 @@ function label(node: WikiGraphNode): string {
             @keydown.space.prevent="select(node)"
           >
             <circle r="22" :fill="nodeColor(node.entityType)" fill-opacity="0.12" :stroke="nodeColor(node.entityType)" stroke-width="1.5" />
-            <text y="4" text-anchor="middle" class="fill-ink text-[10px]">{{ label(node) }}</text>
+            <text y="4" text-anchor="middle" class="fill-ink text-caption">{{ label(node) }}</text>
             <title>{{ node.title }} · {{ node.entityType }}</title>
           </g>
         </g>
       </svg>
     </div>
 
-    <div class="flex flex-wrap items-center gap-3 border-t border-mist-line px-3 py-2 text-[10px] text-mist">
+    <div class="flex flex-wrap items-center gap-3 border-t border-mist-line px-3 py-2 text-caption text-ink-tertiary">
       <span v-for="entry in [['角色', '#2e4054'], ['地点', '#b4443b'], ['势力', '#8a6d3b'], ['物品', '#4f6f63'], ['规则', '#6b5b8a']]" :key="entry[0]" class="flex items-center gap-1">
         <span class="size-2 rounded-full" :style="{ backgroundColor: entry[1] }" />{{ entry[0] }}
       </span>

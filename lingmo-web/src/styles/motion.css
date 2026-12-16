@@ -1,5 +1,5 @@
 /**
- * 纸墨书卷 · 动作库（P0/P1 试点）
+ * 灵墨 · 动作库（纸墨 2.0）
  * 每个动作对应一种纸、墨、印的物理行为，不引入通用 bounce/confetti。
  * 统一由 html[data-motion] 与 prefers-reduced-motion 降级。
  */
@@ -192,6 +192,74 @@
   animation: ink-blot 1.2s var(--ease-ink) both;
 }
 
+/** 内容入场：轻幅上移 + 淡入（仅首挂/非保活内容使用，不遮挡、不伪造等待）。 */
+@keyframes content-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/** 页签激活淡入：面板保持挂载，仅激活时轻淡入，不重建、不重拉数据。 */
+@keyframes tab-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/** 骨架 → 内容交叉淡入：内容就绪后短暂淡入。 */
+@keyframes content-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/** 导航墨线：激活项下方短墨线自左向右扫开。 */
+@keyframes nav-line {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.motion-content-in {
+  animation: content-in var(--dur-quick) var(--ease-ink) both;
+}
+
+.motion-content-fade {
+  animation: content-fade var(--dur-quick) var(--ease-ink) both;
+}
+
+.motion-tab-panel[data-state='active'] {
+  animation: tab-in var(--dur-quick) var(--ease-ink) both;
+}
+
+/** 卡片首次错峰入场：配合 style="--stagger-index: i"，上限由组件控制（≤8）。 */
+.motion-stagger {
+  animation: content-in var(--dur-page) var(--ease-ink) both;
+  animation-delay: calc(var(--stagger-index, 0) * 28ms);
+}
+
+/** 导航激活墨线。 */
+.motion-nav-line {
+  animation: nav-line var(--dur-quick) var(--ease-brush) both;
+  transform-origin: left center;
+}
+
 html[data-motion='off'] .motion-ink-reveal,
 html[data-motion='off'] .motion-connector,
 html[data-motion='off'] .motion-note-enter,
@@ -202,7 +270,12 @@ html[data-motion='off'] .motion-ink-land,
 html[data-motion='off'] .motion-page-enter,
 html[data-motion='off'] .motion-brush-sweep,
 html[data-motion='off'] .motion-conflict-pulse,
-html[data-motion='off'] .motion-ink-blot {
+html[data-motion='off'] .motion-ink-blot,
+html[data-motion='off'] .motion-content-in,
+html[data-motion='off'] .motion-content-fade,
+html[data-motion='off'] .motion-tab-panel[data-state='active'],
+html[data-motion='off'] .motion-stagger,
+html[data-motion='off'] .motion-nav-line {
   animation: none !important;
 }
 
@@ -217,7 +290,12 @@ html[data-motion='off'] .motion-ink-blot {
   .motion-page-enter,
   .motion-brush-sweep,
   .motion-conflict-pulse,
-  .motion-ink-blot {
+  .motion-ink-blot,
+  .motion-content-in,
+  .motion-content-fade,
+  .motion-tab-panel[data-state='active'],
+  .motion-stagger,
+  .motion-nav-line {
     animation: none !important;
   }
 }

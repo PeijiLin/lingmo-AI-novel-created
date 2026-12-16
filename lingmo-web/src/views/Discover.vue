@@ -1,24 +1,38 @@
 <script setup lang="ts">
 /**
- * 发现（规范 4.2 展示：分类书目纸面陈列）
+ * 发现（纸墨 2.0）：分类书目纸面陈列；顶部「发现 / 排行」分段切换。
+ * 加载失败走 InkError，与空态严格区分。
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { RefreshCw } from 'lucide-vue-next'
-import AppShell from '@/layouts/AppShell.vue'
-import { Button, Input, Skeleton } from '@/components/ui'
+import { Button, Input, PageHeader, SegmentedControl, Skeleton } from '@/components/ui'
 import BookScrollCard from '@/components/base/BookScrollCard.vue'
+import InkEmpty from '@/components/base/InkEmpty.vue'
+import InkError from '@/components/base/InkError.vue'
 import { useToast } from '@/composables/useToast'
 import { listCategories, pageBooks, searchBooks } from '@/api/books'
 import type { BookCategoryVo, BookInfoVo } from '@/api/types'
 
 const route = useRoute()
+const router = useRouter()
 const toast = useToast()
 
 const categories = ref<BookCategoryVo[]>([])
 const activeCategory = ref<number | null>(null) // null = 全部
 const books = ref<BookInfoVo[]>([])
 const loading = ref(false)
+const errorMessage = ref<string | null>(null)
+
+/** 顶部分段：发现 / 排行（排行路由保留可直达） */
+const VIEW_OPTIONS = [
+  { label: '发现', value: 'discover' },
+  { label: '排行', value: 'ranking' },
+]
+function onViewChange(value: string) {
+  if (value === 'ranking') void router.push('/ranking')
+}
+
 /** B5 标签筛选：输入停顿 300ms 或回车后生效，空值表示不筛选 */
 const tagKeyword = ref('')
 let tagTimer: ReturnType<typeof setTimeout> | null = null
@@ -93,6 +107,7 @@ async function loadBooks(append = false) {
   if (!append) pageNum.value = 1
   const seq = ++loadSeq
   loading.value = true
+  errorMessage.value = null
   try {
     const keyword = searchKeyword.value.trim()
     const page = keyword
@@ -110,6 +125,7 @@ async function loadBooks(append = false) {
     totalBooks.value = page.total ?? records.length
   } catch (err) {
     if (seq !== loadSeq) return
+    errorMessage.value = err instanceof Error ? err.message : '请稍后重试'
     toast.error('书目加载失败', err instanceof Error ? err.message : undefined)
     if (append) pageNum.value -= 1
   } finally {
@@ -130,7 +146,7 @@ function pickCategory(id: number | null) {
 
 function tabClass(active: boolean): string {
   return [
-    'inline-flex h-8 items-center rounded-md px-3 text-[13px] font-medium transition-colors duration-150 ease-[var(--ease-paper)]',
+    'inline-flex h-8 items-center rounded-md px-3 text-body-sm font-medium transition-colors duration-150 ease-[var(--ease-paper)]',
     'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40',
     active ? 'bg-ink-indigo/10 text-ink-indigo' : 'text-ink-secondary hover:bg-paper hover:text-ink',
   ].join(' ')
@@ -143,17 +159,21 @@ onMounted(async () => {
 </script>
 
 <template>
-  <AppShell>
-    <div class="flex items-center justify-between gap-3">
-      <div>
-        <h1 class="font-book text-xl font-semibold text-ink">发现</h1>
-        <p class="mt-1 text-xs text-ink-secondary">在别人的作品里，找到下一部要写的理由。</p>
-      </div>
-      <Button variant="ghost" size="sm" :loading="loading" @click="loadBooks">
-        <RefreshCw class="size-3.5" />
-        刷新
-      </Button>
-    </div>
+  <div>
+    <PageHeader title="发现" description="在别人的作品里，找到下一部要写的理由。">
+      <template #actions>
+        <SegmentedControl
+          :options="VIEW_OPTIONS"
+          model-value="discover"
+          aria-label="发现与排行切换"
+          size="sm"
+          @update:model-value="onViewChange"
+        />
+        <Button variant="ghost" size="icon-sm" aria-label="刷新" title="刷新" :loading="loading" @click="loadBooks()">
+          <RefreshCw class="size-4" />
+        </Button>
+      </template>
+    </PageHeader>
 
     <!-- 分类筛选 -->
     <nav class="mt-5 flex flex-wrap items-center gap-2" aria-label="分类筛选">
@@ -176,8 +196,8 @@ onMounted(async () => {
     </nav>
 
     <!-- 搜索（C1）+ 标签筛选（B5） -->
-    <div class="mt-3 flex flex-wrap gap-3">
-      <div class="w-64">
+    <div class="mt-3 flex flex-wrap items-center gap-3">
+      <div class="w-64 max-w-full">
         <Input
           v-model="searchKeyword"
           placeholder="搜书名或作者，如 雾港"
@@ -188,7 +208,7 @@ onMounted(async () => {
           @keyup.enter="onSearchEnter"
         />
       </div>
-      <div class="w-64">
+      <div class="w-64 max-w-full">
         <Input
           v-model="tagKeyword"
           placeholder="按标签筛选，如 悬疑"
@@ -199,12 +219,12 @@ onMounted(async () => {
           @keyup.enter="onTagEnter"
         />
       </div>
-      <label class="flex items-center gap-2 text-xs text-ink-secondary">
+      <label class="flex items-center gap-2 text-body-sm text-ink-secondary">
         排序
         <select
           v-model="sortMode"
           aria-label="排序方式"
-          class="h-9 rounded-md border border-mist-line bg-paper-surface px-2 text-sm text-ink focus:border-ink-indigo/50 focus:outline-none focus:ring-2 focus:ring-ink-indigo/20"
+          class="h-9 rounded-md border border-mist-line bg-paper-surface px-2 text-body-sm text-ink focus:border-ink-indigo/50 focus:outline-none focus:ring-2 focus:ring-ink-indigo/20"
           @change="loadBooks()"
         >
           <option value="LATEST">最新</option>
@@ -218,23 +238,39 @@ onMounted(async () => {
     <section class="mt-6" aria-label="书目">
       <div v-if="loading" class="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
         <div v-for="i in 12" :key="i" class="space-y-2">
-          <Skeleton class="aspect-[3/4] w-full rounded-lg" />
+          <Skeleton class="aspect-[4/5] w-full rounded-lg" />
           <Skeleton class="h-4 w-3/4" />
         </div>
       </div>
 
-      <p v-else-if="books.length === 0" class="py-16 text-center text-sm text-ink-secondary">
-        {{ searchKeyword.trim() ? '没有找到相关作品，换个关键词试试。' : '暂无书目，快去创作一部吧。' }}
-      </p>
+      <InkError
+        v-else-if="errorMessage"
+        title="书目加载失败"
+        :description="errorMessage"
+        @retry="loadBooks()"
+      />
+
+      <InkEmpty
+        v-else-if="books.length === 0"
+        :text="searchKeyword.trim() ? '没有找到相关作品，换个关键词试试。' : '暂无书目'"
+        :description="searchKeyword.trim() ? undefined : '快去创作一部，或换个分类看看。'"
+      />
 
       <div v-else class="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
-        <BookScrollCard v-for="book in books" :key="book.id" :book="book" :link-to="`/book/${book.id}`" />
+        <BookScrollCard
+          v-for="(book, index) in books"
+          :key="book.id"
+          :book="book"
+          :link-to="`/book/${book.id}`"
+          :style="{ '--stagger-index': Math.min(index, 8) }"
+          class="motion-stagger"
+        />
       </div>
 
-      <div v-if="books.length > 0" class="mt-8 flex flex-col items-center gap-2">
+      <div v-if="books.length > 0 && !errorMessage" class="mt-8 flex flex-col items-center gap-2">
         <Button v-if="hasMore" variant="outline" size="sm" :loading="loading" @click="loadMore">加载更多</Button>
-        <p v-else class="text-xs text-mist">已显示全部 {{ totalBooks }} 本</p>
+        <p v-else class="text-caption text-ink-tertiary">已显示全部 {{ totalBooks }} 本</p>
       </div>
     </section>
-  </AppShell>
+  </div>
 </template>

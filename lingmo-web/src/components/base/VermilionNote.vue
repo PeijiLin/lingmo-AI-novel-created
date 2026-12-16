@@ -128,14 +128,14 @@ onMounted(() => {
     />
 
     <header class="flex items-center gap-2">
-      <span class="inline-flex items-center gap-1 rounded-sm bg-cinnabar/10 px-1.5 py-0.5 text-[11px] font-medium text-cinnabar">
+      <span class="inline-flex items-center gap-1 rounded-sm bg-cinnabar/10 px-1.5 py-0.5 text-caption font-medium text-cinnabar">
         <PenLine class="size-3" />
         {{ kindLabel }}
       </span>
-      <span class="min-w-0 flex-1 truncate text-[11px] text-ink-secondary">{{ note.label }}</span>
+      <span class="min-w-0 flex-1 truncate text-caption text-ink-secondary">{{ note.label }}</span>
       <button
         type="button"
-        class="rounded-sm p-0.5 text-mist transition-colors hover:text-ink"
+        class="rounded-sm p-0.5 text-ink-tertiary transition-colors hover:text-ink"
         :aria-label="collapsed ? '展开批注' : '折叠批注'"
         @click="collapsed = !collapsed"
       >
@@ -157,12 +157,12 @@ onMounted(() => {
         />
         <template v-else>落笔中…</template>
       </p>
-      <p v-if="streaming" class="mt-1 flex items-center gap-1 text-[11px] text-cinnabar">
+      <p v-if="streaming" class="mt-1 flex items-center gap-1 text-caption text-cinnabar">
         <Loader2 class="size-3 animate-spin" />
         <span v-if="motionEnabled" class="motion-ink-drop size-1.5 rounded-full bg-cinnabar" aria-hidden="true" />
         {{ draft ? '草稿落笔中 · 待终稿替换' : '朱批落笔中' }}
       </p>
-      <p v-else-if="draft" class="mt-1 flex items-center gap-1 text-[11px] text-cinnabar">
+      <p v-else-if="draft" class="mt-1 flex items-center gap-1 text-caption text-cinnabar">
         <Loader2 class="size-3" />
         草稿 · 待终稿替换
       </p>
@@ -185,9 +185,9 @@ onMounted(() => {
       >
         定
       </span>
-      <span v-else-if="note.status === 'dismissed'" class="text-[11px] text-mist">已放弃</span>
+      <span v-else-if="note.status === 'dismissed'" class="text-caption text-ink-tertiary">已放弃</span>
       <template v-else>
-        <p v-if="!draft" class="text-[10px] text-mist">{{ applyHint }}</p>
+        <p v-if="!draft" class="text-caption text-ink-tertiary">{{ applyHint }}</p>
         <div class="mt-1 flex items-center gap-2">
         <button
           v-if="!draft && props.diff"

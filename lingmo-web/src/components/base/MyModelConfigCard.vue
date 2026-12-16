@@ -253,7 +253,7 @@ async function removeConfig(mode: CreationMode) {
         <div class="min-w-0 flex-1">
           <div class="flex flex-wrap items-center gap-2">
             <span class="font-book text-sm font-semibold text-ink">{{ tier.name }}</span>
-            <span class="text-[11px] tracking-wide text-mist">{{ tier.mode }}</span>
+            <span class="text-caption tracking-wide text-ink-tertiary">{{ tier.mode }}</span>
             <Badge v-if="byTier.get(tier.mode)?.configured" variant="default">
               {{ byTier.get(tier.mode)?.model || '已配置' }}
               <span v-if="byTier.get(tier.mode)?.apiKeyMasked" class="ml-1 opacity-70">
@@ -262,9 +262,9 @@ async function removeConfig(mode: CreationMode) {
             </Badge>
             <Badge v-else variant="mist">平台默认</Badge>
           </div>
-          <p class="mt-0.5 text-[11px] leading-4 text-ink-secondary">
+          <p class="mt-0.5 text-caption leading-4 text-ink-secondary">
             {{ tier.desc }}
-            <span v-if="byTier.get(tier.mode)?.configured" class="text-mist">
+            <span v-if="byTier.get(tier.mode)?.configured" class="text-ink-tertiary">
               · {{ byTier.get(tier.mode)?.baseUrl }}
             </span>
           </p>
@@ -361,7 +361,7 @@ async function removeConfig(mode: CreationMode) {
       <template #footer>
         <Button variant="outline" :loading="testing" @click="testConnection">测试连接</Button>
         <Button variant="ghost" @click="dialogOpen = false">取消</Button>
-        <Button variant="cinnabar" :loading="saving" @click="save">保存</Button>
+        <Button variant="default" :loading="saving" @click="save">保存</Button>
       </template>
     </Dialog>
   </Card>

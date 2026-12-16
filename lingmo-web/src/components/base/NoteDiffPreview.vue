@@ -32,15 +32,15 @@ function toggle() {
   <div data-note-diff class="mt-2 rounded-sm border border-dashed border-mist-line bg-paper/60 px-2.5 py-2">
     <div class="grid grid-cols-2 gap-2">
       <div class="min-w-0">
-        <p class="text-[10px] font-medium text-ink-secondary">{{ currentLabel }}</p>
-        <p class="mt-1 max-h-40 overflow-y-auto whitespace-pre-wrap font-kai text-[11px] leading-5 text-ink-secondary">
+        <p class="text-caption font-medium text-ink-secondary">{{ currentLabel }}</p>
+        <p class="mt-1 max-h-40 overflow-y-auto whitespace-pre-wrap font-kai text-caption leading-5 text-ink-secondary">
           {{ clip(currentText) || '（空）' }}
         </p>
       </div>
       <div class="min-w-0">
-        <p class="text-[10px] font-medium text-cinnabar">{{ newLabel }}</p>
+        <p class="text-caption font-medium text-cinnabar">{{ newLabel }}</p>
         <p
-          class="mt-1 max-h-40 overflow-y-auto whitespace-pre-wrap font-kai text-[11px] leading-5 text-ink"
+          class="mt-1 max-h-40 overflow-y-auto whitespace-pre-wrap font-kai text-caption leading-5 text-ink"
           :class="cn(expanded ? '' : 'max-h-24')"
         >
           {{ clip(newText) || '（空）' }}
@@ -48,11 +48,11 @@ function toggle() {
       </div>
     </div>
     <div class="mt-1.5 flex items-center justify-between">
-      <span class="text-[10px] text-mist">当前 {{ currentText.length }} 字 · 建议 {{ newText.length }} 字</span>
+      <span class="text-caption text-ink-tertiary">当前 {{ currentText.length }} 字 · 建议 {{ newText.length }} 字</span>
       <button
         v-if="clipped"
         type="button"
-        class="text-[10px] text-ink-secondary underline-offset-2 hover:text-ink hover:underline"
+        class="text-caption text-ink-secondary underline-offset-2 hover:text-ink hover:underline"
         @click="toggle"
       >
         {{ expanded ? '收起' : '展开全文' }}

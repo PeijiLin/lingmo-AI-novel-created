@@ -41,7 +41,7 @@ const model = defineModel<string>()
         'inline-flex h-9 items-center justify-between gap-2 rounded-md border border-mist-line bg-paper-surface px-3 text-sm text-ink',
         'transition-colors duration-150 ease-[var(--ease-paper)] hover:border-mist',
         'focus:border-ink-indigo/50 focus:outline-none focus:ring-2 focus:ring-ink-indigo/20',
-        'disabled:cursor-not-allowed disabled:opacity-60 data-[placeholder]:text-mist',
+        'disabled:cursor-not-allowed disabled:opacity-60 data-[placeholder]:text-ink-tertiary',
         widthClass ?? 'w-full',
       )"
     >

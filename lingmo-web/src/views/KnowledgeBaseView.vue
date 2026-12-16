@@ -3,13 +3,14 @@
  * 知识库详情（规范 4.2：角色 / 世界观 / 素材）
  * 角色卡建、改、删 + 世界观素材入库（供 AI 续写检索）。
  */
-import { onMounted, reactive, ref, computed } from 'vue'
+import { onBeforeUnmount, onMounted, reactive, ref, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { PenLine, Plus, Trash } from 'lucide-vue-next'
-import AppShell from '@/layouts/AppShell.vue'
-import { Button, Card, Dialog, Input, Skeleton, Tabs, TabsList, TabsPane, TabsTrigger, Textarea } from '@/components/ui'
+import { PenLine, Plus, RefreshCw, Trash } from 'lucide-vue-next'
+import { Button, Card, Dialog, Input, PageHeader, Skeleton, Tabs, TabsList, TabsPane, TabsTrigger, Textarea } from '@/components/ui'
 import WikiPanel from '@/components/base/WikiPanel.vue'
 import GraphPanel from '@/components/base/GraphPanel.vue'
+import InkEmpty from '@/components/base/InkEmpty.vue'
+import InkError from '@/components/base/InkError.vue'
 import { useToast } from '@/composables/useToast'
 import { explainAiError } from '@/utils/aiError'
 import {
@@ -38,6 +39,7 @@ const bookId = Number(route.params.id)
 const activeKbTab = ref('characters')
 const characters = ref<CharacterCardVo[]>([])
 const loading = ref(false)
+const charactersError = ref<string | null>(null)
 const kbId = ref<number | null>(null)
 const relations = ref<CharacterRelationship[]>([])
 
@@ -152,6 +154,7 @@ function payload() {
 
 async function loadCharacters() {
   loading.value = true
+  charactersError.value = null
   try {
     characters.value = (await listCharacterCards(bookId)) ?? []
     try {
@@ -160,6 +163,7 @@ async function loadCharacters() {
       relations.value = []
     }
   } catch (err) {
+    charactersError.value = err instanceof Error ? err.message : '请稍后重试'
     toast.error('角色卡加载失败', err instanceof Error ? err.message : undefined)
   } finally {
     loading.value = false
@@ -189,14 +193,85 @@ async function saveCard() {
   }
 }
 
-async function removeCard(id: number) {
+/* ---------------- 延迟提交删除队列（5 秒内可撤销；卸载 / pagehide 立即提交） ---------------- */
+
+interface PendingDelete {
+  key: string
+  kind: 'card' | 'source'
+  id: number
+  index: number
+  card?: CharacterCardVo
+  source?: KbSourceVo
+  timer: ReturnType<typeof setTimeout>
+}
+
+const pendingDeletes = new Map<string, PendingDelete>()
+
+function restorePending(entry: PendingDelete) {
+  if (entry.kind === 'card' && entry.card) {
+    const idx = characters.value.findIndex((c) => c.id === entry.card!.id)
+    if (idx === -1) {
+      characters.value.splice(Math.min(entry.index, characters.value.length), 0, entry.card)
+    }
+  } else if (entry.kind === 'source' && entry.source) {
+    const idx = sources.value.findIndex((s) => s.id === entry.source!.id)
+    if (idx === -1) {
+      sources.value.splice(Math.min(entry.index, sources.value.length), 0, entry.source)
+    }
+  }
+}
+
+async function commitDelete(entry: PendingDelete) {
   try {
-    await deleteCharacterCard(id)
-    toast.success('已删除角色卡')
-    await loadCharacters()
+    if (entry.kind === 'card') await deleteCharacterCard(entry.id)
+    else await removeKbSource(entry.id)
   } catch (err) {
+    restorePending(entry)
     toast.error('删除失败', err instanceof Error ? err.message : undefined)
   }
+}
+
+function undoPending(key: string) {
+  const entry = pendingDeletes.get(key)
+  if (!entry) return
+  clearTimeout(entry.timer)
+  pendingDeletes.delete(key)
+  restorePending(entry)
+  toast.success('已撤销删除')
+}
+
+function scheduleDelete(entry: PendingDelete) {
+  entry.timer = setTimeout(() => {
+    if (!pendingDeletes.has(entry.key)) return
+    pendingDeletes.delete(entry.key)
+    void commitDelete(entry)
+  }, 5000)
+  pendingDeletes.set(entry.key, entry)
+  toast.undo('已删除', () => undoPending(entry.key), '5 秒内可撤销')
+}
+
+function flushAllDeletes() {
+  for (const entry of pendingDeletes.values()) {
+    clearTimeout(entry.timer)
+    void commitDelete(entry)
+  }
+  pendingDeletes.clear()
+}
+
+function onPageHide() {
+  flushAllDeletes()
+}
+
+onBeforeUnmount(() => {
+  window.removeEventListener('pagehide', onPageHide)
+  flushAllDeletes()
+})
+
+function removeCard(id: number) {
+  const index = characters.value.findIndex((c) => c.id === id)
+  if (index === -1) return
+  const [card] = characters.value.splice(index, 1)
+  scheduleDelete({ key: `card:${id}`, kind: 'card', id, index, card, timer: 0 as unknown as ReturnType<typeof setTimeout> })
 }
 
 /* ---------------- 世界观素材 ---------------- */
@@ -204,6 +279,7 @@ async function removeCard(id: number) {
 const material = ref('')
 const uploading = ref(false)
 const sources = ref<KbSourceVo[]>([])
+const sourcesError = ref<string | null>(null)
 
 /* ---------------- AI 能力探测（QA #10：未配置时前置置灰，不等到报错） ---------------- */
 
@@ -220,22 +296,28 @@ async function loadCapability() {
 }
 
 async function loadSources() {
+  sourcesError.value = null
   try {
     sources.value = (await listKbSources(bookId)) ?? []
-  } catch {
+  } catch (err) {
     sources.value = []
+    sourcesError.value = err instanceof Error ? err.message : '请稍后重试'
   }
 }
 
-async function removeSource(source: KbSourceVo) {
+function removeSource(source: KbSourceVo) {
   if (!source.id) return
-  try {
-    await removeKbSource(source.id)
-    toast.success('素材已删除（文本块与向量同步清理）')
-    await loadSources()
-  } catch (err) {
-    toast.error('删除失败', err instanceof Error ? err.message : undefined)
-  }
+  const index = sources.value.findIndex((s) => s.id === source.id)
+  if (index === -1) return
+  const [removed] = sources.value.splice(index, 1)
+  scheduleDelete({
+    key: `source:${source.id}`,
+    kind: 'source',
+    id: source.id,
+    index,
+    source: removed,
+    timer: 0 as unknown as ReturnType<typeof setTimeout>,
+  })
 }
 
 function kindText(kind?: string) {
@@ -295,7 +377,14 @@ async function submitMaterial() {
   }
 }
 
+function refreshAll() {
+  void loadCapability()
+  void loadCharacters()
+  void ensureKb().then(() => loadSources())
+}
+
 onMounted(async () => {
+  window.addEventListener('pagehide', onPageHide)
   void loadCapability()
   await loadCharacters()
   await ensureKb()
@@ -304,19 +393,18 @@ onMounted(async () => {
 </script>
 
 <template>
-  <AppShell>
-    <div class="flex items-center justify-between gap-3">
-      <div>
-        <h1 class="font-book text-xl font-semibold text-ink">知识库</h1>
-        <p class="mt-1 text-xs text-ink-secondary">角色卡与世界观素材，供 AI 续写时检索。</p>
-      </div>
-      <div class="flex items-center gap-2">
-        <Button variant="cinnabar" size="sm" @click="openCreate">
+  <div>
+    <PageHeader title="知识库" description="角色卡与世界观素材，供 AI 续写时检索。">
+      <template #actions>
+        <Button variant="ghost" size="icon-sm" aria-label="刷新" title="刷新" :loading="loading" @click="refreshAll">
+          <RefreshCw class="size-4" />
+        </Button>
+        <Button variant="default" size="sm" @click="openCreate">
           <Plus class="size-3.5" />
           新建角色卡
         </Button>
-      </div>
-    </div>
+      </template>
+    </PageHeader>
 
     <Tabs v-model="activeKbTab" class="mt-5">
       <TabsList>
@@ -332,9 +420,25 @@ onMounted(async () => {
       <div v-if="loading" class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <Skeleton v-for="i in 3" :key="i" class="h-40 rounded-lg" />
       </div>
-      <p v-else-if="characters.length === 0" class="mt-3 text-sm text-ink-secondary">
-        还没有角色。为你的主角立一张卡。
-      </p>
+      <InkError
+        v-else-if="charactersError"
+        class="mt-3"
+        title="角色卡加载失败"
+        :description="charactersError"
+        @retry="loadCharacters"
+      />
+      <InkEmpty
+        v-else-if="characters.length === 0"
+        class="mt-3"
+        title="还没有角色。为你的主角立一张卡。"
+      >
+        <template #action>
+          <Button variant="outline" size="sm" @click="openCreate">
+            <Plus class="size-3.5" />
+            新建角色卡
+          </Button>
+        </template>
+      </InkEmpty>
       <div v-else class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <Card v-for="card in characters" :key="card.id" :interactive="false">
           <template #title>{{ card.name }}</template>
@@ -354,14 +458,14 @@ onMounted(async () => {
             </div>
           </template>
           <div class="space-y-1.5">
-            <p v-if="card.personality" class="text-xs text-ink-secondary"><span class="text-mist">性格：</span>{{ card.personality }}</p>
-            <p v-if="card.goals" class="text-xs text-ink-secondary"><span class="text-mist">目标：</span>{{ card.goals }}</p>
-            <p v-if="card.weaknesses" class="text-xs text-ink-secondary"><span class="text-mist">弱点：</span>{{ card.weaknesses }}</p>
+            <p v-if="card.personality" class="text-xs text-ink-secondary"><span class="text-ink-tertiary">性格：</span>{{ card.personality }}</p>
+            <p v-if="card.goals" class="text-xs text-ink-secondary"><span class="text-ink-tertiary">目标：</span>{{ card.goals }}</p>
+            <p v-if="card.weaknesses" class="text-xs text-ink-secondary"><span class="text-ink-tertiary">弱点：</span>{{ card.weaknesses }}</p>
             <p v-if="relationsOf(card).length" class="text-xs text-ink-secondary">
-              <span class="text-mist">关系：</span>{{ relationsOf(card).slice(0, 2).map(relationshipText).join('、') }}
+              <span class="text-ink-tertiary">关系：</span>{{ relationsOf(card).slice(0, 2).map(relationshipText).join('、') }}
             </p>
             <p v-if="card.background" class="line-clamp-2 text-xs leading-relaxed text-ink-secondary">
-              <span class="text-mist">背景：</span>{{ card.background }}
+              <span class="text-ink-tertiary">背景：</span>{{ card.background }}
             </p>
           </div>
         </Card>
@@ -388,33 +492,42 @@ onMounted(async () => {
       </div>
 
       <!-- 素材清单（novel_kb_source）：文本块与向量的权威来源 -->
-      <div v-if="sources.length" class="mt-4">
-        <p class="mb-2 text-xs text-ink-secondary">
-          已入库素材 {{ sources.length }} 条；删除素材会同步清理其文本块与检索向量。
-        </p>
-        <ul class="divide-y divide-mist-line/60 rounded-lg border border-mist-line bg-paper-surface">
-          <li
-            v-for="source in sources"
-            :key="source.id"
-            class="flex items-center justify-between gap-3 px-3 py-2 text-sm"
-          >
-            <div class="min-w-0">
-              <p class="truncate text-ink">{{ source.name }}</p>
-              <p class="mt-0.5 text-xs text-mist">
-                {{ kindText(source.sourceKind) }} · {{ statusText(source.status) }}
-                <template v-if="source.createdAt"> · {{ source.createdAt.slice(0, 10) }}</template>
-              </p>
-            </div>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              :aria-label="`删除素材 ${source.name}`"
-              @click="removeSource(source)"
+      <div class="mt-4">
+        <InkError
+          v-if="sourcesError"
+          title="素材加载失败"
+          :description="sourcesError"
+          @retry="loadSources"
+        />
+        <InkEmpty v-else-if="sources.length === 0" title="还没有入库素材" description="写下一段世界观设定或剧情素材，入库后 AI 续写时会检索。" />
+        <template v-else>
+          <p class="mb-2 text-caption text-ink-secondary">
+            已入库素材 {{ sources.length }} 条；删除素材会同步清理其文本块与检索向量，5 秒内可撤销。
+          </p>
+          <ul class="divide-y divide-mist-line/60 rounded-lg border border-mist-line bg-paper-surface">
+            <li
+              v-for="source in sources"
+              :key="source.id"
+              class="flex items-center justify-between gap-3 px-3 py-2 text-body"
             >
-              <Trash class="size-3.5 text-cinnabar" />
-            </Button>
-          </li>
-        </ul>
+              <div class="min-w-0">
+                <p class="truncate text-ink">{{ source.name }}</p>
+                <p class="mt-0.5 text-caption text-ink-tertiary">
+                  {{ kindText(source.sourceKind) }} · {{ statusText(source.status) }}
+                  <template v-if="source.createdAt"> · {{ source.createdAt.slice(0, 10) }}</template>
+                </p>
+              </div>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                :aria-label="`删除素材 ${source.name}`"
+                @click="removeSource(source)"
+              >
+                <Trash class="size-3.5 text-cinnabar" />
+              </Button>
+            </li>
+          </ul>
+        </template>
       </div>
     </section>
 
@@ -483,7 +596,7 @@ onMounted(async () => {
               + 添加关系
             </button>
           </div>
-          <p v-if="characters.filter((c) => c.id !== editor.id).length === 0" class="mt-1 text-xs text-mist">
+          <p v-if="characters.filter((c) => c.id !== editor.id).length === 0" class="mt-1 text-xs text-ink-tertiary">
             先建立另一个角色，才能设置关系。
           </p>
           <div
@@ -507,15 +620,15 @@ onMounted(async () => {
               删除
             </button>
           </div>
-          <p class="mt-1 text-xs text-mist">
+          <p class="mt-1 text-xs text-ink-tertiary">
             关系会写入正典账本，并按当前章注入 Writer / Critic；关系变化须由剧情推进，模型不得自行新增。
           </p>
         </div>
       </form>
       <template #footer>
         <Button variant="ghost" @click="editor.open = false">取消</Button>
-        <Button variant="cinnabar" :loading="saving" @click="saveCard">保存</Button>
+        <Button variant="default" :loading="saving" @click="saveCard">保存</Button>
       </template>
     </Dialog>
-  </AppShell>
+  </div>
 </template>

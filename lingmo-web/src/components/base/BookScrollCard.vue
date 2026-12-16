@@ -1,12 +1,12 @@
 <script setup lang="ts">
 /**
- * 书卷卡片（规范 3.3 纸面陈列）：书封 + 书名 + 作者 + 概要，
- * 成果以「书摊陈列」呈现而非数据表格；无封面时以竖排书名生成纸面书封。
+ * 书卷卡片（纸墨 2.0）：4/5 统一封面（BookCover 坏图回退纸面书名封）+ 2 行书名 + 1 行元信息。
  * T16：主体改为 RouterLink（可复制链接/新标签打开），悬浮操作按钮与链接同级（不再 button 套 button）。
  */
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import { BookText, Download, Pencil, ShieldCheck, Trash2, X } from 'lucide-vue-next'
+import BookCover from '@/components/base/BookCover.vue'
 import { cn } from '@/utils/cn'
 import type { BookInfoVo } from '@/api/types'
 
@@ -42,8 +42,6 @@ const emit = defineEmits<{
   govern: [book: BookInfoVo]
 }>()
 
-const hasCover = computed(() => !!props.book.picUrl)
-
 /** 主体元素：linkTo 优先 RouterLink；interactive=false 时纯展示 div；其余沿用旧 button+@open */
 const bodyComponent = computed(() => {
   if (props.linkTo) return RouterLink
@@ -54,14 +52,13 @@ function onBodyClick() {
   if (!props.linkTo && props.interactive !== false) emit('open', props.book)
 }
 
-const metaParts = computed(() => {
-  const parts: string[] = []
+const metaLine = computed(() => {
+  const parts: string[] = [props.book.authorName || '佚名']
   if (props.book.workDirection?.trim()) parts.push(props.book.workDirection.trim())
   if (props.book.categoryName) parts.push(props.book.categoryName)
   if (props.book.wordCount) parts.push(`${props.book.wordCount} 字`)
   if (props.book.bookStatus === 1) parts.push('已完结')
-  if (props.book.tags?.length) parts.push(props.book.tags.join(' · '))
-  return parts
+  return parts.join(' · ')
 })
 </script>
 
@@ -72,8 +69,8 @@ const metaParts = computed(() => {
       (interactive !== false || linkTo) && 'transition-shadow duration-200 ease-[var(--ease-paper)] hover:shadow-card-hover',
     )"
   >
-    <!-- 书封 -->
-    <div class="relative aspect-[3/4] w-full overflow-hidden bg-paper">
+    <!-- 书封（4/5） -->
+    <div class="relative aspect-[4/5] w-full overflow-hidden bg-paper">
       <component
         :is="bodyComponent"
         :to="linkTo"
@@ -81,26 +78,17 @@ const metaParts = computed(() => {
         class="block size-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ink-indigo/40"
         @click="onBodyClick"
       >
-        <img
-          v-if="hasCover"
+        <BookCover
           :src="book.picUrl"
-          :alt="book.bookName"
-          class="size-full object-cover transition-transform duration-300 ease-[var(--ease-paper)] group-hover:scale-[1.02]"
-          loading="lazy"
+          :title="book.bookName"
+          class="size-full transition-transform duration-300 ease-[var(--ease-paper)] group-hover:scale-[1.02]"
         />
-        <!-- 纸面生成书封：竖排书名 + 朱印（与悬浮操作区独立：无封面时两者要同时在） -->
-        <div v-else class="flex size-full flex-col items-center justify-center gap-3 px-4">
-          <span class="cinnabar-seal flex size-8 items-center justify-center rounded-sm bg-cinnabar/90 font-book text-sm font-bold text-paper-surface" aria-hidden="true">书</span>
-          <span class="vertical-title max-h-[70%] overflow-hidden font-book text-base leading-6 font-semibold text-ink" :title="book.bookName">
-            {{ book.bookName }}
-          </span>
-        </div>
         <!-- 读完：书签丝带 + 朱印（只做 transform / opacity 的轻动效） -->
         <template v-if="finished">
           <span data-bookmark-ribbon class="bookmark-ribbon" aria-hidden="true" />
           <span
             data-finish-seal
-            class="finish-seal motion-seal absolute bottom-2 right-2 flex size-9 items-center justify-center rounded-sm border border-cinnabar font-book text-xs font-bold text-cinnabar"
+            class="finish-seal motion-seal absolute bottom-2 right-2 flex size-9 items-center justify-center rounded-sm border border-cinnabar font-book text-caption font-bold text-cinnabar"
           >读完</span>
         </template>
       </component>
@@ -162,20 +150,16 @@ const metaParts = computed(() => {
       :is="bodyComponent"
       :to="linkTo"
       :type="linkTo || interactive === false ? undefined : 'button'"
-      class="block border-t border-mist-line px-3 py-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ink-indigo/40"
+      class="block border-t border-mist-line px-3 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ink-indigo/40"
       @click="onBodyClick"
     >
-      <span class="flex flex-col gap-1">
-        <h3 class="truncate font-book text-sm font-semibold text-ink group-hover:text-ink-indigo">
+      <span class="flex flex-col gap-1.5">
+        <h3 class="line-clamp-2 font-book text-body font-semibold leading-snug text-ink transition-colors group-hover:text-ink-indigo">
           {{ book.bookName }}
         </h3>
-        <span class="flex items-center gap-1 truncate text-[11px] text-ink-secondary">
-          <BookText class="size-3 shrink-0 opacity-60" />
-          {{ book.authorName || '佚名' }}
-        </span>
-        <span v-if="metaParts.length" class="block truncate text-[10px] text-mist">{{ metaParts.join(' · ') }}</span>
-        <span v-if="book.bookDesc" class="mt-0.5 line-clamp-2 block text-[11px] leading-4 text-ink-secondary">
-          {{ book.bookDesc }}
+        <span class="flex items-center gap-1 truncate text-caption text-ink-tertiary" :title="metaLine">
+          <BookText class="size-3 shrink-0 opacity-70" aria-hidden="true" />
+          <span class="truncate">{{ metaLine }}</span>
         </span>
       </span>
     </component>
@@ -183,11 +167,6 @@ const metaParts = computed(() => {
 </template>
 
 <style scoped>
-.vertical-title {
-  writing-mode: vertical-rl;
-  letter-spacing: 0.15em;
-}
-
 .bookmark-ribbon {
   position: absolute;
   top: -2px;

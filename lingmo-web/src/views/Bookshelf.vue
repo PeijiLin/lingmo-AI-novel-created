@@ -1,14 +1,16 @@
 <script setup lang="ts">
 /**
- * 我的书架（规范 4.2：藏书 + 阅读进度）
- * 书目来自后端 GET /bookshelf/list；阅读进度仍叠加 localStorage（novel_read_progress）。
+ * 我的书架（纸墨 2.0）：藏书 + 阅读进度。
+ * 书卡主体直达上次阅读章（无进度时回退详情）；「继续阅读」区保留直达入口。
  */
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { RefreshCw } from 'lucide-vue-next'
-import AppShell from '@/layouts/AppShell.vue'
-import { Button, Skeleton } from '@/components/ui'
+import { Button, PageHeader, Skeleton } from '@/components/ui'
+import BookCover from '@/components/base/BookCover.vue'
 import BookScrollCard from '@/components/base/BookScrollCard.vue'
+import InkEmpty from '@/components/base/InkEmpty.vue'
+import InkError from '@/components/base/InkError.vue'
 import { useToast } from '@/composables/useToast'
 import { listShelfBooks, removeFromBookshelf } from '@/api/shelf'
 import { listMyBookProgress } from '@/api/progress'
@@ -23,28 +25,36 @@ const toast = useToast()
 
 const books = ref<BookInfoVo[]>([])
 const loading = ref(false)
+const errorMessage = ref<string | null>(null)
 
-const readProgress = ref<Record<number, number>>({})
+/** 每本书最近阅读的章节 id（书卡直达续读用） */
+const latestChapter = ref<Record<number, number>>({})
 const finishedMap = ref<FinishedMap>({})
 
 function loadProgress() {
   const map = readProgressStorage()
   const latest: Record<number, number> = {}
+  const chapters: Record<number, number> = {}
   for (const [key, entry] of Object.entries(map)) {
     const bookId = Number(key.split(':')[0])
     if (!Number.isInteger(bookId) || bookId <= 0) continue
-    if (!latest[bookId] || entry.updatedAt > latest[bookId]) latest[bookId] = entry.updatedAt
+    if (!latest[bookId] || entry.updatedAt > latest[bookId]) {
+      latest[bookId] = entry.updatedAt
+      if (entry.chapterId > 0) chapters[bookId] = entry.chapterId
+    }
   }
-  readProgress.value = latest
+  latestChapter.value = chapters
   finishedMap.value = readFinishedStorage()
 }
 
 async function loadBooks() {
   loading.value = true
+  errorMessage.value = null
   try {
     const page = await listShelfBooks(1, 24)
     books.value = page.records ?? []
   } catch (err) {
+    errorMessage.value = err instanceof Error ? err.message : '请稍后重试'
     toast.error('书架加载失败', err instanceof Error ? err.message : undefined)
   } finally {
     loading.value = false
@@ -97,59 +107,63 @@ async function loadContinue() {
   )
 }
 
+function bookNameOf(item: ContinueReadingItem): string {
+  return item.bookName ?? localBookNames.value[item.bookId] ?? `作品 ${item.bookId}`
+}
+
+/** 书卡链接：有阅读进度直达上一次阅读章，否则回退详情页 */
+function bookLink(book: BookInfoVo): string {
+  if (!book.id) return '/bookshelf'
+  const chapterId = latestChapter.value[book.id]
+  return chapterId ? `/reader/${book.id}?chapterId=${chapterId}` : `/book/${book.id}`
+}
+
 function formatProgressDate(ts: number): string {
   if (!Number.isFinite(ts) || ts <= 0) return ''
   return new Date(ts).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })
 }
 
 const readingCount = computed(() => countUnfinishedReading(continueItems.value))
+const pageDescription = computed(() =>
+  readingCount.value
+    ? `在读 ${readingCount.value} 本 · 阅读会留下墨痕进度。`
+    : '收藏的书会留在这里；开始阅读后留下墨痕进度。',
+)
 
-onMounted(() => {
-  loadContinue()
-  loadBooks()
-})
+function refreshAll() {
+  void loadBooks()
+  void loadContinue()
+}
+
+onMounted(refreshAll)
 </script>
 
 <template>
-  <AppShell>
-    <div class="flex items-center justify-between gap-3">
-      <div>
-        <h1 class="font-book text-xl font-semibold text-ink">我的书架</h1>
-        <p class="mt-1 text-xs text-ink-secondary">
-          {{ readingCount ? `在读 ${readingCount} 本 · 阅读会留下墨痕进度。` : '收藏的书会留在这里；开始阅读后留下墨痕进度。' }}
-        </p>
-      </div>
-      <Button variant="ghost" size="sm" :loading="loading" @click="() => { loadBooks(); loadContinue() }">
-        <RefreshCw class="size-3.5" />
-        刷新
-      </Button>
-    </div>
+  <div>
+    <PageHeader title="我的书架" :description="pageDescription">
+      <template #actions>
+        <Button variant="ghost" size="icon-sm" aria-label="刷新" title="刷新" :loading="loading" @click="refreshAll">
+          <RefreshCw class="size-4" />
+        </Button>
+      </template>
+    </PageHeader>
 
     <section v-if="continueItems.length" class="mt-6" aria-label="继续阅读">
-      <h2 class="font-book text-base font-semibold text-ink">继续阅读</h2>
+      <h2 class="font-book text-body-lg font-semibold text-ink">继续阅读</h2>
       <ul class="mt-3 space-y-2">
         <li
           v-for="item in continueItems"
           :key="item.bookId"
           class="flex items-center gap-3 rounded-lg border border-mist-line bg-paper-surface px-3 py-2.5 shadow-card"
         >
-          <img
-            v-if="item.picUrl"
+          <BookCover
             :src="item.picUrl"
-            alt=""
-            class="h-12 w-9 shrink-0 rounded-sm object-cover"
-            loading="lazy"
+            :title="bookNameOf(item)"
+            class="aspect-[4/5] w-9 shrink-0 rounded-sm"
           />
-          <span
-            v-else
-            class="flex h-12 w-9 shrink-0 items-center justify-center rounded-sm bg-cinnabar/90 font-book text-xs font-bold text-paper-surface"
-            aria-hidden="true"
-          >书</span>
           <div class="min-w-0 flex-1">
-            <p class="truncate text-sm font-medium text-ink">
-              {{ item.bookName ?? localBookNames[item.bookId] ?? `作品 ${item.bookId}` }}
-            </p>
-            <p class="mt-0.5 truncate text-[11px] text-mist">
+            <p class="truncate text-body font-medium text-ink">{{ bookNameOf(item) }}</p>
+            <p class="mt-0.5 truncate text-caption text-ink-tertiary">
               <template v-if="item.finished">已读完</template>
               <template v-else-if="item.chapterName">上次读到：{{ item.chapterName }}</template>
               <template v-else>上次阅读进度</template>
@@ -172,25 +186,41 @@ onMounted(() => {
     <section class="mt-6" aria-label="书架">
       <div v-if="loading" class="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
         <div v-for="i in 8" :key="i" class="space-y-2">
-          <Skeleton class="aspect-[3/4] w-full rounded-lg" />
+          <Skeleton class="aspect-[4/5] w-full rounded-lg" />
           <Skeleton class="h-4 w-3/4" />
         </div>
       </div>
-      <div v-else-if="books.length === 0" class="flex flex-col items-center gap-4 py-16 text-center">
-        <p class="text-sm text-ink-secondary">书架上还没有书，去发现页找一本吧。</p>
-        <Button variant="outline" size="sm" @click="router.push('/discover')">去发现看看</Button>
-      </div>
+
+      <InkError
+        v-else-if="errorMessage"
+        title="书架加载失败"
+        :description="errorMessage"
+        @retry="loadBooks"
+      />
+
+      <InkEmpty
+        v-else-if="books.length === 0"
+        title="书架上还没有书"
+        description="去发现页找一本喜欢的，开始阅读后会留下进度。"
+      >
+        <template #action>
+          <Button variant="outline" size="sm" @click="router.push('/discover')">去发现看看</Button>
+        </template>
+      </InkEmpty>
+
       <div v-else class="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
         <BookScrollCard
-          v-for="book in books"
+          v-for="(book, index) in books"
           :key="book.id"
           :book="book"
           removable
           :finished="book.id != null && isFinished(finishedMap, book.id)"
-          :link-to="`/book/${book.id}`"
+          :link-to="bookLink(book)"
+          :style="{ '--stagger-index': Math.min(index, 8) }"
+          class="motion-stagger"
           @remove="removeBook"
         />
       </div>
     </section>
-  </AppShell>
+  </div>
 </template>

@@ -146,7 +146,7 @@ function submit() {
     <template #footer>
       <Button variant="ghost" :disabled="saving" @click="emit('update:open', false)">取消</Button>
       <Button
-        variant="cinnabar"
+        variant="default"
         :loading="saving"
         :disabled="!form.bookName.trim()"
         data-book-edit-submit

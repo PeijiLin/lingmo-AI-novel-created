@@ -4,7 +4,7 @@
  * 对话框由父级承载，本组件只发事件。
  */
 import { computed, ref } from 'vue'
-import { FileText, MoreHorizontal, Plus } from 'lucide-vue-next'
+import { ChevronDown, FileText, MoreHorizontal, Plus } from 'lucide-vue-next'
 import { Button, DropdownMenu, DropdownItem } from '@/components/ui'
 import { cn } from '@/utils/cn'
 import type { ChapterDraft } from '@/api/types'
@@ -17,7 +17,10 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   select: [chapter: ChapterDraft]
+  /** 直接创建空白章并进入编辑（1 次点击） */
   create: []
+  /** 打开 AI 生成新章弹窗 */
+  'create-ai': []
   info: [chapter: ChapterDraft]
   delete: [chapter: ChapterDraft]
   reorder: [chapterIds: number[]]
@@ -61,14 +64,31 @@ function onDrop(target: ChapterDraft) {
   <div class="flex h-full min-h-0 flex-col">
     <header class="flex items-center justify-between gap-2 px-4 pt-4 pb-2">
       <h2 class="font-book text-sm font-semibold text-ink">章节</h2>
-      <Button variant="ghost" size="icon-sm" title="新增章节" aria-label="新增章节" :loading="loading" @click="emit('create')">
-        <Plus class="size-4" />
-      </Button>
+      <div class="flex items-center gap-0.5">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          title="新建空白章"
+          aria-label="新增章节"
+          :loading="loading"
+          @click="emit('create')"
+        >
+          <Plus class="size-4" />
+        </Button>
+        <DropdownMenu>
+          <template #trigger>
+            <Button variant="ghost" size="icon-sm" title="AI 生成新章" aria-label="AI 生成新章">
+              <ChevronDown class="size-3.5" />
+            </Button>
+          </template>
+          <DropdownItem @select="emit('create-ai')">AI 生成新章</DropdownItem>
+        </DropdownMenu>
+      </div>
     </header>
 
     <nav class="min-h-0 flex-1 overflow-y-auto px-2 pb-4" aria-label="章节列表">
-      <p v-if="loading" class="px-2 py-3 text-xs text-mist">章节装载中…</p>
-      <p v-else-if="sorted.length === 0" class="px-3 py-4 text-xs leading-relaxed text-mist">
+      <p v-if="loading" class="px-2 py-3 text-xs text-ink-tertiary">章节装载中…</p>
+      <p v-else-if="sorted.length === 0" class="px-3 py-4 text-xs leading-relaxed text-ink-tertiary">
         尚无章节。点击右上「+」落下第一笔。
       </p>
       <ul v-else class="space-y-0.5">
@@ -94,7 +114,7 @@ function onDrop(target: ChapterDraft) {
           >
             <FileText class="size-3.5 shrink-0 opacity-70" />
             <span class="min-w-0 flex-1 truncate text-[13px]">{{ chapter.title || '未命名章节' }}</span>
-            <span v-if="chapter.wordCount" class="shrink-0 text-[10px] text-mist">{{ chapter.wordCount }}字</span>
+            <span v-if="chapter.wordCount" class="shrink-0 text-caption text-ink-tertiary">{{ chapter.wordCount }}字</span>
           </button>
 
           <div class="absolute top-1.5 right-1 opacity-0 transition-opacity duration-150 group-hover/chapter:opacity-100">

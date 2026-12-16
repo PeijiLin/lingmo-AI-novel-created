@@ -6,7 +6,7 @@
  */
 import { ref } from 'vue'
 import { Feather } from 'lucide-vue-next'
-import { Button, Input } from '@/components/ui'
+import { Button, FormField, Input } from '@/components/ui'
 import { useToast } from '@/composables/useToast'
 import { applyPasswordReset, getPasswordResetStatus } from '@/api/auth'
 import type { PasswordResetStatusResult } from '@/api/auth'
@@ -78,15 +78,13 @@ async function handleQuery() {
 
     <div class="w-full max-w-sm rounded-lg border border-mist-line bg-paper-surface px-6 py-6 shadow-card">
       <form class="space-y-4" @submit.prevent="handleApply">
-        <label class="block">
-          <span class="mb-1.5 block text-xs font-medium text-ink">账号</span>
-          <Input v-model="username" placeholder="注册时的用户名" autocomplete="username" aria-label="账号" />
-        </label>
-        <label class="block">
-          <span class="mb-1.5 block text-xs font-medium text-ink">联系方式（选填）</span>
-          <Input v-model="contact" placeholder="QQ / 邮箱等管理员能联系到你的方式" aria-label="联系方式（选填）" />
-        </label>
-        <Button type="submit" variant="cinnabar" class="w-full" size="lg" :loading="submitting">
+        <FormField v-slot="{ id }" label="账号">
+          <Input :id="id" v-model="username" placeholder="注册时的用户名" autocomplete="username" aria-label="账号" />
+        </FormField>
+        <FormField v-slot="{ id }" label="联系方式（选填）">
+          <Input :id="id" v-model="contact" placeholder="QQ / 邮箱等管理员能联系到你的方式" aria-label="联系方式（选填）" />
+        </FormField>
+        <Button type="submit" variant="default" class="w-full" size="lg" :loading="submitting">
           <template v-if="!submitting"><Feather class="size-4" />提交申请</template>
         </Button>
       </form>
@@ -110,10 +108,10 @@ async function handleQuery() {
 
       <div class="mt-5 border-t border-mist-line pt-4 text-center text-xs text-ink-secondary">
         想起密码了？
-        <RouterLink to="/login" class="font-medium text-ink-indigo hover:text-cinnabar">返回登录</RouterLink>
+        <RouterLink to="/login" class="font-medium text-ink-indigo hover:text-ink">返回登录</RouterLink>
       </div>
     </div>
 
-    <p class="mt-6 text-[11px] text-mist">创作 / 阅读 / 展示，同一支笔，同一页纸。</p>
+    <p class="mt-6 text-caption text-ink-tertiary">创作 / 阅读 / 展示，同一支笔，同一页纸。</p>
   </div>
 </template>

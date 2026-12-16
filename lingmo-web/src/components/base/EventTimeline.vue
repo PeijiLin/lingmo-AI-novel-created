@@ -25,7 +25,7 @@ function participantsLabel(e: WorldEventVo): string {
 <template>
   <div class="flex h-full min-h-0 flex-col">
     <div class="flex-1 overflow-y-auto p-3">
-      <div v-if="events.length === 0" class="px-4 py-10 text-center text-xs text-mist">
+      <div v-if="events.length === 0" class="px-4 py-10 text-center text-xs text-ink-tertiary">
         还没有事件。章节定稿后，这里会显示事件时间图。
       </div>
       <div v-else class="space-y-2">
@@ -38,15 +38,15 @@ function participantsLabel(e: WorldEventVo): string {
           @click="chapterOf(e) != null && emit('jump', chapterOf(e) as number)"
         >
           <div class="flex items-center gap-2">
-            <span class="text-[10px] text-mist">第 {{ e.chapterNum ?? '?' }} 章</span>
-            <span class="text-[10px] text-cinnabar">{{ dayLabel(e) }}</span>
-            <span v-if="narrativeLabel(e)" class="rounded-full bg-cinnabar-wash px-1.5 py-0.5 text-[10px] text-cinnabar">
+            <span class="text-caption text-ink-tertiary">第 {{ e.chapterNum ?? '?' }} 章</span>
+            <span class="text-caption text-cinnabar">{{ dayLabel(e) }}</span>
+            <span v-if="narrativeLabel(e)" class="rounded-full bg-cinnabar-wash px-1.5 py-0.5 text-caption text-cinnabar">
               {{ narrativeLabel(e) }}
             </span>
-            <span v-if="e.location" class="ml-auto text-[10px] text-mist">{{ e.location }}</span>
+            <span v-if="e.location" class="ml-auto text-caption text-ink-tertiary">{{ e.location }}</span>
           </div>
           <p class="mt-1 text-sm text-ink">{{ e.eventDesc }}</p>
-          <p v-if="participantsLabel(e)" class="mt-1 text-[10px] text-mist">
+          <p v-if="participantsLabel(e)" class="mt-1 text-caption text-ink-tertiary">
             参与者：{{ participantsLabel(e) }}
           </p>
         </button>

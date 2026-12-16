@@ -6,7 +6,7 @@ defineProps<{ value: string }>()
 </script>
 
 <template>
-  <TabsContent :value="value" :class="cn('mt-3 focus-visible:outline-none')">
+  <TabsContent :value="value" :class="cn('motion-tab-panel mt-3 focus-visible:outline-none')">
     <slot />
   </TabsContent>
 </template>

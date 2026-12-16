@@ -141,7 +141,7 @@ async function decide(type: ReviewType, id: number | undefined, accept: boolean)
               <ShieldCheck class="mt-0.5 size-3.5 shrink-0 text-cinnabar" />
               <div class="min-w-0 flex-1">
                 <p class="text-[13px] font-medium text-ink">{{ titleOf(opt.value, item as unknown as Record<string, unknown>) }}</p>
-                <p class="mt-0.5 break-all text-[11px] leading-4 text-ink-secondary">
+                <p class="mt-0.5 break-all text-caption leading-4 text-ink-secondary">
                   {{ subtitle(opt.value, item as unknown as Record<string, unknown>) }}
                 </p>
               </div>
@@ -175,7 +175,7 @@ async function decide(type: ReviewType, id: number | undefined, accept: boolean)
             </div>
           </li>
         </ul>
-        <p v-else class="py-8 text-center text-xs text-mist">暂无{{ opt.label }}待办。</p>
+        <p v-else class="py-8 text-center text-xs text-ink-tertiary">暂无{{ opt.label }}待办。</p>
       </TabsPane>
     </Tabs>
   </Sheet>

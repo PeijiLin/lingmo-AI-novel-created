@@ -38,6 +38,7 @@ vi.mock('@/composables/useBookPlan', () => ({
 }))
 
 import WholeBookPanel from '../../components/base/WholeBookPanel.vue'
+import { clearWholeBookPrefill, writeWholeBookPrefill } from '../../utils/wholeBookPrefill'
 
 function vo(status: string, overrides: Record<string, unknown> = {}) {
   return {
@@ -79,6 +80,7 @@ async function mountPanel() {
 describe('WholeBookPanel 整书规划面板 · M12', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    localStorage.clear()
     planState.plan = null
     planState.restore.mockResolvedValue(false)
     planState.generate.mockImplementation(async () => {})
@@ -357,6 +359,29 @@ describe('WholeBookPanel 整书规划面板 · M12', () => {
       expect.objectContaining({ synopsis: '雨夜小城的旧邮差' }),
       null,
     )
+    wrapper.unmount()
+  })
+
+  it('工作台带入的意图预填表单（§6.4 不重填）', async () => {
+    writeWholeBookPrefill(8, {
+      synopsis: '带入的整书简介',
+      chapterCount: '9',
+      targetTotalWords: '18000',
+      targetChapterWords: '2000',
+      pov: '第一人称',
+      style: '冷峻',
+    })
+    const wrapper = mount(WholeBookPanel, { props: { bookId: 8 } })
+    await flushPromises()
+
+    expect((wrapper.find('[data-intent-synopsis]').element as HTMLTextAreaElement).value).toBe('带入的整书简介')
+    expect((wrapper.find('[data-intent-chapter-count]').element as HTMLInputElement).value).toBe('9')
+    expect((wrapper.find('[data-intent-total-words]').element as HTMLInputElement).value).toBe('18000')
+    expect((wrapper.find('[data-intent-chapter-words]').element as HTMLInputElement).value).toBe('2000')
+    expect((wrapper.find('[data-intent-pov]').element as HTMLInputElement).value).toBe('第一人称')
+    expect((wrapper.find('[data-intent-style]').element as HTMLInputElement).value).toBe('冷峻')
+
+    clearWholeBookPrefill(8)
     wrapper.unmount()
   })
 

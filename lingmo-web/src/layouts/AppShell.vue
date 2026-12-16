@@ -1,12 +1,22 @@
 <script setup lang="ts">
 /**
- * 门户壳（AppShell）：主导航「创作第一」（规范 4.1）
- * 创作工作台为主入口；书架/发现/知识库为创作成果的展示与辅助入口。
+ * 门户壳（AppShell）：常驻于 PortalLayout。
+ * 导航收为四项：创作 / 书架 / 发现 / 知识库；排行并入发现页分段切换。
+ * 去掉顶栏「开始创作」（与导航「创作」同目标）；<lg 搜索收成图标并展开搜索行。
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Bell, BookOpen, CircleUserRound, Feather, Library, Search, LogOut, Trophy } from 'lucide-vue-next'
-import { DropdownMenu, DropdownItem, Button } from '@/components/ui'
+import {
+  Bell,
+  BookOpen,
+  CircleUserRound,
+  Compass,
+  Feather,
+  Library,
+  LogOut,
+  Search,
+} from 'lucide-vue-next'
+import { DropdownMenu, DropdownItem } from '@/components/ui'
 import { useAuth } from '@/composables/useAuth'
 import { getMyProfile } from '@/api/user'
 import {
@@ -101,20 +111,29 @@ const avatarLetter = computed(() =>
   profileName.value ? profileName.value.slice(0, 1) : store.userId ? String(store.userId).slice(-2) : '客',
 )
 
+/** 门户主导航：四项；排行归入发现（/ranking 仍可直达，命令面板也保留排行） */
 const navItems = [
-  { label: '创作工作台', to: '/workbench', icon: Feather, match: /^\/workbench/ },
-  { label: '我的书架', to: '/bookshelf', icon: Library, match: /^\/bookshelf/ },
-  { label: '发现', to: '/discover', icon: Search, match: /^\/discover/ },
-  { label: '排行', to: '/ranking', icon: Trophy, match: /^\/ranking/ },
+  { label: '创作', to: '/workbench', icon: Feather, match: /^\/workbench/ },
+  { label: '书架', to: '/bookshelf', icon: Library, match: /^\/bookshelf/ },
+  { label: '发现', to: '/discover', icon: Compass, match: /^\/(discover|ranking)/ },
   { label: '知识库', to: '/knowledgeBaseList', icon: BookOpen, match: /^\/knowledgeBase/ },
 ]
 
-const activeItem = computed(() => navItems.find((item) => item.match.test(route.path)))
+/** 移动端底部导航：五项（含「我的」） */
+const mobileNavItems = [
+  ...navItems,
+  { label: '我的', to: '/profile', icon: CircleUserRound, match: /^\/profile/ },
+]
 
-/* ---------------- 顶栏搜索（C1）：回车跳发现页并带关键词 */
+const activeItem = computed(() => navItems.find((item) => item.match.test(route.path)))
+const activeMobileItem = computed(() => mobileNavItems.find((item) => item.match.test(route.path)))
+
+/* ---------------- 顶栏搜索（C1）：回车跳发现页并带关键词 ---------------- */
 
 const shellKeyword = ref('')
 const mobileSearchOpen = ref(false)
+/** 发现/排行页自带搜索与筛选，顶栏不重复显示搜索框 */
+const showShellSearch = computed(() => route.path !== '/discover' && route.path !== '/ranking')
 
 watch(
   () => route.query.keyword,
@@ -138,73 +157,83 @@ function submitShellSearch() {
 
 <template>
   <div class="flex min-h-screen flex-col bg-paper">
-    <header class="sticky top-0 z-30 border-b border-mist-line bg-paper-surface/95 backdrop-blur-sm">
-      <div class="mx-auto flex h-14 w-full max-w-6xl items-center gap-4 px-4 sm:px-6">
-        <!-- 品牌：纸墨书卷 -->
-        <RouterLink to="/workbench" class="flex items-center gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40 focus-visible:rounded-sm">
+    <header class="sticky top-0 z-[var(--z-sticky)] border-b border-mist-line bg-paper-surface/95 backdrop-blur-sm">
+      <div class="mx-auto flex h-14 w-full max-w-6xl items-center gap-3 px-4 sm:gap-4 sm:px-6">
+        <!-- 品牌：灵墨 -->
+        <RouterLink
+          to="/workbench"
+          class="flex shrink-0 items-center gap-2 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+          aria-label="灵墨 首页"
+        >
           <span class="flex size-7 items-center justify-center rounded-sm bg-ink-indigo font-book text-sm font-bold text-paper-surface" aria-hidden="true">墨</span>
-          <span class="font-book text-base font-semibold text-ink">纸墨书卷</span>
-          <span class="hidden text-[10px] leading-none text-mist sm:block">AI 小说创作平台</span>
+          <span class="font-book text-base font-semibold tracking-wide text-ink">灵墨</span>
+          <span class="hidden text-caption leading-none text-ink-tertiary xl:block">AI 小说创作平台</span>
         </RouterLink>
 
-        <nav class="ml-2 hidden items-center gap-1 sm:flex" aria-label="主导航">
+        <nav class="ml-1 hidden items-center gap-0.5 sm:flex" aria-label="主导航">
           <RouterLink
             v-for="item in navItems"
             :key="item.to"
             :to="item.to"
+            :aria-current="activeItem?.to === item.to ? 'page' : undefined"
             :class="cn(
-              'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[13px] font-medium transition-colors duration-150 ease-[var(--ease-paper)]',
-              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40',
+              'relative inline-flex h-9 items-center gap-1.5 rounded-md px-2.5 text-body-sm font-medium transition-colors duration-150 ease-[var(--ease-paper)]',
+              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40 lg:px-3',
               activeItem?.to === item.to
-                ? 'bg-ink-indigo/10 text-ink-indigo'
+                ? 'bg-ink-indigo/8 text-ink-indigo'
                 : 'text-ink-secondary hover:bg-paper hover:text-ink',
             )"
           >
-            <component :is="item.icon" class="size-3.5" />
+            <component :is="item.icon" class="size-3.5" aria-hidden="true" />
             {{ item.label }}
+            <span
+              v-if="activeItem?.to === item.to"
+              data-nav-indicator
+              class="motion-nav-line absolute inset-x-2.5 bottom-0.5 h-0.5 rounded-full bg-ink-indigo"
+              aria-hidden="true"
+            />
           </RouterLink>
         </nav>
 
-        <form v-if="route.path !== '/discover'" class="ml-4 hidden min-w-0 flex-1 sm:block sm:max-w-[220px]" @submit.prevent="submitShellSearch">
-          <div class="relative">
-            <Search class="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-mist" />
-            <input
-              v-model="shellKeyword"
-              type="search"
-              placeholder="搜书名或作者"
-              maxlength="50"
-              data-shell-search
-              aria-label="搜索书名或作者"
-              class="h-9 w-full rounded-md border border-mist-line bg-paper-surface pl-8 pr-10 text-sm text-ink placeholder:text-mist focus:border-ink-indigo/50 focus:outline-none focus:ring-2 focus:ring-ink-indigo/20"
-            />
-            <button
-              type="button"
-              class="absolute right-2 top-1/2 -translate-y-1/2 rounded border border-mist-line bg-paper px-1 py-px text-[9px] leading-tight text-mist transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
-              aria-label="打开命令面板"
-              title="命令面板快捷键"
-              @click="openCommandPalette"
-            >⌘K</button>
-          </div>
-        </form>
-
-        <div class="ml-auto flex items-center gap-2">
+        <div class="ml-auto flex items-center gap-1.5 sm:gap-2">
+          <!-- ≥lg：顶栏搜索框 -->
+          <form
+            v-if="showShellSearch"
+            class="hidden w-48 lg:block xl:w-56"
+            @submit.prevent="submitShellSearch"
+          >
+            <div class="relative">
+              <Search class="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-ink-tertiary" aria-hidden="true" />
+              <input
+                v-model="shellKeyword"
+                type="search"
+                placeholder="搜书名或作者"
+                maxlength="50"
+                data-shell-search
+                aria-label="搜索书名或作者"
+                class="h-9 w-full rounded-md border border-mist-line bg-paper-surface pl-8 pr-10 text-body-sm text-ink placeholder:text-ink-tertiary focus:border-ink-indigo/50 focus:outline-none focus:ring-2 focus:ring-ink-indigo/20"
+              />
+              <button
+                type="button"
+                class="absolute right-2 top-1/2 -translate-y-1/2 rounded border border-mist-line bg-paper px-1 py-px text-caption leading-tight text-ink-tertiary transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+                aria-label="打开命令面板"
+                title="命令面板快捷键"
+                @click="openCommandPalette"
+              >⌘K</button>
+            </div>
+          </form>
+          <!-- <lg：搜索收成图标，点击展开搜索行 -->
           <button
-            v-if="route.path !== '/discover'"
+            v-if="showShellSearch"
             type="button"
-            class="inline-flex size-9 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-paper hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40 sm:hidden"
+            class="inline-flex size-9 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-paper hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40 lg:hidden"
             aria-label="搜索"
             :aria-expanded="mobileSearchOpen"
             @click="mobileSearchOpen = !mobileSearchOpen"
           >
             <Search class="size-4" />
           </button>
-          <!-- T17：在工作台时与导航「创作工作台」同目标，不重复显示 -->
-          <RouterLink v-if="route.path !== '/workbench'" to="/workbench">
-            <Button variant="cinnabar" size="sm">
-              <Feather class="size-3.5" />
-              开始创作
-            </Button>
-          </RouterLink>
+
           <DropdownMenu v-if="store.isLoggedIn" v-model:open="bellOpen">
             <template #trigger>
               <button
@@ -216,7 +245,7 @@ function submitShellSearch() {
                 <span
                   v-if="unreadCount > 0"
                   data-notification-badge
-                  class="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-cinnabar px-1 text-[9px] font-semibold text-paper-surface"
+                  class="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-cinnabar px-1 text-caption font-semibold leading-none text-paper-surface"
                 >{{ unreadCount > 99 ? '99+' : unreadCount }}</span>
               </button>
             </template>
@@ -225,14 +254,14 @@ function submitShellSearch() {
                 <span class="text-xs font-medium text-ink">通知</span>
                 <button
                   type="button"
-                  class="rounded-sm text-[11px] text-ink-secondary transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+                  class="rounded-sm text-xs text-ink-secondary transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
                   data-mark-all-read
                   @click="markAllRead"
                 >
                   全部已读
                 </button>
               </div>
-              <p v-if="notifications.length === 0" class="px-3 pb-3 text-xs text-mist">暂无通知</p>
+              <p v-if="notifications.length === 0" class="px-3 pb-3 text-xs text-ink-tertiary">暂无通知</p>
               <ul v-else class="max-h-80 overflow-y-auto pb-1">
                 <li v-for="item in notifications" :key="item.id">
                   <button
@@ -248,14 +277,15 @@ function submitShellSearch() {
                     />
                     <span class="min-w-0 flex-1">
                       <span class="block truncate text-xs font-medium text-ink">{{ item.title }}</span>
-                      <span v-if="item.content" class="mt-0.5 block truncate text-[11px] text-ink-secondary">{{ item.content }}</span>
-                      <span class="mt-0.5 block text-[10px] text-mist">{{ formatNotificationTime(item.createTime) }}</span>
+                      <span v-if="item.content" class="mt-0.5 block truncate text-xs text-ink-secondary">{{ item.content }}</span>
+                      <span class="mt-0.5 block text-caption text-ink-tertiary">{{ formatNotificationTime(item.createTime) }}</span>
                     </span>
                   </button>
                 </li>
               </ul>
             </div>
           </DropdownMenu>
+
           <DropdownMenu v-model:open="userMenuOpen">
             <template #trigger>
               <button
@@ -296,11 +326,12 @@ function submitShellSearch() {
           </DropdownMenu>
         </div>
       </div>
-      <!-- 移动端搜索展开行：桌面顶栏搜索在小屏隐藏时由它替代 -->
-      <div v-if="mobileSearchOpen" class="border-t border-mist-line px-4 pb-3 pt-2 sm:hidden">
+
+      <!-- 窄屏搜索展开行（<lg） -->
+      <div v-if="mobileSearchOpen && showShellSearch" class="border-t border-mist-line px-4 pb-3 pt-2 lg:hidden">
         <form data-mobile-search-form @submit.prevent="submitShellSearch">
           <div class="relative">
-            <Search class="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-mist" />
+            <Search class="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-ink-tertiary" aria-hidden="true" />
             <input
               v-model="shellKeyword"
               data-mobile-search
@@ -308,38 +339,44 @@ function submitShellSearch() {
               placeholder="搜书名或作者"
               maxlength="50"
               aria-label="搜索书名或作者"
-              class="h-9 w-full rounded-md border border-mist-line bg-paper-surface pl-8 pr-3 text-sm text-ink placeholder:text-mist focus:border-ink-indigo/50 focus:outline-none focus:ring-2 focus:ring-ink-indigo/20"
+              class="h-9 w-full rounded-md border border-mist-line bg-paper-surface pl-8 pr-3 text-body-sm text-ink placeholder:text-ink-tertiary focus:border-ink-indigo/50 focus:outline-none focus:ring-2 focus:ring-ink-indigo/20"
             />
           </div>
         </form>
       </div>
     </header>
 
-    <main class="mx-auto w-full max-w-6xl flex-1 px-4 pt-6 pb-24 sm:px-6 sm:pb-6">
+    <main class="mx-auto w-full max-w-6xl flex-1 px-4 pt-6 pb-24 sm:px-6 sm:pb-8">
       <slot />
     </main>
 
-    <!-- 移动端底部主导航：与桌面导航共用 navItems 单一数据源 -->
+    <!-- 移动端底部主导航：五项 -->
     <nav
       aria-label="移动端主导航"
-      class="fixed inset-x-0 bottom-0 z-40 border-t border-mist-line bg-paper-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-sm sm:hidden"
+      class="fixed inset-x-0 bottom-0 z-[var(--z-bottom-nav)] border-t border-mist-line bg-paper-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-sm sm:hidden"
     >
       <div class="flex">
         <RouterLink
-          v-for="item in navItems"
+          v-for="item in mobileNavItems"
           :key="item.to"
           :to="item.to"
-          class="flex flex-1 flex-col items-center gap-0.5 py-2 text-[10px] font-medium transition-colors duration-150 ease-[var(--ease-paper)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ink-indigo/40"
-          :class="activeItem?.to === item.to ? 'text-ink-indigo' : 'text-ink-secondary'"
+          :aria-current="activeMobileItem?.to === item.to ? 'page' : undefined"
+          class="relative flex flex-1 flex-col items-center gap-0.5 py-2 text-caption font-medium transition-colors duration-150 ease-[var(--ease-paper)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ink-indigo/40"
+          :class="activeMobileItem?.to === item.to ? 'text-ink-indigo' : 'text-ink-secondary'"
         >
-          <component :is="item.icon" class="size-4" />
+          <span
+            v-if="activeMobileItem?.to === item.to"
+            class="motion-nav-line absolute inset-x-5 top-0 h-0.5 rounded-full bg-ink-indigo"
+            aria-hidden="true"
+          />
+          <component :is="item.icon" class="size-4" aria-hidden="true" />
           {{ item.label }}
         </RouterLink>
       </div>
     </nav>
 
-    <footer class="border-t border-mist-line py-4 text-center text-[11px] text-mist">
-      纸墨书卷 · 可信多智能体协同小说创作平台
+    <footer class="border-t border-mist-line py-4 text-center text-caption text-ink-tertiary">
+      灵墨 · 落笔成章，一卷成书
     </footer>
   </div>
 </template>

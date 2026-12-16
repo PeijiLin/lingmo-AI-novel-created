@@ -1,11 +1,21 @@
 /**
- * 纸墨书卷 · 基础样式
+ * 灵墨 · 基础样式
  * 全站底座：reset 补丁、字体装载、焦点可达性、动效克制、纸感滚动条。
  */
 
 html,
 body {
   height: 100%;
+}
+
+/* 粘性顶栏补偿：锚点跳转不被顶栏遮挡 */
+html {
+  scroll-padding-top: 4.5rem;
+}
+
+/* 页签常驻面板由 reka-ui 设置 hidden 属性；确保 hidden 始终不占位 */
+[hidden] {
+  display: none !important;
 }
 
 body {
@@ -32,7 +42,7 @@ h3 {
   font-weight: 600;
 }
 
-/* 链接：品牌主色，纸面不做背景块 */
+/* 链接：品牌主色，纸面不做背景块；hover 保持墨蓝体系，不用朱砂做常规悬停 */
 a {
   color: var(--ink-indigo);
   text-decoration: none;
@@ -40,7 +50,7 @@ a {
 }
 
 a:hover {
-  color: var(--cinnabar);
+  color: var(--ink);
 }
 
 /* 键盘可达性：焦点环取品牌主色，仅键盘导航显示 */

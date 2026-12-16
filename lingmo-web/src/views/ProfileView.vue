@@ -5,24 +5,14 @@
  * 作者档案未开档时给出「开设档案」引导；创建作品亦会自动开档（后端 resolveByUserId）。
  */
 import { computed, nextTick, onMounted, reactive, ref } from 'vue'
-import {
-  Camera,
-  Coins,
-  Copy,
-  Feather,
-  KeyRound,
-  Library,
-  Mail,
-  MessageCircle,
-  PenLine,
-  Phone,
-  Pencil,
-  RefreshCw,
-  Ticket,
-} from 'lucide-vue-next'
-import AppShell from '@/layouts/AppShell.vue'
+import { RefreshCw } from 'lucide-vue-next'
 import MyModelConfigCard from '@/components/base/MyModelConfigCard.vue'
-import { Badge, Button, Card, Combobox, Dialog, Input, Select, Skeleton } from '@/components/ui'
+import { Button, Combobox, Dialog, Input, PageHeader, Select, Skeleton } from '@/components/ui'
+import InkError from '@/components/base/InkError.vue'
+import ProfileIdentity from '@/components/profile/ProfileIdentity.vue'
+import ProfileStats from '@/components/profile/ProfileStats.vue'
+import ProfileSecurity from '@/components/profile/ProfileSecurity.vue'
+import ProfileAuthor from '@/components/profile/ProfileAuthor.vue'
 import { useToast } from '@/composables/useToast'
 import { useAuth } from '@/composables/useAuth'
 import { listAuthorBooks } from '@/api/books'
@@ -55,6 +45,7 @@ const { store, logout } = useAuth()
 const profile = ref<UserProfileVo | null>(null)
 const author = ref<AuthorProfileVo | null>(null)
 const loading = ref(false)
+const loadError = ref<string | null>(null)
 
 const displayName = computed(
   () => profile.value?.nickName?.trim() || profile.value?.username || '未命名读者',
@@ -91,6 +82,7 @@ async function loadReadingCount() {
 
 async function loadAll() {
   loading.value = true
+  loadError.value = null
   try {
     // 用户资料与作者档案并行；作品数仅作统计（失败不阻塞主页）
     const [me, myAuthor] = await Promise.all([
@@ -98,6 +90,10 @@ async function loadAll() {
       getMyAuthorProfile().catch(() => null),
     ])
     profile.value = me
+    if (!me) {
+      loadError.value = '请稍后重试'
+      return
+    }
     author.value = myAuthor ?? null
     void loadReadingCount()
     if (store.userId) {
@@ -110,6 +106,7 @@ async function loadAll() {
         .catch(() => undefined)
     }
   } catch (err) {
+    loadError.value = err instanceof Error ? err.message : '请稍后重试'
     toast.error('个人资料加载失败', err instanceof Error ? err.message : undefined)
   } finally {
     loading.value = false
@@ -131,6 +128,18 @@ function formatDate(v?: string | number | null): string {
   const dd = String(d.getDate()).padStart(2, '0')
   return `${d.getFullYear()}-${mm}-${dd}`
 }
+
+const joinedAt = computed(() => formatDate(profile.value?.createTime))
+const authorCreatedAt = computed(() => formatDate(author.value?.createTime))
+const sexSet = computed(() => profile.value?.userSex === 0 || profile.value?.userSex === 1)
+
+const anchorItems = [
+  { id: 'profile-identity', label: '资料' },
+  { id: 'profile-stats', label: '统计' },
+  { id: 'profile-security', label: '账号安全' },
+  { id: 'profile-author', label: '作者档案' },
+  { id: 'profile-models', label: '模型配置' },
+]
 
 /* ---------------- 用户资料编辑 ---------------- */
 
@@ -232,18 +241,9 @@ async function savePassword() {
 
 /* ---------------- 头像上传（C5） ---------------- */
 
-const avatarInputRef = ref<HTMLInputElement | null>(null)
 const avatarUploading = ref(false)
 
-function pickAvatar() {
-  avatarInputRef.value?.click()
-}
-
-async function onAvatarChange(event: Event) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  input.value = ''
-  if (!file) return
+async function handleAvatarFile(file: File) {
   if (file.size > 2 * 1024 * 1024) {
     toast.error('头像上传失败', '头像大小不能超过 2MB')
     return
@@ -371,245 +371,115 @@ async function copyInvite(code?: string | null) {
 </script>
 
 <template>
-  <AppShell>
-    <div class="flex items-center justify-between gap-3">
-      <div>
-        <h1 class="font-book text-xl font-semibold text-ink">个人主页</h1>
-        <p class="mt-1 text-xs text-ink-secondary">执笔者档案：帐内资料与创作身份。</p>
-      </div>
-      <Button variant="ghost" size="sm" :loading="loading" @click="loadAll">
-        <RefreshCw class="size-3.5" />
-        刷新
-      </Button>
-    </div>
+  <div>
+    <PageHeader title="个人主页" description="执笔者档案：帐内资料与创作身份。">
+      <template #actions>
+        <Button variant="ghost" size="icon-sm" aria-label="刷新" title="刷新" :loading="loading" @click="loadAll">
+          <RefreshCw class="size-4" />
+        </Button>
+      </template>
+    </PageHeader>
 
-    <!-- 骨架 -->
-    <div v-if="loading" class="mt-6 space-y-4">
-      <Skeleton class="h-40 w-full rounded-lg" />
-      <Skeleton class="h-24 w-full rounded-lg" />
-      <Skeleton class="h-56 w-full rounded-lg" />
-    </div>
+    <!-- 分组锚点：<lg 顶部横向滚动条 -->
+    <nav
+      class="mt-4 flex gap-1 overflow-x-auto rounded-lg border border-mist-line bg-paper-surface p-1 lg:hidden"
+      aria-label="个人主页分区"
+    >
+      <a
+        v-for="item in anchorItems"
+        :key="item.id"
+        :href="`#${item.id}`"
+        class="shrink-0 rounded-md px-3 py-1.5 text-body-sm text-ink-secondary transition-colors hover:bg-paper hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+      >
+        {{ item.label }}
+      </a>
+    </nav>
 
-    <template v-else>
-      <!-- 用户卡 -->
-      <Card class="mt-6">
-        <div class="flex flex-col gap-5 sm:flex-row sm:items-center">
-          <div class="relative shrink-0">
-            <img
-              v-if="profile?.userPhoto"
-              :src="profile.userPhoto"
-              :alt="displayName"
-              class="size-16 shrink-0 rounded-full border border-mist-line object-cover"
-            />
-            <span
-              v-else
-              class="flex size-16 shrink-0 items-center justify-center rounded-full bg-ink-indigo/10 font-book text-2xl font-semibold text-ink-indigo"
-              aria-hidden="true"
+    <div class="mt-6 lg:grid lg:grid-cols-[10rem_minmax(0,1fr)] lg:gap-8">
+      <!-- 分组锚点：≥lg 左侧粘性 -->
+      <nav class="hidden lg:block" aria-label="个人主页分区">
+        <ul class="sticky top-20 space-y-1">
+          <li v-for="item in anchorItems" :key="item.id">
+            <a
+              :href="`#${item.id}`"
+              class="block rounded-md px-3 py-2 text-body-sm text-ink-secondary transition-colors hover:bg-paper-surface hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
             >
-              {{ avatarChar }}
-            </span>
-            <button
-              type="button"
-              data-upload-avatar
-              aria-label="上传头像"
-              :disabled="avatarUploading"
-              class="absolute -bottom-1 -right-1 flex size-6 items-center justify-center rounded-full border border-mist-line bg-paper-surface text-ink-secondary shadow-card transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40 disabled:opacity-50"
-              @click="pickAvatar"
-            >
-              <Camera class="size-3.5" />
-            </button>
-            <input
-              ref="avatarInputRef"
-              type="file"
-              accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
-              data-avatar-input
-              class="hidden"
-              @change="onAvatarChange"
-            />
-          </div>
-          <div class="min-w-0 flex-1">
-            <div class="flex flex-wrap items-center gap-2">
-              <h2 class="font-book text-xl font-semibold text-ink">{{ displayName }}</h2>
-              <Badge :variant="profile?.userSex === 0 || profile?.userSex === 1 ? 'cinnabar' : 'mist'">
-                {{ sexText }}
-              </Badge>
-            </div>
-            <p class="mt-1 truncate text-xs text-ink-secondary">
-              @{{ profile?.username || '—' }}
-              <span class="text-mist"> · 用户 ID {{ profile?.id ?? store.userId ?? '—' }}</span>
-            </p>
-            <p class="mt-1 text-[11px] text-mist">执笔始于 {{ formatDate(profile?.createTime) }}</p>
-          </div>
-          <Button variant="outline" size="sm" class="shrink-0 self-start sm:self-auto" @click="openProfileEdit">
-            <Pencil class="size-3.5" />
-            编辑资料
-          </Button>
+              {{ item.label }}
+            </a>
+          </li>
+        </ul>
+      </nav>
+
+      <div class="min-w-0">
+        <!-- 骨架 -->
+        <div v-if="loading" class="space-y-4">
+          <Skeleton class="h-40 w-full rounded-lg" />
+          <Skeleton class="h-24 w-full rounded-lg" />
+          <Skeleton class="h-56 w-full rounded-lg" />
         </div>
-      </Card>
 
-      <!-- 数据统计 -->
-      <div class="mt-4 grid grid-cols-3 gap-4">
-        <RouterLink to="/workbench" class="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40 focus-visible:rounded-lg">
-          <Card class="transition-shadow duration-200 ease-[var(--ease-paper)] hover:shadow-card-hover">
-            <div class="flex items-center gap-3">
-              <span class="flex size-9 shrink-0 items-center justify-center rounded-md bg-ink-indigo/10 text-ink-indigo">
-                <Feather class="size-4" />
-              </span>
-              <div class="min-w-0">
-                <p class="font-book text-lg font-semibold leading-tight text-ink">{{ worksCount }}</p>
-                <p class="mt-0.5 text-[11px] text-mist">我的作品</p>
-              </div>
-            </div>
-          </Card>
-        </RouterLink>
-        <RouterLink to="/bookshelf" class="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40 focus-visible:rounded-lg">
-          <Card class="transition-shadow duration-200 ease-[var(--ease-paper)] hover:shadow-card-hover">
-            <div class="flex items-center gap-3">
-              <span class="flex size-9 shrink-0 items-center justify-center rounded-md bg-cinnabar-wash text-cinnabar">
-                <Library class="size-4" />
-              </span>
-              <div class="min-w-0">
-                <p class="font-book text-lg font-semibold leading-tight text-ink">{{ readingCount }}</p>
-                <p class="mt-0.5 text-[11px] text-mist">在读之书</p>
-              </div>
-            </div>
-          </Card>
-        </RouterLink>
-        <Card>
-          <div class="flex items-center gap-3">
-            <span class="flex size-9 shrink-0 items-center justify-center rounded-md bg-paper text-ink-secondary">
-              <Coins class="size-4" />
-            </span>
-            <div class="min-w-0">
-              <p class="font-book text-lg font-semibold leading-tight text-ink">
-                {{ (profile?.accountBalance ?? 0).toLocaleString() }}
-              </p>
-              <p class="mt-0.5 text-[11px] text-mist">账户余额</p>
-              <p class="mt-0.5 text-[10px] leading-tight text-mist">
-                充值未开放 ·
-                <RouterLink
-                  v-if="firstBookId"
-                  :to="`/governance/${firstBookId}`"
-                  class="underline decoration-mist underline-offset-2 transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
-                >查看成本账本</RouterLink>
-                <span v-else>创作后可见 AI 消耗</span>
-              </p>
-            </div>
-          </div>
-        </Card>
-      </div>
+        <InkError
+          v-else-if="loadError"
+          title="个人资料加载失败"
+          :description="loadError"
+          @retry="loadAll"
+        />
+
+        <template v-else>
+      <!-- 资料 -->
+      <section id="profile-identity" class="scroll-mt-20">
+        <ProfileIdentity
+          :display-name="displayName"
+          :avatar-char="avatarChar"
+          :sex-text="sexText"
+          :sex-set="sexSet"
+          :user-photo="profile?.userPhoto"
+          :username="profile?.username"
+          :user-id="profile?.id ?? store.userId ?? '—'"
+          :joined-at="joinedAt"
+          :uploading="avatarUploading"
+          @file="handleAvatarFile"
+          @edit="openProfileEdit"
+        />
+      </section>
+
+      <!-- 统计 -->
+      <section id="profile-stats" class="mt-6 scroll-mt-20">
+        <ProfileStats
+          :works-count="worksCount"
+          :reading-count="readingCount"
+          :balance="profile?.accountBalance ?? 0"
+          :first-book-id="firstBookId"
+        />
+      </section>
 
       <!-- 账号安全（A6）：仅登录态修改密码；忘记密码待邮箱找回方案确认后另行接入 -->
-      <Card class="mt-4">
-        <template #title>账号安全</template>
-        <template #action>
-          <span class="flex items-center gap-2">
-            <Button variant="outline" size="sm" @click="openPasswordChange">
-              <KeyRound class="size-3.5" />
-              修改密码
-            </Button>
-            <Button variant="ghost" size="sm" class="text-cinnabar" data-delete-account-open @click="openDeleteAccount">
-              注销账号
-            </Button>
-          </span>
-        </template>
-        <p class="text-sm leading-6 text-ink-secondary">
-          修改密码后，服务端会撤销该账号的全部登录令牌，所有设备都需要用新密码重新登录。
-        </p>
-      </Card>
+      <section id="profile-security" class="mt-6 scroll-mt-20">
+        <ProfileSecurity
+          @change-password="openPasswordChange"
+          @delete-account="openDeleteAccount"
+        />
+      </section>
 
       <!-- 作者档案 -->
-      <Card class="mt-4">
-        <template #title>作者档案</template>
-        <template #description>笔名将用于作品署名与展示页作者栏。</template>
-        <template #action>
-          <Button variant="outline" size="sm" @click="openAuthorEdit">
-            <PenLine class="size-3.5" />
-            {{ author ? '编辑档案' : '开设档案' }}
-          </Button>
-        </template>
-
-        <div v-if="author">
-          <!-- 笔名行 -->
-          <div class="flex flex-wrap items-center gap-3 border-b border-mist-line pb-4">
-            <span class="font-book text-2xl font-semibold text-ink">{{ author.penName || '未署笔名' }}</span>
-            <Badge :variant="author.workDirection?.trim() ? 'default' : 'mist'">
-              {{ directionText }}
-            </Badge>
-            <span class="text-[11px] text-mist">开档于 {{ formatDate(author.createTime) }}</span>
-          </div>
-
-          <!-- 联络方式 -->
-          <div class="mt-4 grid gap-px overflow-hidden rounded-md border border-mist-line bg-mist-line sm:grid-cols-2">
-            <div class="flex items-start gap-3 bg-paper-surface px-4 py-3">
-              <Mail class="mt-0.5 size-4 shrink-0 text-mist" />
-              <div class="min-w-0">
-                <p class="text-[11px] text-mist">电子邮箱</p>
-                <p class="mt-0.5 break-all text-sm text-ink">{{ author.email || '—' }}</p>
-              </div>
-            </div>
-            <div class="flex items-start gap-3 bg-paper-surface px-4 py-3">
-              <Phone class="mt-0.5 size-4 shrink-0 text-mist" />
-              <div class="min-w-0">
-                <p class="text-[11px] text-mist">联系电话</p>
-                <p class="mt-0.5 break-all text-sm text-ink">{{ author.telPhone || '—' }}</p>
-              </div>
-            </div>
-            <div class="flex items-start gap-3 bg-paper-surface px-4 py-3">
-              <MessageCircle class="mt-0.5 size-4 shrink-0 text-mist" />
-              <div class="min-w-0">
-                <p class="text-[11px] text-mist">社交账号</p>
-                <p class="mt-0.5 break-all text-sm text-ink">{{ author.chatAccount || '—' }}</p>
-              </div>
-            </div>
-            <div class="flex items-start gap-3 bg-paper-surface px-4 py-3">
-              <Ticket class="mt-0.5 size-4 shrink-0 text-mist" />
-              <div class="min-w-0 flex-1">
-                <p class="text-[11px] text-mist">邀请码</p>
-                <div class="mt-1 flex items-center gap-2">
-                  <span class="break-all font-book text-sm tracking-wider text-ink">{{ author.inviteCode || '—' }}</span>
-                  <button
-                    v-if="author.inviteCode"
-                    type="button"
-                    class="rounded-sm p-1 text-mist transition-colors hover:bg-paper hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
-                    aria-label="复制邀请码"
-                    @click="copyInvite(author.inviteCode)"
-                  >
-                    <Copy class="size-3.5" />
-                  </button>
-                </div>
-                <p v-if="clipboardFailed && author.inviteCode" class="mt-1 text-[11px] text-cinnabar">
-                  请手动选中复制：<span class="select-all font-book tracking-wider">{{ author.inviteCode }}</span>
-                </p>
-                <p class="mt-1 text-[11px] leading-4 text-mist">
-                  分享给朋友即可；注册时填写邀请码的功能即将开放。
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- 空态：未开档 -->
-        <div v-else class="flex flex-col items-center gap-4 py-12 text-center">
-          <span class="flex size-12 items-center justify-center rounded-md bg-cinnabar-wash text-cinnabar">
-            <Feather class="size-6" />
-          </span>
-          <div>
-            <p class="font-book text-base font-semibold text-ink">尚未开设作者档案</p>
-            <p class="mt-1 text-xs leading-relaxed text-ink-secondary">
-              定下笔名与联络方式，作品署名将随之生效；创建作品时也会自动开档。
-            </p>
-          </div>
-          <Button variant="cinnabar" @click="openAuthorEdit">
-            <PenLine class="size-4" />
-            开设作者档案
-          </Button>
-        </div>
-      </Card>
+      <section id="profile-author" class="mt-6 scroll-mt-20">
+        <ProfileAuthor
+          :author="author"
+          :direction-text="directionText"
+          :created-at="authorCreatedAt"
+          :clipboard-failed="clipboardFailed"
+          @edit="openAuthorEdit"
+          @copy="copyInvite"
+        />
+      </section>
 
       <!-- 我的大模型（按档位自配） -->
-      <MyModelConfigCard />
-    </template>
+      <section id="profile-models" class="mt-6 scroll-mt-20">
+        <MyModelConfigCard />
+      </section>
+        </template>
+      </div>
+    </div>
 
     <!-- 编辑资料对话框 -->
     <Dialog
@@ -660,7 +530,7 @@ async function copyInvite(code?: string | null) {
       </form>
       <template #footer>
         <Button variant="ghost" @click="profileOpen = false">取消</Button>
-        <Button variant="cinnabar" :loading="profileSaving" @click="saveProfile">保存</Button>
+        <Button variant="default" :loading="profileSaving" @click="saveProfile">保存</Button>
       </template>
     </Dialog>
 
@@ -728,7 +598,7 @@ async function copyInvite(code?: string | null) {
       </form>
       <template #footer>
         <Button variant="ghost" :disabled="passwordSaving" @click="passwordOpen = false">取消</Button>
-        <Button variant="cinnabar" :loading="passwordSaving" @click="savePassword">确认修改</Button>
+        <Button variant="default" :loading="passwordSaving" @click="savePassword">确认修改</Button>
       </template>
     </Dialog>
 
@@ -847,10 +717,10 @@ async function copyInvite(code?: string | null) {
       </form>
       <template #footer>
         <Button variant="ghost" @click="authorOpen = false">取消</Button>
-        <Button variant="cinnabar" :loading="authorSaving" @click="saveAuthor">
+        <Button variant="default" :loading="authorSaving" @click="saveAuthor">
           {{ creatingAuthor ? '开档' : '保存' }}
         </Button>
       </template>
     </Dialog>
-  </AppShell>
+  </div>
 </template>

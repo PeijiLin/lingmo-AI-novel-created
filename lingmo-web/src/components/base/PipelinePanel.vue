@@ -206,12 +206,12 @@ const modelSourceHint = computed(() => {
             <span :class="cn('font-book text-[13px] font-semibold', effectiveMode === opt.value ? 'text-cinnabar' : 'text-ink')">
               {{ opt.name }}
             </span>
-            <span class="text-[10px] tracking-wide text-mist">{{ opt.tag }}</span>
+            <span class="text-caption tracking-wide text-ink-tertiary">{{ opt.tag }}</span>
           </span>
-          <span class="mt-0.5 block text-[11px] leading-4 text-ink-secondary">{{ opt.desc }}</span>
+          <span class="mt-0.5 block text-caption leading-4 text-ink-secondary">{{ opt.desc }}</span>
         </button>
       </div>
-      <p v-if="modelSourceHint" class="mt-2 text-[11px] leading-4 text-mist" data-model-source-hint>
+      <p v-if="modelSourceHint" class="mt-2 text-caption leading-4 text-ink-tertiary" data-model-source-hint>
         {{ modelSourceHint }}
       </p>
     </section>
@@ -268,12 +268,12 @@ const modelSourceHint = computed(() => {
           {{ a }}
         </button>
       </div>
-      <p class="mt-1.5 text-[11px] leading-4 text-ink-secondary">{{ actionHint }}</p>
+      <p class="mt-1.5 text-caption leading-4 text-ink-secondary">{{ actionHint }}</p>
     </section>
 
     <!-- 运行 / 中止 -->
     <div class="mt-3 flex items-center gap-2">
-      <Button v-if="!state.running" variant="cinnabar" class="flex-1" :disabled="!canRun" @click="emit('run', action)">
+      <Button v-if="!state.running" variant="default" class="flex-1" :disabled="!canRun" @click="emit('run', action)">
         <Play class="size-3.5" />
         {{ channel === 'async' ? '提交整章任务' : '开始' }}{{ action }}
       </Button>
@@ -287,13 +287,13 @@ const modelSourceHint = computed(() => {
     <section v-if="state.stages.length > 0 || state.running" class="mt-4" aria-label="流水线进度">
       <h3 class="flex items-center gap-2 font-book text-sm font-semibold text-ink">
         流水线
-        <Badge v-if="state.running" variant="cinnabar">
+        <Badge v-if="state.running" variant="default">
           <Sparkles class="size-3" />
           执行中
         </Badge>
         <Badge v-else-if="state.taskStatus" variant="outline">{{ state.taskStatus }}</Badge>
         <Badge v-if="state.running && state.resumePartial" variant="outline">断点续写中</Badge>
-        <span v-if="waitSeconds !== null" class="text-[11px] font-normal text-mist">
+        <span v-if="waitSeconds !== null" class="text-caption font-normal text-ink-tertiary">
           {{ stageNames[state.currentStage?.code ?? ''] ?? state.currentStage?.code }} · 已等待 {{ waitSeconds }}s
         </span>
       </h3>
@@ -335,29 +335,29 @@ const modelSourceHint = computed(() => {
             @locate="emit('locateNote', $event)"
           />
         </div>
-        <p class="mt-2 text-[11px] leading-4 text-mist">先「定位」到落点、「对照」确认变更，再采纳；未采用的朱批不会写进章节。</p>
+        <p class="mt-2 text-caption leading-4 text-ink-tertiary">先「定位」到落点、「对照」确认变更，再采纳；未采用的朱批不会写进章节。</p>
       </section>
 
       <!-- 异步任务态 -->
-      <p v-if="state.channel === 'async' && state.taskId" class="mt-1 text-[11px] text-ink-secondary">
+      <p v-if="state.channel === 'async' && state.taskId" class="mt-1 text-caption text-ink-secondary">
         任务 #{{ state.taskId }} · {{ state.taskStatus }}<span v-if="state.currentStage"> · {{ stageNames[state.currentStage.code] ?? state.currentStage.code }}</span>
       </p>
 
       <!-- 用量 -->
       <div v-if="state.usage" class="mt-2 flex flex-wrap items-center gap-1.5">
-        <Badge variant="cinnabar"><Layers class="size-3" />{{ state.usage.totalTokens.toLocaleString() }} tokens</Badge>
+        <Badge variant="default"><Layers class="size-3" />{{ state.usage.totalTokens.toLocaleString() }} tokens</Badge>
         <Badge variant="outline">{{ (state.usage.elapsedMs / 1000).toFixed(1) }}s</Badge>
         <Badge v-if="state.usage.stages" variant="outline">{{ state.usage.stages }} 阶段</Badge>
       </div>
 
-      <p v-if="hasRun" class="mt-1 text-[11px] text-mist">本次运行档位：{{ displayMode }}</p>
+      <p v-if="hasRun" class="mt-1 text-caption text-ink-tertiary">本次运行档位：{{ displayMode }}</p>
 
-      <p v-if="state.degraded" class="mt-2 flex items-center gap-1 text-[11px] text-cinnabar">
+      <p v-if="state.degraded" class="mt-2 flex items-center gap-1 text-caption text-cinnabar">
         <TriangleAlert class="size-3.5" />
         部分阶段降级完成（可能由限流或预算触发；产物仍可用，建议复核）
       </p>
 
-      <p v-if="state.error" data-pipeline-error class="mt-2 rounded-md bg-cinnabar-wash px-2.5 py-1.5 text-[11px] leading-4 text-cinnabar">
+      <p v-if="state.error" data-pipeline-error class="mt-2 rounded-md bg-cinnabar-wash px-2.5 py-1.5 text-caption leading-4 text-cinnabar">
         {{ errorClass?.message ?? state.error }}<span v-if="errorClass?.waitSec">（建议等待约 {{ errorClass.waitSec }} 秒）</span>
       </p>
       <div v-if="state.error && !state.running" class="mt-2 flex items-center gap-2">
@@ -379,7 +379,7 @@ const modelSourceHint = computed(() => {
     </section>
 
     <!-- 模式说明脚注 -->
-    <p class="mt-auto pt-4 text-[11px] leading-4 text-mist">
+    <p class="mt-auto pt-4 text-caption leading-4 text-ink-tertiary">
       <GitCompareArrows class="mb-0.5 mr-1 inline size-3" />
       四档即后端多智能体拓扑：FAST[Writer]、STANDARD[Writer→Critic 回路]、REFINED[Planner→Writer→Critic→Polisher]、PRECISE[双稿并行择优]。
     </p>
