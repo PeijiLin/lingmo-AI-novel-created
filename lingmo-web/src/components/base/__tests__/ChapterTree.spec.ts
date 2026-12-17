@@ -82,4 +82,24 @@ describe('ChapterTree 章节删除与拖拽排序', () => {
 
     expect(wrapper.emitted('reorder')).toBeUndefined()
   })
+
+  it('「+」一次点击直接发出 create（建空白章），不打开 AI 弹窗', async () => {
+    const wrapper = mountTree(chapters)
+
+    await wrapper.find('button[aria-label="新增章节"]').trigger('click')
+
+    expect(wrapper.emitted('create')).toEqual([[]])
+    expect(wrapper.emitted('create-ai')).toBeUndefined()
+  })
+
+  it('下拉「AI 生成新章」保留并发出 create-ai', async () => {
+    const wrapper = mountTree(chapters)
+    const aiEntry = wrapper.findAll('button').find((b) => b.text().trim() === 'AI 生成新章')
+    expect(aiEntry).toBeTruthy()
+
+    await aiEntry!.trigger('click')
+
+    expect(wrapper.emitted('create-ai')).toEqual([[]])
+    expect(wrapper.emitted('create')).toBeUndefined()
+  })
 })
