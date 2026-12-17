@@ -10,6 +10,8 @@ import { cn } from '@/utils/cn'
 export interface SegmentedOption {
   label: string
   value: string
+  /** 透传到单个选项按钮的额外属性（用于保留既有 data-* 测试钩子） */
+  attrs?: Record<string, string>
 }
 
 const props = withDefaults(
@@ -45,6 +47,7 @@ function onValueChange(value: unknown) {
       v-for="option in options"
       :key="option.value"
       :value="option.value"
+      v-bind="option.attrs"
       :class="cn(
         'inline-flex items-center justify-center whitespace-nowrap rounded-sm px-3 font-medium text-ink-secondary',
         'transition-colors duration-150 ease-[var(--ease-paper)]',

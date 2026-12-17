@@ -14,12 +14,15 @@ withDefaults(defineProps<{
   cancelText?: string
   danger?: boolean
   loading?: boolean
+  /** 透传到确认按钮的额外属性（如既有 data-* 测试钩子） */
+  confirmAttrs?: Record<string, string>
 }>(), {
   description: undefined,
   confirmText: '确认',
   cancelText: '取消',
   danger: false,
   loading: false,
+  confirmAttrs: () => ({}),
 })
 
 const emit = defineEmits<{
@@ -49,12 +52,13 @@ function cancel() {
         v-if="danger"
         variant="cinnabar"
         data-confirm-ok
+        v-bind="confirmAttrs"
         :loading="loading"
         @click="emit('confirm')"
       >
         {{ confirmText }}
       </Button>
-      <Button v-else variant="default" data-confirm-ok :loading="loading" @click="emit('confirm')">
+      <Button v-else variant="default" data-confirm-ok v-bind="confirmAttrs" :loading="loading" @click="emit('confirm')">
         {{ confirmText }}
       </Button>
     </template>

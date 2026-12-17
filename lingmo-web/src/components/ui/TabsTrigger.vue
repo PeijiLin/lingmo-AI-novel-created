@@ -1,14 +1,22 @@
 <script setup lang="ts">
-import { TabsTrigger } from 'reka-ui'
+import { TabsTrigger, injectTabsRootContext } from 'reka-ui'
 import { cn } from '@/utils/cn'
 
-defineProps<{ value: string; disabled?: boolean }>()
+const props = defineProps<{ value: string; disabled?: boolean }>()
+
+const tabsRoot = injectTabsRootContext()
+
+/** reka 默认在 mousedown 切换；补 click 以支持键盘/辅助技术触发及测试点击 */
+function onClick() {
+  if (!props.disabled) tabsRoot.changeModelValue(props.value)
+}
 </script>
 
 <template>
   <TabsTrigger
     :value="value"
     :disabled="disabled"
+    @click="onClick"
     :class="cn(
       'relative inline-flex h-7 items-center justify-center rounded-sm px-3 text-xs font-medium text-ink-secondary',
       'transition-colors duration-150 ease-[var(--ease-paper)]',

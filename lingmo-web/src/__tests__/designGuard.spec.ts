@@ -31,11 +31,10 @@ const CINNABAR_ALLOWLIST: Record<string, number> = {
   'components/base/ReviewSheet.vue': 1, // 采纳朱批
   'components/wholebook/PlanDraftEditor.vue': 1, // 整书确认规划
   'components/creation/RunChapterList.vue': 1, // 采用 AI 章节稿
-  'components/creator/CreatorOverlays.vue': 2, // 危险确认（删章）/ 采纳 AI 审校稿
   'components/creator/CreatorTopBar.vue': 1, // 发布章节
   'components/creator/PublishDialog.vue': 1, // 发布章节
   'components/ui/ConfirmDialog.vue': 1, // 危险确认弹窗中的确认按钮
-  'views/ProfileView.vue': 1, // 危险确认（注销账号）
+  'components/profile/ProfileDialogs.vue': 1, // 危险确认（注销账号）
 }
 
 const files = collectVueFiles(SRC_ROOT).map((full) => ({
@@ -78,5 +77,29 @@ describe('designGuard · 纸墨 2.0 设计规则', () => {
   it('index.html 不加载第三方字体 CDN', () => {
     const html = readFileSync(join(process.cwd(), 'index.html'), 'utf8')
     expect(html).not.toMatch(/fonts\.loli\.net|registry\.npmmirror\.com|fonts\.googleapis\.com/)
+  })
+
+  it('未手写 tablist/tab/tabpanel（分段与页签统一走 ui 组件）', () => {
+    const violations = collectViolations(
+      (file) =>
+        !file.path.startsWith('components/ui/') &&
+        /role="(tablist|tab|tabpanel)"/.test(file.text),
+    )
+    expect(violations).toEqual([])
+  })
+
+  it('§6.5 四个大文件拆分后单文件不超过 500 行', () => {
+    const budget: Record<string, number> = {
+      'components/base/WholeBookRunPanel.vue': 500,
+      'components/base/WholeBookPanel.vue': 500,
+      'views/CreatorView.vue': 500,
+      'views/ProfileView.vue': 500,
+    }
+    const over: string[] = []
+    for (const [path, limit] of Object.entries(budget)) {
+      const lines = readFileSync(join(SRC_ROOT, path), 'utf8').split(/\r?\n/).length
+      if (lines > limit) over.push(`${path}: ${lines} 行（上限 ${limit}）`)
+    }
+    expect(over).toEqual([])
   })
 })
