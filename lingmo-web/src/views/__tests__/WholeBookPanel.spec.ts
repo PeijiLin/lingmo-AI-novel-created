@@ -5,6 +5,7 @@ import { ref } from 'vue'
 /** useBookPlan 由组件调用：此处以可控回放替换（状态由用例逐步切换） */
 const planState = vi.hoisted(() => ({
   plan: null as Record<string, unknown> | null,
+  loadError: null as string | null,
   restore: vi.fn(),
   generate: vi.fn(),
   saveEdits: vi.fn(),
@@ -26,6 +27,7 @@ vi.mock('@/composables/useBookPlan', () => ({
     extending: ref(false),
     summaries: ref(planState.summaries),
     listLoading: ref(false),
+    loadError: ref(planState.loadError),
     restore: planState.restore,
     generate: planState.generate,
     saveEdits: planState.saveEdits,
@@ -82,10 +84,25 @@ describe('WholeBookPanel 整书规划面板 · M12', () => {
     vi.clearAllMocks()
     localStorage.clear()
     planState.plan = null
+    planState.loadError = null
     planState.restore.mockResolvedValue(false)
     planState.generate.mockImplementation(async () => {})
     planState.saveEdits.mockImplementation(async () => {})
     planState.confirm.mockImplementation(async () => {})
+  })
+
+  it('加载失败展示 InkError 而非意图表单空态，重试再次调用 restore', async () => {
+    planState.loadError = '规划接口暂不可用'
+    const wrapper = await mountPanel()
+
+    expect(wrapper.find('[data-ink-error]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('整书规划加载失败')
+    expect(wrapper.find('[data-intent-synopsis]').exists()).toBe(false)
+
+    await wrapper.find('[data-ink-error] button').trigger('click')
+    await flushPromises()
+    expect(planState.restore).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
   })
 
   it('空态渲染意图表单，简介预填并校验必填后才可生成', async () => {

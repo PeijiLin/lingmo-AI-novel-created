@@ -55,6 +55,7 @@ export function useBookPlan(bookId: number) {
   const extending = ref(false)
   const summaries = ref<BookPlanSummary[]>([])
   const listLoading = ref(false)
+  const loadError = ref<string | null>(null)
 
   let pollTimer: ReturnType<typeof setTimeout> | null = null
   let pollSeq = 0
@@ -93,6 +94,7 @@ export function useBookPlan(bookId: number) {
   /** 恢复最近规划（localStorage 失效时回退服务端列表；无记录保持空态） */
   async function restore(): Promise<boolean> {
     loading.value = true
+    loadError.value = null
     try {
       const planId = readStoredPlanId(bookId)
       if (planId) {
@@ -111,9 +113,10 @@ export function useBookPlan(bookId: number) {
       writeStoredPlanId(bookId, target.id)
       apply(await getBookPlan(bookId, target.id))
       return true
-    } catch {
+    } catch (err) {
       clearStoredPlanId(bookId)
       plan.value = null
+      loadError.value = err instanceof Error ? err.message : '请稍后重试'
       return false
     } finally {
       loading.value = false
@@ -222,6 +225,7 @@ export function useBookPlan(bookId: number) {
     extending: readonly(extending),
     summaries,
     listLoading: readonly(listLoading),
+    loadError: readonly(loadError),
     restore,
     generate,
     saveEdits,

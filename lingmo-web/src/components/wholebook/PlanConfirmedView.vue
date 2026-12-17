@@ -93,7 +93,7 @@ const continuationHint = computed(() => {
       规划确认版不可直接修改；如需调整剧情结构，可从本版派生新规划（原确认版保留）。
       确认后即可在下方启动整书任务。
     </p>
-    <Button class="mt-2 w-full" variant="default" :loading="extending" data-extend-plan @click="emit('extend-plan')">
+    <Button class="mt-2 w-full" variant="outline" :loading="extending" data-extend-plan @click="emit('extend-plan')">
       <Plus class="size-4" />
       扩展规划（往后新增章数）
     </Button>

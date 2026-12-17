@@ -71,6 +71,7 @@ function mountCreator() {
           props: ['open'],
           template: '<section v-if="open"><slot /><slot name="footer" /></section>',
         },
+        ConfirmDialog: false,
       },
     },
   })

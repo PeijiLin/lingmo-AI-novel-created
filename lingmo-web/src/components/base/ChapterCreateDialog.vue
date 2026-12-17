@@ -350,7 +350,7 @@ function submit() {
       <p v-else>本次 AI 结果尚未写入章节，关闭后需重新生成；建议先复制或保存为 .txt。</p>
       <div class="mt-2 flex justify-end gap-2">
         <Button variant="ghost" size="sm" @click="confirmClose = false">{{ phase === 'generating' ? '继续生成' : '继续编辑' }}</Button>
-        <Button variant="default" size="sm" @click="forceClose">确认关闭</Button>
+        <Button variant="outline" size="sm" @click="forceClose">确认关闭</Button>
       </div>
     </div>
 

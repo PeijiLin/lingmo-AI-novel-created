@@ -5,7 +5,7 @@
  * 数据流与接口调用仍由 CreatorView 编排，本组件只做展示与事件转发。
  */
 import { computed } from 'vue'
-import { Button, Dialog, Sheet } from '@/components/ui'
+import { Button, ConfirmDialog, Dialog, Sheet } from '@/components/ui'
 import ChapterTree from '@/components/base/ChapterTree.vue'
 import ChapterCreateDialog from '@/components/base/ChapterCreateDialog.vue'
 import ChapterInfoDialog from '@/components/base/ChapterInfoDialog.vue'
@@ -121,11 +121,15 @@ const activeNotes = computed(() => props.notes.filter((n) => n.status !== 'dismi
   />
 
   <!-- 删除章节确认（A4）：物理删除草稿、不可恢复，二次确认 -->
-  <Dialog
+  <ConfirmDialog
     :open="!!deleteTarget"
     title="删除章节"
-    width="sm"
+    danger
+    confirm-text="确认删除"
+    :loading="deletingChapter"
+    :confirm-attrs="{ 'data-confirm-delete-chapter': '' }"
     @update:open="(v) => !v && (deleteTarget = null)"
+    @confirm="emit('confirm-delete')"
   >
     <p class="text-sm leading-6 text-ink-secondary">
       确定删除章节<strong class="text-ink">「{{ deleteTarget?.title || `第${deleteTarget?.number}章` }}」</strong>吗？
@@ -133,13 +137,7 @@ const activeNotes = computed(() => props.notes.filter((n) => n.status !== 'dismi
     <p class="mt-2 rounded-md border border-cinnabar/30 bg-cinnabar/8 px-3 py-2 text-xs leading-5 text-ink">
       删除后该章节草稿将不可恢复，其余章节章号保持不变（会出现跳号）。已发布的章节无法在此删除。
     </p>
-    <template #footer>
-      <Button variant="ghost" :disabled="deletingChapter" @click="deleteTarget = null">取消</Button>
-      <Button variant="cinnabar" :loading="deletingChapter" data-confirm-delete-chapter @click="emit('confirm-delete')">
-        确认删除
-      </Button>
-    </template>
-  </Dialog>
+  </ConfirmDialog>
 
   <!-- 窄屏：流水线 + 朱批抽屉 -->
   <Sheet v-model:open="pipelineSheetOpen" title="AI 流水线与朱批" width-class="w-[min(92vw,22rem)]">
@@ -227,21 +225,20 @@ const activeNotes = computed(() => props.notes.filter((n) => n.status !== 'dismi
   />
 
   <!-- 审校稿采纳确认：全章替换是重操作，先确认（QA #02） -->
-  <Dialog
+  <ConfirmDialog
     :open="reviewConfirmOpen"
     title="采纳审校稿"
-    width="sm"
+    danger
+    confirm-text="替换全章"
+    :confirm-attrs="{ 'data-confirm-review-adopt': '' }"
     @update:open="(v) => !v && emit('close-review-confirm')"
+    @confirm="emit('confirm-review-adopt')"
   >
     <p class="text-sm leading-6 text-ink-secondary">
       将以审校稿<strong class="text-ink">全章替换</strong>当前正文（{{ reviewConfirmLength }} 字）。
       建议先在朱批卡里「对照」确认差异；替换后会自动保存，如需回退可在稿纸撤销后再次保存。
     </p>
-    <template #footer>
-      <Button variant="ghost" @click="emit('close-review-confirm')">取消</Button>
-      <Button variant="cinnabar" data-confirm-review-adopt @click="emit('confirm-review-adopt')">替换全章</Button>
-    </template>
-  </Dialog>
+  </ConfirmDialog>
 
   <!-- 未保存保护：切章/离开前确认（A1） -->
   <Dialog

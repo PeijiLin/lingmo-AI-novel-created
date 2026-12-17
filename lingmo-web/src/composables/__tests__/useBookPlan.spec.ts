@@ -180,6 +180,14 @@ describe('useBookPlan · M12 整书规划', () => {
     expect(api.listBookPlans).toHaveBeenCalledWith(8, 20)
   })
 
+  it('恢复失败时记录 loadError 供面板展示错误态而非空态', async () => {
+    api.listBookPlans.mockRejectedValue(new Error('规划服务不可用'))
+
+    const c = useBookPlan(8)
+    expect(await c.restore()).toBe(false)
+    expect(c.loadError.value).toBe('规划服务不可用')
+  })
+
   it('切换到历史版本会加载详情并更新恢复键', async () => {
     api.getBookPlan.mockResolvedValue({ ...plan('DRAFT'), id: 30 })
     api.listBookPlans.mockResolvedValue([])

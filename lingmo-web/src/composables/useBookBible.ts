@@ -24,6 +24,7 @@ export function useBookBible(bookId: number) {
   const saving = ref(false)
   const confirming = ref(false)
   const applying = ref(false)
+  const loadError = ref<string | null>(null)
 
   let pollTimer: ReturnType<typeof setTimeout> | null = null
   let pollSeq = 0
@@ -65,15 +66,17 @@ export function useBookBible(bookId: number) {
     }, POLL_INTERVAL_MS)
   }
 
-  /** 恢复最新修订（无则空态）。 */
+  /** 恢复最新修订（无则空态）；加载失败记录原因供面板展示 InkError。 */
   async function restore(): Promise<boolean> {
     loading.value = true
+    loadError.value = null
     try {
       const latest = await getLatestBookBible(bookId)
       apply(latest)
       return !!latest
-    } catch {
+    } catch (err) {
       bible.value = null
+      loadError.value = err instanceof Error ? err.message : '请稍后重试'
       return false
     } finally {
       loading.value = false
@@ -139,6 +142,7 @@ export function useBookBible(bookId: number) {
     saving: readonly(saving),
     confirming: readonly(confirming),
     applying: readonly(applying),
+    loadError: readonly(loadError),
     restore,
     generate,
     edit,

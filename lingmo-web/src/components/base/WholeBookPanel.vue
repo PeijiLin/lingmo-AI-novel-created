@@ -12,6 +12,8 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { RefreshCw } from 'lucide-vue-next'
 import { Badge, Button, Dialog, Input } from '@/components/ui'
+import InkEmpty from '@/components/base/InkEmpty.vue'
+import InkError from '@/components/base/InkError.vue'
 import { useBookPlan } from '@/composables/useBookPlan'
 import { isWholeBookUnavailable, type BookPlanContent, type BookPlanIntent, type BookPlanVo } from '@/api/wholeBook'
 import PlanIntentForm from '@/components/wholebook/PlanIntentForm.vue'
@@ -36,19 +38,21 @@ const emit = defineEmits<{
   (e: 'adopted', ordinals: number[]): void
 }>()
 
-const { plan, loading, submitting, savingDraft, confirming, restore, generate, saveEdits, refineVolume, confirm, extend, extending, summaries, listLoading, loadPlans, switchPlan } =
+const { plan, loading, submitting, savingDraft, confirming, loadError, restore, generate, saveEdits, refineVolume, confirm, extend, extending, summaries, listLoading, loadPlans, switchPlan } =
   useBookPlan(props.bookId)
 
 const available = ref(true)
 
-onMounted(async () => {
+async function restorePlan() {
   try {
     await restore()
   } catch (err) {
     if (isWholeBookUnavailable(err)) available.value = false
     else emit('error', err)
   }
-})
+}
+
+onMounted(restorePlan)
 
 /* ---------------- 空态：意图表单（带入值预填） ---------------- */
 
@@ -226,6 +230,14 @@ async function handleRegenerate(sourcePlanId?: number | null) {
   </div>
 
   <div v-else class="space-y-4" data-whole-book-panel>
+    <InkError
+      v-if="loadError"
+      title="整书规划加载失败"
+      :description="loadError"
+      @retry="restorePlan"
+    />
+
+    <template v-else>
     <!-- 当前规划范围 + 版本历史入口 -->
     <div class="flex flex-wrap items-center justify-between gap-2" data-plan-bar>
       <div class="text-xs text-ink-secondary">
@@ -378,7 +390,8 @@ async function handleRegenerate(sourcePlanId?: number | null) {
           </button>
         </li>
       </ul>
-      <p v-else class="py-3 text-center text-xs text-ink-tertiary">暂无规划版本</p>
+      <InkEmpty v-else text="暂无规划版本" />
     </Dialog>
+    </template>
   </div>
 </template>
