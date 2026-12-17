@@ -4,8 +4,10 @@
  * 用 Sheet 而非跳转页面，保留稿纸（含未保存内容）不卸载。
  */
 import { ref, watch } from 'vue'
-import { Check, RefreshCw, ShieldCheck, TriangleAlert, X } from 'lucide-vue-next'
+import { Check, RefreshCw, ShieldCheck, X } from 'lucide-vue-next'
 import { Badge, Button, Input, Sheet, Tabs, TabsList, TabsPane, TabsTrigger } from '@/components/ui'
+import InkEmpty from '@/components/base/InkEmpty.vue'
+import InkError from '@/components/base/InkError.vue'
 import { useToast } from '@/composables/useToast'
 import { useReviewQueue } from '@/composables/useReviewQueue'
 import type { ReviewType } from '@/api/types'
@@ -116,12 +118,15 @@ async function decide(type: ReviewType, id: number | undefined, accept: boolean)
       </Button>
     </div>
 
-    <p v-if="queue.error.value" class="mt-3 flex items-center gap-1.5 rounded-md bg-cinnabar-wash px-3 py-2 text-xs text-cinnabar">
-      <TriangleAlert class="size-3.5 shrink-0" />
-      {{ queue.error.value }}
-    </p>
+    <InkError
+      v-if="queue.error.value"
+      class="mt-3"
+      title="人审队列加载失败"
+      :description="queue.error.value"
+      @retry="queue.load(true)"
+    />
 
-    <Tabs v-model="activeType" class="mt-3">
+    <Tabs v-else v-model="activeType" class="mt-3">
       <TabsList>
         <TabsTrigger v-for="opt in typeOptions" :key="opt.value" :value="opt.value">
           {{ opt.label }}（{{ countOf(opt.value) }}）
@@ -175,7 +180,7 @@ async function decide(type: ReviewType, id: number | undefined, accept: boolean)
             </div>
           </li>
         </ul>
-        <p v-else class="py-8 text-center text-xs text-ink-tertiary">暂无{{ opt.label }}待办。</p>
+        <InkEmpty v-else :text="`暂无${opt.label}待办。`" />
       </TabsPane>
     </Tabs>
   </Sheet>

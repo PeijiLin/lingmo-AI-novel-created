@@ -9,6 +9,7 @@ import { ArrowLeft, ChevronLeft, ChevronRight, Pause, Play } from 'lucide-vue-ne
 import { Badge, Button, Sheet } from '@/components/ui'
 import RelationGraph from '@/components/base/RelationGraph.vue'
 import ReviewSheet from '@/components/base/ReviewSheet.vue'
+import InkError from '@/components/base/InkError.vue'
 import { listCharacterCards, listCharacterRelationships } from '@/api/knowledge'
 import { listWikiAnchors, listWikiPages } from '@/api/wiki'
 import { pageChapterDrafts } from '@/api/chapters'
@@ -280,7 +281,7 @@ onBeforeUnmount(stopPlay)
 
       <main class="min-h-0 flex-1 p-4">
         <p v-if="loading" class="px-4 py-10 text-center text-xs text-ink-tertiary">装载中…</p>
-        <p v-else-if="error" class="px-4 py-10 text-center text-xs text-cinnabar">加载失败：{{ error }}</p>
+        <InkError v-else-if="error" class="my-10" title="关系谱加载失败" :description="error" @retry="load" />
         <div v-else class="h-full overflow-hidden rounded-lg border border-mist-line bg-paper-surface">
           <div class="flex flex-wrap items-center gap-2 border-b border-mist-line px-3 py-2 text-caption text-ink-tertiary">
             <Button variant="ghost" size="sm" :aria-pressed="multiSelectMode" @click="multiSelectMode = !multiSelectMode; multiSelected = new Set()">

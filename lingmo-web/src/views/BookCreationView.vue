@@ -8,7 +8,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Feather, Gavel, ScrollText, BookMarked } from 'lucide-vue-next'
-import { Badge, Button } from '@/components/ui'
+import { Badge, Button, Tabs, TabsList, TabsTrigger } from '@/components/ui'
 import { getBookInfo } from '@/api/books'
 import { isWholeBookUnavailable, listBookRuns } from '@/api/wholeBook'
 import type { BookInfoVo } from '@/api/types'
@@ -32,7 +32,11 @@ const focusRequestId = computed(() =>
 const toast = useToast()
 const book = ref<BookInfoVo | null>(null)
 const wholeBookDisabled = ref(false)
-const activeTab = ref<'workspace' | 'bible' | 'director'>('workspace')
+const activeTab = ref('workspace')
+
+function setActiveTab(value: string | undefined) {
+  if (value === 'workspace' || value === 'bible' || value === 'director') activeTab.value = value
+}
 
 const tabs = computed(() => [
   { key: 'workspace' as const, label: '规划与生成', icon: ScrollText },
@@ -149,43 +153,31 @@ function onDirectorError(err: unknown) {
 
     <div v-else class="mx-auto grid w-full max-w-7xl flex-1 items-start gap-4 px-3 py-4 xl:grid-cols-[minmax(0,1fr)_22rem] xl:px-6">
       <main class="min-w-0">
-        <div role="tablist" aria-label="整书创作工作区" class="flex gap-1 border-b border-mist-line">
-          <button
-            v-for="tab in tabs"
-            :key="tab.key"
-            type="button"
-            role="tab"
-            :aria-selected="activeTab === tab.key"
-            :data-tab="tab.key"
-            :class="[
-              'inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40',
-              activeTab === tab.key
-                ? 'border-cinnabar text-cinnabar'
-                : 'border-transparent text-ink-secondary hover:text-ink',
-            ]"
-            @click="activeTab = tab.key"
-          >
-            <component :is="tab.icon" class="size-3.5" />
-            {{ tab.label }}
-          </button>
-        </div>
+        <Tabs :model-value="activeTab" @update:model-value="setActiveTab">
+          <TabsList aria-label="整书创作工作区" class="flex w-full">
+            <TabsTrigger v-for="tab in tabs" :key="tab.key" :value="tab.key" :data-tab="tab.key">
+              <component :is="tab.icon" class="size-3.5" />
+              {{ tab.label }}
+            </TabsTrigger>
+          </TabsList>
 
-        <div v-show="activeTab === 'workspace'" role="tabpanel" aria-label="规划与生成" class="mt-4">
-          <WholeBookPanel
-            :book-id="bookId"
-            :book-name="book?.bookName"
-            :book-desc="book?.bookDesc"
-            @confirmed="onWholeBookConfirmed"
-            @error="onWholeBookError"
-            @adopted="onWholeBookAdopted"
-          />
-        </div>
-        <div v-show="activeTab === 'bible'" role="tabpanel" aria-label="设定集" class="mt-4">
-          <StoryBiblePanel :book-id="bookId" @error="onBibleError" @applied="onBibleApplied" />
-        </div>
-        <div v-show="activeTab === 'director'" role="tabpanel" aria-label="导演" class="mt-4">
-          <DirectorConsole :book-id="bookId" :focus-request-id="focusRequestId" @error="onDirectorError" />
-        </div>
+          <div v-show="activeTab === 'workspace'" aria-label="规划与生成" class="mt-4">
+            <WholeBookPanel
+              :book-id="bookId"
+              :book-name="book?.bookName"
+              :book-desc="book?.bookDesc"
+              @confirmed="onWholeBookConfirmed"
+              @error="onWholeBookError"
+              @adopted="onWholeBookAdopted"
+            />
+          </div>
+          <div v-show="activeTab === 'bible'" aria-label="设定集" class="mt-4">
+            <StoryBiblePanel :book-id="bookId" @error="onBibleError" @applied="onBibleApplied" />
+          </div>
+          <div v-show="activeTab === 'director'" aria-label="导演" class="mt-4">
+            <DirectorConsole :book-id="bookId" :focus-request-id="focusRequestId" @error="onDirectorError" />
+          </div>
+        </Tabs>
       </main>
 
       <aside class="hidden space-y-3 xl:block" aria-label="创作模式说明">

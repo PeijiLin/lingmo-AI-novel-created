@@ -399,7 +399,7 @@ onMounted(async () => {
         <Button variant="ghost" size="icon-sm" aria-label="刷新" title="刷新" :loading="loading" @click="refreshAll">
           <RefreshCw class="size-4" />
         </Button>
-        <Button variant="default" size="sm" @click="openCreate">
+        <Button v-if="activeKbTab === 'characters'" variant="default" size="sm" @click="openCreate">
           <Plus class="size-3.5" />
           新建角色卡
         </Button>

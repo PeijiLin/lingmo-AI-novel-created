@@ -92,6 +92,24 @@ describe('BookDetailView · C2 评论+评分', () => {
     wrapper.unmount()
   })
 
+  it('评论加载失败展示 InkError 而非空态，重试成功恢复列表', async () => {
+    commentsApi.listBookComments.mockRejectedValueOnce(new Error('评论接口异常'))
+    const wrapper = mountDetail()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('评论加载失败')
+    expect(wrapper.text()).not.toContain('还没有评论')
+
+    commentsApi.listBookComments.mockResolvedValue({
+      records: [{ id: 9, userId: 7, authorName: '阿丽丝', content: '重试后可见', score: 4, mine: true }],
+      total: 1,
+    })
+    await wrapper.find('[data-ink-error] button').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('重试后可见')
+    wrapper.unmount()
+  })
+
   it('空评论不调接口并提示', async () => {
     const wrapper = mountDetail()
     await flushPromises()

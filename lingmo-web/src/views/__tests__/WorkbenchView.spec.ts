@@ -105,6 +105,17 @@ describe('WorkbenchView AI 整书创作入口', () => {
     wrapper.unmount()
   })
 
+  it('空态页最多一个实心主按钮（顶栏不重复渲染新建作品）', async () => {
+    books.listAuthorBooks.mockResolvedValue([])
+    books.listCategories.mockResolvedValue({})
+    const wrapper = mountView()
+    await flushPromises()
+    const solidButtons = wrapper.findAll('button').filter((b) => b.classes().includes('bg-ink-indigo'))
+    expect(solidButtons).toHaveLength(1)
+    expect(solidButtons[0].text()).toContain('新建作品')
+    wrapper.unmount()
+  })
+
   it('填书名/简介创建：建书 → 发起规划 → 写入恢复键（跳转整书工作室）', async () => {
     books.listAuthorBooks.mockResolvedValue([])
     books.listCategories.mockResolvedValue({})

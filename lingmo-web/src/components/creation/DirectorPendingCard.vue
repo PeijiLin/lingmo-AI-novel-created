@@ -146,7 +146,7 @@ function pretty(json: string | null | undefined): string {
         <Button variant="ghost" size="sm" :loading="busy" data-proposal-reject @click="submitProposal(false)">
           拒绝（保持原规划）
         </Button>
-        <Button variant="default" size="sm" :loading="busy" data-proposal-accept @click="submitProposal(true)">
+        <Button variant="outline" size="sm" :loading="busy" data-proposal-accept @click="submitProposal(true)">
           接受（派生确认版与后继任务）
         </Button>
       </div>

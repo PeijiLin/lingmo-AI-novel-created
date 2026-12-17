@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import InkEmpty from '@/components/base/InkEmpty.vue'
 import type { WorldEventVo } from '@/api/types'
 
 withDefaults(defineProps<{ events: WorldEventVo[] }>(), { events: () => [] })
@@ -25,9 +26,11 @@ function participantsLabel(e: WorldEventVo): string {
 <template>
   <div class="flex h-full min-h-0 flex-col">
     <div class="flex-1 overflow-y-auto p-3">
-      <div v-if="events.length === 0" class="px-4 py-10 text-center text-xs text-ink-tertiary">
-        还没有事件。章节定稿后，这里会显示事件时间图。
-      </div>
+      <InkEmpty
+        v-if="events.length === 0"
+        title="还没有事件。"
+        description="章节定稿后，这里会显示事件时间图。"
+      />
       <div v-else class="space-y-2">
         <button
           v-for="e in events"

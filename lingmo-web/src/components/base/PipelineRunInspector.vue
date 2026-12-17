@@ -4,8 +4,10 @@
  * 数据来自 GET /pipeline/run/{runId}：任务状态、成功节点、阶段产物概览（不含正文）。
  */
 import { ref, watch } from 'vue'
-import { Activity, RefreshCw, TriangleAlert } from 'lucide-vue-next'
+import { Activity, RefreshCw } from 'lucide-vue-next'
 import { Badge, Button, Sheet } from '@/components/ui'
+import InkEmpty from '@/components/base/InkEmpty.vue'
+import InkError from '@/components/base/InkError.vue'
 import { queryRun } from '@/api/pipeline'
 import type { RunSummary } from '@/api/types'
 
@@ -70,14 +72,7 @@ function nodeLabel(node: string) {
       正在读取运行记录…
     </div>
 
-    <div v-else-if="error" class="rounded-md bg-cinnabar-wash px-3 py-2 text-xs leading-5 text-cinnabar">
-      <p class="flex items-center gap-1.5 font-medium">
-        <TriangleAlert class="size-3.5" />
-        运行详情加载失败
-      </p>
-      <p class="mt-1 break-all">{{ error }}</p>
-      <Button variant="outline" size="sm" class="mt-2" @click="load">重试</Button>
-    </div>
+    <InkError v-else-if="error" class="my-6" title="运行详情加载失败" :description="error" @retry="load" />
 
     <div v-else-if="summary" class="space-y-6">
       <!-- 任务概览 -->
@@ -141,6 +136,6 @@ function nodeLabel(node: string) {
       </section>
     </div>
 
-    <div v-else class="py-10 text-center text-sm text-ink-tertiary">暂无运行详情。</div>
+    <InkEmpty v-else text="暂无运行详情。" />
   </Sheet>
 </template>

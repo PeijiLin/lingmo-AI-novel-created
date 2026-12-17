@@ -11,6 +11,7 @@ import ReaderShell from '@/layouts/ReaderShell.vue'
 import { Button, Sheet } from '@/components/ui'
 import SpineInk from '@/components/base/SpineInk.vue'
 import InkEmpty from '@/components/base/InkEmpty.vue'
+import InkError from '@/components/base/InkError.vue'
 import { useToast } from '@/composables/useToast'
 import { useMotionPreference } from '@/composables/useMotionPreference'
 import { getBookInfo, getChapterContent, pageChapters, reportChapterRead } from '@/api/books'
@@ -74,6 +75,8 @@ const chapters = ref<BookChapterVo[]>([])
 const current = ref<BookChapterVo | null>(null)
 const content = ref('')
 const loading = ref(false)
+const loadError = ref<string | null>(null)
+const chapterError = ref<string | null>(null)
 const dirOpen = ref(false)
 const catalogOpen = ref(true)
 const progress = ref(0)
@@ -217,6 +220,7 @@ async function openChapter(chapter: BookChapterVo) {
   if (previousId && previousId !== chapterId) saveProgress(previousId, window.scrollY)
   current.value = chapter
   content.value = ''
+  chapterError.value = null
   loading.value = true
   try {
     const data = await getChapterContent(chapterId)
@@ -242,7 +246,9 @@ async function openChapter(chapter: BookChapterVo) {
         .catch(() => undefined)
     }
   } catch (err) {
-    toast.error('章节加载失败', err instanceof Error ? err.message : undefined)
+    const message = err instanceof Error ? err.message : '请稍后重试'
+    chapterError.value = message
+    toast.error('章节加载失败', message)
   } finally {
     loading.value = false
   }
@@ -328,6 +334,7 @@ async function loadAliases() {
 
 async function load() {
   loading.value = true
+  loadError.value = null
   void loadAliases()
   try {
     book.value = await getBookInfo(bookId)
@@ -350,7 +357,9 @@ async function load() {
       ?? null
     if (target) await openChapter(target)
   } catch (err) {
-    toast.error('阅读页加载失败', err instanceof Error ? err.message : undefined)
+    const message = err instanceof Error ? err.message : '请稍后重试'
+    loadError.value = message
+    toast.error('阅读页加载失败', message)
   } finally {
     loading.value = false
   }
@@ -557,14 +566,34 @@ onBeforeUnmount(() => {
         </button>
       </div>
 
+      <InkError
+        v-if="loadError && chapters.length === 0"
+        class="mt-8"
+        title="阅读页加载失败"
+        :description="loadError"
+        @retry="load"
+      />
+
       <!-- 正文：窄栏衬线；换章时纸页从右侧滑入 -->
-      <div class="mt-10 overflow-x-clip perspective-[1000px]" :style="readerStyle">
+      <div
+        v-if="!(loadError && chapters.length === 0)"
+        class="mt-10 overflow-x-clip perspective-[1000px]"
+        :style="readerStyle"
+      >
         <div
           :key="pageKey"
           data-page-sheet
           :class="motion.enabled.value ? 'motion-page-enter' : ''"
         >
-          <article v-if="loading && !content" class="space-y-4 font-read">
+          <article v-if="chapterError" class="font-read">
+            <InkError
+              title="章节加载失败"
+              :description="chapterError"
+              @retry="current && openChapter(current)"
+            />
+          </article>
+
+          <article v-else-if="loading && !content" class="space-y-4 font-read">
             <div v-for="i in 8" :key="i" class="h-4 animate-pulse rounded bg-mist-line/60" />
           </article>
 
@@ -594,7 +623,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <InkEmpty v-if="!loading && chapters.length === 0" text="这本书还没有可读章节。" />
+      <InkEmpty v-if="!loading && !loadError && chapters.length === 0" text="这本书还没有可读章节。" />
 
       <!-- 翻页 -->
       <!-- T17：下一章入口只保留章末折页预告卡，分页条不再重复 -->

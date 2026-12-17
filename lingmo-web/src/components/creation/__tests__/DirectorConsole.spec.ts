@@ -104,6 +104,22 @@ describe('DirectorConsole · A6 导演工作区', () => {
     wrapper.unmount()
   })
 
+  it('加载失败展示 InkError 而非「尚无整书任务」空态，重试成功恢复', async () => {
+    api.listBookRuns.mockRejectedValueOnce(new Error('导演账本暂不可用'))
+    const wrapper = await mountConsole()
+
+    expect(wrapper.find('[data-ink-error]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('导演账本加载失败')
+    expect(wrapper.text()).not.toContain('尚无整书任务')
+
+    api.listBookRuns.mockResolvedValue([])
+    await wrapper.find('[data-ink-error] button').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-ink-error]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('尚无整书任务')
+    wrapper.unmount()
+  })
+
   it('问询卡点可填写并提交答复', async () => {
     api.getBookRun.mockResolvedValue(detail({ authorRequest: QUESTION, planProposal: null }))
     const wrapper = await mountConsole()

@@ -37,6 +37,7 @@ function shouldToastLoadError(p: Promise<SharedConfigVo[]>): boolean {
 import { computed, onMounted, reactive, ref } from 'vue'
 import { Pencil, RefreshCw, Trash2 } from 'lucide-vue-next'
 import { Badge, Button, Card, Dialog, Input, Skeleton } from '@/components/ui'
+import InkError from '@/components/base/InkError.vue'
 import { useToast } from '@/composables/useToast'
 import {
   deleteMyModelConfig,
@@ -231,19 +232,14 @@ async function removeConfig(mode: CreationMode) {
     </template>
 
     <Skeleton v-if="loading" class="h-28 w-full rounded-lg" />
-    <div
+    <InkError
       v-else-if="loadFailed"
-      class="flex flex-wrap items-center gap-3 rounded-lg border border-mist-line bg-paper px-4 py-3"
+      compact
       data-model-load-failed
-    >
-      <p class="min-w-0 flex-1 text-xs leading-5 text-ink-secondary">
-        <span class="font-medium text-ink">配置状态未知</span>：加载失败，可能是服务端暂不可用；已保存的配置不会丢失。
-      </p>
-      <Button variant="outline" size="sm" :loading="loading" @click="load">
-        <RefreshCw class="size-3.5" />
-        重试
-      </Button>
-    </div>
+      title="配置状态未知"
+      description="加载失败，可能是服务端暂不可用；已保存的配置不会丢失。"
+      @retry="load"
+    />
     <div v-else class="divide-y divide-mist-line">
       <div
         v-for="tier in TIERS"

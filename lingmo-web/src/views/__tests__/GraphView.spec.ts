@@ -139,6 +139,26 @@ describe('GraphView · 章节滑杆', () => {
     wrapper.unmount()
   })
 
+  it('加载失败展示 InkError（role=alert）而非空态', async () => {
+    stubApi()
+    knowledge.listCharacterCards.mockRejectedValueOnce(new Error('boom'))
+    const wrapper = mount(GraphView, {
+      global: {
+        stubs: {
+          AppShell: { template: '<div><slot /></div>' },
+          ReviewSheet: { template: '<div />', props: ['open', 'bookId', 'initialType'] },
+          Sheet: { template: '<div><slot /></div>', props: ['open'] },
+        },
+      },
+    })
+    await flushPromises()
+    const errorBox = wrapper.find('[data-ink-error]')
+    expect(errorBox.exists()).toBe(true)
+    expect(errorBox.attributes('role')).toBe('alert')
+    expect(wrapper.text()).toContain('关系谱加载失败')
+    wrapper.unmount()
+  })
+
   it('没有关系边时展示空状态文案', async () => {
     knowledge.listCharacterCards.mockResolvedValue(cards)
     knowledge.listCharacterRelationships.mockResolvedValue([])

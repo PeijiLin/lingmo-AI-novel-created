@@ -8,6 +8,8 @@
 import { computed, onMounted, ref } from 'vue'
 import { RefreshCw } from 'lucide-vue-next'
 import { Badge, Button } from '@/components/ui'
+import InkEmpty from '@/components/base/InkEmpty.vue'
+import InkError from '@/components/base/InkError.vue'
 import { useBookDirector } from '@/composables/useBookDirector'
 import { useToast } from '@/composables/useToast'
 import DirectorPendingCard from './DirectorPendingCard.vue'
@@ -36,18 +38,24 @@ const {
   loadCards,
 } = useBookDirector(props.bookId)
 
-onMounted(async () => {
+const loadFailed = ref<string | null>(null)
+
+async function loadConsole(checkFocus = false) {
+  loadFailed.value = null
   try {
     await load()
     // 终审 Important-3：通知深链带卡点标识，加载后不一致说明该卡点已被处理/失效，
     // 明确提示而不是静默落到当前状态——过期答复的版本拒绝在卡点卡上本身仍生效。
-    if (props.focusRequestId && pendingRequest.value?.requestId !== props.focusRequestId) {
+    if (checkFocus && props.focusRequestId && pendingRequest.value?.requestId !== props.focusRequestId) {
       toast.warning('该卡点已处理或已失效', '当前显示的是最新待处理状态（如有），请核对后再答复')
     }
   } catch (err) {
+    loadFailed.value = err instanceof Error ? err.message : '请稍后重试'
     emit('error', err)
   }
-})
+}
+
+onMounted(() => loadConsole(true))
 
 const actionLabel: Record<string, string> = {
   REFINE_CHAPTER: '细化章卡',
@@ -142,9 +150,19 @@ function pretty(json: string | null | undefined): string {
       </Button>
     </header>
 
-    <p v-if="!run && !loading" class="rounded border border-dashed border-mist-line bg-paper-surface/60 px-3 py-8 text-center text-xs text-ink-secondary">
-      尚无整书任务。请先在「规划与生成」工作区确认规划并启动任务。
-    </p>
+    <InkError
+      v-if="loadFailed"
+      title="导演账本加载失败"
+      :description="loadFailed"
+      @retry="loadConsole(false)"
+    />
+
+    <template v-else>
+    <InkEmpty
+      v-if="!run && !loading"
+      title="尚无整书任务"
+      description="请先在「规划与生成」工作区确认规划并启动任务。"
+    />
 
     <!-- 待处理：作者卡点与规划变更提案（与整书任务面板共用） -->
     <DirectorPendingCard
@@ -175,7 +193,7 @@ function pretty(json: string | null | undefined): string {
           <p v-if="decision.detail" class="mt-0.5 text-caption text-cinnabar">{{ decision.detail }}</p>
         </li>
       </ol>
-      <p v-else class="mt-2 text-xs text-ink-secondary">暂无决策记录。</p>
+      <InkEmpty v-else class="mt-2" text="暂无决策记录。" />
     </section>
 
     <!-- 执行章卡版本 -->
@@ -204,5 +222,6 @@ function pretty(json: string | null | undefined): string {
       </ul>
       <p v-else-if="cardsChapterKey" class="mt-2 text-xs text-ink-secondary">该章暂无细化版本。</p>
     </section>
+    </template>
   </section>
 </template>

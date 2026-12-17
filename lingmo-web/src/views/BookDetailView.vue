@@ -102,16 +102,18 @@ function startReading(chapterId?: number) {
 /* ---------------- 评论+评分（C2） ---------------- */
 
 const comments = ref<BookCommentVo[]>([])
+const commentsError = ref<string | null>(null)
 const commentText = ref('')
 const selectedScore = ref(0)
 const submittingComment = ref(false)
 
 async function loadComments() {
+  commentsError.value = null
   try {
     const page = await listBookComments(bookId, 1, 20)
     comments.value = page.records ?? []
-  } catch {
-    comments.value = []
+  } catch (err) {
+    commentsError.value = err instanceof Error ? err.message : '请稍后重试'
   }
 }
 
@@ -342,13 +344,20 @@ onMounted(() => {
               </button>
               <span v-if="selectedScore" class="text-caption text-ink-tertiary">{{ selectedScore }} 星</span>
             </div>
-            <Button variant="default" size="sm" :loading="submittingComment" data-submit-comment @click="handleSubmitComment">
+            <Button variant="outline" size="sm" :loading="submittingComment" data-submit-comment @click="handleSubmitComment">
               发表评论
             </Button>
           </div>
         </div>
 
-        <InkEmpty v-if="comments.length === 0" title="还没有评论，来写第一条。" />
+        <InkError
+          v-if="commentsError"
+          compact
+          title="评论加载失败"
+          :description="commentsError"
+          @retry="loadComments"
+        />
+        <InkEmpty v-else-if="comments.length === 0" title="还没有评论，来写第一条。" />
         <ul v-else class="space-y-3">
           <li
             v-for="comment in comments"

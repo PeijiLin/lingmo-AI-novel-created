@@ -232,4 +232,32 @@ describe('ReaderView · 阅读侧签名', () => {
     expect(wrapper.find('[data-page-sheet]').classes()).not.toContain('motion-page-enter')
     wrapper.unmount()
   })
+
+  it('加载失败展示 InkError 而非空态，重试成功恢复正文', async () => {
+    localStorage.setItem('novel_immersion_access_token', 'test-token')
+    books.getBookInfo.mockResolvedValue({ id: 1, bookName: '测试书' })
+    books.pageChapters.mockRejectedValueOnce(new Error('网络异常'))
+    books.getChapterContent.mockResolvedValue({ content: '重试后的正文。' })
+    books.reportChapterRead.mockResolvedValue(undefined)
+    wiki.listWikiPages.mockResolvedValue([])
+    const wrapper = mount(ReaderView, {
+      global: {
+        stubs: {
+          Sheet: { template: '<div><slot /></div>', props: ['open'] },
+        },
+      },
+    })
+    await flushPromises()
+
+    expect(wrapper.find('[data-ink-error]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('阅读页加载失败')
+    expect(wrapper.find('[data-ink-empty]').exists()).toBe(false)
+
+    books.pageChapters.mockResolvedValue({ records: chapters, total: chapters.length })
+    await wrapper.find('[data-ink-error] button').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-ink-error]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('重试后的正文。')
+    wrapper.unmount()
+  })
 })

@@ -477,7 +477,12 @@ async function handleWholeCreate() {
         <Button variant="ghost" size="icon-sm" aria-label="刷新" title="刷新" :loading="loading" @click="loadBooks">
           <RefreshCw class="size-4" />
         </Button>
-        <Button variant="default" size="sm" @click="openCreate()">
+        <Button
+          v-if="loading || !!loadError || serviceUnavailable || books.length > 0"
+          variant="default"
+          size="sm"
+          @click="openCreate()"
+        >
           <Plus class="size-3.5" />
           新建作品
         </Button>

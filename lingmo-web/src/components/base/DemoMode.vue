@@ -3,6 +3,7 @@ import { onBeforeUnmount, ref, watch } from 'vue'
 import { queryRun } from '@/api/pipeline'
 import { buildReplaySteps, type ReplayStep } from '@/utils/demoReplay'
 import { Button } from '@/components/ui'
+import InkError from '@/components/base/InkError.vue'
 
 const props = defineProps<{ runId: number | null }>()
 const emit = defineEmits<{ exit: [] }>()
@@ -64,8 +65,15 @@ onBeforeUnmount(() => pause())
       </div>
     </div>
     <p v-if="loading" class="text-xs text-ink-tertiary">加载中…</p>
-    <p v-else-if="error" class="text-xs text-cinnabar">{{ error }}</p>
-    <div v-else-if="steps.length === 0" class="text-xs text-ink-tertiary">没有可回放的阶段。</div>
+    <InkError
+      v-else-if="error"
+      compact
+      title="回放不可用"
+      :description="error"
+      :retryable="runId != null"
+      @retry="load"
+    />
+    <p v-else-if="steps.length === 0" class="text-xs text-ink-tertiary">没有可回放的阶段。</p>
     <div v-else class="flex-1 overflow-y-auto space-y-3">
       <div
         v-for="(s, i) in steps"

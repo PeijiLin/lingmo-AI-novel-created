@@ -7,7 +7,8 @@
  */
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { BookMarked, Check, RefreshCw, Wand2 } from 'lucide-vue-next'
-import { Badge, Button, Input, Textarea } from '@/components/ui'
+import { Badge, Button, Input, Tabs, TabsList, TabsTrigger, Textarea } from '@/components/ui'
+import InkError from '@/components/base/InkError.vue'
 import { useBookBible } from '@/composables/useBookBible'
 import type { BookBibleContent, BibleCharacter, BibleSetting } from '@/api/wholeBook'
 
@@ -18,20 +19,22 @@ const emit = defineEmits<{
   (e: 'applied'): void
 }>()
 
-const { bible, loading, generating, saving, confirming, applying, restore, generate, edit, confirm, applyBible } =
+const { bible, loading, generating, saving, confirming, applying, loadError, restore, generate, edit, confirm, applyBible } =
   useBookBible(props.bookId)
 
 const hint = ref('')
-const tab = ref<'overview' | 'characters' | 'settings'>('overview')
+const tab = ref('overview')
 const reportOpen = ref(false)
 
-onMounted(async () => {
+async function retryRestore() {
   try {
     await restore()
   } catch (err) {
     emit('error', err)
   }
-})
+}
+
+onMounted(retryRestore)
 
 const statusLabel: Record<string, string> = {
   GENERATING: '生成中',
@@ -149,8 +152,15 @@ const knowledgeBaseHref = computed(() => `/knowledgeBase/${props.bookId}`)
 
 <template>
   <div class="space-y-4" data-bible-panel>
+    <InkError
+      v-if="loadError"
+      title="设定集加载失败"
+      :description="loadError"
+      @retry="retryRestore"
+    />
+
     <!-- 空态：无设定集 -->
-    <section v-if="!bible && !loading" class="rounded-lg border border-mist-line bg-paper-surface p-4" data-bible-empty>
+    <section v-else-if="!bible && !loading" class="rounded-lg border border-mist-line bg-paper-surface p-4" data-bible-empty>
       <h3 class="font-book text-sm font-semibold text-ink">设定集</h3>
       <p class="mt-1 text-xs leading-5 text-ink-secondary">
         AI 依据书名与简介生成世界观、主线、结局、人物卡与关系、地点/势力/规则设定；
@@ -190,28 +200,21 @@ const knowledgeBaseHref = computed(() => `/knowledgeBase/${props.bookId}`)
       </div>
 
       <!-- 草稿/确认版 -->
-      <template v-else>
-        <div class="flex flex-wrap gap-1 border-b border-mist-line" role="tablist" aria-label="设定集内容">
-          <button
+      <Tabs v-else v-model="tab">
+        <TabsList aria-label="设定集内容">
+          <TabsTrigger
             v-for="t in ([
               { key: 'overview', label: '总览' },
               { key: 'characters', label: `人物（${form.characters.length}）` },
               { key: 'settings', label: `设定（${form.settings.length}）` },
             ] as const)"
             :key="t.key"
-            type="button"
-            role="tab"
-            :aria-selected="tab === t.key"
+            :value="t.key"
             :data-bible-tab="t.key"
-            :class="[
-              'border-b-2 px-3 py-1.5 text-xs font-semibold transition-colors',
-              tab === t.key ? 'border-cinnabar text-cinnabar' : 'border-transparent text-ink-secondary hover:text-ink',
-            ]"
-            @click="tab = t.key"
           >
             {{ t.label }}
-          </button>
-        </div>
+          </TabsTrigger>
+        </TabsList>
 
         <!-- 总览 -->
         <section v-show="tab === 'overview'" class="space-y-3" data-bible-overview>
@@ -377,7 +380,7 @@ const knowledgeBaseHref = computed(() => `/knowledgeBase/${props.bookId}`)
             落地后的日常编辑以知识库为准；同名角色/页面不会覆盖你已填的内容。
           </p>
         </section>
-      </template>
+      </Tabs>
     </template>
   </div>
 </template>

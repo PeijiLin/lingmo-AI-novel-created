@@ -5,7 +5,7 @@
  */
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { Play, Square, Sparkles, Layers, GitCompareArrows, TriangleAlert, Zap } from 'lucide-vue-next'
-import { Badge, Button, Input, Select } from '@/components/ui'
+import { Badge, Button, FormField, Input, SegmentedControl, Select } from '@/components/ui'
 import PipelineScroll from './PipelineScroll.vue'
 import ReviewInk from './ReviewInk.vue'
 import DraftCompare from './DraftCompare.vue'
@@ -117,6 +117,16 @@ const canRun = computed(() => {
   if (action.value === '润色' && !props.hasSelection) return false
   return true
 })
+
+const actionOptions = [
+  { label: '续写', value: '续写' },
+  { label: '润色', value: '润色' },
+  { label: '审校', value: '审校' },
+]
+
+function setAction(value: string) {
+  action.value = value as AiAction
+}
 
 const actionHint = computed(() => {
   if (action.value === '续写') return 'AI 在本章末尾续写，产出一枚「续写」朱批'
@@ -238,42 +248,31 @@ const modelSourceHint = computed(() => {
         </label>
       </div>
       <div class="mt-2 grid grid-cols-2 gap-2">
-        <label class="flex flex-col gap-1 text-xs text-ink-secondary">
-          目标字数
-          <Input v-model="targetWordCount" inputmode="numeric" placeholder="不限（正整数）" />
-        </label>
-        <label class="flex flex-col gap-1 text-xs text-ink-secondary">
-          叙事视角
-          <Input v-model="pov" placeholder="如：第一人称" maxlength="40" />
-        </label>
+        <FormField v-slot="field" label="目标字数">
+          <Input :id="field.id" v-model="targetWordCount" inputmode="numeric" placeholder="不限（正整数）" />
+        </FormField>
+        <FormField v-slot="field" label="叙事视角">
+          <Input :id="field.id" v-model="pov" placeholder="如：第一人称" maxlength="40" />
+        </FormField>
       </div>
     </section>
 
     <!-- 动作 -->
     <section class="mt-3" aria-label="创作动作">
-      <div class="flex rounded-md bg-paper p-1" role="tablist" aria-label="创作动作">
-        <button
-          v-for="a in ['续写', '润色', '审校'] as AiAction[]"
-          :key="a"
-          type="button"
-          role="tab"
-          :aria-selected="action === a"
-          :class="cn(
-            'flex-1 rounded-sm py-1.5 text-xs font-medium transition-colors duration-150 ease-[var(--ease-paper)]',
-            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40',
-            action === a ? 'bg-paper-surface text-ink-indigo shadow-card' : 'text-ink-secondary hover:text-ink',
-          )"
-          @click="action = a"
-        >
-          {{ a }}
-        </button>
-      </div>
+      <SegmentedControl
+        :model-value="action"
+        :options="actionOptions"
+        aria-label="创作动作"
+        size="sm"
+        class="flex w-full"
+        @update:model-value="setAction"
+      />
       <p class="mt-1.5 text-caption leading-4 text-ink-secondary">{{ actionHint }}</p>
     </section>
 
     <!-- 运行 / 中止 -->
     <div class="mt-3 flex items-center gap-2">
-      <Button v-if="!state.running" variant="default" class="flex-1" :disabled="!canRun" @click="emit('run', action)">
+      <Button v-if="!state.running" variant="outline" class="flex-1" :disabled="!canRun" @click="emit('run', action)">
         <Play class="size-3.5" />
         {{ channel === 'async' ? '提交整章任务' : '开始' }}{{ action }}
       </Button>

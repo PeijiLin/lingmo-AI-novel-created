@@ -5,6 +5,8 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Badge, Button, ConfirmDialog, Dialog, Input, Select, Textarea } from '@/components/ui'
+import InkEmpty from '@/components/base/InkEmpty.vue'
+import InkError from '@/components/base/InkError.vue'
 import WikiGraph from '@/components/base/WikiGraph.vue'
 import EventTimeline from '@/components/base/EventTimeline.vue'
 import { getBookInfo } from '@/api/books'
@@ -141,8 +143,13 @@ async function loadBook() {
   }
 }
 
+const pagesError = ref<string | null>(null)
+const worldEventsError = ref<string | null>(null)
+const graphError = ref<string | null>(null)
+
 async function loadPages() {
   loading.value = true
+  pagesError.value = null
   try {
     pages.value = await wikiApi.listWikiPages(bookId, {
       entityType: typeFilter.value === 'ALL' ? undefined : typeFilter.value,
@@ -152,6 +159,7 @@ async function loadPages() {
       selectedId.value = pages.value[0]?.id ?? null
     }
   } catch (err) {
+    pagesError.value = err instanceof Error ? err.message : '请稍后重试'
     toast.error('正典页加载失败', err instanceof Error ? err.message : undefined)
   } finally {
     loading.value = false
@@ -159,20 +167,23 @@ async function loadPages() {
 }
 
 async function loadWorldEvents() {
+  worldEventsError.value = null
   try {
     worldEvents.value = await worldApi.listWorldEvents(bookId)
-  } catch {
-    worldEvents.value = []
+  } catch (err) {
+    worldEventsError.value = err instanceof Error ? err.message : '请稍后重试'
   }
 }
 
 async function loadGraph() {
   const seq = ++graphSeq
+  graphError.value = null
   let nextGraph: WikiGraphData
   try {
     const chapter = graphOnlyChapter.value ? graphChapter.value : undefined
     nextGraph = await wikiApi.getWikiGraph(bookId, { chapter })
-  } catch {
+  } catch (err) {
+    graphError.value = err instanceof Error ? err.message : '请稍后重试'
     nextGraph = { nodes: [], edges: [] }
   }
   // 滑杆连续拖动会产生多次请求：只认最后一次，避免旧响应覆盖新章
@@ -370,7 +381,7 @@ onMounted(async () => {
         <Button v-if="canEdit" variant="outline" size="sm" @click="bootstrap">初始化正典</Button>
         <Button variant="outline" size="sm" @click="router.push(`/graph/${bookId}`)">关系谱</Button>
         <Button variant="outline" size="sm" @click="timelineTab = !timelineTab">时间图</Button>
-        <Button v-if="canEdit" variant="default" size="sm" @click="createOpen = true">新建设定页</Button>
+        <Button v-if="canEdit && !editing" variant="default" size="sm" @click="createOpen = true">新建设定页</Button>
         <Button variant="ghost" size="sm" class="xl:hidden" @click="graphTab = !graphTab">图谱</Button>
       </div>
     </header>
@@ -384,9 +395,18 @@ onMounted(async () => {
         </div>
         <nav class="min-h-0 flex-1 overflow-y-auto p-2" aria-label="正典页列表">
           <p v-if="loading" class="px-2 py-3 text-xs text-ink-tertiary">装载中…</p>
-          <p v-else-if="filteredPages.length === 0" class="px-2 py-4 text-xs leading-relaxed text-ink-tertiary">
-            还没有设定页。点右上角「初始化正典」从作品简介与角色卡生成，或手动新建。
-          </p>
+          <InkError
+            v-else-if="pagesError"
+            compact
+            title="正典页加载失败"
+            :description="pagesError"
+            @retry="loadPages"
+          />
+          <InkEmpty
+            v-else-if="filteredPages.length === 0"
+            title="还没有设定页"
+            description="点右上角「初始化正典」从作品简介与角色卡生成，或手动新建。"
+          />
           <button
             v-for="page in filteredPages"
             :key="page.id"
@@ -407,7 +427,7 @@ onMounted(async () => {
       </aside>
 
       <main class="min-h-0 flex-1 overflow-y-auto p-4">
-        <p v-if="!selectedPage" class="py-16 text-center text-sm text-ink-tertiary">从左侧选择一页正典设定。</p>
+        <InkEmpty v-if="!selectedPage" title="从左侧选择一页正典设定。" />
         <template v-else>
           <div class="flex flex-wrap items-start gap-2">
             <div class="min-w-0 flex-1">
@@ -464,7 +484,7 @@ onMounted(async () => {
             <div v-if="canEdit" class="mt-3 flex gap-2">
               <Input v-model="aliasInput" placeholder="输入别名后回车添加" @keydown.enter.prevent="addAlias" />
               <Button variant="outline" size="sm" @click="addAlias">添加</Button>
-              <Button variant="default" size="sm" :loading="saving" @click="saveAliases">保存别名</Button>
+              <Button variant="outline" size="sm" :loading="saving" @click="saveAliases">保存别名</Button>
             </div>
           </section>
 
@@ -508,7 +528,16 @@ onMounted(async () => {
             <input v-model.number="graphChapter" type="range" min="1" :max="maxChapter" class="flex-1" />
           </label>
         </div>
+        <InkError
+          v-if="graphError"
+          compact
+          class="m-2"
+          title="图谱加载失败"
+          :description="graphError"
+          @retry="loadGraph"
+        />
         <WikiGraph
+          v-else
           :data="graph"
           :center-id="selectedId ?? undefined"
           :entity-types="graphEntityTypes"
@@ -520,7 +549,14 @@ onMounted(async () => {
       <div v-if="graphTab" class="fixed inset-0 z-30 bg-paper-surface p-3 xl:hidden">
         <Button variant="ghost" size="sm" class="mb-2" @click="graphTab = false">关闭图谱</Button>
         <div class="h-[calc(100vh-6rem)]">
+          <InkError
+            v-if="graphError"
+            title="图谱加载失败"
+            :description="graphError"
+            @retry="loadGraph"
+          />
           <WikiGraph
+            v-else
             :data="graph"
             :center-id="selectedId ?? undefined"
             :entity-types="graphEntityTypes"
@@ -532,7 +568,13 @@ onMounted(async () => {
       </div>
       <Dialog :open="timelineTab" title="事件时间图" width="lg" @update:open="timelineTab = $event">
         <div class="h-[70vh] w-full">
-          <EventTimeline :events="worldEvents" @jump="(c) => canEdit && router.push(`/creator/${bookId}?chapter=${c}`)" />
+          <InkError
+            v-if="worldEventsError"
+            title="时间图加载失败"
+            :description="worldEventsError"
+            @retry="loadWorldEvents"
+          />
+          <EventTimeline v-else :events="worldEvents" @jump="(c) => canEdit && router.push(`/creator/${bookId}?chapter=${c}`)" />
         </div>
       </Dialog>
     </div>

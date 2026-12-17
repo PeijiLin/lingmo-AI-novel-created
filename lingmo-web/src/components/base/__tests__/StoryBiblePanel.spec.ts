@@ -5,6 +5,7 @@ import { ref } from 'vue'
 /** useBookBible 由组件调用：以可控回放替换 */
 const state = vi.hoisted(() => ({
   bible: null as Record<string, unknown> | null,
+  loadError: null as string | null,
   restore: vi.fn(),
   generate: vi.fn(),
   edit: vi.fn(),
@@ -20,6 +21,7 @@ vi.mock('@/composables/useBookBible', () => ({
     saving: ref(false),
     confirming: ref(false),
     applying: ref(false),
+    loadError: ref(state.loadError),
     restore: state.restore,
     generate: state.generate,
     edit: state.edit,
@@ -78,11 +80,26 @@ describe('StoryBiblePanel 设定集面板 · P1', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     state.bible = null
+    state.loadError = null
     state.restore.mockResolvedValue(false)
     state.generate.mockImplementation(async () => {})
     state.edit.mockImplementation(async () => {})
     state.confirm.mockImplementation(async () => {})
     state.applyBible.mockImplementation(async () => {})
+  })
+
+  it('加载失败展示 InkError 而非生成空态，重试再次调用 restore', async () => {
+    state.loadError = '设定集接口暂不可用'
+    const wrapper = await mountPanel()
+
+    expect(wrapper.find('[data-ink-error]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('设定集加载失败')
+    expect(wrapper.find('[data-bible-empty]').exists()).toBe(false)
+
+    await wrapper.find('[data-ink-error] button').trigger('click')
+    await flushPromises()
+    expect(state.restore).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
   })
 
   it('空态展示生成入口，补充提示透传 generate', async () => {
