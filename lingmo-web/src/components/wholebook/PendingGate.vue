@@ -1,8 +1,7 @@
 <script setup lang="ts">
 /**
- * 待处理卡点（作者问询 / 重写授权 / 规划变更提案）：
- * 导演工作区与整书任务面板共用，数据由调用方从 useBookDirector / 运行详情传入，
- * 提交时携带期望版本，冲突/失败由调用方提示并返回 false（保留输入）。
+ * 待处理卡点卡（作者问询 / 重写授权 / 规划变更提案）：
+ * 任务看板与导演台共用；提交回调由调用方传入（store 方法），返回 false 表示失败保留输入。
  */
 import { ref, watch } from 'vue'
 import { Check, X } from 'lucide-vue-next'
@@ -14,7 +13,6 @@ const props = withDefaults(
     request?: AuthorRequest | null
     proposal?: PlanProposal | null
     busy?: boolean
-    /** 提交答复/裁定；返回 false 表示失败（保留输入） */
     answer?: (text: string) => Promise<boolean | void> | boolean | void
     decision?: (replyType: 'APPROVE' | 'REJECT') => Promise<boolean | void> | boolean | void
     resolveProposal?: (accept: boolean) => Promise<boolean | void> | boolean | void

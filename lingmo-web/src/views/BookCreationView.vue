@@ -1,20 +1,22 @@
 <script setup lang="ts">
 /**
- * 整书创作工作室（A6）：独立页面承载双模式规划、生成、审阅与导演控制台。
+ * 整书创作工作室（重构版）：独立页面承载规划、生成、审阅与导演。
  *
- * 与章节创作台分离：/creator/:id 只保留入口按钮；本页负责整书任务全生命周期。
- * 左右布局：主区 Tab（规划与生成 / 导演），右栏为模式说明与快捷入口（xl+）。
+ * 重构要点：
+ * - 页面级 provideWholeBook 唯一 store：三个 Tab 共享任务/卡点数据，不再各自轮询；
+ *   挂载即 init()（规划恢复 + 任务恢复 + 能力上限并行拉取，原先 10+ 串行请求）。
+ * - Tab 用 v-if 按需挂载：后台 Tab 不渲染、不跟随轮询；store 数据跨 Tab 复用，切回不重拉。
  */
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Feather, Gavel, ScrollText, BookMarked } from 'lucide-vue-next'
+import { BookMarked, Feather, Gavel, ScrollText } from 'lucide-vue-next'
 import { Badge, Button, Tabs, TabsList, TabsTrigger } from '@/components/ui'
 import { getBookInfo } from '@/api/books'
-import { isWholeBookUnavailable, listBookRuns } from '@/api/wholeBook'
 import type { BookInfoVo } from '@/api/types'
-import WholeBookPanel from '@/components/base/WholeBookPanel.vue'
+import WholeBookStudio from '@/components/wholebook/WholeBookStudio.vue'
 import StoryBiblePanel from '@/components/base/StoryBiblePanel.vue'
-import DirectorConsole from '@/components/creation/DirectorConsole.vue'
+import DirectorBoard from '@/components/wholebook/DirectorBoard.vue'
+import { provideWholeBook } from '@/composables/useWholeBookStore'
 import { useToast } from '@/composables/useToast'
 
 const props = defineProps<{ id: string }>()
@@ -22,88 +24,52 @@ const props = defineProps<{ id: string }>()
 const bookId = Number(props.id)
 const router = useRouter()
 const route = useRoute()
+const toast = useToast()
 
-/** 通知深链携带的卡点标识（T7 通知点击落点）：存在时直达导演页签并由导演台核对有效性 */
+const store = provideWholeBook(bookId)
+
+/** 通知深链携带的卡点标识（T7）：存在时直达导演页签并由导演台核对有效性 */
 const focusRequestId = computed(() =>
   typeof route.query.authorRequest === 'string' && route.query.authorRequest
     ? route.query.authorRequest
     : undefined,
 )
-const toast = useToast()
+
 const book = ref<BookInfoVo | null>(null)
-const wholeBookDisabled = ref(false)
-const activeTab = ref('workspace')
+const activeTab = ref(focusRequestId.value ? 'director' : 'workspace')
+
+const tabs = [
+  { key: 'workspace' as const, label: '规划与生成', icon: ScrollText },
+  { key: 'bible' as const, label: '设定集', icon: BookMarked },
+  { key: 'director' as const, label: '导演', icon: Gavel },
+]
 
 function setActiveTab(value: string | undefined) {
   if (value === 'workspace' || value === 'bible' || value === 'director') activeTab.value = value
 }
 
-const tabs = computed(() => [
-  { key: 'workspace' as const, label: '规划与生成', icon: ScrollText },
-  { key: 'bible' as const, label: '设定集', icon: BookMarked },
-  { key: 'director' as const, label: '导演', icon: Gavel },
-])
-
-onMounted(async () => {
+onMounted(() => {
+  // 作品信息与整书状态并行加载（原先串行 getBookInfo → listBookRuns → …瀑布）
   if (focusRequestId.value) activeTab.value = 'director'
-  try {
-    book.value = await getBookInfo(bookId)
-  } catch (err) {
-    toast.error('作品加载失败', err instanceof Error ? err.message : undefined)
-  }
-  // 整书功能关闭时控制器不装配：统一信封返回 code 40400（旧版为裸 HTTP 404）。
-  // 两部识别：避免用户填完意图表单点生成才报错（BUG-18 回归修复）。
-  try {
-    const runs = await listBookRuns(bookId, 1)
-    // 已有整书任务时默认落导演页签（任务上下文优先），避免空白规划表单误导为「还没开始」
-    if (runs.length > 0) activeTab.value = 'director'
-  } catch (err) {
-    if (isWholeBookUnavailable(err) || (err as { status?: number })?.status === 404) {
-      wholeBookDisabled.value = true
-    }
-  }
+  void getBookInfo(bookId)
+    .then((info) => {
+      book.value = info
+    })
+    .catch((err) => {
+      toast.error('作品加载失败', err instanceof Error ? err.message : undefined)
+    })
+  void store.init().then(() => {
+    // 已有整书任务时默认落导演页签（任务上下文优先），避免空规划表单误导
+    if (store.run.value && activeTab.value === 'workspace' && !focusRequestId.value) activeTab.value = 'director'
+  })
 })
 
-function onWholeBookError(err: unknown) {
-  // 未启用（40400 信封）由整页横幅接管：探测竞态期间面板/导演台的报错不再重复 toast
-  if (isWholeBookUnavailable(err)) {
-    wholeBookDisabled.value = true
-    return
-  }
-  if (err instanceof Error && err.message.includes('已变化')) {
-    toast.warning('版本已变化', '请刷新后基于最新版本重试')
-    return
-  }
-  toast.error('整书操作失败', err instanceof Error ? err.message : undefined)
-}
-
-function onWholeBookAdopted(ordinals: number[]) {
-  toast.success(`已采用 ${ordinals.length} 章`, '正式结算将在后台自动推进摘要/状态/RAG/Wiki')
-}
-
 function onBibleError(err: unknown) {
-  if (isWholeBookUnavailable(err)) {
-    wholeBookDisabled.value = true
-    return
-  }
   toast.error('设定集操作失败', err instanceof Error ? err.message : undefined)
 }
 
 function onBibleApplied() {
   toast.success('设定集已应用', '人物与设定已同步到知识库，可继续整书规划')
-}
-
-function onWholeBookConfirmed() {
-  toast.success('整书规划已确认', '可在下方启动整书任务')
-}
-
-function onDirectorError(err: unknown) {
-  // 未启用（40400 信封）由整页横幅接管：探测竞态期间导演台的报错不再重复 toast
-  if (isWholeBookUnavailable(err)) {
-    wholeBookDisabled.value = true
-    return
-  }
-  toast.error('导演操作失败', err instanceof Error ? err.message : undefined)
 }
 </script>
 
@@ -132,7 +98,7 @@ function onDirectorError(err: unknown) {
     </header>
 
     <div
-      v-if="wholeBookDisabled"
+      v-if="store.unavailable.value"
       class="mx-auto w-full max-w-3xl flex-1 px-3 py-10"
       role="status"
     >
@@ -161,21 +127,15 @@ function onDirectorError(err: unknown) {
             </TabsTrigger>
           </TabsList>
 
-          <div v-show="activeTab === 'workspace'" aria-label="规划与生成" class="mt-4">
-            <WholeBookPanel
-              :book-id="bookId"
-              :book-name="book?.bookName"
-              :book-desc="book?.bookDesc"
-              @confirmed="onWholeBookConfirmed"
-              @error="onWholeBookError"
-              @adopted="onWholeBookAdopted"
-            />
+          <!-- v-if 按需挂载：后台 Tab 不渲染不轮询；store 保持数据，切回即时呈现 -->
+          <div v-if="activeTab === 'workspace'" aria-label="规划与生成" class="mt-4">
+            <WholeBookStudio :book-id="bookId" :book-desc="book?.bookDesc" />
           </div>
-          <div v-show="activeTab === 'bible'" aria-label="设定集" class="mt-4">
+          <div v-else-if="activeTab === 'bible'" aria-label="设定集" class="mt-4">
             <StoryBiblePanel :book-id="bookId" @error="onBibleError" @applied="onBibleApplied" />
           </div>
-          <div v-show="activeTab === 'director'" aria-label="导演" class="mt-4">
-            <DirectorConsole :book-id="bookId" :focus-request-id="focusRequestId" @error="onDirectorError" />
+          <div v-else aria-label="导演" class="mt-4">
+            <DirectorBoard :focus-request-id="focusRequestId" />
           </div>
         </Tabs>
       </main>

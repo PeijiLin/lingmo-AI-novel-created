@@ -30,7 +30,7 @@ const CINNABAR_ALLOWLIST: Record<string, number> = {
   'components/base/ChapterCreateDialog.vue': 1, // 采用 AI 稿
   'components/base/ReviewSheet.vue': 1, // 采纳朱批
   'components/wholebook/PlanDraftEditor.vue': 1, // 整书确认规划
-  'components/creation/RunChapterList.vue': 1, // 采用 AI 章节稿
+  'components/wholebook/RunChapters.vue': 1, // 采用 AI 章节稿
   'components/creator/CreatorTopBar.vue': 1, // 发布章节
   'components/creator/PublishDialog.vue': 1, // 发布章节
   'components/ui/ConfirmDialog.vue': 1, // 危险确认弹窗中的确认按钮
@@ -90,8 +90,11 @@ describe('designGuard · 纸墨 2.0 设计规则', () => {
 
   it('§6.5 四个大文件拆分后单文件不超过 500 行', () => {
     const budget: Record<string, number> = {
-      'components/base/WholeBookRunPanel.vue': 500,
-      'components/base/WholeBookPanel.vue': 500,
+      'components/wholebook/WholeBookStudio.vue': 500,
+      'components/wholebook/RunBoard.vue': 500,
+      'components/wholebook/RunChapters.vue': 500,
+      // 合并 7 个 composable（原 ~1500 行）的单页统一状态机，预算 1400
+      'composables/useWholeBookStore.ts': 1400,
       'views/CreatorView.vue': 500,
       'views/ProfileView.vue': 500,
     }

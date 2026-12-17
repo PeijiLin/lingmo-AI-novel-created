@@ -56,6 +56,10 @@ export interface RequestOptions {
   params?: Record<string, string | number | boolean | undefined | null>
   /** 内部：刷新后重放标记，防止无限循环 */
   retried?: boolean
+  /** 超时（毫秒），默认 15000；传 0 关闭。原来 fetch 无超时导致请求挂起、UI 永久转圈 */
+  timeoutMs?: number
+  /** 内部：GET 超时/网络错误自动重试（仅一次）标记 */
+  timeoutRetried?: boolean
   /** 响应体类型：'blob' 用于文件下载（跳过信封解包，仍复用 401 刷新） */
   responseType?: 'json' | 'blob'
 }
@@ -69,6 +73,9 @@ export interface HttpClient {
   /** 单飞刷新（SSE 与外部复用）；staleAccessToken 为发起请求时用的旧令牌，已被他人刷新时直接短路成功 */
   refreshOnce(staleAccessToken?: string): Promise<boolean>
 }
+
+/** 业务错误：请求超时（fetch 无原生超时，这里统一默认 15s 中止，避免按钮永久转圈） */
+export const CODE_TIMEOUT = 50401
 
 function buildUrl(baseUrl: string, path: string, params?: RequestOptions['params']) {
   let url = `${baseUrl}${path.startsWith('/') ? path : `/${path}`}`
@@ -180,28 +187,67 @@ export function createHttpClient(deps: HttpClientDeps): HttpClient {
     path: string,
     options: RequestOptions,
     token: string | null,
+    onTimeout: () => void,
   ): Promise<Response> {
     const isForm = typeof FormData !== 'undefined' && options.body instanceof FormData
     const headers: Record<string, string> = {}
     if (options.body !== undefined && !isForm) headers['Content-Type'] = 'application/json'
     if (token) headers.Authorization = `Bearer ${token}`
-    return deps.fetchImpl(buildUrl(deps.baseUrl, path, options.params), {
-      method,
-      headers,
-      body:
-        options.body === undefined
-          ? undefined
-          : isForm
-            ? (options.body as FormData)
-            : JSON.stringify(options.body),
-      signal: options.signal,
-    })
+    const timeoutMs = options.timeoutMs ?? 15000
+    let signal = options.signal
+    let timer: ReturnType<typeof setTimeout> | undefined
+    if (timeoutMs > 0) {
+      const controller = new AbortController()
+      timer = setTimeout(() => {
+        onTimeout()
+        controller.abort()
+      }, timeoutMs)
+      // 合并调用方 signal：任一触发即中止
+      if (signal) {
+        if (signal.aborted) controller.abort()
+        else signal.addEventListener('abort', () => controller.abort(), { once: true })
+      }
+      signal = controller.signal
+    }
+    try {
+      return await deps.fetchImpl(buildUrl(deps.baseUrl, path, options.params), {
+        method,
+        headers,
+        body:
+          options.body === undefined
+            ? undefined
+            : isForm
+              ? (options.body as FormData)
+              : JSON.stringify(options.body),
+        signal,
+      })
+    } finally {
+      if (timer !== undefined) clearTimeout(timer)
+    }
   }
 
   async function request<T>(method: string, path: string, options: RequestOptions = {}): Promise<T> {
     const token = deps.tokenStore.getAccessToken()
     const refreshAtStart = deps.tokenStore.getRefreshToken()
-    const res = await rawRequest(method, path, options, token)
+    let timedOut = false
+    let res: Response
+    try {
+      res = await rawRequest(method, path, options, token, () => {
+        timedOut = true
+      })
+    } catch (err) {
+      // GET 幂等：超时/网络中断自动重试一次（POST 等写操作不重试，避免重复提交）
+      if (
+        method === 'GET' && !options.timeoutRetried
+        && (timedOut || !(err instanceof DOMException))
+      ) {
+        return request<T>(method, path, { ...options, timeoutRetried: true })
+      }
+      if (timedOut) {
+        throw new ApiClientError(CODE_TIMEOUT, `请求超时，请稍后重试：${path}`, 504)
+      }
+      throw err
+    }
 
     // 文件下载：无 JSON 信封，但仍需 Bearer 与 401 单飞刷新/重放
     if (options.responseType === 'blob') {

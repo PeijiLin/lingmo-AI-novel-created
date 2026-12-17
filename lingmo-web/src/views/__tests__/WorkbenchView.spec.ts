@@ -15,8 +15,7 @@ const wholeBook = vi.hoisted(() => ({
 }))
 vi.mock('@/api/books', () => books)
 vi.mock('@/api/wholeBook', () => wholeBook)
-vi.mock('@/composables/useBookPlan', () => ({
-  planStorageKey: (bookId: number) => `lingmo:book-plan:${bookId}`,
+vi.mock('@/composables/useWholeBookStore', () => ({
   writeStoredPlanId: (bookId: number, planId: number) =>
     localStorage.setItem(`guest:lingmo:book-plan:${bookId}`, String(planId)),
   clearStoredPlanId: (bookId: number) =>
