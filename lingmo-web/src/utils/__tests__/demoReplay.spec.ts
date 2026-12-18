@@ -22,5 +22,30 @@ describe('demoReplay', () => {
     expect(steps.map((s) => s.code)).toEqual(['PLANNING', 'WRITING'])
     expect(steps[1].label).toBe('落笔')
     expect(steps[1].text).toContain('856')
+    expect(steps[1].round).toBe(1)
+    expect(steps[1].createdAt).toBe('2026-12-12T10:07:18Z')
+  })
+
+  it('同一阶段的每一轮都保留，按轮次升序且键唯一', () => {
+    const steps = buildReplaySteps([
+      { stage: 'CRITIC', round: 3, tokens: 7016, createdAt: '2026-12-18T08:02:17Z' },
+      { stage: 'WRITING', round: 3, tokens: 6100, createdAt: '2026-12-18T08:01:14Z' },
+      { stage: 'CRITIC', round: 1, tokens: 11284, createdAt: '2026-12-18T07:57:43Z' },
+      { stage: 'WRITING', round: 1, tokens: 6514, createdAt: '2026-12-18T07:55:49Z' },
+      { stage: 'WRITING', round: 2, tokens: 3501, createdAt: '2026-12-18T07:57:59Z' },
+      { stage: 'CRITIC', round: 2, tokens: 15294, createdAt: '2026-12-18T08:00:57Z' },
+      { stage: 'PLANNING', round: 1, tokens: 300, createdAt: '2026-12-18T07:55:00Z' },
+    ])
+    expect(steps.map((s) => `${s.code}:${s.round}`)).toEqual([
+      'PLANNING:1',
+      'WRITING:1',
+      'CRITIC:1',
+      'WRITING:2',
+      'CRITIC:2',
+      'WRITING:3',
+      'CRITIC:3',
+    ])
+    expect(new Set(steps.map((s) => s.key)).size).toBe(steps.length)
+    expect(steps.find((s) => s.code === 'CRITIC' && s.round === 1)?.tokens).toBe(11284)
   })
 })

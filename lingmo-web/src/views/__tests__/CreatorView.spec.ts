@@ -77,6 +77,25 @@ function mountCreator() {
   })
 }
 
+describe('CreatorView · 未加载正典提示', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    api.getBookInfo.mockResolvedValue({ id: 1, bookName: '测试作品' })
+    api.pageChapterDrafts.mockResolvedValue({ records: [chapter], total: 1 })
+  })
+
+  it('提示按钮不换行挤压（whitespace-nowrap + shrink-0），点击可打开正典面板', async () => {
+    const wrapper = mountCreator()
+    await flushPromises()
+    const hint = wrapper.find('button[title*="未加载任何 Wiki 正典设定"]')
+    expect(hint.exists()).toBe(true)
+    expect(hint.classes()).toContain('whitespace-nowrap')
+    expect(hint.classes()).toContain('shrink-0')
+    expect(hint.text()).toContain('未加载正典设定')
+    wrapper.unmount()
+  })
+})
+
 describe('CreatorView · 保存后发布的实际点击流程', () => {
   let wrapper: ReturnType<typeof mountCreator> | undefined
   beforeEach(() => {

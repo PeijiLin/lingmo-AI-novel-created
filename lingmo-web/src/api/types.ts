@@ -449,6 +449,15 @@ export type StageCode = 'PLANNING' | 'WRITING' | 'CRITIC' | 'POLISHING' | 'COMPL
 export type StageStatus = 'STARTED' | 'REVISION' | 'REVIEW' | 'COMPLETED' | 'FAILED'
 
 /** 六维墨评摘要（SSE stage.review / run 详情 artifacts[].review） */
+/** 单章审校问题（severity HIGH/MEDIUM/LOW；三段式依据/问题/建议均可缺省） */
+export interface ReviewIssue {
+  severity?: string
+  type?: string
+  evidence?: string
+  problem?: string
+  suggestion?: string
+}
+
 export interface ReviewDigest {
   approved?: boolean
   overallScore?: number
@@ -456,13 +465,7 @@ export interface ReviewDigest {
   summary?: string
   scores?: Record<string, number>
   lowDimensions?: string[]
-  issues?: Array<{
-    severity?: string
-    type?: string
-    evidence?: string
-    problem?: string
-    suggestion?: string
-  }>
+  issues?: ReviewIssue[]
 }
 
 export const REVIEW_DIMENSIONS = [

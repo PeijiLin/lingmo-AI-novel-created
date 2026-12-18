@@ -1,0 +1,134 @@
+[
+  {
+    "name": "heading-2",
+    "input": "## 风声\n正文",
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": { "level": 2 },
+          "content": [{ "type": "text", "text": "风声" }]
+        },
+        { "type": "paragraph", "content": [{ "type": "text", "text": "正文" }] }
+      ]
+    },
+    "plain": "风声\n正文"
+  },
+  {
+    "name": "bold-inline",
+    "input": "他说**别回头**。",
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            { "type": "text", "text": "他说" },
+            { "type": "text", "text": "别回头", "marks": [{ "type": "bold" }] },
+            { "type": "text", "text": "。" }
+          ]
+        }
+      ]
+    },
+    "plain": "他说别回头。"
+  },
+  {
+    "name": "italic-inline",
+    "input": "*风起*，雨落。",
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            { "type": "text", "text": "风起", "marks": [{ "type": "italic" }] },
+            { "type": "text", "text": "，雨落。" }
+          ]
+        }
+      ]
+    },
+    "plain": "风起，雨落。"
+  },
+  {
+    "name": "bold-and-italic",
+    "input": "**粗**与*斜*",
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            { "type": "text", "text": "粗", "marks": [{ "type": "bold" }] },
+            { "type": "text", "text": "与" },
+            { "type": "text", "text": "斜", "marks": [{ "type": "italic" }] }
+          ]
+        }
+      ]
+    },
+    "plain": "粗与斜"
+  },
+  {
+    "name": "unclosed-marker-literal",
+    "input": "**未闭合",
+    "doc": {
+      "type": "doc",
+      "content": [
+        { "type": "paragraph", "content": [{ "type": "text", "text": "**未闭合" }] }
+      ]
+    },
+    "plain": "**未闭合"
+  },
+  {
+    "name": "blockquote-consecutive-merged",
+    "input": "> 第一行\n> 第二行",
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "blockquote",
+          "content": [
+            { "type": "paragraph", "content": [{ "type": "text", "text": "第一行" }] },
+            { "type": "paragraph", "content": [{ "type": "text", "text": "第二行" }] }
+          ]
+        }
+      ]
+    },
+    "plain": "第一行\n第二行"
+  },
+  {
+    "name": "horizontal-rule",
+    "input": "甲\n---\n乙",
+    "doc": {
+      "type": "doc",
+      "content": [
+        { "type": "paragraph", "content": [{ "type": "text", "text": "甲" }] },
+        { "type": "horizontalRule" },
+        { "type": "paragraph", "content": [{ "type": "text", "text": "乙" }] }
+      ]
+    },
+    "plain": "甲\n\n乙"
+  },
+  {
+    "name": "duplicate-chapter-title-dropped",
+    "input": "## 第三章 潮汐\n正文",
+    "doc": {
+      "type": "doc",
+      "content": [
+        { "type": "paragraph", "content": [{ "type": "text", "text": "正文" }] }
+      ]
+    },
+    "plain": "正文"
+  },
+  {
+    "name": "html-comment-removed",
+    "input": "正文<!--plot: 伏笔 -->尾",
+    "doc": {
+      "type": "doc",
+      "content": [
+        { "type": "paragraph", "content": [{ "type": "text", "text": "正文尾" }] }
+      ]
+    },
+    "plain": "正文尾"
+  }
+]

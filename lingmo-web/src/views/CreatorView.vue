@@ -358,13 +358,13 @@ const replayOpen = ref(false)
             <button
               v-if="canonPageCount === 0"
               type="button"
-              class="ml-1 text-caption text-cinnabar hover:underline"
-              title="未加载任何 Wiki 正典设定，AI 可能自由发挥"
+              class="ml-1 shrink-0 whitespace-nowrap text-caption text-cinnabar hover:underline"
+              title="未加载任何 Wiki 正典设定，AI 可能自由发挥；点击打开正典面板补充"
               @click="canonOpen = true"
             >
-              未加载正典设定 · 去补充
+              未加载正典设定<span class="hidden min-[1440px]:inline"> · 去补充</span>
             </button>
-            <div class="ml-auto flex items-center gap-0.5">
+            <div class="ml-auto flex shrink-0 items-center gap-0.5">
               <Button
                 variant="ghost"
                 size="sm"

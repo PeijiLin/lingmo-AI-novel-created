@@ -389,6 +389,30 @@ class AgentRuntimeLoopTest {
     }
 
     @Test
+    void 步终态与工具载荷随agent事件下发() {
+        // P2a/P2b：STEP 终态（DONE/FAILED）必须补发，TOOL_CALL/TOOL_RESULT 带 callId 供前端配对
+        com.linpj.novel.create.pipeline.ProgressEmitter emitter =
+                mock(com.linpj.novel.create.pipeline.ProgressEmitter.class);
+        script(toolCall("c1", "echo.tool", "{}"),
+                toolCall("c2", AgentProtocol.FINISH_TOOL, "{\"deliverable\":{\"approved\":true}}"));
+
+        AgentTask emitting = new AgentTask(7L, "CRITIC:1", fence(8), "system", "材料",
+                chatClient, okContract(), null, null, emitter);
+        new AgentRuntime(stepService, receiptService, registry).run(emitting);
+
+        ArgumentCaptor<com.linpj.novel.create.pojo.pipeline.AgentEvent> captor =
+                ArgumentCaptor.forClass(com.linpj.novel.create.pojo.pipeline.AgentEvent.class);
+        verify(emitter, org.mockito.Mockito.atLeast(4)).emitAgent(captor.capture());
+        var events = captor.getAllValues();
+        assertTrue(events.stream().anyMatch(e -> "STEP".equals(e.getKind()) && "DONE".equals(e.getPayload())),
+                "STEP 终态 DONE 必须补发");
+        var callEvent = events.stream().filter(e -> "TOOL_CALL".equals(e.getKind())).findFirst().orElseThrow();
+        assertEquals("c1", ((java.util.Map<?, ?>) callEvent.getPayload()).get("callId"));
+        var resultEvent = events.stream().filter(e -> "TOOL_RESULT".equals(e.getKind())).findFirst().orElseThrow();
+        assertEquals("c1", ((java.util.Map<?, ?>) resultEvent.getPayload()).get("callId"));
+    }
+
+    @Test
     void 步进提示从账本与围栏纯函数推导() {
         script(toolCall("c1", "echo.tool", "{}"),
                 toolCall("c2", AgentProtocol.FINISH_TOOL, "{\"deliverable\":{\"approved\":true}}"));

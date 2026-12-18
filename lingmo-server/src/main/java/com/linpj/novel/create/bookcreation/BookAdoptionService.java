@@ -22,6 +22,7 @@ import com.linpj.novel.create.pojo.vo.BookAdoptionVo;
 import com.linpj.novel.create.pojo.vo.BookAdoptionVo.Adopted;
 import com.linpj.novel.create.service.BookOwnershipService;
 import com.linpj.novel.create.utils.ChapterText;
+import com.linpj.novel.create.utils.DraftMarkdown;
 import com.linpj.novel.create.utils.JsonUtil;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
@@ -30,7 +31,6 @@ import org.springframework.transaction.annotation.Transactional;
 import org.postgresql.util.PGobject;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -242,9 +242,7 @@ public class BookAdoptionService {
     }
 
     static String document(String text) {
-        var paragraphs = Arrays.stream(text.split("\\R", -1)).map(line -> Map.of("type", "paragraph",
-                "content", line.isEmpty() ? List.of() : List.of(Map.of("type", "text", "text", line)))).toList();
-        return JsonUtil.toJson(Map.of("type", "doc", "content", paragraphs));
+        return JsonUtil.toJson(DraftMarkdown.document(text));
     }
 
     private static boolean empty(CreateBook draft) {

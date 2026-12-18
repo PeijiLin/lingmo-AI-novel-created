@@ -87,4 +87,23 @@ describe('createSseParser 事件解析（后端 ProgressEmitter 协议）', () =
     parser.feed(': heartbeat\n\nevent: content\ndata: {"text":"续"}\n\n')
     expect(events).toEqual([{ type: 'content', text: '续' }])
   })
+
+  it('agent 事件按单一通道解析，kind 判别保留', () => {
+    const { parser, events } = collect()
+    parser.feed(
+      'event: agent\ndata: {"kind":"STEP","runId":9,"nodeId":"CRITIC:1","step":2,"payload":"DONE"}\n\n',
+    )
+    expect(events).toEqual([
+      {
+        type: 'agent',
+        event: { kind: 'STEP', runId: 9, nodeId: 'CRITIC:1', step: 2, payload: 'DONE' },
+      },
+    ])
+  })
+
+  it('agent 事件非法 JSON 也透传 raw', () => {
+    const { parser, events } = collect()
+    parser.feed('event: agent\ndata: {broken\n\n')
+    expect(events).toEqual([{ type: 'raw', event: 'agent', data: '{broken' }])
+  })
 })

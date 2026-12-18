@@ -7,7 +7,7 @@
 import type { SseEvent, StageUsage } from '@/utils/sse'
 import type { ReviewDigest } from '@/api/types'
 import { explainPipelineError } from '@/utils/aiError'
-import { sanitizeDraftText } from '@/utils/draftText'
+import { reduceAgentEvent, type TraceEntry } from '@/utils/trace'
 
 export interface StreamStage {
   code: string
@@ -36,6 +36,8 @@ export interface StreamRunState {
   resumePartial?: boolean
   /** 最近一次事件时刻（本地时钟，供面板显示阶段已等待时长） */
   lastEventAt?: number
+  /** agent 事件轨迹（单章实时；按幂等键合并，跨轮保留） */
+  trace?: TraceEntry[]
 }
 
 export interface StreamPatch {
@@ -50,6 +52,11 @@ export function reduceSseEvent(
   patch?: (patch: StreamPatch) => void,
 ): void {
   state.lastEventAt = Date.now()
+  if (event.type === 'agent') {
+    if (!state.trace) state.trace = []
+    reduceAgentEvent(state.trace, event.event)
+    return
+  }
   if (event.type === 'stage') {
     const s = event.stage
     if (s.status === 'STARTED') {
@@ -82,8 +89,9 @@ export function reduceSseEvent(
     return
   }
   if (event.type === 'content') {
-    // 每次对完整缓冲做一次清洗，跨 chunk 的半截标记不会泄漏
-    state.streamText = sanitizeDraftText(state.streamText + event.text)
+    // 状态存原文（Markdown 标记与内部注释都保留）：竣工落稿走 textToTiptapDoc 统一解析，
+    // 提前剥除会让格式在落稿前永久丢失；渲染层预览再按纯文本口径清洗。
+    state.streamText += event.text
     patch?.({ text: state.streamText })
   }
 }

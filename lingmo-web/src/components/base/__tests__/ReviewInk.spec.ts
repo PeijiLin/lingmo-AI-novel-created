@@ -56,4 +56,27 @@ describe('ReviewInk · 六维墨评', () => {
     expect(wrapper.text()).toContain('等待审校')
     wrapper.unmount()
   })
+
+  it('审校问题最多默认列出 4 条，每条可展开看依据/问题/建议', async () => {
+    const issues = Array.from({ length: 5 }, (_, i) => ({
+      severity: i === 0 ? 'HIGH' : 'MEDIUM',
+      evidence: `证据 ${i}`,
+      problem: `问题 ${i}`,
+      suggestion: `建议 ${i}`,
+    }))
+    const wrapper = mount(ReviewInk, { props: { digest: { ...digest, issues } } })
+    const rows = wrapper.findAll('[data-review-issue]')
+    expect(rows).toHaveLength(4)
+    expect(wrapper.text()).not.toContain('问题 4')
+
+    const firstToggle = rows[0].find('[data-issue-toggle]')
+    expect(firstToggle.attributes('aria-expanded')).toBe('false')
+    await firstToggle.trigger('click')
+    expect(firstToggle.attributes('aria-expanded')).toBe('true')
+    expect(rows[0].find('[data-issue-evidence]').text()).toContain('证据 0')
+    expect(rows[0].find('[data-issue-suggestion]').text()).toContain('建议 0')
+    expect(rows[0].text()).toContain('依据')
+    expect(rows[0].text()).toContain('建议')
+    wrapper.unmount()
+  })
 })

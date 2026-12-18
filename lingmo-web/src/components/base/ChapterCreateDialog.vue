@@ -15,8 +15,10 @@ import type { ChapterDraftInput } from '@/api/chapters'
 import type { CreationMode } from '@/api/types'
 import { useChapterGeneration } from '@/composables/useChapterGeneration'
 import { countWords, tiptapDocToPlainText, textToTiptapDoc } from '@/utils/tiptap'
+import { sanitizeDraftText } from '@/utils/draftText'
 import { mergeGeneratedDraft, type DraftFields } from '@/utils/chapterCreate'
 import { parsePositiveInt } from '@/utils/validation'
+import type { JSONContent } from '@tiptap/vue-3'
 
 const props = withDefaults(
   defineProps<{
@@ -51,6 +53,9 @@ const toast = useToast()
 const bodyRef = ref<HTMLDivElement | null>(null)
 const stickToBottom = ref(true)
 const NEAR_BOTTOM_PX = 24
+/** AI 生成的原始结构稿：正文编辑区未被改动时直接采用，避免「结构 → 纯文本 → 再解析」丢 mark */
+const generatedContent = ref<JSONContent | null>(null)
+const generatedBodyText = ref('')
 
 const titleLength = computed(() => form.title.trim().length)
 const synopsisLength = computed(() => form.synopsis.trim().length)
@@ -92,6 +97,8 @@ function resetForm() {
   form.targetWordCount = ''
   form.pov = ''
   Object.assign(aiSuggestion, { title: '', synopsis: '', body: '' })
+  generatedContent.value = null
+  generatedBodyText.value = ''
   mode.value = 'REFINED'
   phase.value = 'idle'
   confirmClose.value = false
@@ -162,6 +169,8 @@ async function startGenerate() {
       `第${props.nextNumber}章`,
     )
     const generatedBody = tiptapDocToPlainText(draft.content as Parameters<typeof tiptapDocToPlainText>[0])
+    generatedContent.value = (draft.content as JSONContent) ?? null
+    generatedBodyText.value = generatedBody
     const merged = mergeGeneratedDraft(
       { title: form.title, synopsis: form.synopsis, body: form.body },
       { title: draft.title, synopsis: draft.synopsis, body: generatedBody },
@@ -196,7 +205,10 @@ function submit() {
   emit('create', {
     title: form.title.trim() || `第${props.nextNumber}章`,
     synopsis: form.synopsis.trim(),
-    content: textToTiptapDoc(form.body),
+    content:
+      generatedContent.value && form.body.trim() === generatedBodyText.value.trim()
+        ? generatedContent.value
+        : textToTiptapDoc(form.body),
     wordCount: bodyWordCount.value,
   })
 }
@@ -232,7 +244,7 @@ function submit() {
         aria-label="流式正文预览"
         @scroll="onBodyScroll"
       >
-        <StreamingInkText :text="gen.state.streamText" streaming />
+        <StreamingInkText :text="sanitizeDraftText(gen.state.streamText)" streaming />
         <p v-if="!gen.state.streamText" class="text-xs text-ink-tertiary">正在策划与落笔…</p>
       </div>
       <p class="text-xs text-ink-tertiary">可随时停止接收；服务端可能仍在收尾，本次消耗不可退。</p>

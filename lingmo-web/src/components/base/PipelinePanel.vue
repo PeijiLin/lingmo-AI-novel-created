@@ -4,9 +4,10 @@
  * 模式选择 → 同步/异步通道 → 动作（续写/润色/审校）→ 阶段进度墨线 → token 用量
  */
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { Play, Square, Sparkles, Layers, GitCompareArrows, TriangleAlert, Zap } from 'lucide-vue-next'
+import { Play, Square, Sparkles, Layers, GitCompareArrows, TriangleAlert, Zap, ListTree } from 'lucide-vue-next'
 import { Badge, Button, FormField, Input, SegmentedControl, Select } from '@/components/ui'
 import PipelineScroll from './PipelineScroll.vue'
+import InkTrace from './InkTrace.vue'
 import ReviewInk from './ReviewInk.vue'
 import DraftCompare from './DraftCompare.vue'
 import { queryDrafts } from '@/api/pipeline'
@@ -97,6 +98,10 @@ const canFastRetry = computed(() => {
 
 const drafts = ref<Array<{ variant?: number; text?: string; tokens?: number; rejected?: boolean }>>([])
 const draftWinner = ref<string | null>(null)
+
+/** 步骤轨迹（agent 事件）：无事件时不出现入口，避免空壳 */
+const traceOpen = ref(false)
+const traceEntries = computed(() => props.state.trace ?? [])
 
 interface ModeOption {
   value: CreationMode
@@ -309,6 +314,26 @@ const modelSourceHint = computed(() => {
         />
       </div>
 
+      <div v-if="traceEntries.length" class="mt-2" data-trace-entry-point>
+        <Button
+          variant="ghost"
+          size="sm"
+          data-trace-open
+          :aria-expanded="traceOpen ? 'true' : 'false'"
+          @click="traceOpen = !traceOpen"
+        >
+          <ListTree class="size-3.5" />
+          查看步骤（{{ traceEntries.length }}）
+        </Button>
+        <InkTrace
+          v-if="traceOpen"
+          class="mt-1.5"
+          :entries="traceEntries"
+          :running="state.running"
+          source="live"
+        />
+      </div>
+
       <div v-if="state.review" class="mt-3">
         <ReviewInk :digest="state.review" />
       </div>
@@ -356,7 +381,7 @@ const modelSourceHint = computed(() => {
         部分阶段降级完成（可能由限流或预算触发；产物仍可用，建议复核）
       </p>
 
-      <p v-if="state.error" data-pipeline-error class="mt-2 rounded-md bg-cinnabar-wash px-2.5 py-1.5 text-caption leading-4 text-cinnabar">
+      <p v-if="state.error" data-pipeline-error role="alert" class="mt-2 rounded-md bg-cinnabar-wash px-2.5 py-1.5 text-caption leading-4 text-cinnabar">
         {{ errorClass?.message ?? state.error }}<span v-if="errorClass?.waitSec">（建议等待约 {{ errorClass.waitSec }} 秒）</span>
       </p>
       <div v-if="state.error && !state.running" class="mt-2 flex items-center gap-2">

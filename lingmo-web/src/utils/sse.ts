@@ -40,9 +40,26 @@ export interface StageEventPayload {
   resume?: boolean
 }
 
+/**
+ * 后端 agent 事件（ProgressEmitter.emitAgent 单一通道 + kind 判别）：
+ * STEP / TOOL_CALL / TOOL_RESULT / HYPOTHESIS / CITATION_CHECK / ASK_HUMAN / FINISH_REPORT。
+ * payload 结构由 kind 决定（见 utils/trace 适配）。
+ */
+export interface AgentEventPayload {
+  kind: string
+  runId?: number | null
+  nodeId?: string | null
+  step?: number | null
+  receiptId?: number | null
+  tool?: string | null
+  ok?: boolean | null
+  payload?: unknown
+}
+
 export type SseEvent =
   | { type: 'stage'; stage: StageEventPayload }
   | { type: 'content'; text: string }
+  | { type: 'agent'; event: AgentEventPayload }
   | { type: 'done' }
   | { type: 'raw'; event: string; data: string }
 
@@ -92,6 +109,14 @@ export function createSseParser(onEvent: (event: SseEvent) => void): SseParser {
         if (typeof parsed.text === 'string' && parsed.text.length > 0) {
           onEvent({ type: 'content', text: parsed.text })
         }
+      } catch {
+        onEvent({ type: 'raw', event: eventName, data })
+      }
+      return
+    }
+    if (eventName === 'agent') {
+      try {
+        onEvent({ type: 'agent', event: JSON.parse(data) as AgentEventPayload })
       } catch {
         onEvent({ type: 'raw', event: eventName, data })
       }

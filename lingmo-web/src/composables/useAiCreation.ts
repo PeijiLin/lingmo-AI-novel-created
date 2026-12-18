@@ -64,6 +64,8 @@ export interface AiRunState {
   resumePartial?: boolean
   /** 最近事件时刻（供等待时长显示） */
   lastEventAt?: number
+  /** agent 事件轨迹（单章实时；InkTrace 数据源） */
+  trace?: import('@/utils/trace').TraceEntry[]
 }
 
 let noteSeq = 0
@@ -102,6 +104,7 @@ export function useAiCreation() {
     taskStatus: null,
     aborted: false,
     review: null,
+    trace: [],
   })
 
   const notes = reactive<VermilionNote[]>([])
@@ -154,6 +157,7 @@ export function useAiCreation() {
     state.review = null
     state.resumePartial = false
     state.lastEventAt = 0
+    state.trace = []
   }
 
   function openNote(action: AiAction, label: string, anchorPos: number,

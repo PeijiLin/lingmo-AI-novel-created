@@ -8,6 +8,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ChevronDown, Loader2, Check, X, PenLine, GitCompareArrows, Locate } from 'lucide-vue-next'
 import type { VermilionNote } from '@/composables/useAiCreation'
 import { useMotionPreference } from '@/composables/useMotionPreference'
+import { sanitizeDraftText } from '@/utils/draftText'
 import StreamingInkText from './StreamingInkText.vue'
 import NoteDiffPreview from './NoteDiffPreview.vue'
 
@@ -60,6 +61,8 @@ const kindLabel = computed(() => {
 })
 
 const streaming = computed(() => props.note.status === 'streaming')
+/** 展示口径：预览里不闪半截注释与 Markdown 标记；note.text 原文保留给采纳路径解析。 */
+const displayText = computed(() => sanitizeDraftText(props.note.text))
 /** 润色草稿态：终稿尚未替换前不允许采纳 */
 const draft = computed(() => !!props.note.draft)
 
@@ -150,9 +153,9 @@ onMounted(() => {
         @scroll="onBodyScroll"
       >
         <StreamingInkText
-          v-if="note.text"
-          :text="note.text"
-          :disabled="!motionEnabled || note.text.length > 3000"
+          v-if="displayText"
+          :text="displayText"
+          :disabled="!motionEnabled || displayText.length > 3000"
           :streaming="streaming"
         />
         <template v-else>落笔中…</template>

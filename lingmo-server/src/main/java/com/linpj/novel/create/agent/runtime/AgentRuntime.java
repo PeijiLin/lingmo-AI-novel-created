@@ -146,6 +146,7 @@ public class AgentRuntime {
                 // 调用异常：不落账、不占步预算（重做语义），计连败
                 log.warn("模型调用异常（计连败，不落账）: run={}, node={}, step={}, error={}",
                         task.runId(), task.nodeId(), stepNo, e.getMessage());
+                emitStep(task, stepNo, "FAILED");
                 consecutiveFailures++;
                 continue;
             }
@@ -165,6 +166,7 @@ public class AgentRuntime {
                 consecutiveFailures++;
                 signatureRepeat = 0; // 纯文本复读由连败熔断兜底（连续纯文本即连续失败）
                 lastSignature = "<text:" + Math.abs(text.hashCode()) + ">";
+                emitStep(task, stepNo, "FAILED");
                 nextStep++;
                 continue;
             }
@@ -206,6 +208,7 @@ public class AgentRuntime {
                     recordStep(task, stepNo, KIND_ASK_HUMAN,
                             Map.of("question", question, "args", nvl(call.arguments(), "{}"), "requestId", requestId),
                             null, "DONE", stepTokens, "ask-human");
+                    emitStep(task, stepNo, "DONE");
                     if (task.emitter() != null) {
                         task.emitter().emitAgent(AgentEvent.askHuman(
                                 task.runId(), task.nodeId(), stepNo, Map.of("question", question)));
@@ -285,6 +288,7 @@ public class AgentRuntime {
             if (done != null) {
                 history.add(done);
             }
+            emitStep(task, stepNo, "DONE");
             consecutiveFailures = allRejected ? consecutiveFailures + 1 : 0;
             nextStep++;
         }
@@ -313,6 +317,7 @@ public class AgentRuntime {
             recordStep(task, stepNo, KIND_FINISH,
                     finishDecision(call.arguments(), call.id(), null), null,
                     "DONE", stepTokens, "finish-ok");
+            emitStep(task, stepNo, "DONE");
             emitFinish(task, stepNo, true, null);
             return new AgentResult.Success(deliverableJson, tokensUsed, executedSteps + 1);
         }
@@ -320,6 +325,7 @@ public class AgentRuntime {
             recordStep(task, stepNo, KIND_FINISH,
                     finishDecision(call.arguments(), call.id(), check.violations()), null,
                     "FAILED", stepTokens, "contract-failed:" + truncate(check.violations(), 120));
+            emitStep(task, stepNo, "FAILED");
             log.info("收口校验未通过，进入唯一修复步: run={}, node={}, violations={}",
                     task.runId(), task.nodeId(), truncate(check.violations(), 120));
             return null;
@@ -327,6 +333,7 @@ public class AgentRuntime {
         recordStep(task, stepNo, KIND_FINISH,
                 finishDecision(call.arguments(), call.id(), check.violations()), null,
                 "FAILED", stepTokens, "contract-failed-final");
+        emitStep(task, stepNo, "FAILED");
         emitFinish(task, stepNo, false, check.violations());
         return new AgentResult.Degraded("contract-failed: " + check.violations(),
                 tokensUsed, executedSteps + 1);
@@ -430,18 +437,26 @@ public class AgentRuntime {
 
     private void emitToolCall(AgentTask task, int step, AssistantMessage.ToolCall call) {
         if (task.emitter() != null) {
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("callId", nvl(call.id(), "call_" + call.name()));
+            payload.put("args", nvl(call.arguments(), "{}"));
             task.emitter().emitAgent(AgentEvent.toolCall(
-                    task.runId(), task.nodeId(), step, call.name(),
-                    Map.of("args", nvl(call.arguments(), "{}"))));
+                    task.runId(), task.nodeId(), step, call.name(), payload));
         }
     }
 
     private void emitToolResult(AgentTask task, int step, ToolRegistry.ToolExecution execution,
                                 AssistantMessage.ToolCall call) {
         if (task.emitter() != null) {
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("callId", nvl(call.id(), "call_" + call.name()));
+            payload.put("mode", execution.executedNow() ? "executed" : "replayed");
+            if (!execution.ok() && execution.resultText() != null) {
+                payload.put("error", truncate(execution.resultText(), 200));
+            }
             task.emitter().emitAgent(AgentEvent.toolResult(
                     task.runId(), task.nodeId(), step, execution.receiptId(), call.name(),
-                    execution.ok(), Map.of("mode", execution.executedNow() ? "executed" : "replayed")));
+                    execution.ok(), payload));
         }
     }
 

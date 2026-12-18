@@ -117,8 +117,11 @@ class BookAdoptionServiceTest {
     }
 
     @Test
-    void editorDocumentPreservesParagraphBreaks() {
-        assertEquals("甲乙\n\n丙丁", ChapterText.plainText(BookAdoptionService.document("甲乙\n\n丙丁")));
+    void editorDocumentKeepsParagraphStructureWithoutEmptyParagraphs() {
+        // P0：空行只分段不带空段（与前端 textToTiptapDoc 同构）；plainText 按段以换行连接
+        assertEquals("甲乙\n丙丁", ChapterText.plainText(BookAdoptionService.document("甲乙\n\n丙丁")));
+        assertEquals(2, ((List<?>) JsonUtil.fromJson(BookAdoptionService.document("甲乙\n\n丙丁"), Map.class)
+                .get("content")).size());
     }
 
     @Test

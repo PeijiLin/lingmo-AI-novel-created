@@ -15,6 +15,8 @@ public final class DraftTextSanitizer {
 
     private static final Pattern HTML_COMMENT = Pattern.compile("<!--.*?-->", Pattern.DOTALL);
     private static final Pattern HEADING = Pattern.compile("^\\s{0,3}#{1,6}\\s+");
+    private static final Pattern QUOTE = Pattern.compile("^\\s{0,3}>\\s?");
+    private static final Pattern RULE = Pattern.compile("^\\s{0,3}-{3,}\\s*$");
     private static final Pattern STRONG = Pattern.compile("\\*\\*([^*]+?)\\*\\*");
     private static final Pattern EMPHASIS_STAR = Pattern.compile("\\*([^*\\n]+?)\\*");
     private static final Pattern CHAPTER_TITLE =
@@ -27,9 +29,15 @@ public final class DraftTextSanitizer {
         if (text == null || text.isEmpty()) {
             return text;
         }
-        String out = HTML_COMMENT.matcher(text).replaceAll("");
-        out = stripIncompleteComment(out);
-        return stripMarkdown(out, text);
+        return stripMarkdown(stripComments(text), text);
+    }
+
+    /** 只删 HTML 注释（含流式中的半截），供结构化解析共用；不剥 Markdown 标记。 */
+    public static String stripComments(String text) {
+        if (text == null || text.isEmpty()) {
+            return text;
+        }
+        return stripIncompleteComment(HTML_COMMENT.matcher(text).replaceAll(""));
     }
 
     /** 半截注释（流式中常见）直接丢弃尾部，绝不泄漏给读者。 */
@@ -54,7 +62,15 @@ public final class DraftTextSanitizer {
         String[] lines = cleaned.split("\\R", -1);
         StringBuilder sb = new StringBuilder();
         for (String line : lines) {
-            String stripped = HEADING.matcher(line).replaceFirst("");
+            if (RULE.matcher(line).matches()) {
+                // 独立分隔线在纯文本出口不保留符号（保留一个空行）
+                if (sb.length() > 0) {
+                    sb.append('\n');
+                }
+                continue;
+            }
+            String stripped = QUOTE.matcher(line).replaceFirst("");
+            stripped = HEADING.matcher(stripped).replaceFirst("");
             stripped = STRONG.matcher(stripped).replaceAll("$1");
             stripped = EMPHASIS_STAR.matcher(stripped).replaceAll("$1");
             // 章节标题在 Outline 里单独存：正文里重复的标题行直接丢弃

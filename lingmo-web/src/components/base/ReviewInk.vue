@@ -2,6 +2,7 @@
 /** 六维墨评：横条按 0-5 分洇墨，低于阈值的维度点朱砂；只展示，不做跨稿绝对分比较。 */
 import { computed } from 'vue'
 import { REVIEW_DIMENSIONS, type ReviewDigest } from '@/api/types'
+import InkReasoning from './InkReasoning.vue'
 
 const props = withDefaults(defineProps<{ digest?: ReviewDigest | null }>(), { digest: null })
 
@@ -54,15 +55,13 @@ const widthOf = (code: string) => `${(scoreOf(code) / 5) * 100}%`
       <p v-if="digest?.summary" class="mt-2 text-caption leading-4 text-ink-secondary">
         {{ digest.summary }}
       </p>
-      <ul v-if="digest?.issues?.length" class="mt-1.5 space-y-1">
-        <li
+      <ul v-if="digest?.issues?.length" class="mt-1.5 space-y-1" data-review-issues>
+        <InkReasoning
           v-for="(issue, i) in digest.issues.slice(0, 4)"
           :key="i"
-          class="flex gap-1.5 text-caption leading-4 text-ink-secondary"
-        >
-          <span class="shrink-0 font-medium text-cinnabar">{{ issue.severity ?? '注意' }}</span>
-          <span class="line-clamp-2">{{ issue.problem ?? issue.type ?? '待复核' }}</span>
-        </li>
+          :issue="issue"
+          :index="i"
+        />
       </ul>
     </template>
     <p v-else-if="digest?.overallScore != null" class="mt-2 text-caption text-ink-tertiary">

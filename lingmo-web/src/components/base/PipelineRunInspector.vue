@@ -9,6 +9,7 @@ import { Badge, Button, Sheet } from '@/components/ui'
 import InkEmpty from '@/components/base/InkEmpty.vue'
 import InkError from '@/components/base/InkError.vue'
 import { queryRun } from '@/api/pipeline'
+import { formatDateTime } from '@/utils/datetime'
 import type { RunSummary } from '@/api/types'
 
 const props = defineProps<{
@@ -127,7 +128,7 @@ function nodeLabel(node: string) {
                 <td class="px-3 py-2 text-ink">{{ stageNames[artifact.stage] ?? artifact.stage }}</td>
                 <td class="px-3 py-2 text-ink-secondary">{{ artifact.round }}</td>
                 <td class="px-3 py-2 text-ink-secondary">{{ artifact.tokens.toLocaleString() }}</td>
-                <td class="px-3 py-2 text-ink-tertiary">{{ artifact.createdAt }}</td>
+                <td class="px-3 py-2 text-ink-tertiary">{{ formatDateTime(artifact.createdAt) }}</td>
               </tr>
             </tbody>
           </table>

@@ -11,6 +11,7 @@ import { reduceSseEvent, type StreamRunState } from './sseReducer'
 import { createContentBatcher } from '@/utils/contentBatcher'
 import { PIPELINE_IDLE_TIMEOUT_MS } from './useAiCreation'
 import { ENCODING_ERROR_MESSAGE, isMojibakeText } from '@/utils/textEncoding'
+import { sanitizeDraftText } from '@/utils/draftText'
 
 export interface ChapterGenerationState extends StreamRunState {
   outline: ChapterOutline | null
@@ -31,6 +32,7 @@ export function useChapterGeneration() {
     outline: null,
     outlineFallback: false,
     aborted: false,
+    trace: [],
   })
 
   let abortController: AbortController | null = null
@@ -49,6 +51,7 @@ export function useChapterGeneration() {
     state.aborted = false
     state.resumePartial = false
     state.lastEventAt = 0
+    state.trace = []
   }
 
   /** abort 只断流：服务端仍跑完并落 artifact，宿主保留 taskId 供运行详情查看 */
@@ -104,7 +107,7 @@ export function useChapterGeneration() {
         state.outlineFallback = true
         outline = {
           chapterTitle: fallbackTitle,
-          synopsis: firstParagraph(state.streamText).slice(0, 120),
+          synopsis: firstParagraph(sanitizeDraftText(state.streamText)).slice(0, 120),
         }
       }
       state.outline = outline

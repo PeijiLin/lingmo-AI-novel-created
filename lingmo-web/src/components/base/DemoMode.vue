@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from 'vue'
 import { queryRun } from '@/api/pipeline'
-import { buildReplaySteps, type ReplayStep } from '@/utils/demoReplay'
+import { buildReplaySteps, type ReplayStep, type StageArtifact } from '@/utils/demoReplay'
+import { formatClockTime } from '@/utils/datetime'
 import { Button } from '@/components/ui'
 import InkError from '@/components/base/InkError.vue'
 
@@ -21,7 +22,7 @@ async function load() {
   error.value = null
   try {
     const run = await queryRun(props.runId)
-    steps.value = buildReplaySteps(run.artifacts as unknown as Array<{ stage: string; text?: string; review?: unknown }>)
+    steps.value = buildReplaySteps(run.artifacts as unknown as StageArtifact[])
     active.value = 0
   } catch (e) {
     error.value = e instanceof Error ? e.message : '加载失败'
@@ -77,11 +78,16 @@ onBeforeUnmount(() => pause())
     <div v-else class="flex-1 overflow-y-auto space-y-3">
       <div
         v-for="(s, i) in steps"
-        :key="s.code"
+        :key="s.key"
+        data-replay-step
         class="rounded-md border p-3 transition-colors"
         :class="i === active ? 'border-cinnabar bg-cinnabar-wash' : i < active ? 'border-mist-line bg-paper' : 'border-mist-line/40 opacity-50'"
       >
-        <div class="text-caption font-semibold text-ink">{{ s.code }}</div>
+        <div class="flex items-baseline gap-2 text-caption">
+          <span class="font-semibold text-ink">{{ s.label }}</span>
+          <span v-if="s.round != null" class="text-ink-tertiary">第 {{ s.round }} 轮</span>
+          <span v-if="s.createdAt" class="ml-auto text-ink-tertiary">{{ formatClockTime(s.createdAt) }}</span>
+        </div>
         <p v-if="s.text" class="mt-1 whitespace-pre-wrap text-sm text-ink">{{ s.text }}</p>
       </div>
     </div>

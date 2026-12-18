@@ -3,27 +3,120 @@
  *
  * 修复旧版 textToTiptapDoc 段落丢失缺陷：旧实现把全部空白（含换行）压成单空格，
  * AI 产出的段落结构被压扁成一段。新实现按换行拆段、段内空白压单空格、过滤空段。
+ *
+ * 最小格式（P0）：只识别五类 Markdown 子集——行首 `## ` → heading(H2)、`**粗**`、
+ * `*斜*`、行首 `> ` → blockquote（连续行合并）、独立行 `---` → horizontalRule。
+ * 其余标记按字面保留；不做列表/链接/表格/行内代码。
  */
 import type { JSONContent } from '@tiptap/vue-3'
+import { isDuplicateChapterTitle, isRuleLine, stripDraftComments } from './draftClean'
 
-/** 纯文本 → Tiptap 文档（段落结构保留） */
+const HEADING = /^\s{0,3}#{1,6}\s+(.*)$/
+const QUOTE = /^\s{0,3}>\s?(.*)$/
+
+interface MarkedText extends JSONContent {
+  marks?: Array<{ type: string }>
+}
+
+/** 找与起始标记配对的闭合位置；斜体跳过 `**` 对，粗体只认 `**` */
+function findClosing(text: string, from: number, bold: boolean): number {
+  for (let i = from; i < text.length; i += 1) {
+    if (text[i] !== '*') continue
+    const double = text[i + 1] === '*'
+    if (bold && double) return i
+    if (!bold && !double) return i
+    if (!bold && double) i += 1
+  }
+  return -1
+}
+
+/**
+ * 行内解析：把一段文本切成 text / text+bold / text+italic 节点序列。
+ * 未闭合标记按字面保留；`**` 优先于 `*`；粗体内可再嵌套斜体。
+ */
+export function parseInline(text: string): JSONContent[] {
+  const nodes: JSONContent[] = []
+  if (!text) return nodes
+
+  let buffer = ''
+  const flush = () => {
+    if (!buffer) return
+    nodes.push({ type: 'text', text: buffer })
+    buffer = ''
+  }
+
+  let i = 0
+  while (i < text.length) {
+    if (text[i] === '*') {
+      const bold = text[i + 1] === '*'
+      const markerLength = bold ? 2 : 1
+      const start = i + markerLength
+      const close = findClosing(text, start, bold)
+      if (close > start) {
+        const children = parseInline(text.slice(start, close)) as MarkedText[]
+        const mark = { type: bold ? 'bold' : 'italic' }
+        flush()
+        for (const child of children) {
+          const marks = [...(child.marks ?? [])]
+          if (!marks.some((item) => item.type === mark.type)) marks.push(mark)
+          nodes.push(marks.length ? { ...child, marks } : child)
+        }
+        i = close + markerLength
+        continue
+      }
+    }
+    buffer += text[i]
+    i += 1
+  }
+  flush()
+  return nodes
+}
+
+/** 纯文本 → Tiptap 文档（块级识别 + 行内解析；空行分段） */
 export function textToTiptapDoc(text: string): JSONContent {
-  const paragraphs = text
-    .split(/\r?\n+/)
-    .map((para) => para.replace(/[ \t]+/g, ' ').trim())
-    .filter((para) => para.length > 0)
+  const lines = stripDraftComments(text ?? '').split(/\r?\n/)
+  const content: JSONContent[] = []
+  let quote: JSONContent[] | null = null
 
-  if (paragraphs.length === 0) {
-    return { type: 'doc', content: [] }
+  const flushQuote = () => {
+    if (quote?.length) content.push({ type: 'blockquote', content: quote })
+    quote = null
   }
 
-  return {
-    type: 'doc',
-    content: paragraphs.map((para) => ({
-      type: 'paragraph',
-      content: [{ type: 'text', text: para }],
-    })),
+  for (const raw of lines) {
+    const line = raw.replace(/[ \t]+/g, ' ').trim()
+    if (!line) {
+      flushQuote()
+      continue
+    }
+    if (isDuplicateChapterTitle(line)) continue
+    if (isRuleLine(line)) {
+      flushQuote()
+      content.push({ type: 'horizontalRule' })
+      continue
+    }
+    const heading = HEADING.exec(line)
+    if (heading) {
+      flushQuote()
+      content.push({
+        type: 'heading',
+        attrs: { level: 2 },
+        content: parseInline(heading[1].trim()),
+      })
+      continue
+    }
+    const quoted = QUOTE.exec(line)
+    if (quoted) {
+      if (!quote) quote = []
+      quote.push({ type: 'paragraph', content: parseInline(quoted[1].trim()) })
+      continue
+    }
+    flushQuote()
+    content.push({ type: 'paragraph', content: parseInline(line) })
   }
+  flushQuote()
+
+  return { type: 'doc', content }
 }
 
 /** Tiptap 文档 → 纯文本（段落间以空行分隔，供保存摘要 / 字数统计 / AI 续写上文） */

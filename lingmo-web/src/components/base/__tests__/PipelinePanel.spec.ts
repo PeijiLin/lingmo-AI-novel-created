@@ -55,6 +55,31 @@ function mountPanel(overrides: Partial<AiRunState> = {}) {
   })
 }
 
+describe('PipelinePanel 步骤轨迹入口', () => {
+  it('无 agent 事件时不出现空面板入口', () => {
+    const wrapper = mountPanel({ stages: [{ code: 'WRITING', status: 'STARTED', index: 1, total: 4 }] })
+    expect(wrapper.find('[data-trace-entry-point]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('有 agent 事件时可下钻步骤轨迹，失败项可见', async () => {
+    const trace = [
+      { key: 'STEP:CRITIC:1:1', kind: 'STEP' as const, status: 'failed' as const, nodeId: 'CRITIC:1', step: 1, detail: '本步失败' },
+    ]
+    const wrapper = mountPanel({ stages: [{ code: 'CRITIC', status: 'STARTED', index: 2, total: 4 }], trace })
+    const open = wrapper.find('[data-trace-open]')
+    expect(open.exists()).toBe(true)
+    expect(open.attributes('aria-expanded')).toBe('false')
+    expect(wrapper.find('[data-ink-trace]').exists()).toBe(false)
+
+    await open.trigger('click')
+    expect(open.attributes('aria-expanded')).toBe('true')
+    expect(wrapper.find('[data-ink-trace]').exists()).toBe(true)
+    expect(wrapper.find('[data-ink-trace] [role="alert"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+})
+
 describe('PipelinePanel 错误分类与降级重试（QA #06）', () => {
   it('限流错误显示建议等待时长', () => {
     const wrapper = mountPanel({ error: '429 Too Many Requests' })
@@ -62,6 +87,13 @@ describe('PipelinePanel 错误分类与降级重试（QA #06）', () => {
     expect(err.exists()).toBe(true)
     expect(err.text()).toContain('额度不足或请求过于频繁')
     expect(err.text()).toContain('建议等待约 60 秒')
+    wrapper.unmount()
+  })
+
+  it('错误区作为实时播报', () => {
+    const wrapper = mountPanel({ error: '429 Too Many Requests' })
+    const err = wrapper.find('[data-pipeline-error]')
+    expect(err.attributes('role')).toBe('alert')
     wrapper.unmount()
   })
 
