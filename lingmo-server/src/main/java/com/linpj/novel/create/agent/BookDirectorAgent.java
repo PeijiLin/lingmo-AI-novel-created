@@ -316,6 +316,11 @@ public class BookDirectorAgent {
                    已确认规划中的完整章卡无需细化，直接 GENERATE_NEXT；细化载荷至少包含 title/objective/plotTurn/storyTime/targetWords 之一。
                 5. 信息不足时优先取证或 ASK_AUTHOR，不猜测；不要重复选择未产生进展的动作。
                 6. 用 agent_finish 交付决策；expectedBlackboardRevision 与 inputFingerprint 必须原样回填任务材料中的值。
+                7. ASK_AUTHOR 载荷契约：{question(必填), message(可选开场说明，≤500 字),
+                   options(2–4 项互斥方案，每项 {id, label, description?, recommended?})，allowOther(布尔，默认 true)}。
+                   需要作者在互斥方案中选一个时给 2–4 个选项，至多标一个 recommended=true；选项 id 用小写字母/数字/下划线
+                   （字母开头，≤32 字符），不得重复且不可为 other。只有确实需要作者自由填写时才省略 options。
+                   作者已给出答复时按答复执行，不要就同一问题再次 ASK_AUTHOR。
                 """;
     }
 
@@ -349,6 +354,23 @@ public class BookDirectorAgent {
         } else {
             prompt.append("【上次动作】无。\n");
         }
+        if (context.authorReply() != null) {
+            var reply = context.authorReply();
+            prompt.append("【作者答复】请求 ").append(reply.requestId())
+                    .append("，类型 ").append(reply.type());
+            if (reply.optionId() != null) {
+                prompt.append("，选择 optionId=").append(reply.optionId());
+                if (reply.optionLabel() != null) {
+                    prompt.append("（").append(reply.optionLabel()).append("）");
+                }
+            } else {
+                prompt.append("，选择=无（自由文本或授权裁定）");
+            }
+            prompt.append("，补充说明=")
+                    .append(reply.text() == null || reply.text().isBlank() ? "无" : reply.text())
+                    .append("。\n");
+            prompt.append("作者已作出选择，按该选择执行相应动作，不要就同一问题再次 ASK_AUTHOR。\n");
+        }
         if (context.latestReview() != null) {
             var review = context.latestReview();
             prompt.append("【最近卷末审查】第 ").append(review.startOrdinal()).append("-").append(review.endOrdinal())
@@ -379,7 +401,7 @@ public class BookDirectorAgent {
                           "candidateRevision":{"type":"integer","description":"REWRITE 的目标候选版本"},
                           "expectedBlackboardRevision":{"type":"integer"},
                           "inputFingerprint":{"type":"string"},
-                          "payload":{"type":"object","description":"动作载荷（REFINE 章卡补丁 / REWRITE feedback / ASK question 等）"},
+                          "payload":{"type":"object","description":"动作载荷（REFINE 章卡补丁 / REWRITE feedback / PROPOSE_PLAN_CHANGE 差异 / ASK_AUTHOR {question, message?, options?:[{id,label,description?,recommended?}], allowOther?}）"},
                           "reason":{"type":"string","description":"简短理由，不写隐式思维链"},
                           "evidenceIds":{"type":"array","items":{"type":"integer"}}
                         },"required":["action","expectedBlackboardRevision","inputFingerprint","reason"]}""";
@@ -389,7 +411,8 @@ public class BookDirectorAgent {
             public String expectations() {
                 return "交付一个整书动作：action 必填且为七动作之一；expectedBlackboardRevision 与 "
                         + "inputFingerprint 原样回填任务材料；reason 简短说明依据；targetChapterKey/targetRange/"
-                        + "candidateRevision/payload 按动作前置填写。";
+                        + "candidateRevision/payload 按动作前置填写。ASK_AUTHOR 的 payload 可给 2–4 个互斥选项"
+                        + "（options，至多一个 recommended）与 allowOther。";
             }
 
             @Override

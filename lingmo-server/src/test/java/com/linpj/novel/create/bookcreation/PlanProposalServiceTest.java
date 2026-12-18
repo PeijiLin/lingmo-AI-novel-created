@@ -36,7 +36,9 @@ class PlanProposalServiceTest {
     private final BookPlanMapper plans = mock(BookPlanMapper.class);
     private final BookCreationRunService runService = mock(BookCreationRunService.class);
     private final BookRunWakeup wakeup = mock(BookRunWakeup.class);
-    private final PlanProposalService service = new PlanProposalService(proposals, runs, plans, runService, wakeup);
+    private final DialogueService dialogue = mock(DialogueService.class);
+    private final PlanProposalService service = new PlanProposalService(proposals, runs, plans, runService, wakeup,
+            dialogue);
 
     @Test
     void rejectionKeepsThePlanAndQueuesTheNextRound() {
@@ -45,7 +47,7 @@ class PlanProposalServiceTest {
         when(plans.lockBook(8L)).thenReturn(8L);
         when(runs.lockOwned(8L, RUN_ID)).thenReturn(run);
         when(proposals.lockPending(8L, RUN_ID, PROPOSAL_ID)).thenReturn(pending);
-        when(proposals.resolve(pending.id(), 1L, "REJECTED", null, null, null)).thenReturn(1);
+        when(proposals.resolve(pending.id(), 1L, "REJECTED", null, null, null, "不改")).thenReturn(1);
         when(runs.transition(RUN_ID, 4L, "QUEUED", null, null)).thenReturn(1);
         when(proposals.findByProposalId(PROPOSAL_ID)).thenReturn(row("REJECTED", 2, "{}", null, null));
 
@@ -55,6 +57,7 @@ class PlanProposalServiceTest {
         assertEquals("REJECTED", result.status());
         verify(runs).transition(RUN_ID, 4L, "QUEUED", null, null);
         verify(wakeup).afterTransition(RUN_ID, 5L);
+        verify(dialogue).writeDeliveredAuthorMessage(RUN_ID, "不改", null);
         verify(runService, never()).create(anyLong(), any());
     }
 
@@ -84,7 +87,7 @@ class PlanProposalServiceTest {
         when(plans.confirm(13L, 2L, base.continuation())).thenReturn(1);
         when(runs.transition(RUN_ID, 4L, "PAUSED", "PLAN_CHANGE", null)).thenReturn(1);
         when(runService.create(eq(8L), any())).thenReturn(successor());
-        when(proposals.resolve(pending.id(), 1L, "ACCEPTED", null, 13L, 32L)).thenReturn(1);
+        when(proposals.resolve(pending.id(), 1L, "ACCEPTED", null, 13L, 32L, "同意")).thenReturn(1);
         when(proposals.findByProposalId(PROPOSAL_ID)).thenReturn(row("ACCEPTED", 2, "{}", 13L, 32L));
 
         var result = service.resolve(8L, RUN_ID, UUID.fromString(PROPOSAL_ID),
@@ -94,6 +97,7 @@ class PlanProposalServiceTest {
         assertEquals(32L, result.successorRunId());
         verify(plans).insertCard(eq(13L), anyString(), eq(1), eq(1800), anyString());
         verify(runService).create(eq(8L), any());
+        verify(dialogue).writeDeliveredAuthorMessage(RUN_ID, "同意", null);
     }
 
     @Test
@@ -105,7 +109,7 @@ class PlanProposalServiceTest {
         org.junit.jupiter.api.Assertions.assertThrows(com.linpj.novel.create.exception.BusinessException.class,
                 () -> service.resolve(8L, RUN_ID, UUID.fromString(PROPOSAL_ID),
                         new BookCreationProposalResolveRequest(1, true, null)));
-        verify(proposals, never()).resolve(anyLong(), anyLong(), anyString(), any(), any(), any());
+        verify(proposals, never()).resolve(anyLong(), anyLong(), anyString(), any(), any(), any(), any());
     }
 
     private static Run run(String status, String wait, long version) {

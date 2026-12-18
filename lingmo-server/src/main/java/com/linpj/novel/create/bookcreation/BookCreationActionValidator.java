@@ -158,6 +158,23 @@ public class BookCreationActionValidator {
                 || proposal.candidateRevision() != null || !hasText(proposal.payload(), "question")) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "作者问询需要问题内容");
         }
+        JsonObject payload = proposal.payload();
+        if (payload.has("options") && !payload.get("options").isJsonNull()) {
+            AuthorOptions.validateAndParse(payload.get("options"));
+        }
+        if (payload.has("allowOther") && !payload.get("allowOther").isJsonNull()) {
+            var allow = payload.get("allowOther");
+            if (!allow.isJsonPrimitive() || !allow.getAsJsonPrimitive().isBoolean()) {
+                throw new BusinessException(ErrorCode.PARAMS_ERROR, "allowOther 必须是布尔值");
+            }
+        }
+        if (payload.has("message") && !payload.get("message").isJsonNull()) {
+            var message = payload.get("message");
+            if (!message.isJsonPrimitive() || !message.getAsJsonPrimitive().isString()
+                    || message.getAsString().length() > 500) {
+                throw new BusinessException(ErrorCode.PARAMS_ERROR, "问询开场说明无效（最多 500 字符）");
+            }
+        }
     }
 
     private static void requireDirector(BookCreationDecisionContext current) {

@@ -340,6 +340,14 @@ export interface BookRunChapter {
   tokensUsed?: number
 }
 
+/** 决策卡选项（2–4 项，至多一个 recommended） */
+export interface AuthorOption {
+  id: string
+  label: string
+  description?: string | null
+  recommended?: boolean | null
+}
+
 /** A4/A6 待处理作者请求（问询 / 重写授权） */
 export interface AuthorRequest {
   id: number
@@ -359,9 +367,16 @@ export interface AuthorRequest {
   version: number
   replyType?: string | null
   replyText?: string | null
+  /** 选中的选项（对话补充不在此字段） */
+  replyOptionId?: string | null
   repliedAt?: string | null
   consumedAt?: string | null
   createdAt: string
+  /** 导演开场说明（可空，旧卡无此字段） */
+  intro?: string | null
+  /** 多方案选项（可空：旧式卡按自由文本/二元操作渲染） */
+  options?: AuthorOption[] | null
+  allowOther?: boolean
 }
 
 /** A4/A6 待处理规划变更提案 */
@@ -378,9 +393,47 @@ export interface PlanProposal {
   status: string
   version: number
   resolvedAt?: string | null
+  resolutionNote?: string | null
   successorPlanId?: number | null
   successorRunId?: number | null
   createdAt: string
+}
+
+/** 对话时间线消息（作者与导演，送达后进入导演下一回合上下文） */
+export interface DialogueMessage {
+  id: number
+  messageId: string
+  runId: number
+  sender: string
+  content: string
+  deliveredAt?: string | null
+  createdAt: string
+}
+
+/**
+ * 对话时间线条目（服务端按 run 聚合 MESSAGE / AUTHOR_REQUEST / PLAN_PROPOSAL）：
+ * MESSAGE 使用 sender/content；AUTHOR_REQUEST 使用 request；PLAN_PROPOSAL 使用 proposal。
+ */
+export interface DialogueItem {
+  kind: 'MESSAGE' | 'AUTHOR_REQUEST' | 'PLAN_PROPOSAL'
+  id: string
+  createdAt: string
+  sender?: string | null
+  content?: string | null
+  request?: AuthorRequest | null
+  proposal?: PlanProposal | null
+}
+
+/** 单次任务的对话时间线与当前待处理卡 */
+export interface DialogueVo {
+  items: DialogueItem[]
+  pendingRequest: AuthorRequest | null
+  pendingProposal: PlanProposal | null
+}
+
+export interface SendDialogueMessageRequest {
+  content: string
+  clientMessageId: string
 }
 
 /** 刷新后仍可见的待处理卡点 */
@@ -688,17 +741,41 @@ export function listAuthorRequests(bookId: number, runId: number, limit = 50): P
   return http.get<AuthorRequest[]>(`/books/${bookId}/creation/runs/${runId}/author-requests`, { params: { limit } })
 }
 
-/** 答复作者卡点：QUESTION 用 ANSWER；REWRITE_AUTHORIZATION 用 APPROVE/REJECT */
+/** 答复作者卡点：QUESTION 用 ANSWER（可带 optionId 与补充文本）；REWRITE_AUTHORIZATION 用 APPROVE/REJECT */
 export function respondAuthorRequest(
   bookId: number,
   runId: number,
   requestId: string,
-  payload: { expectedVersion: number; replyType: 'ANSWER' | 'APPROVE' | 'REJECT'; text?: string | null; candidateId?: number | null },
+  payload: {
+    expectedVersion: number
+    replyType: 'ANSWER' | 'APPROVE' | 'REJECT'
+    text?: string | null
+    candidateId?: number | null
+    optionId?: string | null
+  },
 ): Promise<AuthorRequest> {
   return http.post<AuthorRequest>(
     `/books/${bookId}/creation/runs/${runId}/author-requests/${requestId}/respond`,
     payload,
   )
+}
+
+/** 获取对话时间线与当前待处理卡（不改变任务） */
+export function getRunDialogue(
+  bookId: number,
+  runId: number,
+  params?: { limit?: number },
+): Promise<DialogueVo> {
+  return http.get<DialogueVo>(`/books/${bookId}/creation/runs/${runId}/dialogue`, { params })
+}
+
+/** 向导演发送一条对话消息（仅存在待处理卡时可发；clientMessageId 幂等） */
+export function postDialogueMessage(
+  bookId: number,
+  runId: number,
+  payload: SendDialogueMessageRequest,
+): Promise<DialogueMessage> {
+  return http.post<DialogueMessage>(`/books/${bookId}/creation/runs/${runId}/dialogue/messages`, payload)
 }
 
 export function listPlanProposals(bookId: number, runId: number, limit = 50): Promise<PlanProposal[]> {

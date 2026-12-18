@@ -7,7 +7,7 @@
     <sql id="PROPOSAL_COLUMNS">
         id, proposal_id::text AS proposal_id, run_id, decision_id, base_plan_id, base_plan_version,
         diff::text AS diff, reason, impact::text AS impact, status, version, resolved_by, resolved_at,
-        successor_plan_id, successor_run_id, created_at
+        successor_plan_id, successor_run_id, created_at, resolution_note
     </sql>
 
     <select id="insert" resultType="java.lang.Long" flushCache="true" useCache="false">
@@ -36,7 +36,8 @@
             flushCache="true" useCache="false">
         SELECT p.id, p.proposal_id::text AS proposal_id, p.run_id, p.decision_id, p.base_plan_id,
                p.base_plan_version, p.diff::text AS diff, p.reason, p.impact::text AS impact, p.status,
-               p.version, p.resolved_by, p.resolved_at, p.successor_plan_id, p.successor_run_id, p.created_at
+               p.version, p.resolved_by, p.resolved_at, p.successor_plan_id, p.successor_run_id, p.created_at,
+               p.resolution_note
         FROM book_creation_plan_proposal p
         JOIN book_creation_run r ON r.id=p.run_id
         WHERE r.book_id=#{bookId} AND p.run_id=#{runId} AND p.proposal_id=CAST(#{proposalId} AS uuid)
@@ -47,7 +48,8 @@
         UPDATE book_creation_plan_proposal
         SET status=#{status}, version=version+1, resolved_by=COALESCE(#{resolvedBy,jdbcType=BIGINT}, resolved_by),
             resolved_at=clock_timestamp(), successor_plan_id=#{successorPlanId,jdbcType=BIGINT},
-            successor_run_id=#{successorRunId,jdbcType=BIGINT}, updated_at=clock_timestamp()
+            successor_run_id=#{successorRunId,jdbcType=BIGINT},
+            resolution_note=#{resolutionNote,jdbcType=VARCHAR}, updated_at=clock_timestamp()
         WHERE id=#{id} AND version=#{version} AND status='PENDING'
     </update>
 

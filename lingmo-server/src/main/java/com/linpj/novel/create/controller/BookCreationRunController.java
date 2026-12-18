@@ -1,6 +1,7 @@
 package com.linpj.novel.create.controller;
 
 import com.linpj.novel.create.bookcreation.AuthorRequestService;
+import com.linpj.novel.create.bookcreation.DialogueService;
 import com.linpj.novel.create.bookcreation.BookCreationRunService;
 import com.linpj.novel.create.bookcreation.BookContinuityService;
 import com.linpj.novel.create.bookcreation.BookRunActivityService;
@@ -13,6 +14,7 @@ import com.linpj.novel.create.constant.ResultUtils;
 import com.linpj.novel.create.exception.BusinessException;
 import com.linpj.novel.create.exception.ErrorCode;
 import com.linpj.novel.create.pojo.dto.BookCreationAuthorRequestReply;
+import com.linpj.novel.create.pojo.dto.BookCreationDialogueMessageRequest;
 import com.linpj.novel.create.pojo.dto.BookCreationIssueResolveRequest;
 import com.linpj.novel.create.pojo.dto.BookVolumeReviewRequest;
 import com.linpj.novel.create.pojo.dto.BookCreationProposalResolveRequest;
@@ -21,6 +23,8 @@ import com.linpj.novel.create.pojo.dto.BookAdoptionRequest;
 import com.linpj.novel.create.pojo.dto.BookCreationRunRequest.Transition;
 import com.linpj.novel.create.pojo.dto.BookCreationRunRequest.ChapterRetry;
 import com.linpj.novel.create.pojo.vo.BookCreationAuthorRequestVo;
+import com.linpj.novel.create.pojo.vo.BookCreationDialogueMessageVo;
+import com.linpj.novel.create.pojo.vo.BookCreationDialogueVo;
 import com.linpj.novel.create.pojo.vo.BookCreationDirectorDecisionVo;
 import com.linpj.novel.create.pojo.vo.BookCreationPlanProposalVo;
 import com.linpj.novel.create.pojo.vo.BookCreationRunVo;
@@ -53,11 +57,13 @@ public class BookCreationRunController {
     private final BookVolumeReviewService reviews;
     private final BookContinuityService continuity;
     private final BookRunActivityService activity;
+    private final DialogueService dialogue;
 
     public BookCreationRunController(BookCreationRunService runs, BookOwnershipService ownership,
                                      BookAdoptionService adoption, AuthorRequestService authorRequests,
                                      PlanProposalService planProposals, BookVolumeReviewService reviews,
-                                     BookContinuityService continuity, BookRunActivityService activity) {
+                                     BookContinuityService continuity, BookRunActivityService activity,
+                                     DialogueService dialogue) {
         this.runs = runs;
         this.ownership = ownership;
         this.adoption = adoption;
@@ -66,6 +72,7 @@ public class BookCreationRunController {
         this.reviews = reviews;
         this.continuity = continuity;
         this.activity = activity;
+        this.dialogue = dialogue;
     }
 
     @PostMapping
@@ -183,6 +190,21 @@ public class BookCreationRunController {
                                                              @RequestBody BookCreationAuthorRequestReply reply) {
         ownership.requireOwnedBook(bookId);
         return ResultUtils.success(authorRequests.respond(bookId, runId, requestId, reply));
+    }
+
+    @GetMapping("/{runId}/dialogue")
+    public BaseResponse<BookCreationDialogueVo> dialogue(@PathVariable long bookId, @PathVariable long runId,
+                                                        @RequestParam(defaultValue = "100") int limit) {
+        ownership.requireOwnedBook(bookId);
+        return ResultUtils.success(dialogue.get(bookId, runId, limit));
+    }
+
+    @PostMapping("/{runId}/dialogue/messages")
+    public BaseResponse<BookCreationDialogueMessageVo> postDialogueMessage(@PathVariable long bookId,
+                                                                           @PathVariable long runId,
+                                                                           @RequestBody BookCreationDialogueMessageRequest request) {
+        ownership.requireOwnedBook(bookId);
+        return ResultUtils.success(dialogue.postMessage(bookId, runId, request));
     }
 
     @GetMapping("/{runId}/proposals")

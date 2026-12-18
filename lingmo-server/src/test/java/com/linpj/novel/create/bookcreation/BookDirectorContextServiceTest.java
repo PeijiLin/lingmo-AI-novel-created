@@ -6,7 +6,9 @@ import com.linpj.novel.create.mapper.novel.BookCreationRunMapper.Chapter;
 import com.linpj.novel.create.mapper.novel.BookCreationRunMapper.Run;
 import com.linpj.novel.create.mapper.novel.BookDirectorDecisionMapper;
 import com.linpj.novel.create.mapper.novel.BookModelCallMapper;
+import com.linpj.novel.create.pojo.pipeline.BookCreationDecisionContext.AuthorReply;
 import com.linpj.novel.create.pojo.pipeline.BookCreationDecisionContext.Phase;
+import com.linpj.novel.create.pojo.pipeline.BookCreationDecisionContext.ReplyType;
 import com.linpj.novel.create.pojo.pipeline.BookExecutionClaim;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -81,6 +83,27 @@ class BookDirectorContextServiceTest {
 
         assertEquals(first, otherIdentity);
         assertNotEquals(first, changedBoard);
+    }
+
+    @Test
+    void fingerprintTracksAuthorOptionAndSupplementaryText() {
+        when(runs.chapters(31L)).thenReturn(List.of(pending(FIRST, 1)));
+        UUID requestId = UUID.fromString("a0c6b43b-14e1-4b05-8a99-1817d479bb68");
+        var replyA = new AuthorReply(requestId, ReplyType.ANSWER, "补充A", "window", "改细节：从窗翻入");
+        var replyB = new AuthorReply(requestId, ReplyType.ANSWER, "补充A", "unlock", "改前章设定：门未上锁");
+        var replyC = new AuthorReply(requestId, ReplyType.ANSWER, "补充B", "window", "改细节：从窗翻入");
+        var replyARepeat = new AuthorReply(requestId, ReplyType.ANSWER, "补充A", "window", "不同标签不参与指纹");
+
+        String none = contexts.assemble(run(7, true, false), claim, null).inputFingerprint();
+        String a = contexts.assemble(run(7, true, false), claim, replyA).inputFingerprint();
+        String b = contexts.assemble(run(7, true, false), claim, replyB).inputFingerprint();
+        String c = contexts.assemble(run(7, true, false), claim, replyC).inputFingerprint();
+        String aRepeat = contexts.assemble(run(7, true, false), claim, replyARepeat).inputFingerprint();
+
+        assertNotEquals(none, a);
+        assertNotEquals(a, b, "选项中 id 必须改变指纹");
+        assertNotEquals(a, c, "补充文字必须改变指纹");
+        assertEquals(a, aRepeat);
     }
 
     @Test

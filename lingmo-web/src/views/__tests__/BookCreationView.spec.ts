@@ -1,4 +1,4 @@
-import { flushPromises, mount } from '@vue/test-utils'
+﻿import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const books = vi.hoisted(() => ({ getBookInfo: vi.fn() }))
@@ -31,7 +31,7 @@ import BookCreationView from '../BookCreationView.vue'
 const stubs = {
   WholeBookStudio: { props: ['bookId', 'bookDesc'], template: '<div data-plan-stub />' },
   StoryBiblePanel: { props: ['bookId'], template: '<div data-bible-stub />' },
-  DirectorBoard: { props: ['focusRequestId'], template: '<div data-director-stub />' },
+  DirectorBoard: { props: ['bookId', 'focusRequestId'], template: '<div data-director-stub />' },
   RouterLink: { template: '<a><slot /></a>' },
 }
 
@@ -125,3 +125,4 @@ describe('BookCreationView · 整书创作工作室（重构版）', () => {
     wrapper.unmount()
   })
 })
+

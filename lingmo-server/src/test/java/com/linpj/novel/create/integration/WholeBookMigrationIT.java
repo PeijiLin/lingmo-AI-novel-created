@@ -40,6 +40,7 @@ class WholeBookMigrationIT {
             "sql/whole_book_creation.sql",
             "sql/book_director.sql",
             "sql/book_author_requests.sql",
+            "sql/book_dialogue_hitl.sql",
             "sql/book_volumes.sql",
             "sql/book_dependencies.sql",
             "sql/book_volume_review.sql"
@@ -56,6 +57,7 @@ class WholeBookMigrationIT {
             apply(db, "sql/whole_book_creation.sql");
             apply(db, "sql/book_director.sql");
             apply(db, "sql/book_author_requests.sql");
+            apply(db, "sql/book_dialogue_hitl.sql");
             apply(db, "sql/book_volumes.sql");
             apply(db, "sql/book_dependencies.sql");
             apply(db, "sql/book_volume_review.sql");
@@ -80,6 +82,15 @@ class WholeBookMigrationIT {
             assertUniqueIndex(db, "book_creation_author_request", "run_id");
             assertUniqueIndex(db, "book_creation_plan_proposal", "proposal_id");
             assertUniqueIndex(db, "book_creation_plan_proposal", "run_id");
+            // HITL：问询卡选项/开场白、提案裁定备注、对话消息幂等索引
+            assertColumn(db, "book_creation_author_request", "intro");
+            assertColumn(db, "book_creation_author_request", "options");
+            assertColumn(db, "book_creation_author_request", "allow_other");
+            assertColumn(db, "book_creation_author_request", "reply_option_id");
+            assertColumn(db, "book_creation_plan_proposal", "resolution_note");
+            assertColumn(db, "book_creation_dialogue_message", "client_message_id");
+            assertUniqueIndex(db, "book_creation_dialogue_message", "message_id");
+            assertUniqueIndex(db, "book_creation_dialogue_message", "run_id", "client_message_id");
             // L1 分卷：卷键/卷序/区间唯一，章卡可绑定卷键
             assertColumn(db, "book_creation_plan_chapter", "volume_key");
             assertUniqueIndex(db, "book_creation_plan_volume", "plan_id", "volume_key");

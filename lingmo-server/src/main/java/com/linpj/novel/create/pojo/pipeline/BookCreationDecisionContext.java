@@ -108,10 +108,15 @@ public record BookCreationDecisionContext(long bookId, long bookRunId, Execution
         }
     }
 
-    public record AuthorReply(UUID requestId, ReplyType type, String text) {
+    public record AuthorReply(UUID requestId, ReplyType type, String text, String optionId, String optionLabel) {
         public AuthorReply {
             Objects.requireNonNull(requestId, "requestId");
             Objects.requireNonNull(type, "type");
+        }
+
+        /** 旧构造器兼容：未携带结构化选项。 */
+        public AuthorReply(UUID requestId, ReplyType type, String text) {
+            this(requestId, type, text, null, null);
         }
     }
 

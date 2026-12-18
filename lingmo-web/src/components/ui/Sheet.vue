@@ -16,8 +16,8 @@ const props = withDefaults(
     open?: boolean
     title?: string
     description?: string
-    /** 抽屉滑出方向 */
-    side?: 'right' | 'left'
+    /** 抽屉滑出方向（bottom 用于窄屏底部 Sheet） */
+    side?: 'right' | 'left' | 'bottom'
     /** 抽屉宽度类，如 max-w-sm / w-[420px] */
     widthClass?: string
   }>(),
@@ -26,7 +26,23 @@ const props = withDefaults(
 
 const emit = defineEmits<{ 'update:open': [value: boolean] }>()
 
-const sideIsRight = computed(() => props.side !== 'left')
+const contentClass = computed(() => {
+  if (props.side === 'bottom') {
+    return cn(
+      'fixed inset-x-0 bottom-0 z-[var(--z-overlay)] flex max-h-[85dvh] flex-col rounded-t-lg bg-paper-surface shadow-overlay',
+      'transition-transform duration-250 ease-[var(--ease-paper)]',
+      'data-[state=closed]:translate-y-full data-[state=open]:translate-y-0',
+    )
+  }
+  return cn(
+    'fixed top-0 z-[var(--z-overlay)] flex h-full flex-col bg-paper-surface shadow-overlay',
+    'transition-transform duration-250 ease-[var(--ease-paper)]',
+    props.side === 'left'
+      ? 'left-0 data-[state=closed]:-translate-x-full data-[state=open]:translate-x-0'
+      : 'right-0 data-[state=closed]:translate-x-full data-[state=open]:translate-x-0',
+    props.widthClass,
+  )
+})
 </script>
 
 <template>
@@ -36,14 +52,7 @@ const sideIsRight = computed(() => props.side !== 'left')
         class="fixed inset-0 z-[var(--z-overlay)] bg-ink/25 transition-opacity duration-200 ease-[var(--ease-paper)] data-[state=closed]:opacity-0 data-[state=open]:opacity-100"
       />
       <DialogContent
-        :class="cn(
-          'fixed top-0 z-[var(--z-overlay)] flex h-full flex-col bg-paper-surface shadow-overlay',
-          'transition-transform duration-250 ease-[var(--ease-paper)]',
-          sideIsRight
-            ? 'right-0 data-[state=closed]:translate-x-full data-[state=open]:translate-x-0'
-            : 'left-0 data-[state=closed]:-translate-x-full data-[state=open]:translate-x-0',
-          widthClass,
-        )"
+        :class="contentClass"
       >
         <header
           v-if="title || $slots.header"

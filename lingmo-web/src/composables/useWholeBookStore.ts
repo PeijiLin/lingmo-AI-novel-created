@@ -987,7 +987,7 @@ function createStore(bookId: number) {
 
   /* ---- 卡点答复与导演 ---- */
 
-  async function answerRequest(text: string): Promise<boolean> {
+  async function answerRequest(text: string | null, optionId?: string | null): Promise<boolean> {
     const current = run.value
     const request = pendingRequest.value
     if (!current || !request) return false
@@ -996,8 +996,9 @@ function createStore(bookId: number) {
       await respondAuthorRequest(bookId, current.run.id, request.requestId, {
         expectedVersion: request.version,
         replyType: 'ANSWER',
-        text,
+        text: text ?? null,
         candidateId: request.candidateId ?? null,
+        optionId: optionId ?? null,
       })
       toast.success('答复已提交', '导演将在下一回合采纳')
       await refreshRun()
@@ -1035,7 +1036,7 @@ function createStore(bookId: number) {
     }
   }
 
-  async function resolveProposal(accept: boolean): Promise<boolean> {
+  async function resolveProposal(accept: boolean, note?: string | null): Promise<boolean> {
     const current = run.value
     const proposal = pendingProposal.value
     if (!current || !proposal) return false
@@ -1044,7 +1045,7 @@ function createStore(bookId: number) {
       await resolvePlanProposal(bookId, current.run.id, proposal.proposalId, {
         expectedVersion: proposal.version,
         accept,
-        note: null,
+        note: note ?? null,
       })
       toast.success(accept ? '提案已接受' : '提案已拒绝', accept ? '将派生新确认版并创建后继任务' : '保持原规划继续')
       await refreshRun()

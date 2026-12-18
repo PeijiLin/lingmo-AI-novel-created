@@ -1,5 +1,6 @@
 package com.linpj.novel.create.bookcreation;
 
+import com.google.gson.JsonElement;
 import com.linpj.novel.create.context.UserStatusContext;
 import com.linpj.novel.create.exception.BusinessException;
 import com.linpj.novel.create.exception.ErrorCode;
@@ -8,10 +9,12 @@ import com.linpj.novel.create.mapper.novel.AuthorRequestMapper.NewRequest;
 import com.linpj.novel.create.mapper.novel.AuthorRequestMapper.Row;
 import com.linpj.novel.create.mapper.novel.BookCreationRunMapper;
 import com.linpj.novel.create.mapper.novel.BookCreationRunMapper.Run;
+import com.linpj.novel.create.mapper.novel.DialogueMessageMapper;
 import com.linpj.novel.create.pojo.dto.BookCreationAuthorRequestReply;
 import com.linpj.novel.create.pojo.pipeline.BookCreationAction;
 import com.linpj.novel.create.pojo.pipeline.BookCreationDecisionContext.AuthorReply;
 import com.linpj.novel.create.pojo.pipeline.BookCreationDecisionContext.ReplyType;
+import com.linpj.novel.create.pojo.vo.AuthorOption;
 import com.linpj.novel.create.pojo.vo.BookCreationAuthorRequestVo;
 import com.linpj.novel.create.service.NotificationService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -35,6 +38,9 @@ import static com.linpj.novel.create.bookcreation.BookRunAdvancer.requireWrite;
  *
  * <p>答复只经专用接口生效（普通 /resume 不构成授权）；答复与应用在同一事务校验任务状态、
  * 请求版本、候选/尝试/快照；重复答复幂等返回，过期答复拒绝。
+ *
+ * <p>HITL：问询可携带 2–4 个互斥选项（{@link AuthorOptions}）；待处理卡期间作者发送的对话消息
+ * 在提交答复时一并并入 {@code replyText} 并回灌导演下一回合。
  */
 @Slf4j
 @Service
@@ -46,18 +52,24 @@ public class AuthorRequestService {
     public static final String APPROVE = "APPROVE";
     public static final String REJECT = "REJECT";
     private static final int MAX_TEXT = 2000;
+    private static final int MAX_OPTION_ID = 32;
+    static final String DIALOGUE_LINE = "对话补充：";
+    static final String DIALOGUE_SEPARATOR = "\n" + DIALOGUE_LINE;
 
     private final AuthorRequestMapper requests;
     private final BookCreationRunMapper runs;
     private final BookCreationExecution executions;
     private final BookRunWakeup wakeup;
+    private final DialogueMessageMapper messages;
 
     public AuthorRequestService(AuthorRequestMapper requests, BookCreationRunMapper runs,
-                                BookCreationExecution executions, BookRunWakeup wakeup) {
+                                BookCreationExecution executions, BookRunWakeup wakeup,
+                                DialogueMessageMapper messages) {
         this.requests = requests;
         this.runs = runs;
         this.executions = executions;
         this.wakeup = wakeup;
+        this.messages = messages;
     }
 
     /** T7 站内通知（setter 注入；未注入时跳过，不影响卡点事务） */
@@ -86,10 +98,18 @@ public class AuthorRequestService {
                                    ValidatedCreationAction action, String inputFingerprint) {
         String type = action.action() == BookCreationAction.ASK_AUTHOR ? QUESTION : REWRITE_AUTHORIZATION;
         String question;
+        String intro = null;
+        String options = null;
+        boolean allowOther = true;
         Long candidateId = null;
         String chapterKey = null;
         if (action.action() == BookCreationAction.ASK_AUTHOR) {
             question = text(action.payload(), "question");
+            intro = text(action.payload(), "message");
+            JsonElement rawOptions = action.payload() == null ? null : action.payload().get("options");
+            options = rawOptions == null || rawOptions.isJsonNull() ? null : rawOptions.toString();
+            Boolean allow = bool(action.payload(), "allowOther");
+            allowOther = allow == null || allow;
         } else {
             chapterKey = action.targetChapterKey() == null ? null : action.targetChapterKey().toString();
             var chapter = chapter(run.id(), chapterKey);
@@ -105,13 +125,17 @@ public class AuthorRequestService {
         String requestId = requestId(run.id(), round, type);
         Long id = requests.insert(new NewRequest(run.id(), decisionId, "DIRECTOR", executionTaskId, null, null,
                 null, null, null, candidateId, chapterKey, requestId, type, question,
-                Objects.toString(inputFingerprint, "")));
+                Objects.toString(inputFingerprint, ""), intro, options, allowOther));
         if (id == null) {
             Row existing = requests.findByRequestId(requestId);
             if (existing == null) {
                 throw new IllegalStateException("作者请求未写入");
             }
             return existing.id();
+        }
+        if (intro != null && !intro.isBlank()) {
+            messages.insert(new DialogueMessageMapper.NewMessage(run.id(), UUID.randomUUID().toString(),
+                    "DIRECTOR", intro, null, null, false));
         }
         notifyAuthorQuestion(run.bookId(), type, question, requestId);
         return id;
@@ -136,8 +160,7 @@ public class AuthorRequestService {
             throw missing("作者请求不存在");
         }
         if (!"PENDING".equals(row.status())) {
-            if (List.of("ANSWERED", "CONSUMED").contains(row.status())
-                    && reply.replyType().equals(row.replyType()) && Objects.equals(reply.text(), row.replyText())) {
+            if (List.of("ANSWERED", "CONSUMED").contains(row.status()) && sameAnswer(row, reply)) {
                 return view(row);
             }
             throw conflict("作者请求已处理或已失效");
@@ -145,19 +168,20 @@ public class AuthorRequestService {
         if (row.version() != reply.expectedVersion()) {
             throw conflict("作者请求版本已变化，请刷新后重试");
         }
-        if (QUESTION.equals(row.requestType()) && !ANSWER.equals(reply.replyType())) {
-            throw invalid("普通问询只能回答");
-        }
-        if (REWRITE_AUTHORIZATION.equals(row.requestType())
-                && !List.of(APPROVE, REJECT).contains(reply.replyType())) {
-            throw invalid("重写授权只能同意或拒绝");
-        }
+        List<AuthorOption> options = AuthorOptions.parse(row.options());
+        String chosen = normalize(reply.optionId());
+        validateTypeAndOption(row, reply, options, chosen);
         if (reply.candidateId() != null && !reply.candidateId().equals(row.candidateId())) {
             throw conflict("绑定的候选版本已变化");
         }
         requireActive(run, row);
+        String merged = mergeUndelivered(runId, reply.text());
+        if (merged != null && merged.length() > MAX_TEXT) {
+            throw invalid("答复内容过长（含对话补充合计最多 " + MAX_TEXT + " 字符）");
+        }
+        validateContent(row, merged, options, chosen);
         Long userId = UserStatusContext.getCurrentUserId();
-        if (requests.answer(row.id(), row.version(), reply.replyType(), reply.text(), userId) != 1) {
+        if (requests.answer(row.id(), row.version(), reply.replyType(), merged, chosen, userId) != 1) {
             throw conflict("作者请求已被其他操作处理");
         }
         if (row.executionTaskId() == null || "DIRECTOR".equals(row.originRole())) {
@@ -178,7 +202,7 @@ public class AuthorRequestService {
         }
         Long id = requests.insert(new NewRequest(runId, null, Objects.toString(waiting.originRole(), "UNKNOWN"),
                 taskId, waiting.nodeId(), null, attempt, snapshotId, waiting.stepNo(), null, chapterKey,
-                waiting.requestId(), QUESTION, waiting.question(), ""));
+                waiting.requestId(), QUESTION, waiting.question(), "", null, null, true));
         if (id == null && requests.findByRequestId(waiting.requestId()) == null) {
             throw new IllegalStateException("作者请求未写入");
         }
@@ -209,7 +233,10 @@ public class AuthorRequestService {
         if (row == null || row.replyType() == null) {
             return null;
         }
-        return new AuthorReply(UUID.fromString(row.requestId()), ReplyType.valueOf(row.replyType()), row.replyText());
+        List<AuthorOption> options = AuthorOptions.parse(row.options());
+        AuthorOption chosen = AuthorOptions.find(options, row.replyOptionId());
+        return new AuthorReply(UUID.fromString(row.requestId()), ReplyType.valueOf(row.replyType()),
+                row.replyText(), row.replyOptionId(), chosen == null ? null : chosen.label());
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
@@ -299,16 +326,112 @@ public class AuthorRequestService {
     private static void validateReply(BookCreationAuthorRequestReply reply) {
         if (reply == null || reply.expectedVersion() <= 0 || reply.replyType() == null
                 || !List.of(ANSWER, APPROVE, REJECT).contains(reply.replyType())
-                || (reply.text() != null && reply.text().length() > MAX_TEXT)) {
+                || (reply.text() != null && reply.text().length() > MAX_TEXT)
+                || (reply.optionId() != null && reply.optionId().length() > MAX_OPTION_ID)) {
             throw invalid("答复参数无效");
         }
     }
 
+    private static void validateTypeAndOption(Row row, BookCreationAuthorRequestReply reply,
+                                              List<AuthorOption> options, String chosen) {
+        if (QUESTION.equals(row.requestType())) {
+            if (!ANSWER.equals(reply.replyType())) {
+                throw invalid("普通问询只能回答");
+            }
+            boolean hasOptions = options != null && !options.isEmpty();
+            if (hasOptions) {
+                if (chosen != null) {
+                    if (AuthorOptions.find(options, chosen) == null) {
+                        throw invalid("所选选项无效");
+                    }
+                } else if (!row.allowOther()) {
+                    throw invalid("该问题需要选择一个选项");
+                }
+            } else if (chosen != null) {
+                throw invalid("该问询不支持选项");
+            }
+            return;
+        }
+        if (!List.of(APPROVE, REJECT).contains(reply.replyType())) {
+            throw invalid("重写授权只能同意或拒绝");
+        }
+        if (chosen != null) {
+            throw invalid("重写授权不接受选项");
+        }
+    }
+
+    private static void validateContent(Row row, String merged, List<AuthorOption> options, String chosen) {
+        if (!QUESTION.equals(row.requestType())) {
+            return;
+        }
+        boolean hasOptions = options != null && !options.isEmpty();
+        if ((hasOptions && chosen == null) || !hasOptions) {
+            if (merged == null || merged.isBlank()) {
+                throw invalid(hasOptions ? "选择其他时请填写说明" : "请填写答复内容");
+            }
+        }
+    }
+
+    /**
+     * 把待处理卡期间未投递的作者对话消息并入最终答复文本，并在同一事务标记已投递。
+     * 直接补充保持原文，每条对话消息另起一行以 {@code 对话补充：} 为前缀。
+     */
+    private String mergeUndelivered(long runId, String directText) {
+        List<DialogueMessageMapper.Row> pending = messages.findUndeliveredByRun(runId);
+        String direct = directText == null || directText.isBlank() ? null : directText;
+        if (pending.isEmpty()) {
+            return direct;
+        }
+        StringBuilder merged = new StringBuilder();
+        if (direct != null) {
+            merged.append(direct);
+        }
+        for (DialogueMessageMapper.Row message : pending) {
+            if (merged.length() > 0) {
+                merged.append('\n');
+            }
+            merged.append(DIALOGUE_LINE).append(message.content());
+        }
+        messages.markDeliveredByRun(runId);
+        return merged.toString();
+    }
+
+    /** 幂等比较：去掉提交时并入的对话补充行后，与原始提交文本/选项逐项一致。 */
+    private static boolean sameAnswer(Row row, BookCreationAuthorRequestReply reply) {
+        return reply.replyType().equals(row.replyType())
+                && Objects.equals(normalize(reply.optionId()), normalize(row.replyOptionId()))
+                && Objects.equals(directText(row.replyText()), reply.text());
+    }
+
+    static String directText(String stored) {
+        if (stored == null) {
+            return null;
+        }
+        if (stored.startsWith(DIALOGUE_LINE)) {
+            return null;
+        }
+        int index = stored.indexOf(DIALOGUE_SEPARATOR);
+        return index < 0 ? stored : stored.substring(0, index);
+    }
+
+    private static String normalize(String value) {
+        return value == null || value.isBlank() ? null : value;
+    }
+
     private static String text(com.google.gson.JsonObject payload, String field) {
-        if (payload == null || !payload.has(field) || payload.get(field).isJsonNull()) {
+        if (payload == null || !payload.has(field) || payload.get(field).isJsonNull()
+                || !payload.get(field).isJsonPrimitive()) {
             return null;
         }
         return payload.get(field).getAsString();
+    }
+
+    private static Boolean bool(com.google.gson.JsonObject payload, String field) {
+        if (payload == null || !payload.has(field) || payload.get(field).isJsonNull()
+                || !payload.get(field).isJsonPrimitive() || !payload.get(field).getAsJsonPrimitive().isBoolean()) {
+            return null;
+        }
+        return payload.get(field).getAsBoolean();
     }
 
     static String requestId(long runId, int round, String type) {
@@ -324,7 +447,8 @@ public class AuthorRequestService {
                 row.originRole(), row.executionTaskId(), row.nodeId(), row.attempt(), row.snapshotId(),
                 row.suspendedStepNo(), row.candidateId(), row.requestType(), row.question(), row.status(),
                 row.version(), row.replyType(), row.replyText(), row.repliedAt(), row.consumedAt(),
-                row.createdAt());
+                row.createdAt(), row.intro(), AuthorOptions.parse(row.options()), row.allowOther(),
+                row.replyOptionId());
     }
 
     private static BusinessException invalid(String message) {

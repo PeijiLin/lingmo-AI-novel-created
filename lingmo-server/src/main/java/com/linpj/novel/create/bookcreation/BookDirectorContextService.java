@@ -60,7 +60,7 @@ public class BookDirectorContextService {
 
     public record LastDecision(long id, int round, String action, String status) {}
 
-    public record AuthorRequest(String requestId, String type) {}
+    public record AuthorRequest(String requestId, String type, String optionId, String textHash) {}
 
     /** 输入指纹的业务依据；字段顺序变化由规范化 JSON 吸收。 */
     public record DirectorInputs(long bookId, long runId, long planId, long planVersion, long blackboardRevision,
@@ -99,8 +99,22 @@ public class BookDirectorContextService {
                 chapters.stream().map(chapter -> new ChapterInput(chapter.ordinal(), chapter.status(), chapter.attempt(),
                         chapter.candidateId(), chapter.continuityReady())).toList(),
                 last == null ? null : new LastDecision(last.id(), last.roundNo(), last.action(), last.status()),
-                reply == null ? null : new AuthorRequest(reply.requestId().toString(), reply.type().name()));
+                reply == null ? null : new AuthorRequest(reply.requestId().toString(), reply.type().name(),
+                        reply.optionId(), textHash(reply.text())));
         return BookCreationSnapshot.fingerprint(JsonUtil.toJson(inputs));
+    }
+
+    /** 作者补充文字的稳定摘要：不同选项/文本必须改变输入指纹。 */
+    private static String textHash(String text) {
+        if (text == null || text.isBlank()) {
+            return null;
+        }
+        try {
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(text.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     public int nextRound(long runId) {

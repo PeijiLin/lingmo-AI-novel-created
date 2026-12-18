@@ -11,12 +11,57 @@ import InkEmpty from '@/components/base/InkEmpty.vue'
 import InkError from '@/components/base/InkError.vue'
 import { RUN_STATUS_LABEL, useWholeBook } from '@/composables/useWholeBookStore'
 import { toast } from '@/composables/useToast'
-import PendingGate from './PendingGate.vue'
+import { useRunDialogue } from '@/composables/useRunDialogue'
+import type { DecisionSubmitPayload, ProposalResolvePayload } from '@/composables/dialogueTypes'
+import DialoguePanel from './DialoguePanel.vue'
 
-const props = withDefaults(defineProps<{ focusRequestId?: string }>(), { focusRequestId: undefined })
+const props = withDefaults(defineProps<{ bookId: number; focusRequestId?: string }>(), {
+  focusRequestId: undefined,
+})
 
 const store = useWholeBook()
-const { run, decisions, pendingRequest, pendingProposal, cards, cardsChapterKey } = store
+const { run, decisions, pendingRequest, cards, cardsChapterKey } = store
+
+/** 对话时间线（消息 / 决策卡 / 回执）：与导演账本同源轮询，卡点处理走 store */
+const {
+  items: dialogueItems,
+  pendingRequest: dialoguePendingRequest,
+  pendingProposal: dialoguePendingProposal,
+  loading: dialogueLoading,
+  error: dialogueError,
+  sending: dialogueSending,
+  refresh: refreshDialogue,
+  sendMessage: sendDialogueMessage,
+} = useRunDialogue(props.bookId, () => run.value?.run.id ?? null, {
+  shouldPoll: () => {
+    const status = run.value?.run.status
+    return !!status && !['READY', 'CANCELLED'].includes(status)
+  },
+})
+
+async function submitDecision(payload: DecisionSubmitPayload): Promise<boolean> {
+  const ok =
+    payload.replyType === 'ANSWER'
+      ? await store.answerRequest(payload.text, payload.optionId)
+      : await store.decideRequest(payload.replyType)
+  if (ok) await refreshDialogue()
+  return ok
+}
+
+async function resolveProposal(payload: ProposalResolvePayload): Promise<boolean> {
+  const ok = await store.resolveProposal(payload.accept, payload.note)
+  if (ok) await refreshDialogue()
+  return ok
+}
+
+async function sendMessage(text: string): Promise<boolean> {
+  try {
+    return await sendDialogueMessage(text)
+  } catch (err) {
+    toast.error('消息发送失败', err instanceof Error ? err.message : undefined)
+    return false
+  }
+}
 
 const directorBusy = ref(false)
 const loadFailed = ref<string | null>(null)
@@ -121,15 +166,25 @@ function pretty(json: string | null | undefined): string {
         description="请先在「规划与生成」工作区确认规划并启动任务。"
       />
 
-      <!-- 待处理：作者卡点与规划变更提案（与任务面板共用） -->
-      <PendingGate
-        :request="pendingRequest"
-        :proposal="pendingProposal"
-        :busy="store.runBusy.value === 'pending'"
-        :answer="store.answerRequest"
-        :decision="store.decideRequest"
-        :resolve-proposal="store.resolveProposal"
-      />
+      <!-- 对话与决策卡：多方案选择 / 补充说明 / 消息时间线（HITL） -->
+      <section
+        class="flex h-[30rem] flex-col overflow-hidden rounded-lg border border-mist-line bg-paper-surface"
+        aria-label="对话与决策卡"
+      >
+        <DialoguePanel
+          :items="dialogueItems"
+          :pending-request="dialoguePendingRequest"
+          :pending-proposal="dialoguePendingProposal"
+          :loading="dialogueLoading"
+          :error="dialogueError"
+          :busy="store.runBusy.value === 'pending'"
+          :sending="dialogueSending"
+          :submit="submitDecision"
+          :resolve="resolveProposal"
+          :send="sendMessage"
+          @retry="refreshDialogue"
+        />
+      </section>
 
       <!-- 决策时间线 -->
       <section aria-label="决策时间线">

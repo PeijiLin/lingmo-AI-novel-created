@@ -135,7 +135,7 @@ function onBibleApplied() {
             <StoryBiblePanel :book-id="bookId" @error="onBibleError" @applied="onBibleApplied" />
           </div>
           <div v-else aria-label="导演" class="mt-4">
-            <DirectorBoard :focus-request-id="focusRequestId" />
+            <DirectorBoard :book-id="bookId" :focus-request-id="focusRequestId" />
           </div>
         </Tabs>
       </main>

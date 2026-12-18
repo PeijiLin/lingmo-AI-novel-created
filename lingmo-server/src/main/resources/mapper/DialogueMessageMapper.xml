@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.linpj.novel.create.mapper.novel.DialogueMessageMapper">
+
+    <sql id="MESSAGE_COLUMNS">
+        id, message_id::text AS message_id, run_id, sender, content,
+        client_message_id::text AS client_message_id, author_id, delivered_at, created_at
+    </sql>
+
+    <select id="insert" resultType="java.lang.Long" flushCache="true" useCache="false">
+        INSERT INTO book_creation_dialogue_message
+            (run_id, message_id, sender, content, client_message_id, author_id, delivered_at)
+        VALUES (#{message.runId}, CAST(#{message.messageId} AS uuid), #{message.sender}, #{message.content},
+                CAST(#{message.clientMessageId,jdbcType=VARCHAR} AS uuid), #{message.authorId,jdbcType=BIGINT},
+                CASE WHEN #{message.delivered} THEN clock_timestamp() ELSE NULL END)
+        ON CONFLICT DO NOTHING
+        RETURNING id
+    </select>
+
+    <select id="findByClientMessageId" resultType="com.linpj.novel.create.mapper.novel.DialogueMessageMapper$Row">
+        SELECT <include refid="MESSAGE_COLUMNS"/>
+        FROM book_creation_dialogue_message
+        WHERE run_id=#{runId} AND client_message_id=CAST(#{clientMessageId} AS uuid)
+    </select>
+
+    <select id="findByMessageId" resultType="com.linpj.novel.create.mapper.novel.DialogueMessageMapper$Row">
+        SELECT <include refid="MESSAGE_COLUMNS"/>
+        FROM book_creation_dialogue_message
+        WHERE message_id=CAST(#{messageId} AS uuid)
+    </select>
+
+    <select id="listByRun" resultType="com.linpj.novel.create.mapper.novel.DialogueMessageMapper$Row">
+        SELECT <include refid="MESSAGE_COLUMNS"/>
+        FROM book_creation_dialogue_message
+        WHERE run_id=#{runId}
+        ORDER BY id DESC
+        LIMIT #{limit}
+    </select>
+
+    <select id="findUndeliveredByRun" resultType="com.linpj.novel.create.mapper.novel.DialogueMessageMapper$Row">
+        SELECT <include refid="MESSAGE_COLUMNS"/>
+        FROM book_creation_dialogue_message
+        WHERE run_id=#{runId} AND sender='AUTHOR' AND delivered_at IS NULL
+        ORDER BY id ASC
+    </select>
+
+    <update id="markDeliveredByRun">
+        UPDATE book_creation_dialogue_message
+        SET delivered_at=clock_timestamp()
+        WHERE run_id=#{runId} AND sender='AUTHOR' AND delivered_at IS NULL
+    </update>
+
+</mapper>

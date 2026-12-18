@@ -50,14 +50,16 @@ public class PlanProposalService {
     private final BookPlanMapper plans;
     private final BookCreationRunService runService;
     private final BookRunWakeup wakeup;
+    private final DialogueService dialogue;
 
     public PlanProposalService(PlanProposalMapper proposals, BookCreationRunMapper runs, BookPlanMapper plans,
-                               BookCreationRunService runService, BookRunWakeup wakeup) {
+                               BookCreationRunService runService, BookRunWakeup wakeup, DialogueService dialogue) {
         this.proposals = proposals;
         this.runs = runs;
         this.plans = plans;
         this.runService = runService;
         this.wakeup = wakeup;
+        this.dialogue = dialogue;
     }
 
     /** 单次任务章数上限：与 BookCreationRunService 保持同一配置。 */
@@ -95,6 +97,10 @@ public class PlanProposalService {
         if (proposalId == null || request == null || request.expectedVersion() <= 0) {
             throw invalid("提案裁定参数无效");
         }
+        String note = request.note() == null || request.note().isBlank() ? null : request.note();
+        if (note != null && note.length() > 2000) {
+            throw invalid("提案裁定备注过长（最多 2000 字符）");
+        }
         Long userId = UserStatusContext.getCurrentUserId();
         if (plans.lockBook(bookId) == null) {
             throw missing("作品不存在");
@@ -121,7 +127,8 @@ public class PlanProposalService {
             throw conflict("整书任务已不等待规划裁定");
         }
         if (!request.accept()) {
-            requireWrite(proposals.resolve(row.id(), row.version(), "REJECTED", userId, null, null));
+            requireWrite(proposals.resolve(row.id(), row.version(), "REJECTED", userId, null, null, note));
+            dialogue.writeDeliveredAuthorMessage(run.id(), note, userId);
             requireWrite(runs.transition(run.id(), run.version(), "QUEUED", null, null));
             wakeup.afterTransition(run.id(), run.version() + 1);
             return view(proposals.findByProposalId(row.proposalId()));
@@ -145,7 +152,8 @@ public class PlanProposalService {
         var successor = runService.create(bookId, new BookCreationRunRequest(newPlanId, null,
                 run.executionMode(), CreationMode.valueOf(run.qualityMode()), null, newEnd,
                 run.trialEnabled() && !run.trialConfirmed(), "proposal:" + row.proposalId(), runId, fresh.version()));
-        requireWrite(proposals.resolve(row.id(), row.version(), "ACCEPTED", userId, newPlanId, successor.id()));
+        requireWrite(proposals.resolve(row.id(), row.version(), "ACCEPTED", userId, newPlanId, successor.id(), note));
+        dialogue.writeDeliveredAuthorMessage(run.id(), note, userId);
         return view(proposals.findByProposalId(row.proposalId()));
     }
 
@@ -246,7 +254,8 @@ public class PlanProposalService {
         }
         return new BookCreationPlanProposalVo(row.id(), row.proposalId(), row.runId(), row.decisionId(),
                 row.basePlanId(), row.basePlanVersion(), row.diff(), row.reason(), row.impact(), row.status(),
-                row.version(), row.resolvedAt(), row.successorPlanId(), row.successorRunId(), row.createdAt());
+                row.version(), row.resolvedAt(), row.successorPlanId(), row.successorRunId(), row.createdAt(),
+                row.resolutionNote());
     }
 
     private static BusinessException invalid(String message) {

@@ -11,6 +11,8 @@ const api = vi.hoisted(() => ({
   getRunActivity: vi.fn(),
   getCreationCapabilities: vi.fn(),
   getBookReview: vi.fn(),
+  getRunDialogue: vi.fn(),
+  postDialogueMessage: vi.fn(),
 }))
 
 vi.mock('@/api/wholeBook', () => api)
@@ -54,6 +56,7 @@ describe('DirectorBoard · 导演工作区（重构版）', () => {
     api.listDirectorDecisions.mockResolvedValue([])
     api.getRunActivity.mockResolvedValue({ current: {}, events: [] })
     api.getCreationCapabilities.mockResolvedValue({ maxChaptersPerRun: 12 })
+    api.getRunDialogue.mockResolvedValue({ items: [], pendingRequest: null, pendingProposal: null })
   })
 
   it('无任务时提示先启动整书任务，不渲染决策时间线数据', async () => {

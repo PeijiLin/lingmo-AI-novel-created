@@ -169,6 +169,7 @@ describe('RunBoard · 整书任务看板（重构版）', () => {
       replyType: 'ANSWER',
       text: '用林川',
       candidateId: null,
+      optionId: null,
     })
     wrapper.unmount()
   })

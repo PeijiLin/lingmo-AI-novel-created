@@ -111,6 +111,37 @@ class BookDirectorAgentTest {
     }
 
     @Test
+    void systemPromptDocumentsAskAuthorOptionsContract() {
+        String prompt = BookDirectorAgent.systemPrompt();
+        org.junit.jupiter.api.Assertions.assertTrue(prompt.contains("ASK_AUTHOR 载荷契约"));
+        org.junit.jupiter.api.Assertions.assertTrue(prompt.contains("2–4 项互斥方案"));
+        org.junit.jupiter.api.Assertions.assertTrue(prompt.contains("至多标一个 recommended"));
+        org.junit.jupiter.api.Assertions.assertTrue(prompt.contains("不要就同一问题再次 ASK_AUTHOR"));
+    }
+
+    @Test
+    void taskPromptRendersStructuredAuthorReply() {
+        var reply = new BookCreationDecisionContext.AuthorReply(
+                UUID.fromString("a0c6b43b-14e1-4b05-8a99-1817d479bb68"),
+                BookCreationDecisionContext.ReplyType.ANSWER, "补充A\n对话补充：门先虚掩", "window", "改细节：从窗翻入");
+
+        String prompt = BookDirectorAgent.taskPrompt(context(reply));
+
+        org.junit.jupiter.api.Assertions.assertTrue(prompt.contains("【作者答复】"));
+        org.junit.jupiter.api.Assertions.assertTrue(prompt.contains("window"));
+        org.junit.jupiter.api.Assertions.assertTrue(prompt.contains("改细节：从窗翻入"));
+        org.junit.jupiter.api.Assertions.assertTrue(prompt.contains("补充A"));
+        org.junit.jupiter.api.Assertions.assertTrue(prompt.contains("不要就同一问题再次 ASK_AUTHOR"));
+    }
+
+    @Test
+    void taskPromptOmitsAuthorReplySectionWithoutReply() {
+        String prompt = BookDirectorAgent.taskPrompt(context());
+
+        org.junit.jupiter.api.Assertions.assertFalse(prompt.contains("【作者答复】"));
+    }
+
+    @Test
     void unknownActionFailsStrictlyInsteadOfFallingBack() {
         script(finish("{\"action\":\"WRITE_ANYTHING\",\"expectedBlackboardRevision\":7,"
                 + "\"inputFingerprint\":\"" + FP + "\",\"reason\":\"越权\"}"));
@@ -228,12 +259,16 @@ class BookDirectorAgentTest {
     }
 
     private static BookCreationDecisionContext context() {
+        return context(null);
+    }
+
+    private static BookCreationDecisionContext context(BookCreationDecisionContext.AuthorReply reply) {
         var policy = new BookCreationPolicyResolver(true)
                 .resolveForNewRun(BookExecutionMode.AUTONOMOUS, CreationMode.STANDARD);
         var identity = new ExecutionIdentity(TASK_ID, RUN_ID, CreationTaskKind.BOOK_DIRECTOR, 1);
         return new BookCreationDecisionContext(5, RUN_ID, identity, DecisionRole.DIRECTOR, policy, 2, null, 7, FP,
                 new OrdinalRange(1, 1), new ChapterSlot(CHAPTER, 1, 1),
-                new Progress(Phase.FIRST_TRIAL, false, false, false), 5_000L, null, null);
+                new Progress(Phase.FIRST_TRIAL, false, false, false), 5_000L, null, reply);
     }
 }
 
