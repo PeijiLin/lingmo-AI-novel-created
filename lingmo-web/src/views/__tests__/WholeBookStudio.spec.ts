@@ -57,7 +57,7 @@ function vo(status: string, overrides: Record<string, unknown> = {}): BookPlanVo
   } as BookPlanVo
 }
 
-async function mountStudio(props: { bookDesc?: string } = {}) {
+async function mountStudio(props: { bookDesc?: string; bookName?: string } = {}) {
   const Host = defineComponent({
     setup() {
       const store = provideWholeBook(8)
@@ -193,11 +193,13 @@ describe('WholeBookStudio · 整书规划工作室（重构版）', () => {
     const wrapper = await mountStudio()
 
     expect(wrapper.find('[data-plan-confirmed]').exists()).toBe(true)
+    expect(wrapper.find('[data-studio-workspace]').exists()).toBe(true)
     expect(wrapper.text()).toContain('第 3 章开始续写')
     expect(wrapper.text()).toContain('空占位章 1 个')
     expect(wrapper.find('[data-confirmed-card="0"]').exists()).toBe(true)
-    // RunBoard 无任务：启动入口可见
+    // 无任务：右栏只保留启动表单，不渲染空任务条
     expect(wrapper.find('[data-create-run]').exists()).toBe(true)
+    expect(wrapper.find('[data-run-header]').exists()).toBe(false)
     wrapper.unmount()
   })
 

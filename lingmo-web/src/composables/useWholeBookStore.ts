@@ -61,6 +61,7 @@ import {
   type RunActivityEvent,
 } from '@/api/wholeBook'
 import { scopedGetItem, scopedRemoveItem, scopedSetItem } from '@/utils/localScope'
+import { buildPlanSpine, defaultSelectedOrdinal } from '@/utils/planProgress'
 import { toast } from './useToast'
 
 /* ---------------- 展示常量与纯函数（原 runShared.ts，组件模板直接引用） ---------------- */
@@ -194,6 +195,11 @@ function createStore(bookId: number) {
   const run = ref<BookRunDetail | null>(null)
   const runLoading = ref(false)
   const runBusy = ref<RunBusy>(null)
+  /** 任务所基于的旧版规划（run.planId !== plan.id 时按需拉取缓存，不覆盖 plan） */
+  const runPlan = ref<BookPlanVo | null>(null)
+  const runPlanLoading = ref(false)
+  const selectedOrdinal = ref<number | null>(null)
+  const selectionNotice = ref<string | null>(null)
 
   const activity = ref<RunActivity | null>(null)
   const activityError = ref(false)
@@ -210,6 +216,8 @@ function createStore(bookId: number) {
   const candidate = ref<BookRunCandidate | null>(null)
   const candidateLoading = ref(false)
   const adjudicating = ref(false)
+  const chapterActionError = ref<string | null>(null)
+  let candidateRequestSeq = 0
   const conflicts = ref<BookAdoptionConflictItem[]>([])
   const pendingChecks = ref<PendingCheck[]>([])
   const scanning = ref(false)
@@ -281,6 +289,17 @@ function createStore(bookId: number) {
 
   const knowledgeBaseHref = computed(() => `/knowledgeBase/${bookId}`)
   const planMatches = computed(() => !run.value || !plan.value || run.value.run.planId === plan.value.id)
+  const spinePlan = computed<BookPlanVo | null>(() => {
+    const current = run.value
+    if (current && plan.value && current.run.planId !== plan.value.id) {
+      return runPlan.value?.id === current.run.planId ? runPlan.value : null
+    }
+    return plan.value
+  })
+  const planSpine = computed(() => buildPlanSpine(spinePlan.value, run.value))
+  const selectedChapter = computed(
+    () => run.value?.chapters.find((chapter) => chapter.ordinal === selectedOrdinal.value) ?? null,
+  )
   const awaitingTrial = computed(
     () => run.value?.run.status === 'WAITING_CONFIRMATION' && run.value.run.waitingReason === 'TRIAL',
   )
@@ -333,6 +352,100 @@ function createStore(bookId: number) {
     const report = review.value?.report
     return report ? [...(report.deterministicIssues ?? []), ...(report.modelIssues ?? [])] : []
   })
+
+  /* ---- 卷章选中与任务版规划缓存 ---- */
+
+  const runPlanCache = new Map<string, BookPlanVo>()
+  let runPlanFetch: { key: string; promise: Promise<void> } | null = null
+  let runPlanEpoch = 0
+
+  function runPlanKey(planId: number): string {
+    return `${bookId}:${planId}`
+  }
+
+  function invalidateRunPlan(): void {
+    runPlanEpoch += 1
+    runPlanCache.clear()
+    runPlanFetch = null
+    runPlanLoading.value = false
+    runPlan.value = null
+  }
+
+  function canSelectOrdinal(ordinal: number): boolean {
+    return planSpine.value.some((group) => group.chapters.some((chapter) => chapter.ordinal === ordinal && chapter.selectable))
+  }
+
+  /** 保持当前选中章；不可选时回落默认优先级，并给出一次范围外定位提示 */
+  function syncSelection(options: { fallbackNotice?: boolean } = {}): void {
+    const current = selectedOrdinal.value
+    if (current != null && canSelectOrdinal(current)) return
+    const currentRun = run.value
+    if (currentRun && plan.value && currentRun.run.planId !== plan.value.id
+      && runPlan.value?.id !== currentRun.run.planId) return
+    const fallback = defaultSelectedOrdinal(planSpine.value, currentRun)
+    if (current != null && fallback != null && fallback !== current && currentRun && options.fallbackNotice !== false) {
+      selectionNotice.value = `所选章不在本次任务范围，已定位到第 ${fallback} 章`
+    }
+    selectedOrdinal.value = fallback
+  }
+
+  function selectOrdinal(ordinal: number): boolean {
+    if (!Number.isInteger(ordinal) || !canSelectOrdinal(ordinal)) return false
+    selectedOrdinal.value = ordinal
+    selectionNotice.value = null
+    chapterActionError.value = null
+    return true
+  }
+
+  function applyDeepLinkChapter(raw: unknown): boolean {
+    const value = Array.isArray(raw) ? raw[0] : raw
+    const text = typeof value === 'number' ? String(value) : typeof value === 'string' ? value.trim() : ''
+    if (!/^\d+$/.test(text)) return false
+    const ordinal = Number(text)
+    if (!Number.isSafeInteger(ordinal) || ordinal < 1) return false
+    return selectOrdinal(ordinal)
+  }
+
+  async function syncRunPlan(): Promise<void> {
+    const currentRun = run.value
+    if (!currentRun || !plan.value || currentRun.run.planId === plan.value.id) {
+      runPlan.value = null
+      return
+    }
+    const targetId = currentRun.run.planId
+    if (runPlan.value?.id === targetId) return
+    const key = runPlanKey(targetId)
+    const cached = runPlanCache.get(key)
+    if (cached) {
+      runPlan.value = cached
+      return
+    }
+    if (runPlanFetch?.key === key) {
+      await runPlanFetch.promise
+      return
+    }
+    const epoch = runPlanEpoch
+    runPlanLoading.value = true
+    const promise = (async () => {
+      try {
+        const fetched = await getBookPlan(bookId, targetId)
+        if (epoch !== runPlanEpoch || fetched?.id !== targetId) return
+        runPlanCache.set(key, fetched)
+        const latest = run.value
+        if (latest && plan.value && latest.run.planId !== plan.value.id && latest.run.planId === targetId) {
+          runPlan.value = fetched
+          syncSelection()
+        }
+      } catch {
+        if (epoch === runPlanEpoch && run.value?.run.planId === targetId) runPlan.value = null
+      } finally {
+        if (runPlanFetch?.key === key) runPlanFetch = null
+        if (epoch === runPlanEpoch) runPlanLoading.value = false
+      }
+    })()
+    runPlanFetch = { key, promise }
+    await promise
+  }
 
   /* ---- 统一轮询：单链 setTimeout + 指数退避 + 页面隐藏暂停 ---- */
 
@@ -395,7 +508,7 @@ function createStore(bookId: number) {
           getRunActivity(bookId, activeRun.run.id, { limit: 80 }),
           directorActive.value ? loadDirector().catch(() => null) : Promise.resolve(null),
         ])
-          .then(([detail, stream]) => {
+          .then(async ([detail, stream]) => {
             if (seq !== pollSeq) return true
             run.value = detail
             activity.value = stream
@@ -403,6 +516,8 @@ function createStore(bookId: number) {
             if (detail.run.version !== prevVersion || detail.run.status !== prevStatus) {
               void loadReview().catch(() => {})
             }
+            await syncRunPlan()
+            syncSelection()
             return true
           })
           .catch(() => false),
@@ -429,7 +544,11 @@ function createStore(bookId: number) {
     plan.value = next
     writeStoredPlanId(bookId, next.id)
     syncPlanVolumes()
-   
+    if (run.value) {
+      void syncRunPlan().then(() => syncSelection())
+    } else if (reschedule) {
+      syncSelection()
+    }
     if (reschedule) schedulePoll()
     if (!needsPoll()) stopPolling()
   }
@@ -516,6 +635,8 @@ function createStore(bookId: number) {
       if (runFailed) {
         toast.warning('整书任务加载失败', runFailed instanceof Error ? runFailed.message : undefined)
       }
+      await syncRunPlan()
+      syncSelection()
     } finally {
       planLoading.value = false
       runLoading.value = false
@@ -621,12 +742,20 @@ function createStore(bookId: number) {
   async function refreshRun(runId?: number): Promise<void> {
     const id = runId ?? run.value?.run.id
     if (id == null) return
+    const previousId = run.value?.run.id
     const [detail, stream] = await Promise.all([
       getBookRun(bookId, id),
       getRunActivity(bookId, id, { limit: 80 }).catch(() => null),
     ])
+    if (previousId != null && previousId !== detail.run.id) {
+      invalidateRunPlan()
+      selectedOrdinal.value = null
+      selectionNotice.value = null
+    }
     run.value = detail
     if (stream) activity.value = stream
+    await syncRunPlan()
+    syncSelection()
     schedulePoll()
   }
 
@@ -654,6 +783,9 @@ function createStore(bookId: number) {
           ? { sourceRunId: payload.sourceRunId, expectedSourceVersion: run.value.run.version }
           : {}),
       })
+      invalidateRunPlan()
+      selectedOrdinal.value = null
+      selectionNotice.value = null
       await refreshRun(summary.id)
       toast.success('整书任务已启动', payload.trialEnabled ? '先试写第一章，完成后需要你确认' : '开始连续生成')
     } catch (err) {
@@ -780,12 +912,11 @@ function createStore(bookId: number) {
     selectedOrdinals.value = (run.value?.chapters ?? []).filter((c) => adoptable(c)).map((c) => c.ordinal).slice(0, 12)
   }
 
-  async function adoptSelected(): Promise<void> {
+  async function adoptChapters(chapters: BookRunChapter[]): Promise<void> {
     const current = run.value
-    if (!current) return
-    const chapters = current.chapters.filter((c) => selectedOrdinals.value.includes(c.ordinal))
-    if (!chapters.length) return
+    if (!current || !chapters.length) return
     conflicts.value = []
+    chapterActionError.value = null
     runBusy.value = 'adopting'
     try {
       // 并行拉取各章候选的占位章绑定信息（draftId / expectedContentRevision 必须成对）
@@ -800,7 +931,6 @@ function createStore(bookId: number) {
         expectedContentRevision: candidates[i]?.expectedContentRevision ?? null,
       }))
       const result = await adoptBookRun(bookId, current.run.id, current.run.version, selections)
-      selectedOrdinals.value = []
       toast.success(`已采用 ${result.chapters.length} 章`, '摘要/状态/RAG/Wiki 将在后台自动推进')
       eventSink('adopted', result.chapters.map((c) => c.ordinal))
       await refreshRun()
@@ -810,6 +940,7 @@ function createStore(bookId: number) {
         conflicts.value = list
         await refreshRun().catch(() => {})
       } else {
+        chapterActionError.value = err instanceof Error ? err.message : '采用失败'
         notifyError(err, '采用失败')
       }
     } finally {
@@ -817,24 +948,36 @@ function createStore(bookId: number) {
     }
   }
 
+  async function adoptSelected(): Promise<void> {
+    const chapters = (run.value?.chapters ?? []).filter((c) => selectedOrdinals.value.includes(c.ordinal))
+    await adoptChapters(chapters)
+    if (!chapterActionError.value && !conflicts.value.length) selectedOrdinals.value = []
+  }
+
+  async function adoptChapter(chapter: BookRunChapter): Promise<void> {
+    await adoptChapters([chapter])
+  }
+
   async function openChapter(chapter: BookRunChapter): Promise<void> {
     const current = run.value
     if (!current) return
-    if (openOrdinal.value === chapter.ordinal) {
-      openOrdinal.value = null
-      candidate.value = null
-      return
-    }
+    const previousId = candidate.value?.id
     openOrdinal.value = chapter.ordinal
+    if (chapter.candidateId != null && previousId === chapter.candidateId && candidateLoading.value) return
+    if (chapter.candidateId != null && candidate.value?.id === chapter.candidateId && !candidateLoading.value) return
+    chapterActionError.value = null
     candidate.value = null
     if (chapter.candidateId == null) return
+    const seq = ++candidateRequestSeq
     candidateLoading.value = true
     try {
-      candidate.value = await getRunChapterCandidate(bookId, current.run.id, chapter.chapterKey)
+      const loaded = await getRunChapterCandidate(bookId, current.run.id, chapter.chapterKey)
+      if (seq === candidateRequestSeq && openOrdinal.value === chapter.ordinal) candidate.value = loaded
     } catch (err) {
+      if (seq === candidateRequestSeq) chapterActionError.value = err instanceof Error ? err.message : '候选正文加载失败'
       notifyError(err, '候选正文加载失败')
     } finally {
-      candidateLoading.value = false
+      if (seq === candidateRequestSeq) candidateLoading.value = false
     }
   }
 
@@ -936,12 +1079,14 @@ function createStore(bookId: number) {
     rewrite.evidence = []
     rewrite.conservative = true
     rewrite.loaded = false
+    chapterActionError.value = null
     try {
       const impact = await getRewriteImpact(bookId, current.run.id, chapter.chapterKey)
       rewrite.laterCount = impact.laterCandidates.length
       rewrite.evidence = impact.evidence ?? []
       rewrite.conservative = impact.conservative ?? true
     } catch (err) {
+      chapterActionError.value = err instanceof Error ? err.message : '重写影响评估失败'
       notifyError(err, '重写影响评估失败')
       rewrite.chapterKey = ''
       return
@@ -955,11 +1100,13 @@ function createStore(bookId: number) {
   ): Promise<void> {
     const current = run.value
     if (!current) return
+    chapterActionError.value = null
     runBusy.value = 'retrying'
     try {
       await retryRunChapter(bookId, current.run.id, chapterKey, { ...request, expectedVersion: current.run.version })
       await refreshRun()
     } catch (err) {
+      chapterActionError.value = err instanceof Error ? err.message : '重试失败'
       notifyError(err, '重试失败')
     } finally {
       runBusy.value = null
@@ -969,8 +1116,10 @@ function createStore(bookId: number) {
   async function confirmRewrite(): Promise<void> {
     const reason = rewrite.reason.trim() || '作者不满意本稿，要求换版重写'
     await retryChapter(rewrite.chapterKey, { mode: 'REWRITE', reason, confirmImpact: true })
-    rewrite.chapterKey = ''
-    selectedOrdinals.value = []
+    if (!chapterActionError.value) {
+      rewrite.chapterKey = ''
+      selectedOrdinals.value = []
+    }
   }
 
   function cancelRewrite() {
@@ -1012,7 +1161,7 @@ function createStore(bookId: number) {
     }
   }
 
-  async function decideRequest(replyType: 'APPROVE' | 'REJECT'): Promise<boolean> {
+  async function decideRequest(replyType: 'APPROVE' | 'REJECT', note?: string | null): Promise<boolean> {
     const current = run.value
     const request = pendingRequest.value
     if (!current || !request) return false
@@ -1021,7 +1170,7 @@ function createStore(bookId: number) {
       await respondAuthorRequest(bookId, current.run.id, request.requestId, {
         expectedVersion: request.version,
         replyType,
-        text: null,
+        text: note ?? null,
         candidateId: request.candidateId ?? null,
       })
       toast.success(replyType === 'APPROVE' ? '已同意重写' : '已拒绝重写')
@@ -1107,6 +1256,7 @@ function createStore(bookId: number) {
   })
 
   return {
+    bookId,
     unavailable,
     plan,
     planLoading,
@@ -1119,6 +1269,8 @@ function createStore(bookId: number) {
     runLoading,
     runBusy,
     runActions,
+    runPlan,
+    runPlanLoading,
 
     activity,
     activityError,
@@ -1134,6 +1286,7 @@ function createStore(bookId: number) {
     openOrdinal,
     candidate,
     candidateLoading,
+    chapterActionError,
     adjudicating,
     conflicts,
     pendingChecks,
@@ -1163,6 +1316,11 @@ function createStore(bookId: number) {
     filteredEvents,
     knowledgeBaseHref,
     planMatches,
+    spinePlan,
+    planSpine,
+    selectedOrdinal,
+    selectedChapter,
+    selectionNotice,
     awaitingTrial,
     pendingRequest,
     pendingProposal,
@@ -1176,6 +1334,11 @@ function createStore(bookId: number) {
     reviewIssues,
 
     init,
+    syncRunPlan,
+    invalidateRunPlan,
+    syncSelection,
+    selectOrdinal,
+    applyDeepLinkChapter,
     generatePlan,
     saveDraft,
     confirmPlan,
@@ -1185,6 +1348,7 @@ function createStore(bookId: number) {
     switchPlanVersion,
 
     createRun,
+    refreshRun,
     pauseRun,
     resumeRun,
     cancelRun,
@@ -1196,6 +1360,7 @@ function createStore(bookId: number) {
     toggleSelect,
     selectAllAdoptable,
     adoptSelected,
+    adoptChapter,
     openChapter,
     adjudicateCheck,
     scanIssues,

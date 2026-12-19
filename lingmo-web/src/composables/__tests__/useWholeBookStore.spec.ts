@@ -22,6 +22,7 @@ const api = vi.hoisted(() => ({
   resumeBookRun: vi.fn(),
   cancelBookRun: vi.fn(),
   adoptBookRun: vi.fn(),
+  adoptionConflicts: vi.fn(() => null),
   getRunChapterCandidate: vi.fn(),
   retryRunChapter: vi.fn(),
   getRewriteImpact: vi.fn(),
@@ -76,6 +77,56 @@ function runDetail(status = 'RUNNING', extra: Record<string, unknown> = {}): Boo
     usage: { usedTokens: 100, reservedTokens: 0, uncertainTokens: 0 },
     pending: null,
   } as BookRunDetail
+}
+
+function spinePlan(id = 31, extra: Partial<BookPlanVo> = {}): BookPlanVo {
+  const base = plan('CONFIRMED', 2, { id, ...extra })
+  if (!extra.content) {
+    base.content = {
+      mainPlot: '主线',
+      volumes: [{ volumeKey: 'v1', volumeNo: 1, startOrdinal: 1, endOrdinal: 4, goal: '雾港初冬。' }],
+      chapters: [
+        { chapterKey: 'k1', title: '铜铃', objective: '目标1', plotTurn: '转折1', targetWords: 2500 },
+        { chapterKey: 'k2', title: '薄冰', objective: '目标2', plotTurn: '转折2', targetWords: 2500 },
+        { chapterKey: 'k3', title: '灯下故人', objective: '目标3', plotTurn: '转折3', targetWords: 2500 },
+        { chapterKey: 'k4', title: '渡船', objective: '目标4', plotTurn: '转折4', targetWords: 2500 },
+      ],
+    }
+  }
+  return base
+}
+
+function chapter(ordinal: number, status: string, extra: Record<string, unknown> = {}) {
+  return {
+    chapterKey: `k${ordinal}`,
+    ordinal,
+    status,
+    attempt: 1,
+    continuityReady: status === 'READY',
+    targetWords: 2500,
+    actualWords: 0,
+    ...(status === 'READY' ? { candidateId: 10 + ordinal } : {}),
+    ...extra,
+  }
+}
+
+function spineRun(
+  chapters: ReturnType<typeof chapter>[],
+  status = 'PAUSED',
+  summary: Record<string, unknown> = {},
+): BookRunDetail {
+  return {
+    run: {
+      id: 7, bookId: 8, planId: 31, planVersion: 2, version: 1,
+      startOrdinal: 1, endOrdinal: 4, status, trialEnabled: false, trialConfirmed: false,
+      actions: ['pause', 'resume', 'cancel'], policy: { executionMode: 'WORKFLOW', mode: 'STANDARD' },
+      ...summary,
+    },
+    chapters,
+    totalTokens: 0,
+    usage: { usedTokens: 0, reservedTokens: 0, uncertainTokens: 0 },
+    pending: null,
+  } as unknown as BookRunDetail
 }
 
 describe('useWholeBookStore · 整书统一状态机', () => {
@@ -264,6 +315,39 @@ describe('useWholeBookStore · 整书统一状态机', () => {
     expect(store.planError.value).toBe('规划服务不可用')
   })
 
+  it('重写授权保留作者备注并随答复提交', async () => {
+    const detail = runDetail('WAITING_CONFIRMATION')
+    detail.pending = {
+      authorRequest: {
+        id: 1,
+        runId: 7,
+        requestId: 'req-rewrite-1',
+        requestType: 'REWRITE_AUTHORIZATION',
+        originRole: 'DIRECTOR',
+        question: '第 12 章不满意，是否换版重写？',
+        status: 'PENDING',
+        version: 3,
+        candidateId: 11,
+        createdAt: '2026-12-19T10:00:00',
+      },
+    }
+    api.listBookRuns.mockResolvedValue([{ id: 7, status: 'WAITING_CONFIRMATION' }])
+    api.getBookRun.mockResolvedValue(detail)
+    api.respondAuthorRequest.mockResolvedValue({})
+
+    const store = createWholeBookStore(8)
+    await store.init()
+    const ok = await store.decideRequest('APPROVE', '只改结尾，保留主线')
+
+    expect(ok).toBe(true)
+    expect(api.respondAuthorRequest).toHaveBeenCalledWith(
+      8,
+      7,
+      'req-rewrite-1',
+      expect.objectContaining({ replyType: 'APPROVE', text: '只改结尾，保留主线', expectedVersion: 3 }),
+    )
+  })
+
   it('待裁定扫描：并行拉取各章候选并汇总非通过项', async () => {
     api.listBookRuns.mockResolvedValue([{ id: 7, status: 'WAITING_CONFIRMATION' }])
     api.getBookRun.mockResolvedValue(runDetail('WAITING_CONFIRMATION'))
@@ -287,5 +371,206 @@ describe('useWholeBookStore · 整书统一状态机', () => {
     expect(api.getRunChapterCandidate).toHaveBeenCalledTimes(2)
     expect(store.pendingChecks.value).toHaveLength(2)
     expect(store.pendingChecks.value[0]).toMatchObject({ chapterKey: 'k1', checkId: 'k1-c1' })
+  })
+
+  it('旧版规划：按 run.planId 拉取 runPlan 并缓存，不覆盖当前查看的 plan', async () => {
+    localStorage.setItem('guest:lingmo:book-plan:8', '32')
+    const current = spinePlan(32, { revision: 4, version: 5 })
+    current.content!.chapters![0].title = '新版铜铃'
+    const old = spinePlan(31, { revision: 2, version: 2 })
+    old.content!.chapters![0].title = '旧版铜铃'
+    api.getBookPlan.mockImplementation(async (_bookId: number, planId: number) => (planId === 32 ? current : old))
+    api.listBookRuns.mockResolvedValue([{ id: 7, status: 'PAUSED' }])
+    api.getBookRun.mockResolvedValue(spineRun(
+      [chapter(1, 'ADOPTED'), chapter(2, 'READY')],
+      'PAUSED',
+      { planId: 31, planVersion: 2 },
+    ))
+
+    const store = createWholeBookStore(8)
+    await store.init()
+
+    expect(api.getBookPlan).toHaveBeenCalledWith(8, 32)
+    expect(api.getBookPlan).toHaveBeenCalledWith(8, 31)
+    expect(store.plan.value?.id).toBe(32)
+    expect(store.runPlan.value?.id).toBe(31)
+    expect(store.spinePlan.value?.id).toBe(31)
+    expect(store.planSpine.value[0].chapters[0].title).toBe('旧版铜铃')
+    expect(store.plan.value?.content?.chapters?.[0]?.title).toBe('新版铜铃')
+
+    await store.refreshRun()
+    expect(api.getBookPlan.mock.calls.filter((call) => call[1] === 31)).toHaveLength(1)
+
+    api.createBookRun.mockResolvedValue({ id: 9, status: 'QUEUED' })
+    api.getBookRun.mockResolvedValue(spineRun(
+      [chapter(1, 'READY')],
+      'QUEUED',
+      { id: 9, planId: 31, planVersion: 2 },
+    ))
+    await store.createRun({ trialEnabled: false, executionMode: 'WORKFLOW', mode: 'STANDARD' })
+    expect(api.getBookPlan.mock.calls.filter((call) => call[1] === 31)).toHaveLength(2)
+  })
+
+  it('默认选中按卡点 → 待采用 → 进行中 → 待写优先级定位', async () => {
+    localStorage.setItem('guest:lingmo:book-plan:8', '31')
+    api.getBookPlan.mockResolvedValue(spinePlan(31))
+    api.listBookRuns.mockResolvedValue([{ id: 7, status: 'PAUSED' }])
+    api.getBookRun.mockResolvedValue(spineRun([
+      chapter(1, 'ADOPTED'),
+      chapter(2, 'READY'),
+      chapter(3, 'NEEDS_ATTENTION'),
+      chapter(4, 'PENDING'),
+    ], 'PAUSED'))
+
+    const store = createWholeBookStore(8)
+    await store.init()
+    expect(store.selectedOrdinal.value).toBe(3)
+  })
+
+  it('轮询刷新按章序保持选中，不重置回默认章', async () => {
+    vi.useFakeTimers()
+    try {
+      localStorage.setItem('guest:lingmo:book-plan:8', '31')
+      api.getBookPlan.mockResolvedValue(spinePlan(31))
+      api.listBookRuns.mockResolvedValue([{ id: 7, status: 'RUNNING' }])
+      api.getBookRun.mockResolvedValue(spineRun([
+        chapter(1, 'ADOPTED'),
+        chapter(2, 'READY'),
+        chapter(3, 'RUNNING'),
+      ], 'RUNNING'))
+
+      const store = createWholeBookStore(8)
+      await store.init()
+      expect(store.selectedOrdinal.value).toBe(2)
+      expect(store.selectOrdinal(3)).toBe(true)
+
+      api.getBookRun.mockResolvedValue(spineRun([
+        chapter(1, 'ADOPTED'),
+        chapter(2, 'ADOPTED'),
+        chapter(3, 'READY'),
+      ], 'RUNNING'))
+      await vi.advanceTimersByTimeAsync(3000)
+      expect(store.selectedOrdinal.value).toBe(3)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('选中章移出任务范围时回落默认并给出一次定位提示', async () => {
+    localStorage.setItem('guest:lingmo:book-plan:8', '31')
+    api.getBookPlan.mockResolvedValue(spinePlan(31))
+    api.listBookRuns.mockResolvedValue([{ id: 7, status: 'PAUSED' }])
+    api.getBookRun.mockResolvedValueOnce(spineRun([
+      chapter(1, 'ADOPTED'),
+      chapter(2, 'READY'),
+    ], 'PAUSED'))
+    api.getBookRun.mockResolvedValueOnce(spineRun([
+      chapter(1, 'ADOPTED'),
+    ], 'PAUSED', { startOrdinal: 1, endOrdinal: 1 }))
+
+    const store = createWholeBookStore(8)
+    await store.init()
+    expect(store.selectedOrdinal.value).toBe(2)
+
+    await store.refreshRun()
+    expect(store.selectedOrdinal.value).toBe(1)
+    expect(store.selectionNotice.value).toBe('所选章不在本次任务范围，已定位到第 1 章')
+  })
+
+  it('深链章序合法即选中，非法或范围外忽略且不产生提示', async () => {
+    localStorage.setItem('guest:lingmo:book-plan:8', '31')
+    api.getBookPlan.mockResolvedValue(spinePlan(31))
+    api.listBookRuns.mockResolvedValue([{ id: 7, status: 'PAUSED' }])
+    api.getBookRun.mockResolvedValue(spineRun([
+      chapter(1, 'ADOPTED'),
+      chapter(2, 'READY'),
+      chapter(3, 'RUNNING'),
+    ], 'PAUSED', { startOrdinal: 1, endOrdinal: 3 }))
+
+    const store = createWholeBookStore(8)
+    await store.init()
+    expect(store.selectedOrdinal.value).toBe(2)
+
+    expect(store.applyDeepLinkChapter('3')).toBe(true)
+    expect(store.selectedOrdinal.value).toBe(3)
+    expect(store.applyDeepLinkChapter('abc')).toBe(false)
+    expect(store.applyDeepLinkChapter('99')).toBe(false)
+    expect(store.applyDeepLinkChapter('4')).toBe(false)
+    expect(store.applyDeepLinkChapter('0')).toBe(false)
+    expect(store.selectedOrdinal.value).toBe(3)
+    expect(store.selectionNotice.value).toBeNull()
+  })
+
+  it('单章采用：只提交当前章候选绑定，失败时记录内联错误', async () => {
+    localStorage.setItem('guest:lingmo:book-plan:8', '31')
+    api.getBookPlan.mockResolvedValue(spinePlan(31))
+    api.listBookRuns.mockResolvedValue([{ id: 7, status: 'PAUSED' }])
+    api.getBookRun.mockResolvedValue(spineRun([chapter(1, 'READY'), chapter(2, 'READY')], 'PAUSED'))
+    api.getRunChapterCandidate.mockResolvedValue({ id: 11, draftId: 51, expectedContentRevision: 1 })
+    api.adoptBookRun.mockResolvedValue({ chapters: [{ ordinal: 1 }], conflicts: [] })
+
+    const store = createWholeBookStore(8)
+    await store.init()
+    const first = store.run.value!.chapters[0]
+    await store.adoptChapter(first)
+
+    expect(api.getRunChapterCandidate).toHaveBeenCalledTimes(1)
+    expect(api.getRunChapterCandidate).toHaveBeenCalledWith(8, 7, 'k1')
+    expect(api.adoptBookRun).toHaveBeenCalledWith(8, 7, 1, [
+      expect.objectContaining({ chapterKey: 'k1', candidateId: 11, draftId: 51 }),
+    ])
+    expect(store.chapterActionError.value).toBeNull()
+
+    api.adoptBookRun.mockRejectedValueOnce(new Error('阅读进度已变化'))
+    await store.adoptChapter(store.run.value!.chapters[1])
+    expect(store.chapterActionError.value).toBe('阅读进度已变化')
+  })
+
+  it('打开候选章按章幂等加载正文，加载失败保留内联错误', async () => {
+    localStorage.setItem('guest:lingmo:book-plan:8', '31')
+    api.getBookPlan.mockResolvedValue(spinePlan(31))
+    api.listBookRuns.mockResolvedValue([{ id: 7, status: 'PAUSED' }])
+    api.getBookRun.mockResolvedValue(spineRun([chapter(1, 'READY'), chapter(2, 'READY')], 'PAUSED'))
+    api.getRunChapterCandidate.mockResolvedValue({ id: 11, revision: 1, text: '铜铃正文', snapshotId: 1, fingerprint: 'f' })
+
+    const store = createWholeBookStore(8)
+    await store.init()
+    const first = store.run.value!.chapters[0]
+    await store.openChapter(first)
+
+    expect(store.candidate.value?.text).toBe('铜铃正文')
+    expect(store.openOrdinal.value).toBe(1)
+    await store.openChapter(first)
+    expect(api.getRunChapterCandidate).toHaveBeenCalledTimes(1)
+
+    api.getRunChapterCandidate.mockRejectedValueOnce(new Error('候选稿读取失败'))
+    await store.openChapter(store.run.value!.chapters[1])
+    expect(store.candidate.value).toBeNull()
+    expect(store.chapterActionError.value).toBe('候选稿读取失败')
+  })
+
+  it('换版重试失败保留输入与重写框，成功才关闭', async () => {
+    localStorage.setItem('guest:lingmo:book-plan:8', '31')
+    api.getBookPlan.mockResolvedValue(spinePlan(31))
+    api.listBookRuns.mockResolvedValue([{ id: 7, status: 'PAUSED' }])
+    api.getBookRun.mockResolvedValue(spineRun([chapter(1, 'READY')], 'PAUSED'))
+    api.retryRunChapter.mockRejectedValueOnce(new Error('任务版本过期'))
+
+    const store = createWholeBookStore(8)
+    await store.init()
+    store.rewrite.chapterKey = 'k1'
+    store.rewrite.reason = '节奏太拖'
+    await store.confirmRewrite()
+
+    expect(store.chapterActionError.value).toBe('任务版本过期')
+    expect(store.rewrite.chapterKey).toBe('k1')
+    expect(store.rewrite.reason).toBe('节奏太拖')
+
+    api.retryRunChapter.mockResolvedValueOnce({})
+    await store.confirmRewrite()
+    expect(api.retryRunChapter).toHaveBeenCalledWith(8, 7, 'k1', expect.objectContaining({
+      mode: 'REWRITE', reason: '节奏太拖', confirmImpact: true,
+    }))
+    expect(store.rewrite.chapterKey).toBe('')
   })
 })

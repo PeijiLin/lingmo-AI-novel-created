@@ -14,8 +14,10 @@ const props = withDefaults(
     source?: 'live' | 'persisted'
     /** 超过上限折叠（防轨迹变噪音） */
     max?: number
+    /** 嵌入过程卡：去掉外框与自带标题（调用方提供卡片头与展开入口） */
+    embedded?: boolean
   }>(),
-  { running: false, source: 'live', max: 50 },
+  { running: false, source: 'live', max: 50, embedded: false },
 )
 
 const KIND_LABEL: Record<string, string> = {
@@ -52,10 +54,10 @@ const folded = computed(() => Math.max(0, props.entries.length - visible.value.l
   <section
     data-ink-trace
     :data-source="source"
-    class="rounded-md border border-mist-line bg-paper/60 p-2.5"
+    :class="embedded ? '' : 'rounded-md border border-mist-line bg-paper/60 p-2.5'"
     aria-label="步骤轨迹"
   >
-    <div class="flex flex-wrap items-center gap-2 text-caption text-ink-tertiary">
+    <div v-if="!embedded" class="flex flex-wrap items-center gap-2 text-caption text-ink-tertiary">
       <span class="font-book text-xs font-semibold text-ink">步骤轨迹</span>
       <span>{{ entries.length }} 步</span>
       <span v-if="running" class="inline-flex items-center gap-1 text-cinnabar">
@@ -65,7 +67,7 @@ const folded = computed(() => Math.max(0, props.entries.length - visible.value.l
       <span class="ml-auto">过程只读</span>
     </div>
 
-    <ol role="list" class="mt-2 space-y-1">
+    <ol role="list" :class="embedded ? 'space-y-1' : 'mt-2 space-y-1'">
       <li v-for="entry in visible" :key="entry.key" role="listitem" :data-trace-entry="entry.key" :data-status="entry.status">
         <div
           class="flex items-start gap-1.5 rounded-sm px-1 py-1"

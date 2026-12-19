@@ -30,6 +30,7 @@ const CINNABAR_ALLOWLIST: Record<string, number> = {
   'components/base/ChapterCreateDialog.vue': 1, // 采用 AI 稿
   'components/base/ReviewSheet.vue': 1, // 采纳朱批
   'components/wholebook/PlanDraftEditor.vue': 1, // 整书确认规划
+  'components/wholebook/ChapterWorkbench.vue': 1, // 采用 AI 稿
   'components/wholebook/RunChapters.vue': 1, // 采用 AI 章节稿
   'components/creator/CreatorTopBar.vue': 1, // 发布章节
   'components/creator/PublishDialog.vue': 1, // 发布章节

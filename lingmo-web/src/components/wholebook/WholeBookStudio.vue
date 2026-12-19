@@ -6,12 +6,12 @@
  * 数据全部来自页面级 useWholeBook store，本组件只做展示与本地弹窗状态。
  */
 import { computed, reactive, ref } from 'vue'
-import { Plus, RefreshCw } from 'lucide-vue-next'
+import { RefreshCw } from 'lucide-vue-next'
 import { Badge, Button, Dialog, Input } from '@/components/ui'
 import InkEmpty from '@/components/base/InkEmpty.vue'
 import InkError from '@/components/base/InkError.vue'
 import { useWholeBook } from '@/composables/useWholeBookStore'
-import type { BookPlanContent, BookPlanIntent, BookVolumeSummary } from '@/api/wholeBook'
+import type { BookPlanContent, BookPlanIntent } from '@/api/wholeBook'
 import {
   clearWholeBookPrefill,
   readWholeBookPrefill,
@@ -19,9 +19,9 @@ import {
 } from '@/utils/wholeBookPrefill'
 import PlanIntentForm from './PlanIntentForm.vue'
 import PlanDraftEditor from './PlanDraftEditor.vue'
-import RunBoard from './RunBoard.vue'
+import StudioWorkspace from './StudioWorkspace.vue'
 
-const props = defineProps<{ bookId: number; bookDesc?: string }>()
+const props = defineProps<{ bookId: number; bookDesc?: string; bookName?: string }>()
 
 const store = useWholeBook()
 const {
@@ -60,23 +60,6 @@ const generatingMinutes = computed(() => {
   if (!planGenerating.value || !ms) return null
   return Math.max(1, Math.round(ms / 60000))
 })
-
-/* ---------------- CONFIRMED：续写提示与当前卷 ---------------- */
-
-const continuationHint = computed(() => {
-  const baseline = store.confirmedPlan.value?.continuation
-  if (!baseline) return ''
-  const parts: string[] = [`将从第 ${baseline.startOrdinal} 章开始续写`]
-  if (baseline.prefix.length > 0) parts.push(`已采用正文前缀 ${baseline.prefix.length} 章`)
-  if (baseline.placeholders.length > 0) parts.push(`绑定空占位章 ${baseline.placeholders.length} 个（采用时保留原章）`)
-  return parts.join('；')
-})
-
-function isCurrentVolume(volume: BookVolumeSummary): boolean {
-  const next = store.confirmedPlan.value?.continuation?.startOrdinal ?? 1
-  return volume.startOrdinal != null && volume.endOrdinal != null
-    && next >= volume.startOrdinal && next <= volume.endOrdinal
-}
 
 /* ---------------- 扩展规划 ---------------- */
 
@@ -138,7 +121,7 @@ function confirmDraft(content: BookPlanContent) {
 </script>
 
 <template>
-  <div class="space-y-4" data-whole-book-panel>
+  <div :class="confirmedPlan ? 'h-full min-h-0' : 'h-full min-h-0 space-y-4 overflow-y-auto'" data-whole-book-panel>
     <InkError
       v-if="planError"
       title="整书规划加载失败"
@@ -146,8 +129,8 @@ function confirmDraft(content: BookPlanContent) {
     />
 
     <template v-else>
-      <!-- 当前规划范围 + 版本历史入口 -->
-      <div class="flex flex-wrap items-center justify-between gap-2" data-plan-bar>
+      <!-- 当前规划范围 + 版本历史入口（确认版由左栏卷脊头承载） -->
+      <div v-if="!confirmedPlan" class="flex flex-wrap items-center justify-between gap-2" data-plan-bar>
         <div class="text-xs text-ink-secondary">
           <template v-if="plan">规划第 {{ planStart }}–{{ planEnd }} 章 · 第 {{ plan.revision }} 版</template>
           <template v-else-if="planLoading">规划加载中…</template>
@@ -226,60 +209,14 @@ function confirmDraft(content: BookPlanContent) {
         @refine-volume="(key) => key && store.refineVolume(key)"
       />
 
-      <!-- 确认版：只读 + 续写提示 + 派生/扩展 + 任务看板 -->
-      <div v-else-if="confirmedPlan" data-plan-confirmed>
-        <header class="flex flex-wrap items-center gap-2">
-          <Badge>已确认 · 第 {{ confirmedPlan.revision }} 版</Badge>
-          <span v-if="continuationHint" class="text-xs text-ink-secondary">{{ continuationHint }}</span>
-        </header>
-        <p v-if="confirmedPlan.content?.mainPlot" class="mt-3 text-sm leading-6 text-ink">{{ confirmedPlan.content.mainPlot }}</p>
-        <ol v-if="confirmedPlan.content?.volumes?.length" class="mt-3 flex flex-wrap gap-1.5" aria-label="确认分卷" data-confirmed-volumes>
-          <li
-            v-for="volume in confirmedPlan.content.volumes"
-            :key="volume.volumeKey ?? String(volume.volumeNo ?? volume.startOrdinal)"
-            class="rounded border border-mist-line bg-paper px-2.5 py-1 text-xs text-ink-secondary"
-          >
-            <span class="font-book font-semibold text-cinnabar">第 {{ volume.volumeNo }} 卷</span>
-            · 第 {{ volume.startOrdinal }}–{{ volume.endOrdinal }} 章
-            <button
-              v-if="isCurrentVolume(volume)"
-              type="button"
-              class="ml-1 text-cinnabar underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
-              :disabled="planBusy === 'refining'"
-              data-refine-volume
-              @click="volume.volumeKey && store.refineVolume(volume.volumeKey)"
-            >
-              细化
-            </button>
-          </li>
-        </ol>
-        <ol class="mt-3 space-y-1.5" aria-label="确认章节卡">
-          <li
-            v-for="(card, index) in confirmedPlan.content?.chapters ?? []"
-            :key="card.chapterKey ?? `confirmed-${index}`"
-            class="rounded border border-mist-line bg-paper px-3 py-1.5 text-sm leading-6 text-ink"
-            :data-confirmed-card="index"
-          >
-            <span class="font-book font-semibold text-cinnabar">第 {{ index + 1 }} 章 · {{ card.title }}</span>
-            <span class="ml-2 text-xs text-ink-secondary">{{ card.objective }}（{{ card.targetWords }} 字）</span>
-          </li>
-        </ol>
-        <p class="mt-4 text-xs leading-5 text-ink-secondary">
-          规划确认版不可直接修改；如需调整剧情结构，可从本版派生新规划（原确认版保留）。
-        </p>
-        <Button class="mt-2 w-full" variant="outline" :loading="planBusy === 'extending'" data-extend-plan @click="openExtendDialog">
-          <Plus class="size-4" />
-          扩展规划（往后新增章数）
-        </Button>
-        <Button class="mt-2 w-full" variant="outline" :loading="planBusy === 'submitting'" data-derive-plan @click="regenerate(confirmedPlan.id)">
-          <RefreshCw class="size-4" />
-          重新生成这一段
-        </Button>
-
-        <!-- 任务看板（创建 / 进度 / 审阅 / 批量采用） -->
-        <div class="mt-6 border-t border-mist-line pt-4">
-          <RunBoard />
-        </div>
+      <!-- 确认版：左右工作台（左栏卷章导航 + 右栏任务与当前章工作区） -->
+      <div v-else-if="confirmedPlan" class="h-full min-h-0" data-plan-confirmed>
+        <StudioWorkspace
+          :book-name="props.bookName"
+          @history="openHistory"
+          @extend="openExtendDialog"
+          @derive="regenerate(confirmedPlan.id)"
+        />
       </div>
 
       <!-- 扩展规划：保留旧章卡，只生成新增章段 -->
