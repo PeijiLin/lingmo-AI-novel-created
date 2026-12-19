@@ -279,6 +279,7 @@ class BookRunAdvancerTest {
         when(runs.lock(31L)).thenReturn(runWithBaseline("QUEUED", null, baseline));
         when(settlements.state(8L)).thenReturn(
                 new com.linpj.novel.create.mapper.novel.BookSettlementMapper.BookState(8L, 1L, 0, null));
+        when(settlements.maxSettlementOrdinal(8L, 1)).thenReturn(1);
         when(runs.transition(31L, 4L, "QUEUED", "SETTLEMENT", "等待前文章节正式结算")).thenReturn(1);
 
         advancer.advance(new BookRunWakeup.Event(31L, 4L));
@@ -331,6 +332,47 @@ class BookRunAdvancerTest {
         // 水位已越过前缀（3/1），但第 1 章重建标记未清：仍等待
         when(settlements.state(8L)).thenReturn(
                 new com.linpj.novel.create.mapper.novel.BookSettlementMapper.BookState(8L, 1L, 3, 1));
+        when(runs.transition(31L, 4L, "QUEUED", "SETTLEMENT", "等待前文章节正式结算")).thenReturn(1);
+
+        advancer.advance(new BookRunWakeup.Event(31L, 4L));
+
+        verifyNoInteractions(executor, wakeup);
+    }
+
+    @Test
+    void prefixChapterWrittenOutsideSettlementLedgerDoesNotBlockTheRun() {
+        String baseline = com.linpj.novel.create.utils.JsonUtil.toJson(
+                new com.linpj.novel.create.pojo.pipeline.BookContinuationBaseline(5,
+                        List.of(new com.linpj.novel.create.pojo.pipeline.BookContinuationBaseline.DraftRef(51L, 1, 1L),
+                                new com.linpj.novel.create.pojo.pipeline.BookContinuationBaseline.DraftRef(52L, 2, 1L),
+                                new com.linpj.novel.create.pojo.pipeline.BookContinuationBaseline.DraftRef(53L, 3, 1L),
+                                new com.linpj.novel.create.pojo.pipeline.BookContinuationBaseline.DraftRef(54L, 4, 2L)),
+                        List.of()));
+        when(runs.lock(31L)).thenReturn(runWithBaseline("QUEUED", "SETTLEMENT", baseline));
+        // 第 4 章是章节创作台直接写入的，没有 chapter_settlement 记录：水位只到第 3 章不应无限等待
+        when(settlements.state(8L)).thenReturn(
+                new com.linpj.novel.create.mapper.novel.BookSettlementMapper.BookState(8L, 1L, 3, null));
+        when(settlements.maxSettlementOrdinal(8L, 4)).thenReturn(3);
+        when(settlements.hasUnsettledPrefix(8L, 4)).thenReturn(false);
+        when(runs.transition(31L, 4L, "QUEUED", null, null)).thenReturn(1);
+
+        advancer.advance(new BookRunWakeup.Event(31L, 4L));
+
+        verify(wakeup).afterTransition(31L, 5L);
+        verifyNoInteractions(executor);
+    }
+
+    @Test
+    void pendingAdoptedSettlementStillBlocksEvenWhenWatermarkCoversTrackedOrdinals() {
+        String baseline = com.linpj.novel.create.utils.JsonUtil.toJson(
+                new com.linpj.novel.create.pojo.pipeline.BookContinuationBaseline(2,
+                        List.of(new com.linpj.novel.create.pojo.pipeline.BookContinuationBaseline.DraftRef(55L, 1, 3L)),
+                        List.of()));
+        when(runs.lock(31L)).thenReturn(runWithBaseline("QUEUED", null, baseline));
+        when(settlements.state(8L)).thenReturn(
+                new com.linpj.novel.create.mapper.novel.BookSettlementMapper.BookState(8L, 1L, 1, null));
+        when(settlements.maxSettlementOrdinal(8L, 1)).thenReturn(1);
+        when(settlements.hasUnsettledPrefix(8L, 1)).thenReturn(true);
         when(runs.transition(31L, 4L, "QUEUED", "SETTLEMENT", "等待前文章节正式结算")).thenReturn(1);
 
         advancer.advance(new BookRunWakeup.Event(31L, 4L));

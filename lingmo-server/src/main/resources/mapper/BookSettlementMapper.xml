@@ -101,4 +101,17 @@
         ORDER BY d.book_id, d.ordinal, d.id
         LIMIT #{limit}
     </select>
+    <select id="maxSettlementOrdinal" resultType="java.lang.Integer">
+        SELECT MAX(ordinal) FROM chapter_settlement
+        WHERE book_id=#{bookId} AND ordinal &lt;= #{prefix}
+    </select>
+
+    <select id="hasUnsettledPrefix" resultType="boolean">
+        SELECT EXISTS (
+            SELECT 1 FROM chapter_settlement
+            WHERE book_id=#{bookId} AND ordinal &lt;= #{prefix}
+              AND core_status IN ('PENDING', 'FAILED')
+        )
+    </select>
+
 </mapper>

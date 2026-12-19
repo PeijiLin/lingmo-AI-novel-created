@@ -127,4 +127,13 @@ public interface BookSettlementMapper {
 
     /** 补偿扫描：按书内章序取待推进的结算记录（核心未完成或 RAG/Wiki 到期可重试） */
     List<Long> due(@Param("limit") int limit);
+
+    /**
+     * 前缀内已被正式结算账本跟踪的最大章序（无结算记录返回 null）。
+     * 章节创作台/手工编辑直接写入的章节没有结算记录，不应阻塞整书接续。
+     */
+    Integer maxSettlementOrdinal(@Param("bookId") long bookId, @Param("prefix") int prefix);
+
+    /** 前缀内是否存在尚未完成核心结算的采用记录（PENDING/FAILED）。 */
+    boolean hasUnsettledPrefix(@Param("bookId") long bookId, @Param("prefix") int prefix);
 }

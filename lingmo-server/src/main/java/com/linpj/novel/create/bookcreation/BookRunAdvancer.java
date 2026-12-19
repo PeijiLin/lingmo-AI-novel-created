@@ -320,7 +320,8 @@ public class BookRunAdvancer {
     /**
      * 已采用正文前缀是否已完成正式结算（未启用整书结算的书保持旧行为）。
      *
-     * <p>水位是单调下界：只要求覆盖前缀；投影落后由读取侧的版本核验处理。
+     * <p>水位是单调下界：只要求覆盖前缀内已被结算账本跟踪的章序（手工/单章正文没有结算记录，
+     * 不阻塞接续）；投影落后由读取侧的版本核验处理。
      * L2 重建门禁：前缀内仍有未清除的重建标记（改稿后投影未重投完成）时等待，
      * 由 {@code ChapterSettlementRebuildGate} 在三阶段全部 DONE 后清除并唤醒；
      * 标记章位于前缀之后时不影响本基线的读取，直接放行。
@@ -335,7 +336,13 @@ public class BookRunAdvancer {
         if (state == null) {
             return true;
         }
-        if (state.settledThroughOrdinal() < prefix) {
+        // 章节创作台/手工编辑直接写入的章节没有结算账本记录，不能要求水位追平这些章序；
+        // 只要求追平前缀内已被 chapter_settlement 跟踪的最大章序，且不存在未完成核心结算的采用版本。
+        Integer tracked = settlements.maxSettlementOrdinal(run.bookId(), prefix);
+        if (tracked != null && state.settledThroughOrdinal() < tracked) {
+            return false;
+        }
+        if (settlements.hasUnsettledPrefix(run.bookId(), prefix)) {
             return false;
         }
         return state.rebuildFromOrdinal() == null || state.rebuildFromOrdinal() > prefix;

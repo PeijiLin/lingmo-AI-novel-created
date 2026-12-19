@@ -84,6 +84,7 @@ class LongVolumeAcceptanceTest {
                 new BookSettlementMapper.BookState(8L, 1L, 1, null),
                 new BookSettlementMapper.BookState(8L, 1L, 2, null),
                 new BookSettlementMapper.BookState(8L, 1L, 2, null));
+        when(settlements.maxSettlementOrdinal(8L, 2)).thenReturn(2);
         when(runs.transition(RUN_ID, 4L, "QUEUED", "SETTLEMENT", "等待前文章节正式结算")).thenReturn(1);
         when(runs.transition(RUN_ID, 5L, "QUEUED", null, null)).thenReturn(1);
         when(runs.chapters(RUN_ID)).thenReturn(List.of(
