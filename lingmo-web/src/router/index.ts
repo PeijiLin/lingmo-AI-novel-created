@@ -123,7 +123,7 @@ const router = createRouter({
     {
       path: '/creator/:id',
       name: 'creator',
-      component: () => import('@/views/CreatorView.vue'),
+      component: () => import('@/views/CreatorEntryView.vue'),
       props: true,
     },
     {

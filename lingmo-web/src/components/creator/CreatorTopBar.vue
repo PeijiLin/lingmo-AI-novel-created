@@ -7,6 +7,7 @@
 import {
   BookOpen,
   Ellipsis,
+  Feather,
   ListTree,
   Maximize2,
   Minimize2,
@@ -27,6 +28,8 @@ defineProps<{
   publishing?: boolean
   focusMode?: boolean
   pendingReviewCount?: number
+  /** 有整书任务时在「更多」菜单提供返回章节创作台的入口 */
+  studioEntry?: boolean
 }>()
 
 const chapterTitle = defineModel<string>('chapterTitle', { default: '' })
@@ -43,6 +46,7 @@ const emit = defineEmits<{
   'open-creation': []
   'open-review': []
   'open-pipeline': []
+  'open-studio': []
 }>()
 </script>
 
@@ -114,6 +118,10 @@ const emit = defineEmits<{
             <Ellipsis class="size-4" />
           </Button>
         </template>
+        <DropdownItem v-if="studioEntry" aria-label="章节创作台" @select="emit('open-studio')">
+          <Feather class="size-3.5" />
+          章节创作台
+        </DropdownItem>
         <DropdownItem aria-label="章节目录" @select="emit('open-chapters')">
           <ListTree class="size-3.5" />
           章节目录

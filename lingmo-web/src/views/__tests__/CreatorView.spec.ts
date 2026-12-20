@@ -9,13 +9,14 @@ const api = vi.hoisted(() => ({
   deleteChapter: vi.fn(), reorderChapters: vi.fn(),
 }))
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), warning: vi.fn() }))
+const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }))
 vi.mock('@/api/books', async (original) => ({ ...await original<object>(), getBookInfo: api.getBookInfo, publishBook: api.publishBook, updateBook: api.updateBook }))
 vi.mock('@/api/chapters', async (original) => ({ ...await original<object>(), pageChapterDrafts: api.pageChapterDrafts, updateChapter: api.updateChapter, deleteChapter: api.deleteChapter, reorderChapters: api.reorderChapters }))
 vi.mock('@/api/wiki', () => ({ listWikiPages: vi.fn().mockResolvedValue([]) }))
 vi.mock('@/api/governance', () => ({ getReviewOverview: vi.fn().mockResolvedValue({ counts: {} }) }))
 vi.mock('vue-router', () => ({
   useRoute: () => ({ params: { id: '1' }, query: {} }),
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  useRouter: () => router,
   onBeforeRouteLeave: () => {},
 }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => toast }))
@@ -51,8 +52,9 @@ const paper = defineComponent({
   },
 })
 
-function mountCreator() {
+function mountCreator(props: Record<string, unknown> = {}) {
   return shallowMount(CreatorView, {
+    props,
     global: {
       stubs: {
         CreationShell: { template: '<main><slot name="header" /><slot name="title" /><slot name="actions" /><slot name="left" /><slot name="right" /><slot /></main>' },
@@ -92,6 +94,25 @@ describe('CreatorView · 未加载正典提示', () => {
     expect(hint.classes()).toContain('whitespace-nowrap')
     expect(hint.classes()).toContain('shrink-0')
     expect(hint.text()).toContain('未加载正典设定')
+    wrapper.unmount()
+  })
+})
+
+describe('CreatorView · 章节创作台入口', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    api.getBookInfo.mockResolvedValue({ id: 1, bookName: '测试作品' })
+    api.pageChapterDrafts.mockResolvedValue({ records: [chapter], total: 1 })
+  })
+
+  it('有整书任务时顶栏菜单可切回章节创作台（清除 pipeline 查询）', async () => {
+    const wrapper = mountCreator({ studioEntry: true })
+    await flushPromises()
+    const topBar = wrapper.findComponent({ name: 'CreatorTopBar' })
+    expect(topBar.props('studioEntry')).toBe(true)
+    topBar.vm.$emit('open-studio')
+    await flushPromises()
+    expect(router.push).toHaveBeenCalledWith('/creator/1')
     wrapper.unmount()
   })
 })

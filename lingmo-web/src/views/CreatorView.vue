@@ -35,6 +35,8 @@ const route = useRoute()
 const router = useRouter()
 const toast = useToast()
 
+const props = defineProps<{ studioEntry?: boolean }>()
+
 const bookId = Number(route.params.id)
 if (!Number.isFinite(bookId) || bookId <= 0) {
   router.replace('/workbench')
@@ -293,7 +295,9 @@ const replayOpen = ref(false)
         :publishing="publishing"
         :focus-mode="focusMode"
         :pending-review-count="pendingReviewCount"
+        :studio-entry="props.studioEntry"
         @back="router.push('/workbench')"
+        @open-studio="router.push(`/creator/${bookId}`)"
         @mark-dirty="markDirty"
         @toggle-focus="focusMode = !focusMode"
         @publish="handlePublish"

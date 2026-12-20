@@ -10,16 +10,21 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRouter } from 'vue-router'
 import { ArrowLeft, Eye, Focus, Loader2 } from 'lucide-vue-next'
 import CreationShell from '@/layouts/CreationShell.vue'
-import { Tabs, TabsList, TabsPane, TabsTrigger } from '@/components/ui'
+import { Button, Sheet, Tabs, TabsList, TabsPane, TabsTrigger } from '@/components/ui'
 import StudioPaper from '@/components/studio/StudioPaper.vue'
 import StudioReviewPane from '@/components/studio/StudioReviewPane.vue'
 import StudioTaskPane from '@/components/studio/StudioTaskPane.vue'
 import StudioProcessPane from '@/components/studio/StudioProcessPane.vue'
 import StudioReaderPreview from '@/components/studio/StudioReaderPreview.vue'
 import StudioActionDialog from '@/components/studio/StudioActionDialog.vue'
+import StudioMoreMenu from '@/components/studio/StudioMoreMenu.vue'
+import WikiPanel from '@/components/base/WikiPanel.vue'
+import ReviewSheet from '@/components/base/ReviewSheet.vue'
+import BookEditDialog from '@/components/base/BookEditDialog.vue'
 import DialoguePanel from '@/components/wholebook/DialoguePanel.vue'
 import { useChapterStudio } from '@/composables/useChapterStudio'
 import { useRunDialogue } from '@/composables/useRunDialogue'
+import { useCreatorBookInfo } from '@/composables/useCreatorBookInfo'
 import { useToast } from '@/composables/useToast'
 import {
   getBookPlan,
@@ -30,7 +35,7 @@ import {
   type BookRunDetail,
   type RunActivity,
 } from '@/api/wholeBook'
-import { getBookInfo, publishBook } from '@/api/books'
+import { publishBook } from '@/api/books'
 import {
   getChapterReferences,
   type StudioAnnotation,
@@ -43,7 +48,11 @@ const props = defineProps<{
   bookId: number
   runId: number
   chapterKey: string
+  /** 嵌入 /creator/:id 时留在当前 URL，切章/返回交给入口页处理 */
+  embedded?: boolean
 }>()
+
+const emit = defineEmits<{ 'switch-chapter': [chapterKey: string] }>()
 
 const router = useRouter()
 const toast = useToast()
@@ -77,10 +86,21 @@ const {
 } = useChapterStudio()
 
 const run = ref<BookRunDetail | null>(null)
-const bookTitle = ref('')
+const {
+  book,
+  editCategoryOptions,
+  loadBook,
+  bookEditOpen,
+  bookEditSaving,
+  handleBookEditSave,
+  handleCoverUploaded,
+} = useCreatorBookInfo(props.bookId, toast)
+const bookTitle = computed(() => book.value?.bookName ?? '')
 const chapterTitles = ref<Record<string, string>>({})
 const focusMode = ref(false)
 const readerOpen = ref(false)
+const canonOpen = ref(false)
+const reviewOpen = ref(false)
 const publishing = ref(false)
 const mobilePanel = ref<'left' | 'main' | 'right'>('main')
 const dialogMode = ref<'adopt' | 'publish' | null>(null)
@@ -168,13 +188,10 @@ function statusLabel(status: string): string {
 }
 
 async function loadContext() {
-  const [detail, info] = await Promise.allSettled([
+  const [detail] = await Promise.allSettled([
     getBookRun(props.bookId, props.runId),
-    getBookInfo(props.bookId),
+    loadBook(),
   ])
-  if (info.status === 'fulfilled') {
-    bookTitle.value = info.value.bookName
-  }
   if (detail.status === 'fulfilled') {
     run.value = detail.value
     const planId = detail.value.run.planId
@@ -196,10 +213,26 @@ async function loadContext() {
 async function switchChapter(key: string) {
   if (key === props.chapterKey) return
   await flushSave()
+  if (props.embedded) {
+    emit('switch-chapter', key)
+    return
+  }
   void router.push({
     name: 'chapterStudio',
     params: { bookId: props.bookId, runId: props.runId, chapterKey: key },
   })
+}
+
+function goBack() {
+  void router.push(props.embedded ? '/workbench' : `/creation/${props.bookId}`)
+}
+
+function openPipeline() {
+  void router.push({ path: `/creator/${props.bookId}`, query: { mode: 'pipeline' } })
+}
+
+function openCreation() {
+  void router.push(`/creation/${props.bookId}`)
 }
 
 function locateIssue(issue: StudioIssue) {
@@ -433,17 +466,17 @@ onBeforeUnmount(() => {
     :book-title="bookTitle || '章节创作台'"
     :chapter-title="chapterHeading"
     :focus-mode="focusMode"
-    @back="router.push(`/creation/${bookId}`)"
+    @back="goBack"
   >
     <template #header>
       <button
         type="button"
         class="inline-flex shrink-0 items-center gap-1 rounded-sm px-2 py-1 text-xs text-ink-secondary transition-colors hover:bg-paper hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
-        aria-label="返回整书创作"
-        @click="router.push(`/creation/${bookId}`)"
+        :aria-label="embedded ? '返回工作台' : '返回整书创作'"
+        @click="goBack"
       >
         <ArrowLeft class="size-3.5" aria-hidden="true" />
-        <span class="hidden sm:inline">整书创作</span>
+        <span class="hidden sm:inline">{{ embedded ? '工作台' : '整书创作' }}</span>
       </button>
       <div class="flex min-w-0 flex-1 items-center gap-2">
         <span class="max-w-40 shrink-0 truncate font-book text-sm font-semibold text-ink">
@@ -482,6 +515,13 @@ onBeforeUnmount(() => {
         <Focus class="size-3.5" aria-hidden="true" />
         <span class="hidden sm:inline">专注</span>
       </button>
+      <StudioMoreMenu
+        @open-pipeline="openPipeline"
+        @edit-book="bookEditOpen = true"
+        @open-canon="canonOpen = true"
+        @open-review="reviewOpen = true"
+        @open-creation="openCreation"
+      />
     </template>
 
     <template #left>
@@ -665,4 +705,24 @@ onBeforeUnmount(() => {
       </div>
     </template>
   </CreationShell>
+
+  <Sheet v-model:open="canonOpen" title="正典设定" width-class="w-[min(96vw,64rem)]">
+    <div class="h-full min-h-0">
+      <WikiPanel v-if="canonOpen" :book-id="bookId" />
+    </div>
+    <template #footer>
+      <Button variant="ghost" size="sm" @click="router.push(`/wiki/${bookId}`)">全屏打开</Button>
+      <Button variant="outline" size="sm" @click="canonOpen = false">关闭</Button>
+    </template>
+  </Sheet>
+  <ReviewSheet v-model:open="reviewOpen" :book-id="bookId" />
+  <BookEditDialog
+    :open="bookEditOpen"
+    :book="book"
+    :saving="bookEditSaving"
+    :category-options="editCategoryOptions"
+    @update:open="bookEditOpen = $event"
+    @save="handleBookEditSave"
+    @cover-uploaded="handleCoverUploaded"
+  />
 </template>
