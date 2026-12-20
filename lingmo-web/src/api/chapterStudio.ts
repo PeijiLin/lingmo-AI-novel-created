@@ -115,6 +115,14 @@ export interface StudioComparison {
   hasFinal: boolean
 }
 
+export interface StudioAnnotation {
+  id: number
+  paragraph: number
+  quote?: string | null
+  note: string
+  createdAt?: string | null
+}
+
 export interface StudioBlocker {
   code: string
   message: string
@@ -139,6 +147,7 @@ export interface ChapterStudioVo {
   decision?: StudioDecision | null
   canon?: StudioCanon | null
   comparison?: StudioComparison | null
+  annotations?: StudioAnnotation[]
 }
 
 export interface SaveWorkingCopyPayload {
@@ -158,6 +167,12 @@ export interface ReReviewChapterPayload {
 
 export interface AdoptChapterPayload {
   expectedVersion: number
+}
+
+export interface AnnotationPayload {
+  paragraph: number
+  quote?: string | null
+  note: string
 }
 
 export function getChapterStudio(
@@ -215,5 +230,28 @@ export function adoptChapter(
   return http.post<ChapterStudioVo>(
     `/books/${bookId}/creation/runs/${runId}/chapters/${chapterKey}/studio/adopt`,
     payload,
+  )
+}
+
+export function addChapterAnnotation(
+  bookId: number,
+  runId: number,
+  chapterKey: string,
+  payload: AnnotationPayload,
+): Promise<ChapterStudioVo> {
+  return http.post<ChapterStudioVo>(
+    `/books/${bookId}/creation/runs/${runId}/chapters/${chapterKey}/studio/annotations`,
+    payload,
+  )
+}
+
+export function deleteChapterAnnotation(
+  bookId: number,
+  runId: number,
+  chapterKey: string,
+  annotationId: number,
+): Promise<ChapterStudioVo> {
+  return http.delete<ChapterStudioVo>(
+    `/books/${bookId}/creation/runs/${runId}/chapters/${chapterKey}/studio/annotations/${annotationId}`,
   )
 }

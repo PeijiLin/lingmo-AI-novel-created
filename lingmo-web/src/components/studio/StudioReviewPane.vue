@@ -4,12 +4,15 @@
  * 六维评分卡 + 连续性裁定卡 A/B/C + 暂不可采用原因 + 可折叠审校问题列表。
  */
 import { computed, ref, watch } from 'vue'
-import type { ChapterStudioVo, StudioIssue } from '@/api/chapterStudio'
+import type { ChapterStudioVo, StudioAnnotation, StudioIssue } from '@/api/chapterStudio'
 
 const props = defineProps<{
   studio: ChapterStudioVo
   deciding?: boolean
   reReviewing?: boolean
+  annotating?: boolean
+  annotations?: StudioAnnotation[]
+  selectedText?: string
   actionError?: string | null
 }>()
 
@@ -17,12 +20,25 @@ const emit = defineEmits<{
   locate: [issue: StudioIssue]
   decide: [plan: 'A' | 'B' | 'C']
   're-review': []
+  annotate: [note: string]
+  'delete-annotation': [id: number]
+  'locate-annotation': [annotation: StudioAnnotation]
 }>()
 
 const review = computed(() => props.studio.review)
 const issues = computed(() => props.studio.issues)
 const blockers = computed(() => props.studio.capabilities.blockedReasons)
 const decision = computed(() => props.studio.decision ?? null)
+const annotations = computed(() => props.annotations ?? props.studio.annotations ?? [])
+const noteText = ref('')
+const canSaveNote = computed(() => noteText.value.trim().length > 0 && !props.annotating)
+
+function saveNote() {
+  const note = noteText.value.trim()
+  if (!note || props.annotating) return
+  emit('annotate', note)
+  noteText.value = ''
+}
 
 const selectedPlan = ref<'A' | 'B' | 'C' | null>(null)
 const expandedId = ref<string | null>(issues.value[0]?.id ?? null)
@@ -308,6 +324,67 @@ function focusDecision() {
         <ul class="mt-1 space-y-1">
           <li v-for="blocker in blockers" :key="blocker.code" class="text-caption leading-5 text-ink-tertiary">
             · {{ blocker.message }}
+          </li>
+        </ul>
+      </section>
+
+      <!-- 作者标注 -->
+      <section class="rounded-lg border border-mist-line bg-paper-surface p-3" data-annotation-section>
+        <div class="flex items-center gap-2">
+          <h3 class="text-caption font-semibold tracking-wide text-ink-tertiary">作者标注</h3>
+          <span class="rounded-full bg-paper px-1.5 py-0.5 text-caption text-ink-tertiary" data-annotation-count>
+            {{ annotations.length }}
+          </span>
+        </div>
+        <p v-if="selectedText" class="mt-1.5 truncate text-caption text-ink-secondary" data-annotation-selection>
+          已选：「{{ selectedText }}」
+        </p>
+        <form class="mt-2 flex flex-col gap-1.5" @submit.prevent="saveNote">
+          <textarea
+            v-model="noteText"
+            rows="2"
+            class="w-full resize-none rounded-md border border-mist-line bg-paper px-2 py-1.5 text-caption leading-5 text-ink outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+            placeholder="记下你的判断、待改点或想保留的句子…"
+            data-annotation-input
+          />
+          <button
+            type="submit"
+            class="self-end rounded-md border border-mist-line px-2.5 py-1 text-caption font-medium text-ink-secondary transition-colors hover:bg-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40 disabled:cursor-not-allowed disabled:opacity-40"
+            data-annotation-save
+            :disabled="!canSaveNote"
+          >
+            {{ annotating ? '保存中…' : '记到稿纸旁注' }}
+          </button>
+        </form>
+        <ul v-if="annotations.length" class="mt-2 space-y-1.5">
+          <li
+            v-for="annotation in annotations"
+            :key="annotation.id"
+            class="rounded-md border border-mist-line bg-paper px-2.5 py-2"
+            :data-annotation-id="annotation.id"
+          >
+            <p class="text-caption text-ink-tertiary">
+              第 {{ annotation.paragraph + 1 }} 段<template v-if="annotation.quote"> · 「{{ annotation.quote }}」</template>
+            </p>
+            <p class="mt-0.5 text-caption leading-5 text-ink-secondary">{{ annotation.note }}</p>
+            <div class="mt-1 flex gap-1.5">
+              <button
+                type="button"
+                class="rounded border border-mist-line px-1.5 py-0.5 text-caption text-ink-indigo transition-colors hover:bg-paper-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+                :data-locate-annotation="annotation.id"
+                @click="emit('locate-annotation', annotation)"
+              >
+                定位
+              </button>
+              <button
+                type="button"
+                class="rounded border border-mist-line px-1.5 py-0.5 text-caption text-ink-tertiary transition-colors hover:bg-paper-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+                :data-delete-annotation="annotation.id"
+                @click="emit('delete-annotation', annotation.id)"
+              >
+                删除
+              </button>
+            </div>
           </li>
         </ul>
       </section>

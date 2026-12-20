@@ -3,6 +3,7 @@ package com.linpj.novel.create.bookcreation;
 import com.linpj.novel.create.exception.BusinessException;
 import com.linpj.novel.create.exception.ErrorCode;
 import com.linpj.novel.create.mapper.novel.BookChapterStudioDecisionMapper;
+import com.linpj.novel.create.mapper.novel.BookChapterStudioAnnotationMapper;
 import com.linpj.novel.create.mapper.novel.BookChapterWorkingCopyMapper;
 import com.linpj.novel.create.mapper.novel.BookCreationRunMapper;
 import com.linpj.novel.create.mapper.novel.BookPlanMapper;
@@ -11,10 +12,12 @@ import com.linpj.novel.create.mapper.novel.CreateBookMapper;
 import com.linpj.novel.create.pojo.dto.BookAdoptionRequest;
 import com.linpj.novel.create.pojo.dto.BookCreationIssueResolveRequest;
 import com.linpj.novel.create.pojo.dto.ChapterAdoptRequest;
+import com.linpj.novel.create.pojo.dto.ChapterAnnotationRequest;
 import com.linpj.novel.create.pojo.dto.ChapterDecisionRequest;
 import com.linpj.novel.create.pojo.dto.ChapterReReviewRequest;
 import com.linpj.novel.create.pojo.dto.ChapterWorkingCopyRequest;
 import com.linpj.novel.create.pojo.entity.BookChapterStudioDecision;
+import com.linpj.novel.create.pojo.entity.BookChapterStudioAnnotation;
 import com.linpj.novel.create.pojo.entity.BookChapterWorkingCopy;
 import com.linpj.novel.create.pojo.entity.CreateBook;
 import com.linpj.novel.create.agent.CriticAgent;
@@ -67,8 +70,9 @@ class ChapterStudioServiceTest {
     private final CriticAgent critic = mock(CriticAgent.class);
     private final BookAdoptionService adoption = mock(BookAdoptionService.class);
     private final BookSettlementMapper settlements = mock(BookSettlementMapper.class);
+    private final BookChapterStudioAnnotationMapper annotationStore = mock(BookChapterStudioAnnotationMapper.class);
     private final ChapterStudioService service = new ChapterStudioService(runs, plans, workingCopies, decisions,
-            continuity, drafts, inputs, critic, adoption, settlements);
+            continuity, drafts, inputs, critic, adoption, settlements, annotationStore);
 
     @Test
     void studioReturnsCandidateAndReviewWithoutWorkingCopy() {
@@ -549,6 +553,65 @@ class ChapterStudioServiceTest {
                 new com.linpj.novel.create.mapper.novel.BookContinuityMapper.Current(
                         1L, RUN_ID, BOOK_ID, PLAN_ID, KEY.toString(), 1, 5L, "fp", content,
                         null, "COMPLETED", null, null, null, continuityJson, null));
+    }
+
+    @Test
+    void annotateStoresParagraphQuoteAndNote() {
+        stubChapter("READY", true, "第一段。\n春三月的水，不冷。", report(7, true, Map.of("PROSE", 4), List.of()));
+        when(annotationStore.insert(any(BookChapterStudioAnnotation.class))).thenReturn(1);
+
+        ChapterStudioVo vo = service.annotate(BOOK_ID, RUN_ID, KEY,
+                new ChapterAnnotationRequest(1, "春三月的水", "季节要统一"), 99L);
+
+        ArgumentCaptor<BookChapterStudioAnnotation> saved =
+                ArgumentCaptor.forClass(BookChapterStudioAnnotation.class);
+        verify(annotationStore).insert(saved.capture());
+        assertEquals(1, saved.getValue().getParagraph());
+        assertEquals("春三月的水", saved.getValue().getQuote());
+        assertEquals("季节要统一", saved.getValue().getNote());
+        assertEquals(99L, saved.getValue().getCreatedBy());
+        assertTrue(vo.annotations().isEmpty());
+    }
+
+    @Test
+    void studioListsAnnotationsOrderedByParagraph() {
+        stubChapter("READY", true, "第一段。\n第二段。", report(7, true, Map.of("PROSE", 4), List.of()));
+        when(annotationStore.selectList(any())).thenReturn(List.of(
+                annotation(5L, 1, "第二段", "这里节奏太慢"),
+                annotation(3L, 0, "第一段", "开场可以更冷")));
+
+        ChapterStudioVo vo = service.studio(BOOK_ID, RUN_ID, KEY);
+
+        assertEquals(2, vo.annotations().size());
+        assertEquals(1, vo.annotations().get(0).paragraph());
+        assertEquals("这里节奏太慢", vo.annotations().get(0).note());
+        assertNotNull(vo.annotations().get(0).createdAt());
+    }
+
+    @Test
+    void annotateRejectsBlankNoteAndDeleteRejectsMissingRow() {
+        stubChapter("READY", true, "正文。", report(7, true, Map.of("PROSE", 4), List.of()));
+
+        assertEquals(ErrorCode.PARAMS_ERROR.getCode(), assertThrows(BusinessException.class,
+                () -> service.annotate(BOOK_ID, RUN_ID, KEY, new ChapterAnnotationRequest(0, "正文", "  "), 99L))
+                .getCode());
+        verify(annotationStore, never()).insert(any(BookChapterStudioAnnotation.class));
+
+        when(annotationStore.delete(any())).thenReturn(0);
+        assertEquals(ErrorCode.NOT_FOUND_ERROR.getCode(), assertThrows(BusinessException.class,
+                () -> service.deleteAnnotation(BOOK_ID, RUN_ID, KEY, 5L)).getCode());
+    }
+
+    private static BookChapterStudioAnnotation annotation(long id, int paragraph, String quote, String note) {
+        BookChapterStudioAnnotation row = new BookChapterStudioAnnotation();
+        row.setId(id);
+        row.setRunId(RUN_ID);
+        row.setChapterKey(KEY);
+        row.setParagraph(paragraph);
+        row.setQuote(quote);
+        row.setNote(note);
+        row.setCreatedAt(new Date());
+        return row;
     }
 
     private static BookCreationSnapshot snapshot() {

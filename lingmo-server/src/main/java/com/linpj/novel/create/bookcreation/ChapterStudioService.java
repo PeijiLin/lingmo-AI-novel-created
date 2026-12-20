@@ -6,6 +6,7 @@ import com.linpj.novel.create.exception.BusinessException;
 import com.linpj.novel.create.exception.ErrorCode;
 import com.linpj.novel.create.exception.ThrowsUtils;
 import com.linpj.novel.create.mapper.novel.BookChapterStudioDecisionMapper;
+import com.linpj.novel.create.mapper.novel.BookChapterStudioAnnotationMapper;
 import com.linpj.novel.create.mapper.novel.BookChapterWorkingCopyMapper;
 import com.linpj.novel.create.mapper.novel.BookCreationRunMapper;
 import com.linpj.novel.create.mapper.novel.BookPlanMapper;
@@ -15,16 +16,19 @@ import com.linpj.novel.create.pojo.dto.BookCreationIssueResolveRequest;
 import com.linpj.novel.create.pojo.dto.BookAdoptionRequest;
 import com.linpj.novel.create.pojo.dto.BookAdoptionRequest.Selection;
 import com.linpj.novel.create.pojo.dto.ChapterAdoptRequest;
+import com.linpj.novel.create.pojo.dto.ChapterAnnotationRequest;
 import com.linpj.novel.create.pojo.dto.ChapterDecisionRequest;
 import com.linpj.novel.create.pojo.dto.ChapterReReviewRequest;
 import com.linpj.novel.create.pojo.dto.ChapterWorkingCopyRequest;
 import com.linpj.novel.create.pojo.entity.BookChapterStudioDecision;
+import com.linpj.novel.create.pojo.entity.BookChapterStudioAnnotation;
 import com.linpj.novel.create.pojo.entity.BookChapterWorkingCopy;
 import com.linpj.novel.create.pojo.entity.CreateBook;
 import com.linpj.novel.create.pojo.pipeline.BookPlanContent.ChapterCard;
 import com.linpj.novel.create.pojo.pipeline.ReviewReport;
 import com.linpj.novel.create.pojo.vo.ChapterStudioVo;
 import com.linpj.novel.create.pojo.vo.ChapterStudioVo.Anchor;
+import com.linpj.novel.create.pojo.vo.ChapterStudioVo.Annotation;
 import com.linpj.novel.create.pojo.vo.ChapterStudioVo.Blocker;
 import com.linpj.novel.create.pojo.vo.ChapterStudioVo.Canon;
 import com.linpj.novel.create.pojo.vo.ChapterStudioVo.Capabilities;
@@ -81,12 +85,14 @@ public class ChapterStudioService {
     private final CriticAgent critic;
     private final BookAdoptionService adoption;
     private final BookSettlementMapper settlements;
+    private final BookChapterStudioAnnotationMapper annotationStore;
 
     public ChapterStudioService(BookCreationRunMapper runs, BookPlanMapper plans,
                                 BookChapterWorkingCopyMapper workingCopies,
                                 BookChapterStudioDecisionMapper decisions, BookContinuityService continuity,
                                 CreateBookMapper drafts, BookCreationContextService inputs, CriticAgent critic,
-                                BookAdoptionService adoption, BookSettlementMapper settlements) {
+                                BookAdoptionService adoption, BookSettlementMapper settlements,
+                                BookChapterStudioAnnotationMapper annotations) {
         this.runs = runs;
         this.plans = plans;
         this.workingCopies = workingCopies;
@@ -97,6 +103,7 @@ public class ChapterStudioService {
         this.critic = critic;
         this.adoption = adoption;
         this.settlements = settlements;
+        this.annotationStore = annotations;
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -182,7 +189,7 @@ public class ChapterStudioService {
         Canon canon = adopted ? canon(draft) : null;
         Comparison comparison = new Comparison(candidateText, draft == null ? null : draftText, draft != null);
         return new ChapterStudioVo(chapterView, versions, workingCopy, review, issues, capabilities, decision, canon,
-                comparison);
+                comparison, annotations(runId, chapterKey));
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -397,6 +404,73 @@ public class ChapterStudioService {
         } catch (RuntimeException ignored) {
             return null;
         }
+    }
+
+    /**
+     * 新增作者标注：锚定当前工作副本的段落与选中引文，供稿纸旁注与定位使用。
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public ChapterStudioVo annotate(long bookId, long runId, UUID chapterKey, ChapterAnnotationRequest request,
+                                    Long userId) {
+        ThrowsUtils.throwIf(chapterKey == null, ErrorCode.PARAMS_ERROR, "章节标识无效");
+        ThrowsUtils.throwIf(request == null || request.note() == null || request.note().isBlank(),
+                ErrorCode.PARAMS_ERROR, "批注内容不能为空");
+        ThrowsUtils.throwIf(request.note().length() > 2000, ErrorCode.PARAMS_ERROR, "批注不能超过 2000 字");
+        ThrowsUtils.throwIf(request.paragraph() != null && request.paragraph() < 0, ErrorCode.PARAMS_ERROR,
+                "段落序号无效");
+        var run = runs.find(bookId, runId);
+        ThrowsUtils.throwIf(run == null, ErrorCode.NOT_FOUND_ERROR, "整书任务不存在");
+        requireChapter(runId, chapterKey);
+
+        BookChapterStudioAnnotation row = new BookChapterStudioAnnotation();
+        row.setRunId(runId);
+        row.setChapterKey(chapterKey);
+        row.setParagraph(request.paragraph() == null ? 0 : request.paragraph());
+        row.setQuote(request.quote());
+        row.setNote(request.note().strip());
+        row.setCreatedBy(userId);
+        row.setCreatedAt(new Date());
+        annotationStore.insert(row);
+        return studio(bookId, runId, chapterKey);
+    }
+
+    /** 删除作者标注：只允许删除本任务本章下的记录。 */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public ChapterStudioVo deleteAnnotation(long bookId, long runId, UUID chapterKey, long annotationId) {
+        ThrowsUtils.throwIf(chapterKey == null || annotationId <= 0, ErrorCode.PARAMS_ERROR, "标注标识无效");
+        var run = runs.find(bookId, runId);
+        ThrowsUtils.throwIf(run == null, ErrorCode.NOT_FOUND_ERROR, "整书任务不存在");
+        requireChapter(runId, chapterKey);
+        int deleted = annotationStore.delete(new LambdaQueryWrapper<BookChapterStudioAnnotation>()
+                .eq(BookChapterStudioAnnotation::getId, annotationId)
+                .eq(BookChapterStudioAnnotation::getRunId, runId)
+                .eq(BookChapterStudioAnnotation::getChapterKey, chapterKey));
+        ThrowsUtils.throwIf(deleted == 0, ErrorCode.NOT_FOUND_ERROR, "标注不存在或已删除");
+        return studio(bookId, runId, chapterKey);
+    }
+
+    private List<Annotation> annotations(long runId, UUID chapterKey) {
+        List<BookChapterStudioAnnotation> rows;
+        try {
+            rows = annotationStore.selectList(new LambdaQueryWrapper<BookChapterStudioAnnotation>()
+                    .eq(BookChapterStudioAnnotation::getRunId, runId)
+                    .eq(BookChapterStudioAnnotation::getChapterKey, chapterKey)
+                    .orderByAsc(BookChapterStudioAnnotation::getParagraph)
+                    .orderByAsc(BookChapterStudioAnnotation::getId));
+        } catch (RuntimeException ignored) {
+            return List.of();
+        }
+        if (rows == null) {
+            return List.of();
+        }
+        List<Annotation> result = new ArrayList<>();
+        for (var row : rows) {
+            result.add(new Annotation(row.getId(),
+                    row.getParagraph() == null ? 0 : row.getParagraph(),
+                    row.getQuote(), row.getNote(),
+                    row.getCreatedAt() == null ? null : row.getCreatedAt().toInstant()));
+        }
+        return List.copyOf(result);
     }
 
     /* ---------------- 读模型拼装 ---------------- */

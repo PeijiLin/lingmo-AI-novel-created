@@ -5,12 +5,14 @@ import com.linpj.novel.create.constant.BaseResponse;
 import com.linpj.novel.create.constant.ResultUtils;
 import com.linpj.novel.create.context.UserStatusContext;
 import com.linpj.novel.create.pojo.dto.ChapterAdoptRequest;
+import com.linpj.novel.create.pojo.dto.ChapterAnnotationRequest;
 import com.linpj.novel.create.pojo.dto.ChapterDecisionRequest;
 import com.linpj.novel.create.pojo.dto.ChapterReReviewRequest;
 import com.linpj.novel.create.pojo.dto.ChapterWorkingCopyRequest;
 import com.linpj.novel.create.pojo.vo.ChapterStudioVo;
 import com.linpj.novel.create.service.BookOwnershipService;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -72,6 +74,23 @@ public class ChapterStudioController {
                                                @RequestBody ChapterAdoptRequest request) {
         ownership.requireOwnedBook(bookId);
         return ResultUtils.success(studio.adopt(bookId, runId, chapterKey, request));
+    }
+
+    @PostMapping("/annotations")
+    public BaseResponse<ChapterStudioVo> annotate(@PathVariable long bookId, @PathVariable long runId,
+                                                  @PathVariable UUID chapterKey,
+                                                  @RequestBody ChapterAnnotationRequest request) {
+        ownership.requireOwnedBook(bookId);
+        return ResultUtils.success(studio.annotate(bookId, runId, chapterKey, request,
+                UserStatusContext.getCurrentUserId()));
+    }
+
+    @DeleteMapping("/annotations/{annotationId}")
+    public BaseResponse<ChapterStudioVo> deleteAnnotation(@PathVariable long bookId, @PathVariable long runId,
+                                                          @PathVariable UUID chapterKey,
+                                                          @PathVariable long annotationId) {
+        ownership.requireOwnedBook(bookId);
+        return ResultUtils.success(studio.deleteAnnotation(bookId, runId, chapterKey, annotationId));
     }
 
     @PostMapping("/re-review")

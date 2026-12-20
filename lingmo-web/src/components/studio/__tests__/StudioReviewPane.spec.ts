@@ -169,4 +169,29 @@ describe('StudioReviewPane · 连续性裁定卡', () => {
     const wrapper = mount(StudioReviewPane, { props: { studio: studio() } })
     expect(wrapper.find('[data-re-review]').exists()).toBe(false)
   })
+
+  it('写入标注并列出已有标注，定位与删除派发事件', async () => {
+    const wrapper = mount(StudioReviewPane, {
+      props: {
+        studio: studio(),
+        selectedText: '第二段',
+        annotations: [{ id: 5, paragraph: 1, quote: '第二段', note: '节奏太慢', createdAt: null }],
+      },
+    })
+
+    expect(wrapper.find('[data-annotation-selection]').text()).toContain('第二段')
+    expect(wrapper.find('[data-annotation-count]').text()).toBe('1')
+    expect(wrapper.find('[data-annotation-save]').attributes('disabled')).toBeDefined()
+
+    await wrapper.find('[data-annotation-input]').setValue('这里要改')
+    await wrapper.find('form').trigger('submit')
+    expect(wrapper.emitted('annotate')).toEqual([['这里要改']])
+    expect((wrapper.find('[data-annotation-input]').element as HTMLTextAreaElement).value).toBe('')
+
+    await wrapper.find('[data-locate-annotation="5"]').trigger('click')
+    expect(wrapper.emitted('locate-annotation')?.[0]?.[0]).toMatchObject({ id: 5 })
+
+    await wrapper.find('[data-delete-annotation="5"]').trigger('click')
+    expect(wrapper.emitted('delete-annotation')).toEqual([[5]])
+  })
 })

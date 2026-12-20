@@ -7,6 +7,8 @@ const api = vi.hoisted(() => ({
   decideChapter: vi.fn(),
   reReviewChapter: vi.fn(),
   adoptChapter: vi.fn(),
+  addChapterAnnotation: vi.fn(),
+  deleteChapterAnnotation: vi.fn(),
 }))
 vi.mock('@/api/chapterStudio', () => api)
 
@@ -455,5 +457,51 @@ describe('useChapterStudio · 可编辑工作副本', () => {
     expect(s.studio.value?.capabilities.primaryAction).toBe('PUBLISH')
     expect(s.draftText.value).toBe('定稿正文。')
     expect(s.adopting.value).toBe(false)
+  })
+
+  it('新增标注先保存正文，再提交段落/引文/批注并刷新聚合数据', async () => {
+    api.getChapterStudio.mockResolvedValue(studio())
+    api.saveChapterWorkingCopy.mockResolvedValue({
+      revision: 1,
+      content: '作者改后的正文。',
+      wordCount: 7,
+      updatedAt: '2026-12-20T08:04:00Z',
+      baseCandidateId: 11,
+      dirty: true,
+    })
+    api.addChapterAnnotation.mockResolvedValue(studio({
+      annotations: [{ id: 5, paragraph: 1, quote: '第二段', note: '节奏太慢', createdAt: null }],
+    }))
+    const s = useChapterStudio()
+    await s.load(8, 31, 'k4')
+    s.markEdited('作者改后的正文。')
+
+    const ok = await s.annotate(1, '第二段', '  节奏太慢  ')
+
+    expect(ok).toBe(true)
+    expect(api.saveChapterWorkingCopy).toHaveBeenCalledTimes(1)
+    expect(api.addChapterAnnotation).toHaveBeenCalledWith(8, 31, 'k4', {
+      paragraph: 1,
+      quote: '第二段',
+      note: '节奏太慢',
+    })
+    expect(s.studio.value?.annotations?.[0]?.note).toBe('节奏太慢')
+    expect(s.annotating.value).toBe(false)
+  })
+
+  it('空批注直接拒绝且不发请求；删除标注失败时暴露错误', async () => {
+    api.getChapterStudio.mockResolvedValue(studio())
+    api.deleteChapterAnnotation.mockRejectedValueOnce(new ApiClientError(40400, '标注不存在或已删除'))
+    const s = useChapterStudio()
+    await s.load(8, 31, 'k4')
+
+    expect(await s.annotate(0, null, '   ')).toBe(false)
+    expect(api.addChapterAnnotation).not.toHaveBeenCalled()
+    expect(s.actionError.value).toBe('批注内容不能为空')
+
+    expect(await s.removeAnnotation(5)).toBe(false)
+    expect(api.deleteChapterAnnotation).toHaveBeenCalledWith(8, 31, 'k4', 5)
+    expect(s.actionError.value).toBe('标注不存在或已删除')
+    expect(s.annotating.value).toBe(false)
   })
 })

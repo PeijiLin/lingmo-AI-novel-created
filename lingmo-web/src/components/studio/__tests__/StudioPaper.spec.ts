@@ -7,8 +7,8 @@ vi.mock('@/components/base/DraftPaper.vue', () => ({
   default: defineComponent({
     name: 'DraftPaperStub',
     props: { notes: { type: Array, default: () => [] }, editable: { type: Boolean, default: true } },
-    emits: ['change'],
-    setup(props, { expose }) {
+    emits: ['change', 'selection-change'],
+    setup(props, { expose, emit }) {
       const text = ref('')
       const calls: string[] = []
       expose({
@@ -25,7 +25,12 @@ vi.mock('@/components/base/DraftPaper.vue', () => ({
           'data-editable': String(props.editable),
           'data-text': text.value,
           'data-set-doc-calls': String(calls.length),
-        })
+        }, [
+          h('button', {
+            'data-emit-selection': '',
+            onClick: () => emit('selection-change', { text: '选中的句子', from: 1, to: 6, empty: false }),
+          }),
+        ])
     },
   }),
 }))
@@ -180,5 +185,13 @@ describe('StudioPaper · 定稿与正典状态', () => {
 
     expect(wrapper.find('[data-version-tabs]').exists()).toBe(false)
     expect(wrapper.find('[data-draft-paper]').attributes('data-editable')).toBe('true')
+  })
+
+  it('转发稿纸选区文本供作者标注使用', async () => {
+    const wrapper = mount(StudioPaper, { props: { studio: studio(), ...baseProps } })
+
+    await wrapper.find('[data-emit-selection]').trigger('click')
+
+    expect(wrapper.emitted('selection')).toEqual([['选中的句子']])
   })
 })

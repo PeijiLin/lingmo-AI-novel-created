@@ -30,7 +30,7 @@ import {
   type RunActivity,
 } from '@/api/wholeBook'
 import { getBookInfo, publishBook } from '@/api/books'
-import type { StudioIssue } from '@/api/chapterStudio'
+import type { StudioAnnotation, StudioIssue } from '@/api/chapterStudio'
 import type { DecisionSubmitPayload, ProposalResolvePayload } from '@/composables/dialogueTypes'
 
 const props = defineProps<{
@@ -55,6 +55,7 @@ const {
   deciding,
   reReviewing,
   adopting,
+  annotating,
   actionError,
   wordCount,
   load,
@@ -65,6 +66,8 @@ const {
   decide,
   reReview,
   adopt,
+  annotate,
+  removeAnnotation,
 } = useChapterStudio()
 
 const run = ref<BookRunDetail | null>(null)
@@ -78,6 +81,7 @@ const deskTab = ref<'review' | 'task' | 'process' | 'dialogue'>('review')
 const activity = ref<RunActivity | null>(null)
 const activityLoading = ref(false)
 const activityError = ref<string | null>(null)
+const selectedText = ref('')
 
 const {
   items: dialogueItems,
@@ -178,6 +182,34 @@ function locateIssue(issue: StudioIssue) {
   const anchor = issue.anchor
   if (!anchor?.verified) return
   paperRef.value?.locateParagraph(anchor.paragraph)
+}
+
+/** 按引文在正文中的位置换算段落序号；找不到时回退到标注自身记录的段落。 */
+function paragraphOf(quote: string | null | undefined, fallback = 0): number {
+  if (!quote) return fallback
+  const index = draftText.value.indexOf(quote)
+  if (index < 0) return fallback
+  return draftText.value.slice(0, index).split('\n').length - 1
+}
+
+function locateAnnotation(annotation: StudioAnnotation) {
+  paperRef.value?.locateParagraph(paragraphOf(annotation.quote, annotation.paragraph))
+}
+
+async function handleAnnotate(note: string) {
+  const quote = selectedText.value || null
+  const ok = await annotate(paragraphOf(quote), quote, note)
+  if (ok) {
+    toast.success('已记下标注')
+    selectedText.value = ''
+  } else if (actionError.value) {
+    toast.error('标注未保存', actionError.value)
+  }
+}
+
+async function handleDeleteAnnotation(id: number) {
+  const ok = await removeAnnotation(id)
+  if (!ok && actionError.value) toast.error('删除失败', actionError.value)
 }
 
 function handleEdit(text: string) {
@@ -459,6 +491,7 @@ onBeforeUnmount(() => {
         :save-error="saveError"
         :conflict="conflict"
         @edit="handleEdit"
+        @selection="selectedText = $event"
         @reload-server="reloadServer"
         @keep-local="handleKeepLocal"
       />
@@ -485,10 +518,16 @@ onBeforeUnmount(() => {
               :studio="studio"
               :deciding="deciding"
               :re-reviewing="reReviewing"
+              :annotating="annotating"
+              :selected-text="selectedText"
+              :annotations="studio.annotations ?? []"
               :action-error="actionError"
               @locate="locateIssue"
               @decide="handleDecide"
               @re-review="handleReReview"
+              @annotate="handleAnnotate"
+              @delete-annotation="handleDeleteAnnotation"
+              @locate-annotation="locateAnnotation"
             />
           </TabsPane>
           <TabsPane value="task" class="h-full">

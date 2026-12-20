@@ -9,8 +9,10 @@ import { computed, ref } from 'vue'
 import { ApiClientError } from '@/utils/http'
 import { countWords } from '@/utils/tiptap'
 import {
+  addChapterAnnotation,
   adoptChapter,
   decideChapter,
+  deleteChapterAnnotation,
   getChapterStudio,
   reReviewChapter,
   saveChapterWorkingCopy,
@@ -45,6 +47,7 @@ export function useChapterStudio() {
   const deciding = ref(false)
   const reReviewing = ref(false)
   const adopting = ref(false)
+  const annotating = ref(false)
   const actionError = ref<string | null>(null)
 
   let target: StudioTarget | null = null
@@ -298,6 +301,58 @@ export function useChapterStudio() {
     }
   }
 
+  /** 作者标注：先落库未保存修改（保证段落锚点对应服务端正文），再写入批注。 */
+  async function annotate(paragraph: number, quote: string | null, note: string): Promise<boolean> {
+    if (!target || !studio.value || annotating.value) return false
+    if (!note.trim()) {
+      actionError.value = '批注内容不能为空'
+      return false
+    }
+    actionError.value = null
+    const saved = await flushSave()
+    if (!saved) {
+      actionError.value = conflict.value ? '请先处理工作副本冲突，再标注' : (saveError.value || '正文尚未保存，请重试')
+      return false
+    }
+    const snapshotTarget = target
+    annotating.value = true
+    try {
+      const data = await addChapterAnnotation(snapshotTarget.bookId, snapshotTarget.runId, snapshotTarget.chapterKey, {
+        paragraph,
+        quote,
+        note: note.trim(),
+      })
+      if (target !== snapshotTarget) return true
+      studio.value = data
+      return true
+    } catch (err) {
+      if (target === snapshotTarget) actionError.value = messageOf(err)
+      return false
+    } finally {
+      annotating.value = false
+    }
+  }
+
+  /** 删除标注并刷新聚合数据。 */
+  async function removeAnnotation(annotationId: number): Promise<boolean> {
+    if (!target || !studio.value || annotating.value) return false
+    actionError.value = null
+    const snapshotTarget = target
+    annotating.value = true
+    try {
+      const data = await deleteChapterAnnotation(snapshotTarget.bookId, snapshotTarget.runId,
+        snapshotTarget.chapterKey, annotationId)
+      if (target !== snapshotTarget) return true
+      studio.value = data
+      return true
+    } catch (err) {
+      if (target === snapshotTarget) actionError.value = messageOf(err)
+      return false
+    } finally {
+      annotating.value = false
+    }
+  }
+
   return {
     studio,
     loading,
@@ -311,6 +366,7 @@ export function useChapterStudio() {
     deciding,
     reReviewing,
     adopting,
+    annotating,
     actionError,
     wordCount,
     revision,
@@ -323,5 +379,7 @@ export function useChapterStudio() {
     decide,
     reReview,
     adopt,
+    annotate,
+    removeAnnotation,
   }
 }

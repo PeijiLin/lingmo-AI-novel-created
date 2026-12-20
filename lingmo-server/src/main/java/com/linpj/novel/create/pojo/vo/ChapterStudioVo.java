@@ -15,7 +15,8 @@ public record ChapterStudioVo(
         Capabilities capabilities,
         Decision decision,
         Canon canon,
-        Comparison comparison) {
+        Comparison comparison,
+        List<Annotation> annotations) {
 
     public record Chapter(int ordinal, String chapterKey, String title, String objective, String plotTurn,
                           String status, int targetWords, String qualityMode, int actualWords) {
@@ -68,5 +69,9 @@ public record ChapterStudioVo(
 
     /** 版本对照材料：候选正文与定稿正文（定稿未生成时 finalText 为空）。 */
     public record Comparison(String candidateText, String finalText, boolean hasFinal) {
+    }
+
+    /** 作者标注：段落锚点 + 选中引文 + 批注。 */
+    public record Annotation(long id, int paragraph, String quote, String note, Instant createdAt) {
     }
 }

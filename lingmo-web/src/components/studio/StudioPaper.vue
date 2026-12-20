@@ -24,6 +24,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   edit: [text: string]
+  selection: [text: string]
   reloadServer: []
   keepLocal: []
 }>()
@@ -91,6 +92,10 @@ function handleChange() {
   const text = paper.getPlainText()
   lastEmitted = text
   emit('edit', text)
+}
+
+function handleSelection(payload: { text: string }) {
+  emit('selection', payload.text ?? '')
 }
 
 function locateParagraph(paragraph: number) {
@@ -241,7 +246,8 @@ const savedLabel = computed(() => {
         :candidate-label="`候选 v${studio.versions.candidateRevision ?? 1}`"
         :final-label="`定稿 v${studio.versions.finalRevision ?? 1}`"
       />
-      <DraftPaper v-else ref="paperRef" :notes="[]" :editable="paperEditable" @change="handleChange" />
+      <DraftPaper v-else ref="paperRef" :notes="[]" :editable="paperEditable" @change="handleChange"
+        @selection-change="handleSelection" />
     </div>
   </div>
 </template>
