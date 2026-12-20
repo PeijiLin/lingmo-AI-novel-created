@@ -10,13 +10,27 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRouter } from 'vue-router'
 import { ArrowLeft, Focus, Loader2 } from 'lucide-vue-next'
 import CreationShell from '@/layouts/CreationShell.vue'
+import { Tabs, TabsList, TabsPane, TabsTrigger } from '@/components/ui'
 import StudioPaper from '@/components/studio/StudioPaper.vue'
 import StudioReviewPane from '@/components/studio/StudioReviewPane.vue'
+import StudioTaskPane from '@/components/studio/StudioTaskPane.vue'
+import StudioProcessPane from '@/components/studio/StudioProcessPane.vue'
+import DialoguePanel from '@/components/wholebook/DialoguePanel.vue'
 import { useChapterStudio } from '@/composables/useChapterStudio'
+import { useRunDialogue } from '@/composables/useRunDialogue'
 import { useToast } from '@/composables/useToast'
-import { getBookPlan, getBookRun, type BookRunDetail } from '@/api/wholeBook'
+import {
+  getBookPlan,
+  getBookRun,
+  getRunActivity,
+  respondAuthorRequest,
+  resolvePlanProposal,
+  type BookRunDetail,
+  type RunActivity,
+} from '@/api/wholeBook'
 import { getBookInfo, publishBook } from '@/api/books'
 import type { StudioIssue } from '@/api/chapterStudio'
+import type { DecisionSubmitPayload, ProposalResolvePayload } from '@/composables/dialogueTypes'
 
 const props = defineProps<{
   bookId: number
@@ -58,6 +72,27 @@ const chapterTitles = ref<Record<string, string>>({})
 const focusMode = ref(false)
 const publishing = ref(false)
 const paperRef = ref<InstanceType<typeof StudioPaper> | null>(null)
+const deskTab = ref<'review' | 'task' | 'process' | 'dialogue'>('review')
+const activity = ref<RunActivity | null>(null)
+const activityLoading = ref(false)
+const activityError = ref<string | null>(null)
+
+const {
+  items: dialogueItems,
+  pendingRequest: dialoguePendingRequest,
+  pendingProposal: dialoguePendingProposal,
+  loading: dialogueLoading,
+  error: dialogueError,
+  sending: dialogueSending,
+  refresh: refreshDialogue,
+  sendMessage: sendDialogueMessage,
+} = useRunDialogue(props.bookId, () => props.runId, {
+  shouldPoll: () => deskTab.value === 'dialogue',
+})
+
+const currentRunChapter = computed(
+  () => chapters.value.find((chapter) => chapter.chapterKey === props.chapterKey) ?? null,
+)
 
 const runVersion = computed(() => run.value?.run.version ?? null)
 const primaryAction = computed(() => studio.value?.capabilities.primaryAction ?? 'WAIT')
@@ -214,10 +249,68 @@ async function handlePrimary() {
   }
 }
 
+async function loadActivity() {
+  activityLoading.value = true
+  activityError.value = null
+  try {
+    activity.value = await getRunActivity(props.bookId, props.runId)
+  } catch (err) {
+    activityError.value = err instanceof Error ? err.message : '活动流加载失败'
+  } finally {
+    activityLoading.value = false
+  }
+}
+
+async function submitDecision(payload: DecisionSubmitPayload): Promise<boolean> {
+  const request = dialoguePendingRequest.value
+  if (!request) return false
+  try {
+    await respondAuthorRequest(props.bookId, props.runId, request.requestId, {
+      expectedVersion: request.version,
+      replyType: payload.replyType,
+      text: payload.text,
+      candidateId: request.candidateId ?? null,
+      optionId: payload.optionId,
+    })
+    await refreshDialogue()
+    return true
+  } catch (err) {
+    toast.error('提交失败', err instanceof Error ? err.message : undefined)
+    return false
+  }
+}
+
+async function resolveProposal(payload: ProposalResolvePayload): Promise<boolean> {
+  const proposal = dialoguePendingProposal.value
+  if (!proposal) return false
+  try {
+    await resolvePlanProposal(props.bookId, props.runId, proposal.proposalId, {
+      expectedVersion: proposal.version,
+      accept: payload.accept,
+      note: payload.note,
+    })
+    await refreshDialogue()
+    return true
+  } catch (err) {
+    toast.error('裁定失败', err instanceof Error ? err.message : undefined)
+    return false
+  }
+}
+
+async function sendMessage(text: string): Promise<boolean> {
+  try {
+    return await sendDialogueMessage(text)
+  } catch (err) {
+    toast.error('消息发送失败', err instanceof Error ? err.message : undefined)
+    return false
+  }
+}
+
 watch(
   () => [props.bookId, props.runId] as const,
   () => {
     void loadContext()
+    void loadActivity()
   },
   { immediate: true },
 )
@@ -361,16 +454,55 @@ onBeforeUnmount(() => {
     </div>
 
     <template #right>
-      <StudioReviewPane
-        v-if="studio"
-        :studio="studio"
-        :deciding="deciding"
-        :re-reviewing="reReviewing"
-        :action-error="actionError"
-        @locate="locateIssue"
-        @decide="handleDecide"
-        @re-review="handleReReview"
-      />
+      <Tabs v-if="studio" v-model="deskTab" class="flex h-full min-h-0 flex-col">
+        <TabsList class="shrink-0 px-3 pt-2">
+          <TabsTrigger value="review">审校</TabsTrigger>
+          <TabsTrigger value="task">任务</TabsTrigger>
+          <TabsTrigger value="process">过程</TabsTrigger>
+          <TabsTrigger value="dialogue">对话</TabsTrigger>
+        </TabsList>
+        <div class="min-h-0 flex-1">
+          <TabsPane value="review" class="h-full">
+            <StudioReviewPane
+              :studio="studio"
+              :deciding="deciding"
+              :re-reviewing="reReviewing"
+              :action-error="actionError"
+              @locate="locateIssue"
+              @decide="handleDecide"
+              @re-review="handleReReview"
+            />
+          </TabsPane>
+          <TabsPane value="task" class="h-full">
+            <StudioTaskPane :studio="studio" :chapter="currentRunChapter" />
+          </TabsPane>
+          <TabsPane value="process" class="h-full">
+            <StudioProcessPane
+              :activity="activity"
+              :loading="activityLoading"
+              :error="activityError"
+              :chapter-key="chapterKey"
+              :chapter-ordinal="studio.chapter.ordinal"
+              @refresh="loadActivity"
+            />
+          </TabsPane>
+          <TabsPane value="dialogue" class="h-full">
+            <DialoguePanel
+              v-if="deskTab === 'dialogue'"
+              :items="dialogueItems"
+              :pending-request="dialoguePendingRequest"
+              :pending-proposal="dialoguePendingProposal"
+              :loading="dialogueLoading"
+              :error="dialogueError"
+              :sending="dialogueSending"
+              :submit="submitDecision"
+              :resolve="resolveProposal"
+              :send="sendMessage"
+              @retry="refreshDialogue"
+            />
+          </TabsPane>
+        </div>
+      </Tabs>
       <div v-else class="p-4 text-xs text-ink-tertiary">等待章节数据…</div>
     </template>
   </CreationShell>
