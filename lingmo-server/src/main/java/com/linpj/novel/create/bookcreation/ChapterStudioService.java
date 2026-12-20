@@ -28,6 +28,7 @@ import com.linpj.novel.create.pojo.vo.ChapterStudioVo.Anchor;
 import com.linpj.novel.create.pojo.vo.ChapterStudioVo.Blocker;
 import com.linpj.novel.create.pojo.vo.ChapterStudioVo.Canon;
 import com.linpj.novel.create.pojo.vo.ChapterStudioVo.Capabilities;
+import com.linpj.novel.create.pojo.vo.ChapterStudioVo.Comparison;
 import com.linpj.novel.create.pojo.vo.ChapterStudioVo.Decision;
 import com.linpj.novel.create.pojo.vo.ChapterStudioVo.DecisionOption;
 import com.linpj.novel.create.pojo.vo.ChapterStudioVo.Dimension;
@@ -115,7 +116,8 @@ public class ChapterStudioService {
             decisionByIssue.put(row.getIssueId(), row);
         }
 
-        String candidateText = candidate == null ? "" : ChapterText.plainText(candidate.content());
+        String candidateText = candidate != null ? ChapterText.plainText(candidate.content())
+                : nullToEmpty(ChapterText.plainText(chapter.content()));
         String draftText = draft == null ? "" : ChapterText.plainText(draft.getContent());
         boolean adopted = "ADOPTED".equals(chapter.status()) && draft != null;
         String content = adopted ? draftText : copy != null ? nullToEmpty(copy.getContent()) : candidateText;
@@ -178,7 +180,9 @@ public class ChapterStudioService {
 
         Capabilities capabilities = new Capabilities(!adopted, canAdopt, adopted, primaryAction, blockers);
         Canon canon = adopted ? canon(draft) : null;
-        return new ChapterStudioVo(chapterView, versions, workingCopy, review, issues, capabilities, decision, canon);
+        Comparison comparison = new Comparison(candidateText, draft == null ? null : draftText, draft != null);
+        return new ChapterStudioVo(chapterView, versions, workingCopy, review, issues, capabilities, decision, canon,
+                comparison);
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)

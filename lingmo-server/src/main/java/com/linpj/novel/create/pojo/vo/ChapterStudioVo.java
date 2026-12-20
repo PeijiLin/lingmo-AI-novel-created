@@ -14,7 +14,8 @@ public record ChapterStudioVo(
         List<Issue> issues,
         Capabilities capabilities,
         Decision decision,
-        Canon canon) {
+        Canon canon,
+        Comparison comparison) {
 
     public record Chapter(int ordinal, String chapterKey, String title, String objective, String plotTurn,
                           String status, int targetWords, String qualityMode, int actualWords) {
@@ -63,5 +64,9 @@ public record ChapterStudioVo(
     /** 正典同步状态：NOT_SYNCED / SYNCING / SYNCED / FAILED。 */
     public record Canon(String status, String message, Long settlementId, String coreStatus,
                         String ragStatus, String wikiStatus) {
+    }
+
+    /** 版本对照材料：候选正文与定稿正文（定稿未生成时 finalText 为空）。 */
+    public record Comparison(String candidateText, String finalText, boolean hasFinal) {
     }
 }

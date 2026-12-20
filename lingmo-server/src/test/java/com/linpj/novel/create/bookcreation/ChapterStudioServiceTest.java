@@ -418,6 +418,9 @@ class ChapterStudioServiceTest {
         assertTrue(vo.capabilities().blockedReasons().isEmpty());
         assertEquals("SYNCED", vo.canon().status());
         assertEquals("已写入正典 · 章节摘要与知识库已同步", vo.canon().message());
+        assertEquals("候选正文。", vo.comparison().candidateText());
+        assertEquals("定稿后的正文。", vo.comparison().finalText());
+        assertTrue(vo.comparison().hasFinal());
     }
 
     @Test

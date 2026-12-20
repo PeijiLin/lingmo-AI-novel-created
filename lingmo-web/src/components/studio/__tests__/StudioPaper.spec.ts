@@ -1,5 +1,5 @@
 import { mount } from '@vue/test-utils'
-import { defineComponent, h } from 'vue'
+import { defineComponent, h, ref } from 'vue'
 import { describe, expect, it, vi } from 'vitest'
 import type { ChapterStudioVo } from '@/api/chapterStudio'
 
@@ -9,8 +9,23 @@ vi.mock('@/components/base/DraftPaper.vue', () => ({
     props: { notes: { type: Array, default: () => [] }, editable: { type: Boolean, default: true } },
     emits: ['change'],
     setup(props, { expose }) {
-      expose({ getPlainText: () => '', setDoc: () => {} })
-      return () => h('div', { 'data-draft-paper': '', 'data-editable': String(props.editable) })
+      const text = ref('')
+      const calls: string[] = []
+      expose({
+        getPlainText: () => text.value,
+        setDoc: (doc: unknown) => {
+          const value = typeof doc === 'string' ? doc : ''
+          calls.push(value)
+          text.value = value
+        },
+      })
+      return () =>
+        h('div', {
+          'data-draft-paper': '',
+          'data-editable': String(props.editable),
+          'data-text': text.value,
+          'data-set-doc-calls': String(calls.length),
+        })
     },
   }),
 }))
@@ -30,8 +45,8 @@ function studio(overrides: Record<string, unknown> = {}): ChapterStudioVo {
       actualWords: 1200,
     },
     versions: {
-      candidateId: null,
-      candidateRevision: null,
+      candidateId: 11,
+      candidateRevision: 3,
       finalDraftId: 51,
       finalRevision: 3,
       hasCandidate: false,
@@ -72,24 +87,28 @@ function studio(overrides: Record<string, unknown> = {}): ChapterStudioVo {
       ragStatus: 'DONE',
       wikiStatus: 'DONE',
     },
+    comparison: {
+      candidateText: '候选第一段。\n候选第二段。',
+      finalText: '定稿第一段。\n定稿第二段。',
+      hasFinal: true,
+    },
     ...overrides,
   } as ChapterStudioVo
 }
 
+const baseProps = {
+  draftText: '定稿正文。',
+  wordCount: 5,
+  dirty: false,
+  saving: false,
+  savedAt: null,
+  saveError: null,
+  conflict: false,
+}
+
 describe('StudioPaper · 定稿与正典状态', () => {
   it('已定稿时展示定稿版本、正典同步状态并只读稿纸', () => {
-    const wrapper = mount(StudioPaper, {
-      props: {
-        studio: studio(),
-        draftText: '定稿正文。',
-        wordCount: 5,
-        dirty: false,
-        saving: false,
-        savedAt: null,
-        saveError: null,
-        conflict: false,
-      },
-    })
+    const wrapper = mount(StudioPaper, { props: { studio: studio(), ...baseProps } })
 
     const note = wrapper.find('[data-canon-note]')
     expect(note.exists()).toBe(true)
@@ -112,13 +131,7 @@ describe('StudioPaper · 定稿与正典状态', () => {
             wikiStatus: 'PENDING',
           },
         }),
-        draftText: '定稿正文。',
-        wordCount: 5,
-        dirty: false,
-        saving: false,
-        savedAt: null,
-        saveError: null,
-        conflict: false,
+        ...baseProps,
       },
     })
 
@@ -126,5 +139,46 @@ describe('StudioPaper · 定稿与正典状态', () => {
     expect(note.attributes('data-canon-status')).toBe('FAILED')
     expect(note.classes().join(' ')).toContain('text-cinnabar')
     expect(note.text()).toContain('摘要提取超时')
+  })
+
+  it('版本页签在候选/定稿/对照之间切换，对照为只读 diff', async () => {
+    const wrapper = mount(StudioPaper, { props: { studio: studio(), ...baseProps } })
+
+    expect(wrapper.find('[data-version-tabs]').exists()).toBe(true)
+    expect(wrapper.findAll('[data-version-tab]')).toHaveLength(4)
+
+    await wrapper.find('[data-version-tab="candidate"]').trigger('click')
+    expect(wrapper.find('[data-draft-paper]').attributes('data-editable')).toBe('false')
+    expect(wrapper.find('[data-draft-paper]').attributes('data-text')).toBe('候选第一段。\n候选第二段。')
+
+    await wrapper.find('[data-version-tab="final"]').trigger('click')
+    expect(wrapper.find('[data-draft-paper]').attributes('data-text')).toBe('定稿第一段。\n定稿第二段。')
+
+    await wrapper.find('[data-version-tab="compare"]').trigger('click')
+    expect(wrapper.find('[data-draft-paper]').exists()).toBe(false)
+    expect(wrapper.find('[data-studio-compare]').exists()).toBe(true)
+    expect(wrapper.find('[data-compare-stats]').text()).toContain('新增')
+
+    await wrapper.find('[data-version-tab="current"]').trigger('click')
+    expect(wrapper.find('[data-draft-paper]').attributes('data-text')).toBe('定稿正文。')
+  })
+
+  it('没有定稿时不显示版本页签，当前稿仍可编辑', () => {
+    const wrapper = mount(StudioPaper, {
+      props: {
+        studio: studio({
+          versions: { candidateId: 11, candidateRevision: 3, finalDraftId: null, finalRevision: null, hasCandidate: true },
+          capabilities: {
+            canEdit: true, canAdopt: true, canPublish: false, primaryAction: 'ADOPT', blockedReasons: [],
+          },
+          comparison: { candidateText: '候选第一段。', finalText: null, hasFinal: false },
+          canon: null,
+        }),
+        ...baseProps,
+      },
+    })
+
+    expect(wrapper.find('[data-version-tabs]').exists()).toBe(false)
+    expect(wrapper.find('[data-draft-paper]').attributes('data-editable')).toBe('true')
   })
 })

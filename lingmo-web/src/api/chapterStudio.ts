@@ -109,6 +109,12 @@ export interface StudioCanon {
   wikiStatus?: string | null
 }
 
+export interface StudioComparison {
+  candidateText?: string | null
+  finalText?: string | null
+  hasFinal: boolean
+}
+
 export interface StudioBlocker {
   code: string
   message: string
@@ -132,6 +138,7 @@ export interface ChapterStudioVo {
   capabilities: StudioCapabilities
   decision?: StudioDecision | null
   canon?: StudioCanon | null
+  comparison?: StudioComparison | null
 }
 
 export interface SaveWorkingCopyPayload {

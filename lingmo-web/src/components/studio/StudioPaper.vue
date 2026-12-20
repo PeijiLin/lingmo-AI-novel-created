@@ -8,6 +8,7 @@
  */
 import { computed, ref, watch } from 'vue'
 import DraftPaper from '@/components/base/DraftPaper.vue'
+import StudioCompare from './StudioCompare.vue'
 import type { ChapterStudioVo } from '@/api/chapterStudio'
 
 const props = defineProps<{
@@ -29,7 +30,36 @@ const emit = defineEmits<{
 
 const paperRef = ref<InstanceType<typeof DraftPaper> | null>(null)
 let lastKey: string | null = null
+let lastVersion: string | null = null
 let lastEmitted: string | null = null
+
+type PaperVersion = 'current' | 'candidate' | 'final' | 'compare'
+const activeVersion = ref<PaperVersion>('current')
+
+const hasFinal = computed(
+  () => !!(props.studio.comparison?.hasFinal || props.studio.versions.finalDraftId),
+)
+
+const versionTabs = computed(() => {
+  if (!hasFinal.value) return []
+  const versions = props.studio.versions
+  return [
+    { value: 'candidate' as const, label: `候选 v${versions.candidateRevision ?? 1}` },
+    { value: 'final' as const, label: `定稿 v${versions.finalRevision ?? 1}` },
+    { value: 'compare' as const, label: '对照' },
+  ]
+})
+
+const paperText = computed(() => {
+  const comparison = props.studio.comparison
+  if (activeVersion.value === 'candidate') return comparison?.candidateText ?? ''
+  if (activeVersion.value === 'final') return comparison?.finalText ?? ''
+  return props.draftText
+})
+
+const paperEditable = computed(
+  () => activeVersion.value === 'current' && props.studio.capabilities.canEdit,
+)
 
 function syncEditor(text: string) {
   const paper = paperRef.value
@@ -40,11 +70,12 @@ function syncEditor(text: string) {
 }
 
 watch(
-  () => [props.studio.chapter.chapterKey, props.draftText, paperRef.value] as const,
-  ([key, text, paper]) => {
+  () => [props.studio.chapter.chapterKey, paperText.value, activeVersion.value, paperRef.value] as const,
+  ([key, text, version, paper]) => {
     if (!paper) return
-    if (key !== lastKey) {
+    if (key !== lastKey || version !== lastVersion) {
       lastKey = key
+      lastVersion = version
       lastEmitted = null
     }
     if (text === lastEmitted) return
@@ -56,7 +87,7 @@ watch(
 
 function handleChange() {
   const paper = paperRef.value
-  if (!paper) return
+  if (!paper || !paperEditable.value) return
   const text = paper.getPlainText()
   lastEmitted = text
   emit('edit', text)
@@ -128,6 +159,38 @@ const savedLabel = computed(() => {
       </p>
     </header>
 
+    <div
+      v-if="versionTabs.length"
+      class="flex shrink-0 items-center gap-1 border-b border-mist-line bg-paper px-5 py-1.5"
+      data-version-tabs
+    >
+      <button
+        type="button"
+        class="rounded px-2 py-0.5 text-caption transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+        :class="activeVersion === 'current' ? 'bg-ink-indigo/10 text-ink-indigo' : 'text-ink-secondary hover:bg-paper-surface'"
+        :aria-pressed="activeVersion === 'current'"
+        data-version-tab="current"
+        @click="activeVersion = 'current'"
+      >
+        当前稿
+      </button>
+      <button
+        v-for="tab in versionTabs"
+        :key="tab.value"
+        type="button"
+        class="rounded px-2 py-0.5 text-caption transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+        :class="activeVersion === tab.value ? 'bg-ink-indigo/10 text-ink-indigo' : 'text-ink-secondary hover:bg-paper-surface'"
+        :aria-pressed="activeVersion === tab.value"
+        :data-version-tab="tab.value"
+        @click="activeVersion = tab.value"
+      >
+        {{ tab.label }}
+      </button>
+      <span class="ml-auto text-caption text-ink-tertiary">
+        {{ activeVersion === 'compare' ? '只读对照' : activeVersion === 'current' ? '可编辑' : '只读快照' }}
+      </span>
+    </div>
+
     <p
       v-if="studio.canon"
       class="flex items-center gap-1.5 border-b px-5 py-1.5 text-caption"
@@ -171,7 +234,14 @@ const savedLabel = computed(() => {
     </p>
 
     <div class="min-h-0 flex-1">
-      <DraftPaper ref="paperRef" :notes="[]" :editable="studio.capabilities.canEdit" @change="handleChange" />
+      <StudioCompare
+        v-if="activeVersion === 'compare'"
+        :candidate-text="studio.comparison?.candidateText"
+        :final-text="studio.comparison?.finalText"
+        :candidate-label="`候选 v${studio.versions.candidateRevision ?? 1}`"
+        :final-label="`定稿 v${studio.versions.finalRevision ?? 1}`"
+      />
+      <DraftPaper v-else ref="paperRef" :notes="[]" :editable="paperEditable" @change="handleChange" />
     </div>
   </div>
 </template>
