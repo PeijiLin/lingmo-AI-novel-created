@@ -1,0 +1,22 @@
+package com.linpj.novel.create.mapper.novel;
+
+import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.linpj.novel.create.pojo.entity.BookChapterWorkingCopy;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+
+import java.util.UUID;
+
+@Mapper
+public interface BookChapterWorkingCopyMapper extends BaseMapper<BookChapterWorkingCopy> {
+
+    BookChapterWorkingCopy find(@Param("runId") long runId, @Param("chapterKey") UUID chapterKey);
+
+    /** 乐观锁更新：仅当 working_revision 仍等于 expectedRevision 时写入并递增。 */
+    int updateContent(@Param("runId") long runId,
+                      @Param("chapterKey") UUID chapterKey,
+                      @Param("expectedRevision") long expectedRevision,
+                      @Param("content") String content,
+                      @Param("wordCount") int wordCount,
+                      @Param("userId") Long userId);
+}

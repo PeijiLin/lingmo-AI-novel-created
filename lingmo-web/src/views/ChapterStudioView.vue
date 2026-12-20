@@ -1,0 +1,263 @@
+<script setup lang="ts">
+/**
+ * 章节创作台（Phase 0）：三栏一屏 —— 左章目 / 中可编辑稿纸 / 右审校案头。
+ *
+ * - 候选稿与定稿都默认直接可编辑，编辑写入工作副本并自动保存；
+ * - 切章/离开前强制 flush 保存；冲突时保留本地正文并提供重载/保留本地两个出口；
+ * - 审校问题可定位到稿纸段落。
+ */
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { onBeforeRouteLeave, useRouter } from 'vue-router'
+import { ArrowLeft, Focus, Loader2 } from 'lucide-vue-next'
+import CreationShell from '@/layouts/CreationShell.vue'
+import StudioPaper from '@/components/studio/StudioPaper.vue'
+import StudioReviewPane from '@/components/studio/StudioReviewPane.vue'
+import { useChapterStudio } from '@/composables/useChapterStudio'
+import { getBookPlan, getBookRun, type BookRunDetail } from '@/api/wholeBook'
+import { getBookInfo } from '@/api/books'
+import type { StudioIssue } from '@/api/chapterStudio'
+
+const props = defineProps<{
+  bookId: number
+  runId: number
+  chapterKey: string
+}>()
+
+const router = useRouter()
+
+const {
+  studio,
+  loading,
+  error,
+  draftText,
+  dirty,
+  saving,
+  savedAt,
+  saveError,
+  conflict,
+  wordCount,
+  load,
+  markEdited,
+  flushSave,
+  reloadServer,
+  keepLocalAndSave,
+} = useChapterStudio()
+
+const run = ref<BookRunDetail | null>(null)
+const bookTitle = ref('')
+const chapterTitles = ref<Record<string, string>>({})
+const focusMode = ref(false)
+const paperRef = ref<InstanceType<typeof StudioPaper> | null>(null)
+
+const chapters = computed(() =>
+  [...(run.value?.chapters ?? [])].sort((a, b) => a.ordinal - b.ordinal),
+)
+
+const chapterHeading = computed(() => {
+  if (!studio.value) return '章节创作台'
+  return `第 ${studio.value.chapter.ordinal} 章 · ${studio.value.chapter.title || '未命名'}`
+})
+
+const CHAPTER_STATUS_LABEL: Record<string, string> = {
+  PENDING: '待写',
+  RUNNING: '生成中',
+  READY: '待采用',
+  ADOPTED: '已定稿',
+  NEEDS_ATTENTION: '需处理',
+  CANCELLED: '已取消',
+}
+
+function statusLabel(status: string): string {
+  return CHAPTER_STATUS_LABEL[status] ?? status
+}
+
+async function loadContext() {
+  const [detail, info] = await Promise.allSettled([
+    getBookRun(props.bookId, props.runId),
+    getBookInfo(props.bookId),
+  ])
+  if (info.status === 'fulfilled') {
+    bookTitle.value = info.value.bookName
+  }
+  if (detail.status === 'fulfilled') {
+    run.value = detail.value
+    const planId = detail.value.run.planId
+    if (planId) {
+      try {
+        const plan = await getBookPlan(props.bookId, planId)
+        const map: Record<string, string> = {}
+        for (const card of plan.content?.chapters ?? []) {
+          if (card.chapterKey) map[card.chapterKey] = card.title
+        }
+        chapterTitles.value = map
+      } catch {
+        // 章节标题缺失时回退为章号展示
+      }
+    }
+  }
+}
+
+async function switchChapter(key: string) {
+  if (key === props.chapterKey) return
+  await flushSave()
+  void router.push({
+    name: 'chapterStudio',
+    params: { bookId: props.bookId, runId: props.runId, chapterKey: key },
+  })
+}
+
+function locateIssue(issue: StudioIssue) {
+  const anchor = issue.anchor
+  if (!anchor?.verified) return
+  paperRef.value?.locateParagraph(anchor.paragraph)
+}
+
+function handleEdit(text: string) {
+  markEdited(text)
+}
+
+async function handleKeepLocal() {
+  await keepLocalAndSave()
+}
+
+watch(
+  () => [props.bookId, props.runId] as const,
+  () => {
+    void loadContext()
+  },
+  { immediate: true },
+)
+
+watch(
+  () => [props.bookId, props.runId, props.chapterKey] as const,
+  ([bookId, runId, chapterKey]) => {
+    void load(bookId, runId, chapterKey)
+  },
+  { immediate: true },
+)
+
+onBeforeRouteLeave(async () => {
+  await flushSave()
+})
+
+onBeforeUnmount(() => {
+  void flushSave()
+})
+</script>
+
+<template>
+  <CreationShell
+    :book-title="bookTitle || '章节创作台'"
+    :chapter-title="chapterHeading"
+    :focus-mode="focusMode"
+    @back="router.push(`/creation/${bookId}`)"
+  >
+    <template #header>
+      <button
+        type="button"
+        class="inline-flex shrink-0 items-center gap-1 rounded-sm px-2 py-1 text-xs text-ink-secondary transition-colors hover:bg-paper hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+        aria-label="返回整书创作"
+        @click="router.push(`/creation/${bookId}`)"
+      >
+        <ArrowLeft class="size-3.5" aria-hidden="true" />
+        <span class="hidden sm:inline">整书创作</span>
+      </button>
+      <div class="flex min-w-0 flex-1 items-center gap-2">
+        <span class="max-w-40 shrink-0 truncate font-book text-sm font-semibold text-ink">
+          {{ bookTitle || '章节创作台' }}
+        </span>
+        <span class="hidden truncate text-xs text-ink-secondary sm:inline">{{ chapterHeading }}</span>
+      </div>
+      <button
+        type="button"
+        class="inline-flex shrink-0 items-center gap-1 rounded-sm px-2 py-1 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+        :class="focusMode ? 'bg-ink-indigo/10 text-ink-indigo' : 'text-ink-secondary hover:bg-paper hover:text-ink'"
+        :aria-pressed="focusMode"
+        title="专注模式：隐藏左右栏"
+        @click="focusMode = !focusMode"
+      >
+        <Focus class="size-3.5" aria-hidden="true" />
+        <span class="hidden sm:inline">专注</span>
+      </button>
+    </template>
+
+    <template #left>
+      <div class="flex h-full min-h-0 flex-col">
+        <header class="shrink-0 border-b border-mist-line px-3 py-2.5">
+          <p class="text-caption font-semibold tracking-wide text-ink-tertiary">章目</p>
+        </header>
+        <nav class="min-h-0 flex-1 space-y-0.5 overflow-y-auto p-2" aria-label="章目列表">
+          <button
+            v-for="ch in chapters"
+            :key="ch.chapterKey"
+            type="button"
+            class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+            :class="ch.chapterKey === chapterKey ? 'bg-cinnabar-wash text-cinnabar' : 'text-ink-secondary hover:bg-paper'"
+            :aria-current="ch.chapterKey === chapterKey ? 'page' : undefined"
+            @click="switchChapter(ch.chapterKey)"
+          >
+            <span class="w-5 shrink-0 text-right tabular-nums text-caption text-ink-tertiary">
+              {{ ch.ordinal }}
+            </span>
+            <span class="min-w-0 flex-1 truncate">
+              {{ chapterTitles[ch.chapterKey] || `第 ${ch.ordinal} 章` }}
+            </span>
+            <span class="shrink-0 rounded-full border border-mist-line px-1.5 py-0.5 text-[10px]">
+              {{ statusLabel(ch.status) }}
+            </span>
+          </button>
+        </nav>
+        <footer
+          v-if="studio"
+          class="shrink-0 border-t border-mist-line px-3 py-2.5 text-caption text-ink-tertiary"
+        >
+          本章 {{ wordCount }} / {{ studio.chapter.targetWords }} 字
+        </footer>
+      </div>
+    </template>
+
+    <div class="min-h-0 flex-1">
+      <div
+        v-if="loading && !studio"
+        class="flex h-full items-center justify-center text-xs text-ink-secondary"
+      >
+        <Loader2 class="mr-2 size-4 animate-spin" aria-hidden="true" />
+        加载章节创作台…
+      </div>
+      <div
+        v-else-if="error"
+        role="alert"
+        class="flex h-full flex-col items-center justify-center gap-2 text-xs text-cinnabar"
+      >
+        <span>{{ error }}</span>
+        <button
+          type="button"
+          class="rounded border border-cinnabar-line px-2 py-1 transition-colors hover:bg-paper"
+          @click="load(bookId, runId, chapterKey)"
+        >
+          重试
+        </button>
+      </div>
+      <StudioPaper
+        v-else-if="studio"
+        ref="paperRef"
+        :studio="studio"
+        :draft-text="draftText"
+        :word-count="wordCount"
+        :dirty="dirty"
+        :saving="saving"
+        :saved-at="savedAt"
+        :save-error="saveError"
+        :conflict="conflict"
+        @edit="handleEdit"
+        @reload-server="reloadServer"
+        @keep-local="handleKeepLocal"
+      />
+    </div>
+
+    <template #right>
+      <StudioReviewPane v-if="studio" :studio="studio" @locate="locateIssue" />
+      <div v-else class="p-4 text-xs text-ink-tertiary">等待章节数据…</div>
+    </template>
+  </CreationShell>
+</template>

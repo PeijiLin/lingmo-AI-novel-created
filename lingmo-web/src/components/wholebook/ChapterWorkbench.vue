@@ -197,6 +197,7 @@ const livePercent = computed(() => {
 const isRetrying = computed(() => runBusy.value === 'retrying')
 const isAdopting = computed(() => runBusy.value === 'adopting')
 const canAdoptCurrent = computed(() => !!runChapter.value && adoptable(runChapter.value))
+const runId = computed(() => store.run.value?.run.id ?? null)
 
 /* ---------------- 操作 ---------------- */
 
@@ -286,6 +287,14 @@ function handleBlocked(): void {
         v-if="runChapter && (state === 'ready' || state === 'adopted' || state === 'blocked')"
         class="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-2 pt-3.5"
       >
+        <RouterLink
+          v-if="runId != null && runChapter"
+          :to="`/studio/${bookId}/${runId}/${runChapter.chapterKey}`"
+          class="inline-flex h-7 items-center gap-1.5 rounded-md border border-mist-line bg-paper-surface px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:border-ink-indigo/40 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+          data-action-open-studio
+        >
+          章节创作台
+        </RouterLink>
         <RouterLink
           v-if="state === 'adopted'"
           :to="`/creator/${bookId}`"

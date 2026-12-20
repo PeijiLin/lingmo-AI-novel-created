@@ -1,0 +1,50 @@
+package com.linpj.novel.create.pojo.vo;
+
+import java.time.Instant;
+import java.util.List;
+
+/**
+ * 章节创作台聚合读模型（Phase 0）：一屏渲染稿纸、版本、审校与可执行动作。
+ */
+public record ChapterStudioVo(
+        Chapter chapter,
+        Versions versions,
+        WorkingCopy workingCopy,
+        Review review,
+        List<Issue> issues,
+        Capabilities capabilities) {
+
+    public record Chapter(int ordinal, String chapterKey, String title, String objective, String plotTurn,
+                          String status, int targetWords, String qualityMode, int actualWords) {
+    }
+
+    public record Versions(Long candidateId, Integer candidateRevision, Long finalDraftId, Long finalRevision,
+                           boolean hasCandidate) {
+    }
+
+    /** 工作副本视图；无副本时 revision=0，content 回退为当前候选正文。 */
+    public record WorkingCopy(long revision, String content, int wordCount, Instant updatedAt,
+                              Long baseCandidateId, boolean dirty) {
+    }
+
+    public record Review(String status, boolean stale, Integer overallScore, Boolean approved, String summary,
+                         List<Dimension> dimensions, int issueCount, int highCount, Long reviewedRevision) {
+    }
+
+    public record Dimension(String code, String label, double score, double max) {
+    }
+
+    public record Issue(String id, String source, String severity, String type, String evidence, String problem,
+                        String suggestion, Anchor anchor) {
+    }
+
+    public record Anchor(int paragraph, int start, int end, boolean verified) {
+    }
+
+    public record Capabilities(boolean canEdit, boolean canAdopt, boolean canPublish, String primaryAction,
+                               List<Blocker> blockedReasons) {
+    }
+
+    public record Blocker(String code, String message, String issueId) {
+    }
+}

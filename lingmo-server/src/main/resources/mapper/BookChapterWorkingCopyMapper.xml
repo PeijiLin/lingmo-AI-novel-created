@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.linpj.novel.create.mapper.novel.BookChapterWorkingCopyMapper">
+
+    <select id="find" resultType="com.linpj.novel.create.pojo.entity.BookChapterWorkingCopy">
+        SELECT id, run_id, chapter_key, base_candidate_id, working_revision, content, word_count,
+               review_status, reviewed_revision, updated_by, created_at, updated_at
+        FROM book_chapter_working_copy
+        WHERE run_id = #{runId} AND chapter_key = CAST(#{chapterKey} AS uuid)
+    </select>
+
+    <update id="updateContent">
+        UPDATE book_chapter_working_copy
+        SET content = #{content}, word_count = #{wordCount},
+            working_revision = working_revision + 1, review_status = 'STALE',
+            updated_by = #{userId}, updated_at = CURRENT_TIMESTAMP
+        WHERE run_id = #{runId} AND chapter_key = CAST(#{chapterKey} AS uuid)
+          AND working_revision = #{expectedRevision}
+    </update>
+</mapper>

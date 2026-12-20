@@ -1,0 +1,161 @@
+<script setup lang="ts">
+/**
+ * 章节创作台稿纸：稿纸头 + 保存状态 + 冲突处理 + 可编辑正文（复用 DraftPaper/Tiptap）。
+ *
+ * - 候选稿/当前稿默认可编辑，输入只写入工作副本，不覆盖不可变 AI 候选；
+ * - 外部内容变化（切章/重载）时才调用 setDoc，避免打断正在输入的光标；
+ * - 暴露 locateParagraph 供审校问题定位到稿纸段落。
+ */
+import { computed, ref, watch } from 'vue'
+import DraftPaper from '@/components/base/DraftPaper.vue'
+import type { ChapterStudioVo } from '@/api/chapterStudio'
+
+const props = defineProps<{
+  studio: ChapterStudioVo
+  draftText: string
+  wordCount: number
+  dirty: boolean
+  saving: boolean
+  savedAt: string | null
+  saveError: string | null
+  conflict: boolean
+}>()
+
+const emit = defineEmits<{
+  edit: [text: string]
+  reloadServer: []
+  keepLocal: []
+}>()
+
+const paperRef = ref<InstanceType<typeof DraftPaper> | null>(null)
+let lastKey: string | null = null
+let lastEmitted: string | null = null
+
+function syncEditor(text: string) {
+  const paper = paperRef.value
+  if (!paper) return
+  if (paper.getPlainText() !== text) {
+    paper.setDoc(text)
+  }
+}
+
+watch(
+  () => [props.studio.chapter.chapterKey, props.draftText, paperRef.value] as const,
+  ([key, text, paper]) => {
+    if (!paper) return
+    if (key !== lastKey) {
+      lastKey = key
+      lastEmitted = null
+    }
+    if (text === lastEmitted) return
+    syncEditor(text)
+    lastEmitted = text
+  },
+  { immediate: true, flush: 'post' },
+)
+
+function handleChange() {
+  const paper = paperRef.value
+  if (!paper) return
+  const text = paper.getPlainText()
+  lastEmitted = text
+  emit('edit', text)
+}
+
+function locateParagraph(paragraph: number) {
+  const root = paperRef.value?.$el as HTMLElement | undefined
+  if (!root) return
+  const nodes = root.querySelectorAll(
+    '.draft-paper-prose p, .draft-paper-prose h2, .draft-paper-prose blockquote',
+  )
+  const target = nodes[Math.max(0, paragraph)] as HTMLElement | undefined
+  if (!target) return
+  target.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  target.classList.add('studio-locate-flash')
+  setTimeout(() => target.classList.remove('studio-locate-flash'), 1600)
+}
+
+defineExpose({ locateParagraph })
+
+const versionLabel = computed(() => {
+  const versions = props.studio.versions
+  if (!versions.hasCandidate) return '尚无候选'
+  return `候选 v${versions.candidateRevision ?? 1}`
+})
+
+const savedLabel = computed(() => {
+  if (!props.savedAt) return ''
+  const date = new Date(props.savedAt)
+  if (Number.isNaN(date.getTime())) return ''
+  return date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
+})
+</script>
+
+<template>
+  <div class="flex h-full min-h-0 flex-col bg-paper-surface">
+    <header class="shrink-0 border-b border-mist-line px-5 py-3">
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="text-caption tracking-wide text-ink-tertiary">第 {{ studio.chapter.ordinal }} 章</span>
+        <span class="rounded-full border border-mist-line px-2 py-0.5 text-caption text-ink-secondary">
+          {{ versionLabel }}
+        </span>
+        <span class="ml-auto flex items-center gap-2 text-caption" data-save-status aria-live="polite">
+          <span v-if="conflict" class="text-cinnabar">版本冲突</span>
+          <span v-else-if="saving" class="text-ink-tertiary">保存中…</span>
+          <span v-else-if="saveError" class="text-cinnabar">保存失败</span>
+          <span v-else-if="dirty" class="text-ink-tertiary">有未保存修改</span>
+          <span v-else-if="savedAt" class="text-ink-tertiary">已保存 {{ savedLabel }}</span>
+        </span>
+        <span class="text-caption text-ink-tertiary">{{ wordCount }} / {{ studio.chapter.targetWords }} 字</span>
+      </div>
+      <h1 class="mt-1 font-book text-xl font-bold tracking-wide text-ink">
+        {{ studio.chapter.title || `第 ${studio.chapter.ordinal} 章` }}
+      </h1>
+      <p v-if="studio.chapter.objective" class="mt-1 text-caption leading-5 text-ink-tertiary">
+        {{ studio.chapter.objective }}
+      </p>
+    </header>
+
+    <div
+      v-if="conflict"
+      role="alert"
+      class="flex flex-wrap items-center gap-2 border-b border-cinnabar-line bg-cinnabar-wash px-5 py-2 text-xs text-cinnabar"
+      data-conflict-banner
+    >
+      <span class="min-w-0 flex-1">工作副本已在其他位置更新，本地修改尚未保存。</span>
+      <button
+        type="button"
+        class="rounded border border-cinnabar-line px-2 py-1 transition-colors hover:bg-paper"
+        @click="emit('reloadServer')"
+      >
+        重新加载服务端版本
+      </button>
+      <button
+        type="button"
+        class="rounded bg-cinnabar px-2 py-1 text-white transition-opacity hover:opacity-90"
+        @click="emit('keepLocal')"
+      >
+        保留本地并保存
+      </button>
+    </div>
+
+    <p
+      v-if="saveError"
+      role="alert"
+      class="border-b border-cinnabar-line bg-cinnabar-wash px-5 py-2 text-xs text-cinnabar"
+    >
+      {{ saveError }}
+    </p>
+
+    <div class="min-h-0 flex-1">
+      <DraftPaper ref="paperRef" :notes="[]" @change="handleChange" />
+    </div>
+  </div>
+</template>
+
+<style>
+.studio-locate-flash {
+  background: rgba(180, 68, 59, 0.14);
+  transition: background 0.4s ease;
+}
+</style>

@@ -1,0 +1,55 @@
+package com.linpj.novel.create.controller;
+
+import com.linpj.novel.create.bookcreation.ChapterStudioService;
+import com.linpj.novel.create.constant.BaseResponse;
+import com.linpj.novel.create.constant.ResultUtils;
+import com.linpj.novel.create.context.UserStatusContext;
+import com.linpj.novel.create.pojo.dto.ChapterWorkingCopyRequest;
+import com.linpj.novel.create.pojo.vo.ChapterStudioVo;
+import com.linpj.novel.create.service.BookOwnershipService;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.UUID;
+
+/**
+ * 章节创作台（Phase 0）：一屏聚合读模型 + 可编辑工作副本保存。
+ *
+ * <p>实际路径受 servlet context-path=/api 影响，为
+ * {@code /api/books/{bookId}/creation/runs/{runId}/chapters/{chapterKey}/studio}。
+ */
+@RestController
+@RequestMapping("/books/{bookId}/creation/runs/{runId}/chapters/{chapterKey}/studio")
+@ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
+public class ChapterStudioController {
+
+    private final ChapterStudioService studio;
+    private final BookOwnershipService ownership;
+
+    public ChapterStudioController(ChapterStudioService studio, BookOwnershipService ownership) {
+        this.studio = studio;
+        this.ownership = ownership;
+    }
+
+    @GetMapping
+    public BaseResponse<ChapterStudioVo> get(@PathVariable long bookId, @PathVariable long runId,
+                                             @PathVariable UUID chapterKey) {
+        ownership.requireOwnedBook(bookId);
+        return ResultUtils.success(studio.studio(bookId, runId, chapterKey));
+    }
+
+    @PutMapping("/working-copy")
+    public BaseResponse<ChapterStudioVo.WorkingCopy> saveWorkingCopy(@PathVariable long bookId,
+                                                                     @PathVariable long runId,
+                                                                     @PathVariable UUID chapterKey,
+                                                                     @RequestBody ChapterWorkingCopyRequest request) {
+        ownership.requireOwnedBook(bookId);
+        return ResultUtils.success(studio.saveWorkingCopy(bookId, runId, chapterKey, request,
+                UserStatusContext.getCurrentUserId()));
+    }
+}

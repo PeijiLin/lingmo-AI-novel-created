@@ -1,0 +1,274 @@
+package com.linpj.novel.create.bookcreation;
+
+import com.linpj.novel.create.exception.BusinessException;
+import com.linpj.novel.create.exception.ErrorCode;
+import com.linpj.novel.create.mapper.novel.BookChapterWorkingCopyMapper;
+import com.linpj.novel.create.mapper.novel.BookCreationRunMapper;
+import com.linpj.novel.create.mapper.novel.BookPlanMapper;
+import com.linpj.novel.create.mapper.novel.CreateBookMapper;
+import com.linpj.novel.create.pojo.dto.ChapterWorkingCopyRequest;
+import com.linpj.novel.create.pojo.entity.BookChapterWorkingCopy;
+import com.linpj.novel.create.pojo.pipeline.Issue;
+import com.linpj.novel.create.pojo.pipeline.ReviewReport;
+import com.linpj.novel.create.pojo.vo.ChapterStudioVo;
+import com.linpj.novel.create.utils.JsonUtil;
+import org.junit.jupiter.api.Test;
+
+import java.util.Date;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+class ChapterStudioServiceTest {
+
+    private static final long BOOK_ID = 8;
+    private static final long RUN_ID = 31;
+    private static final long PLAN_ID = 7;
+    private static final UUID KEY = UUID.fromString("11111111-1111-1111-1111-111111111111");
+
+    private final BookCreationRunMapper runs = mock(BookCreationRunMapper.class);
+    private final BookPlanMapper plans = mock(BookPlanMapper.class);
+    private final BookChapterWorkingCopyMapper workingCopies = mock(BookChapterWorkingCopyMapper.class);
+    private final BookContinuityService continuity = mock(BookContinuityService.class);
+    private final CreateBookMapper drafts = mock(CreateBookMapper.class);
+    private final ChapterStudioService service = new ChapterStudioService(runs, plans, workingCopies, continuity, drafts);
+
+    @Test
+    void studioReturnsCandidateAndReviewWithoutWorkingCopy() {
+        String content = "第一段平静。\n第二段有问题。";
+        ReviewReport report = report(7, true,
+                Map.of("PLOT_ADVANCE", 4, "CHARACTER", 3, "CONFLICT", 4, "PACING", 3, "PROSE", 5, "ENDING_HOOK", 4),
+                List.of(issue("HIGH", "TIMELINE", "有问题", "第二段有问题。", "删掉问题段")));
+        stubChapter("READY", true, content, report);
+
+        ChapterStudioVo vo = service.studio(BOOK_ID, RUN_ID, KEY);
+
+        assertEquals(4, vo.chapter().ordinal());
+        assertEquals("第一段平静。\n第二段有问题。", vo.workingCopy().content());
+        assertEquals(0L, vo.workingCopy().revision());
+        assertFalse(vo.workingCopy().dirty());
+        assertEquals("READY", vo.review().status());
+        assertFalse(vo.review().stale());
+        assertEquals(7, vo.review().overallScore());
+        assertEquals(6, vo.review().dimensions().size());
+        assertEquals("情节推进", vo.review().dimensions().get(0).label());
+        assertEquals(5.0, vo.review().dimensions().get(0).max());
+
+        assertEquals(1, vo.issues().size());
+        var issue = vo.issues().get(0);
+        assertEquals("critic:0", issue.id());
+        assertEquals("CRITIC", issue.source());
+        assertEquals("HIGH", issue.severity());
+        assertNotNull(issue.anchor());
+        assertTrue(issue.anchor().verified());
+        assertEquals(1, issue.anchor().paragraph());
+        assertEquals(0, issue.anchor().start());
+        assertEquals(7, issue.anchor().end());
+
+        assertFalse(vo.capabilities().canAdopt());
+        assertEquals("RESOLVE_HIGH", vo.capabilities().primaryAction());
+        assertTrue(vo.capabilities().blockedReasons().stream().anyMatch(b -> "HIGH_ISSUES".equals(b.code())));
+    }
+
+    @Test
+    void studioPrefersWorkingCopyAndMarksReviewStale() {
+        String candidateText = "原始候选正文。";
+        ReviewReport report = report(8, true, Map.of("PROSE", 4), List.of());
+        stubChapter("READY", true, candidateText, report);
+        BookChapterWorkingCopy copy = copy(3L, 2L, "作者改后的正文。");
+        when(workingCopies.find(RUN_ID, KEY)).thenReturn(copy);
+
+        ChapterStudioVo vo = service.studio(BOOK_ID, RUN_ID, KEY);
+
+        assertEquals(3L, vo.workingCopy().revision());
+        assertEquals("作者改后的正文。", vo.workingCopy().content());
+        assertEquals(2L, vo.review().reviewedRevision());
+        assertTrue(vo.review().stale());
+        assertEquals("STALE", vo.review().status());
+        assertTrue(vo.workingCopy().dirty());
+        assertEquals("REVIEW_STALE", vo.capabilities().primaryAction());
+        assertFalse(vo.capabilities().canAdopt());
+        assertTrue(vo.capabilities().blockedReasons().stream().anyMatch(b -> "REVIEW_STALE".equals(b.code())));
+    }
+
+    @Test
+    void studioMergesContinuityConflictAndSortsHighFirst() {
+        String content = "第一段平静。\n第二段有问题。";
+        ReviewReport report = report(6, false, Map.of("PROSE", 3),
+                List.of(issue("LOW", "STYLE_DRIFT", "措辞偏现代", "第一段", "调整措辞")));
+        stubChapter("READY", true, content, report);
+        String continuityJson = JsonUtil.toJson(new BookContinuity.Report("第三日", "摘要", List.of(),
+                List.of(new BookContinuity.Finding("c1", BookContinuity.Kind.LOCKED, "地点锁定", 
+                                BookContinuity.Verdict.CONFLICT, "与设定冲突",
+                                new BookContinuity.Evidence(1, 0, 7, "第二段有问题。"), false, null),
+                        new BookContinuity.Finding("c2", BookContinuity.Kind.REVEAL, "已通过",
+                                BookContinuity.Verdict.PASS, "通过", null, false, null),
+                        new BookContinuity.Finding("c3", BookContinuity.Kind.LOCKED, "已裁定",
+                                BookContinuity.Verdict.CONFLICT, "作者裁定误报", null, true, "误报")),
+                List.of()));
+        when(continuity.current(RUN_ID, KEY.toString())).thenReturn(
+                new com.linpj.novel.create.mapper.novel.BookContinuityMapper.Current(
+                        1L, RUN_ID, BOOK_ID, PLAN_ID, KEY.toString(), 1, 5L, "fp", content,
+                        null, "COMPLETED", null, null, null, continuityJson, null));
+
+        ChapterStudioVo vo = service.studio(BOOK_ID, RUN_ID, KEY);
+
+        assertEquals(2, vo.issues().size());
+        assertEquals("continuity:c1", vo.issues().get(0).id());
+        assertEquals("CONTINUITY", vo.issues().get(0).source());
+        assertEquals("HIGH", vo.issues().get(0).severity());
+        assertTrue(vo.issues().get(0).anchor().verified());
+        assertEquals("critic:0", vo.issues().get(1).id());
+        assertEquals("LOW", vo.issues().get(1).severity());
+        assertEquals("RESOLVE_HIGH", vo.capabilities().primaryAction());
+        assertEquals(2, vo.review().issueCount());
+        assertEquals(1, vo.review().highCount());
+    }
+
+    @Test
+    void studioAnchorMarksUnmatchedQuoteUnverified() {
+        var anchor = ChapterStudioService.anchor("第一段。\n第二段。", "不存在的引文");
+        assertNotNull(anchor);
+        assertFalse(anchor.verified());
+        assertNull(ChapterStudioService.anchor("正文", "  "));
+    }
+
+    @Test
+    void saveWorkingCopyCreatesFirstRevision() {
+        stubChapter("READY", true, "原始正文", report(7, true, Map.of("PROSE", 4), List.of()));
+        when(workingCopies.find(RUN_ID, KEY)).thenReturn(null);
+        when(workingCopies.insert(any(BookChapterWorkingCopy.class))).thenReturn(1);
+
+        var saved = service.saveWorkingCopy(BOOK_ID, RUN_ID, KEY,
+                new ChapterWorkingCopyRequest(0L, "作者新写的正文。"), 99L);
+
+        assertEquals(1L, saved.revision());
+        assertEquals("作者新写的正文。", saved.content());
+        assertEquals(7, saved.wordCount());
+        assertEquals(11L, saved.baseCandidateId());
+        assertTrue(saved.dirty());
+        verify(workingCopies).insert(any(BookChapterWorkingCopy.class));
+        verify(workingCopies, never()).updateContent(anyLong(), any(), anyLong(), any(), anyInt(), any());
+    }
+
+    @Test
+    void saveWorkingCopyUpdatesWithMatchingRevision() {
+        stubChapter("READY", true, "原始正文", report(7, true, Map.of("PROSE", 4), List.of()));
+        when(workingCopies.find(RUN_ID, KEY)).thenReturn(copy(2L, 2L, "旧正文"));
+        when(workingCopies.updateContent(RUN_ID, KEY, 2L, "新正文", 3, 99L)).thenReturn(1);
+
+        var saved = service.saveWorkingCopy(BOOK_ID, RUN_ID, KEY,
+                new ChapterWorkingCopyRequest(2L, "新正文"), 99L);
+
+        assertEquals(3L, saved.revision());
+        assertEquals("新正文", saved.content());
+        assertEquals(3, saved.wordCount());
+        assertNotNull(saved.updatedAt());
+        verify(workingCopies).updateContent(RUN_ID, KEY, 2L, "新正文", 3, 99L);
+    }
+
+    @Test
+    void saveWorkingCopyRejectsStaleRevision() {
+        stubChapter("READY", true, "原始正文", report(7, true, Map.of("PROSE", 4), List.of()));
+        when(workingCopies.find(RUN_ID, KEY)).thenReturn(copy(2L, 2L, "旧正文"));
+
+        BusinessException error = assertThrows(BusinessException.class, () -> service.saveWorkingCopy(
+                BOOK_ID, RUN_ID, KEY, new ChapterWorkingCopyRequest(1L, "新正文"), 99L));
+
+        assertEquals(ErrorCode.CONFLICT_ERROR.getCode(), error.getCode());
+        verify(workingCopies, never()).updateContent(anyLong(), any(), anyLong(), any(), anyInt(), any());
+    }
+
+    @Test
+    void saveWorkingCopyRejectsConflictWhenUpdateAffectsNoRow() {
+        stubChapter("READY", true, "原始正文", report(7, true, Map.of("PROSE", 4), List.of()));
+        when(workingCopies.find(RUN_ID, KEY)).thenReturn(copy(2L, 2L, "旧正文"));
+        when(workingCopies.updateContent(eq(RUN_ID), eq(KEY), eq(2L), any(), anyInt(), any())).thenReturn(0);
+
+        BusinessException error = assertThrows(BusinessException.class, () -> service.saveWorkingCopy(
+                BOOK_ID, RUN_ID, KEY, new ChapterWorkingCopyRequest(2L, "新正文"), 99L));
+
+        assertEquals(ErrorCode.CONFLICT_ERROR.getCode(), error.getCode());
+    }
+
+    @Test
+    void saveWorkingCopyRejectsInvalidRequests() {
+        assertEquals(ErrorCode.PARAMS_ERROR.getCode(), assertThrows(BusinessException.class,
+                () -> service.saveWorkingCopy(BOOK_ID, RUN_ID, KEY, null, 99L)).getCode());
+        assertEquals(ErrorCode.PARAMS_ERROR.getCode(), assertThrows(BusinessException.class,
+                () -> service.saveWorkingCopy(BOOK_ID, RUN_ID, KEY,
+                        new ChapterWorkingCopyRequest(0L, null), 99L)).getCode());
+        assertEquals(ErrorCode.PARAMS_ERROR.getCode(), assertThrows(BusinessException.class,
+                () -> service.saveWorkingCopy(BOOK_ID, RUN_ID, KEY,
+                        new ChapterWorkingCopyRequest(null, "正文"), 99L)).getCode());
+        String tooLong = "字".repeat(200_001);
+        assertEquals(ErrorCode.PARAMS_ERROR.getCode(), assertThrows(BusinessException.class,
+                () -> service.saveWorkingCopy(BOOK_ID, RUN_ID, KEY,
+                        new ChapterWorkingCopyRequest(0L, tooLong), 99L)).getCode());
+    }
+
+    /* ---------------- fixtures ---------------- */
+
+    private void stubChapter(String status, boolean continuityReady, String content, ReviewReport report) {
+        when(runs.find(BOOK_ID, RUN_ID)).thenReturn(run());
+        when(runs.chapters(RUN_ID)).thenReturn(List.of(new BookCreationRunMapper.Chapter(
+                KEY.toString(), 4, status, 1, 71L, "COMPLETED", null, null, 11L, 5L, content, continuityReady, 2000)));
+        when(runs.candidate(RUN_ID, KEY.toString())).thenReturn(
+                new BookCreationRunMapper.Candidate(11L, 2, content, JsonUtil.toJson(report), 5L, "fp"));
+    }
+
+    private static BookCreationRunMapper.Run run() {
+        return new BookCreationRunMapper.Run(RUN_ID, BOOK_ID, PLAN_ID, 2L, null, "WORKFLOW", "STANDARD", 1, 12,
+                "{}", "{}", "READY", 3L, true, false, null, null, "fingerprint");
+    }
+
+    private static ReviewReport report(int overall, boolean approved, Map<String, Integer> scores, List<Issue> issues) {
+        ReviewReport report = new ReviewReport();
+        report.setOverallScore(overall);
+        report.setApproved(approved);
+        report.setSummary("总体可用");
+        report.setDimensionScores(new java.util.LinkedHashMap<>(scores));
+        report.setIssues(new java.util.ArrayList<>(issues));
+        return report;
+    }
+
+    private static Issue issue(String severity, String type, String problem, String evidence, String suggestion) {
+        Issue issue = new Issue();
+        issue.setSeverity(severity);
+        issue.setType(type);
+        issue.setProblem(problem);
+        issue.setEvidence(evidence);
+        issue.setSuggestion(suggestion);
+        return issue;
+    }
+
+    private static BookChapterWorkingCopy copy(long revision, long reviewedRevision, String content) {
+        BookChapterWorkingCopy copy = new BookChapterWorkingCopy();
+        copy.setId(1L);
+        copy.setRunId(RUN_ID);
+        copy.setChapterKey(KEY);
+        copy.setBaseCandidateId(11L);
+        copy.setWorkingRevision(revision);
+        copy.setReviewedRevision(reviewedRevision);
+        copy.setContent(content);
+        copy.setWordCount(content.length());
+        copy.setReviewStatus("STALE");
+        copy.setUpdatedAt(new Date());
+        return copy;
+    }
+}

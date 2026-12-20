@@ -127,6 +127,16 @@ const router = createRouter({
       props: true,
     },
     {
+      path: '/studio/:bookId/:runId/:chapterKey',
+      name: 'chapterStudio',
+      component: () => import('@/views/ChapterStudioView.vue'),
+      props: (route) => ({
+        bookId: Number(route.params.bookId),
+        runId: Number(route.params.runId),
+        chapterKey: String(route.params.chapterKey),
+      }),
+    },
+    {
       path: '/creation/:id',
       name: 'bookCreation',
       component: () => import('@/views/BookCreationView.vue'),
