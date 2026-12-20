@@ -194,4 +194,25 @@ describe('StudioPaper · 定稿与正典状态', () => {
 
     expect(wrapper.emitted('selection')).toEqual([['选中的句子']])
   })
+
+  it('存在下一章时展示开场衔接提示（本章结尾摘录）', () => {
+    const wrapper = mount(StudioPaper, {
+      props: {
+        studio: studio(),
+        ...baseProps,
+        draftText: '第一段。\n最后一句留在这里。',
+        nextChapter: { ordinal: 5, title: '灯下故人' },
+      },
+    })
+
+    const hint = wrapper.find('[data-next-chapter-hint]')
+    expect(hint.exists()).toBe(true)
+    expect(hint.text()).toContain('第 5 章「灯下故人」')
+    expect(hint.text()).toContain('最后一句留在这里。')
+  })
+
+  it('没有下一章时不显示衔接提示', () => {
+    const wrapper = mount(StudioPaper, { props: { studio: studio(), ...baseProps } })
+    expect(wrapper.find('[data-next-chapter-hint]').exists()).toBe(false)
+  })
 })

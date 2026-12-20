@@ -106,6 +106,12 @@ const currentRunChapter = computed(
   () => chapters.value.find((chapter) => chapter.chapterKey === props.chapterKey) ?? null,
 )
 
+const nextChapter = computed(() => {
+  const ordinal = studio.value?.chapter.ordinal
+  if (ordinal == null) return null
+  return chapters.value.find((chapter) => chapter.ordinal === ordinal + 1) ?? null
+})
+
 const runVersion = computed(() => run.value?.run.version ?? null)
 const primaryAction = computed(() => studio.value?.capabilities.primaryAction ?? 'WAIT')
 const primaryLabel = computed(() => {
@@ -497,6 +503,7 @@ onBeforeUnmount(() => {
         :saved-at="savedAt"
         :save-error="saveError"
         :conflict="conflict"
+        :next-chapter="nextChapter"
         @edit="handleEdit"
         @selection="selectedText = $event"
         @reload-server="reloadServer"

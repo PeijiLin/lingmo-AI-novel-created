@@ -20,6 +20,8 @@ const props = defineProps<{
   savedAt: string | null
   saveError: string | null
   conflict: boolean
+  /** 下一章（存在时展示开场衔接提示） */
+  nextChapter?: { ordinal: number; title?: string | null } | null
 }>()
 
 const emit = defineEmits<{
@@ -137,6 +139,16 @@ const savedLabel = computed(() => {
   if (Number.isNaN(date.getTime())) return ''
   return date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
 })
+
+/** 本章结尾（末段前 60 字），作为下一章开场衔接的起点提示。 */
+const endingExcerpt = computed(() => {
+  const paragraphs = (props.draftText ?? '')
+    .split(/\n+/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0)
+  const last = paragraphs[paragraphs.length - 1] ?? ''
+  return last.length > 60 ? last.slice(-60) : last
+})
 </script>
 
 <template>
@@ -205,6 +217,18 @@ const savedLabel = computed(() => {
     >
       <span aria-hidden="true">{{ studio.canon.status === 'SYNCED' ? '✓' : studio.canon.status === 'FAILED' ? '!' : '…' }}</span>
       <span>{{ studio.canon.message }}</span>
+    </p>
+
+    <p
+      v-if="nextChapter && endingExcerpt"
+      class="flex flex-wrap items-center gap-1.5 border-b border-mist-line bg-paper px-5 py-1.5 text-caption text-ink-tertiary"
+      data-next-chapter-hint
+    >
+      <span class="font-medium text-ink-secondary">下一章衔接</span>
+      <span>
+        第 {{ nextChapter.ordinal }} 章{{ nextChapter.title ? `「${nextChapter.title}」` : '' }} 可从本章结尾
+        「{{ endingExcerpt }}」续写。
+      </span>
     </p>
 
     <div
