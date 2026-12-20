@@ -8,13 +8,14 @@
  */
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRouter } from 'vue-router'
-import { ArrowLeft, Focus, Loader2 } from 'lucide-vue-next'
+import { ArrowLeft, Eye, Focus, Loader2 } from 'lucide-vue-next'
 import CreationShell from '@/layouts/CreationShell.vue'
 import { Tabs, TabsList, TabsPane, TabsTrigger } from '@/components/ui'
 import StudioPaper from '@/components/studio/StudioPaper.vue'
 import StudioReviewPane from '@/components/studio/StudioReviewPane.vue'
 import StudioTaskPane from '@/components/studio/StudioTaskPane.vue'
 import StudioProcessPane from '@/components/studio/StudioProcessPane.vue'
+import StudioReaderPreview from '@/components/studio/StudioReaderPreview.vue'
 import DialoguePanel from '@/components/wholebook/DialoguePanel.vue'
 import { useChapterStudio } from '@/composables/useChapterStudio'
 import { useRunDialogue } from '@/composables/useRunDialogue'
@@ -70,6 +71,7 @@ const run = ref<BookRunDetail | null>(null)
 const bookTitle = ref('')
 const chapterTitles = ref<Record<string, string>>({})
 const focusMode = ref(false)
+const readerOpen = ref(false)
 const publishing = ref(false)
 const paperRef = ref<InstanceType<typeof StudioPaper> | null>(null)
 const deskTab = ref<'review' | 'task' | 'process' | 'dialogue'>('review')
@@ -368,6 +370,15 @@ onBeforeUnmount(() => {
       </button>
       <button
         type="button"
+        class="inline-flex shrink-0 items-center gap-1 rounded-sm px-2 py-1 text-xs text-ink-secondary transition-colors hover:bg-paper hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+        data-reader-preview-toggle
+        @click="readerOpen = true"
+      >
+        <Eye class="size-3.5" aria-hidden="true" />
+        <span class="hidden sm:inline">读者视角</span>
+      </button>
+      <button
+        type="button"
         class="inline-flex shrink-0 items-center gap-1 rounded-sm px-2 py-1 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
         :class="focusMode ? 'bg-ink-indigo/10 text-ink-indigo' : 'text-ink-secondary hover:bg-paper hover:text-ink'"
         :aria-pressed="focusMode"
@@ -450,6 +461,13 @@ onBeforeUnmount(() => {
         @edit="handleEdit"
         @reload-server="reloadServer"
         @keep-local="handleKeepLocal"
+      />
+      <StudioReaderPreview
+        :open="readerOpen"
+        :title="studio?.chapter.title || ''"
+        :ordinal="studio?.chapter.ordinal || 0"
+        :content="draftText"
+        @close="readerOpen = false"
       />
     </div>
 
