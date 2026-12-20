@@ -37,6 +37,7 @@ import com.linpj.novel.create.pojo.vo.ChapterStudioVo.Decision;
 import com.linpj.novel.create.pojo.vo.ChapterStudioVo.DecisionOption;
 import com.linpj.novel.create.pojo.vo.ChapterStudioVo.Dimension;
 import com.linpj.novel.create.pojo.vo.ChapterStudioVo.Issue;
+import com.linpj.novel.create.pojo.vo.ChapterStudioVo.Reference;
 import com.linpj.novel.create.pojo.vo.ChapterStudioVo.Review;
 import com.linpj.novel.create.pojo.vo.ChapterStudioVo.Versions;
 import com.linpj.novel.create.pojo.vo.ChapterStudioVo.WorkingCopy;
@@ -447,6 +448,31 @@ public class ChapterStudioService {
                 .eq(BookChapterStudioAnnotation::getChapterKey, chapterKey));
         ThrowsUtils.throwIf(deleted == 0, ErrorCode.NOT_FOUND_ERROR, "标注不存在或已删除");
         return studio(bookId, runId, chapterKey);
+    }
+
+    /** 引用来源：从候选冻结快照读取证据，供稿纸引用角标/气泡追溯。 */
+    @Transactional(readOnly = true)
+    public List<Reference> references(long bookId, long runId, UUID chapterKey) {
+        ThrowsUtils.throwIf(chapterKey == null, ErrorCode.PARAMS_ERROR, "章节标识无效");
+        var run = runs.find(bookId, runId);
+        ThrowsUtils.throwIf(run == null, ErrorCode.NOT_FOUND_ERROR, "整书任务不存在");
+        requireChapter(runId, chapterKey);
+        var candidate = runs.candidate(runId, chapterKey.toString());
+        ThrowsUtils.throwIf(candidate == null, ErrorCode.NOT_FOUND_ERROR, "章节候选稿尚未就绪");
+        var snapshot = inputs.load(candidate.snapshotId(), candidate.fingerprint(), runId, chapterKey,
+                bookId, run.planId());
+        List<Reference> result = new ArrayList<>();
+        if (snapshot.evidence() == null) {
+            return List.of();
+        }
+        for (var item : snapshot.evidence()) {
+            if (item == null) {
+                continue;
+            }
+            result.add(new Reference(item.kind(), item.id(), item.seq(), item.pageId(), item.anchorId(),
+                    item.chapterOrdinal(), item.sourceVersion(), item.text()));
+        }
+        return List.copyOf(result);
     }
 
     private List<Annotation> annotations(long runId, UUID chapterKey) {

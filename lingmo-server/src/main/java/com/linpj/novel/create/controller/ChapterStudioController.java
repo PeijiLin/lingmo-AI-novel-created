@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -47,6 +48,14 @@ public class ChapterStudioController {
                                              @PathVariable UUID chapterKey) {
         ownership.requireOwnedBook(bookId);
         return ResultUtils.success(studio.studio(bookId, runId, chapterKey));
+    }
+
+    @GetMapping("/references")
+    public BaseResponse<List<ChapterStudioVo.Reference>> references(@PathVariable long bookId,
+                                                                    @PathVariable long runId,
+                                                                    @PathVariable UUID chapterKey) {
+        ownership.requireOwnedBook(bookId);
+        return ResultUtils.success(studio.references(bookId, runId, chapterKey));
     }
 
     @PutMapping("/working-copy")

@@ -123,6 +123,18 @@ export interface StudioAnnotation {
   createdAt?: string | null
 }
 
+/** 引用来源（候选冻结快照里的证据）：正典页/知识库片段/前文正文，可追溯。 */
+export interface StudioReference {
+  kind: string
+  id: number
+  seq?: number | null
+  pageId?: number | null
+  anchorId?: number | null
+  chapterOrdinal?: number | null
+  sourceVersion?: string | null
+  text?: string | null
+}
+
 export interface StudioBlocker {
   code: string
   message: string
@@ -182,6 +194,16 @@ export function getChapterStudio(
 ): Promise<ChapterStudioVo> {
   return http.get<ChapterStudioVo>(
     `/books/${bookId}/creation/runs/${runId}/chapters/${chapterKey}/studio`,
+  )
+}
+
+export function getChapterReferences(
+  bookId: number,
+  runId: number,
+  chapterKey: string,
+): Promise<StudioReference[]> {
+  return http.get<StudioReference[]>(
+    `/books/${bookId}/creation/runs/${runId}/chapters/${chapterKey}/studio/references`,
   )
 }
 

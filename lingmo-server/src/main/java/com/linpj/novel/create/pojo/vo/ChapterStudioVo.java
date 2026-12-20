@@ -74,4 +74,9 @@ public record ChapterStudioVo(
     /** 作者标注：段落锚点 + 选中引文 + 批注。 */
     public record Annotation(long id, int paragraph, String quote, String note, Instant createdAt) {
     }
+
+    /** 引用来源（候选冻结快照里的证据）：正典页/知识库片段/前文正文，可追溯。 */
+    public record Reference(String kind, Long id, Integer seq, Long pageId, Long anchorId,
+                             Integer chapterOrdinal, String sourceVersion, String text) {
+    }
 }

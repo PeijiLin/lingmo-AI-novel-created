@@ -78,4 +78,49 @@ describe('StudioTaskPane · 本章任务', () => {
     expect(ready.text()).toBe('未就绪')
     expect(ready.classes().join(' ')).toContain('text-warning')
   })
+
+  it('引用来源以角标列出，点击展开可追溯的气泡，再点收起', async () => {
+    const wrapper = mount(StudioTaskPane, {
+      props: {
+        studio: studio(),
+        chapter,
+        references: [
+          {
+            kind: 'WIKI',
+            id: 5,
+            seq: 2,
+            pageId: 12,
+            anchorId: 34,
+            chapterOrdinal: null,
+            sourceVersion: '3',
+            text: '更夫只在溺死后第七夜敲铃。',
+          },
+        ],
+      },
+    })
+
+    expect(wrapper.find('[data-reference-count]').text()).toBe('1')
+    expect(wrapper.find('[data-reference-pop]').exists()).toBe(false)
+
+    await wrapper.find('[data-reference-chip="WIKI:5"]').trigger('click')
+    const pop = wrapper.find('[data-reference-pop]')
+    expect(pop.exists()).toBe(true)
+    expect(pop.text()).toContain('正典 #12')
+    expect(pop.text()).toContain('版本 3')
+    expect(wrapper.find('[data-reference-text]').text()).toContain('第七夜敲铃')
+    expect(wrapper.find('[data-reference-chip="WIKI:5"]').attributes('aria-expanded')).toBe('true')
+
+    await wrapper.find('[data-reference-chip="WIKI:5"]').trigger('click')
+    expect(wrapper.find('[data-reference-pop]').exists()).toBe(false)
+  })
+
+  it('引用加载失败展示错误并保留重试入口', async () => {
+    const wrapper = mount(StudioTaskPane, {
+      props: { studio: studio(), chapter, referencesError: '引用加载失败' },
+    })
+
+    expect(wrapper.find('[data-reference-error]').text()).toBe('引用加载失败')
+    await wrapper.find('[data-reference-refresh]').trigger('click')
+    expect(wrapper.emitted('load-references')).toEqual([[]])
+  })
 })

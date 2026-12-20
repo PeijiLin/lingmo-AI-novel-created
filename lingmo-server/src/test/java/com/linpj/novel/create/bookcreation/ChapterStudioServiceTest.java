@@ -602,6 +602,23 @@ class ChapterStudioServiceTest {
                 () -> service.deleteAnnotation(BOOK_ID, RUN_ID, KEY, 5L)).getCode());
     }
 
+    @Test
+    void referencesComeFromFrozenSnapshotEvidence() {
+        stubChapter("READY", true, "正文。", report(7, true, Map.of("PROSE", 4), List.of()));
+        when(inputs.load(5L, "fp", RUN_ID, KEY, BOOK_ID, PLAN_ID)).thenReturn(snapshot(List.of(
+                new BookCreationSnapshot.Evidence("WIKI", 5L, 2, 12L, 34L, null, "3", "正典片段"),
+                new BookCreationSnapshot.Evidence("REFERENCE", 9L, 1, null, null, null, "1/2/abc", "素材片段"))));
+
+        var references = service.references(BOOK_ID, RUN_ID, KEY);
+
+        assertEquals(2, references.size());
+        assertEquals("WIKI", references.get(0).kind());
+        assertEquals(12L, references.get(0).pageId());
+        assertEquals("3", references.get(0).sourceVersion());
+        assertEquals("正典片段", references.get(0).text());
+        assertEquals("REFERENCE", references.get(1).kind());
+    }
+
     private static BookChapterStudioAnnotation annotation(long id, int paragraph, String quote, String note) {
         BookChapterStudioAnnotation row = new BookChapterStudioAnnotation();
         row.setId(id);
@@ -615,12 +632,16 @@ class ChapterStudioServiceTest {
     }
 
     private static BookCreationSnapshot snapshot() {
+        return snapshot(List.of());
+    }
+
+    private static BookCreationSnapshot snapshot(List<BookCreationSnapshot.Evidence> evidence) {
         var card = new BookPlanContent.ChapterCard(KEY, "雨夜来客", "推进主线", "发现铜铃", 2000, "第三日");
         var facts = new FrozenRuleFacts(List.of(), List.of(), Map.of(), Map.of(), Map.of(), List.of(),
                 List.of(), List.of(), List.of(), Map.of(), Set.of(), Set.of(), Map.of());
         return new BookCreationSnapshot(1, RUN_ID, BOOK_ID, PLAN_ID, 2L, KEY, 4, 1, card,
                 null, null, "第三人称", "冷峻克制", List.of(), "世界设定", List.of(), List.of(), List.of(),
-                facts, List.of(), false);
+                facts, evidence, false);
     }
 
     private static BookCreationRunMapper.Run run() {        return new BookCreationRunMapper.Run(RUN_ID, BOOK_ID, PLAN_ID, 2L, null, "WORKFLOW", "STANDARD", 1, 12,

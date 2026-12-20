@@ -30,7 +30,12 @@ import {
   type RunActivity,
 } from '@/api/wholeBook'
 import { getBookInfo, publishBook } from '@/api/books'
-import type { StudioAnnotation, StudioIssue } from '@/api/chapterStudio'
+import {
+  getChapterReferences,
+  type StudioAnnotation,
+  type StudioIssue,
+  type StudioReference,
+} from '@/api/chapterStudio'
 import type { DecisionSubmitPayload, ProposalResolvePayload } from '@/composables/dialogueTypes'
 
 const props = defineProps<{
@@ -88,6 +93,9 @@ const activity = ref<RunActivity | null>(null)
 const activityLoading = ref(false)
 const activityError = ref<string | null>(null)
 const selectedText = ref('')
+const references = ref<StudioReference[]>([])
+const referencesLoading = ref(false)
+const referencesError = ref<string | null>(null)
 
 const {
   items: dialogueItems,
@@ -306,6 +314,33 @@ async function loadActivity() {
     activityLoading.value = false
   }
 }
+
+async function loadReferences() {
+  if (referencesLoading.value) return
+  referencesLoading.value = true
+  referencesError.value = null
+  try {
+    references.value = await getChapterReferences(props.bookId, props.runId, props.chapterKey)
+  } catch (err) {
+    referencesError.value = err instanceof Error ? err.message : '引用加载失败'
+  } finally {
+    referencesLoading.value = false
+  }
+}
+
+watch(deskTab, (tab) => {
+  if (tab === 'task' && references.value.length === 0 && !referencesError.value) {
+    void loadReferences()
+  }
+})
+
+watch(
+  () => props.chapterKey,
+  () => {
+    references.value = []
+    referencesError.value = null
+  },
+)
 
 async function submitDecision(payload: DecisionSubmitPayload): Promise<boolean> {
   const request = dialoguePendingRequest.value
@@ -545,7 +580,14 @@ onBeforeUnmount(() => {
             />
           </TabsPane>
           <TabsPane value="task" class="h-full">
-            <StudioTaskPane :studio="studio" :chapter="currentRunChapter" />
+            <StudioTaskPane
+              :studio="studio"
+              :chapter="currentRunChapter"
+              :references="references"
+              :references-loading="referencesLoading"
+              :references-error="referencesError"
+              @load-references="loadReferences"
+            />
           </TabsPane>
           <TabsPane value="process" class="h-full">
             <StudioProcessPane
