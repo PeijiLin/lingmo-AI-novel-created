@@ -16,6 +16,7 @@ import StudioReviewPane from '@/components/studio/StudioReviewPane.vue'
 import StudioTaskPane from '@/components/studio/StudioTaskPane.vue'
 import StudioProcessPane from '@/components/studio/StudioProcessPane.vue'
 import StudioReaderPreview from '@/components/studio/StudioReaderPreview.vue'
+import StudioActionDialog from '@/components/studio/StudioActionDialog.vue'
 import DialoguePanel from '@/components/wholebook/DialoguePanel.vue'
 import { useChapterStudio } from '@/composables/useChapterStudio'
 import { useRunDialogue } from '@/composables/useRunDialogue'
@@ -82,6 +83,7 @@ const focusMode = ref(false)
 const readerOpen = ref(false)
 const publishing = ref(false)
 const mobilePanel = ref<'left' | 'main' | 'right'>('main')
+const dialogMode = ref<'adopt' | 'publish' | null>(null)
 const MOBILE_PANELS = [
   { value: 'left' as const, label: '章目' },
   { value: 'main' as const, label: '稿纸' },
@@ -295,11 +297,21 @@ async function handlePublish() {
 
 async function handlePrimary() {
   if (primaryAction.value === 'ADOPT') {
-    await handleAdopt()
+    dialogMode.value = 'adopt'
   } else if (primaryAction.value === 'PUBLISH') {
-    await handlePublish()
+    dialogMode.value = 'publish'
   } else if (primaryAction.value === 'REVIEW_STALE') {
     await handleReReview()
+  }
+}
+
+async function confirmDialog() {
+  const mode = dialogMode.value
+  try {
+    if (mode === 'adopt') await handleAdopt()
+    else if (mode === 'publish') await handlePublish()
+  } finally {
+    dialogMode.value = null
   }
 }
 
@@ -550,6 +562,17 @@ onBeforeUnmount(() => {
         :ordinal="studio?.chapter.ordinal || 0"
         :content="draftText"
         @close="readerOpen = false"
+      />
+      <StudioActionDialog
+        v-if="studio && dialogMode"
+        :open="dialogMode !== null"
+        :mode="dialogMode"
+        :studio="studio"
+        :adopted-chapters="chapters.filter((chapter) => chapter.status === 'ADOPTED').length"
+        :total-chapters="chapters.length"
+        :busy="adopting || publishing"
+        @close="dialogMode = null"
+        @confirm="confirmDialog"
       />
     </div>
 
