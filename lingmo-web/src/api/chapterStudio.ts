@@ -7,7 +7,7 @@
  */
 import { http } from '@/utils/http'
 
-export type StudioPrimaryAction = 'ADOPT' | 'PUBLISH' | 'RESOLVE_HIGH' | 'REVIEW_STALE' | 'WAIT'
+export type StudioPrimaryAction = 'ADOPT' | 'PUBLISH' | 'PUBLISHED' | 'RESOLVE_HIGH' | 'REVIEW_STALE' | 'WAIT'
 
 export interface StudioChapter {
   ordinal: number
@@ -149,6 +149,12 @@ export interface StudioCapabilities {
   blockedReasons: StudioBlocker[]
 }
 
+export interface StudioPublished {
+  published: boolean
+  chapterId?: number | null
+  contentRevision?: number | null
+}
+
 export interface ChapterStudioVo {
   chapter: StudioChapter
   versions: StudioVersions
@@ -160,6 +166,7 @@ export interface ChapterStudioVo {
   canon?: StudioCanon | null
   comparison?: StudioComparison | null
   annotations?: StudioAnnotation[]
+  published?: StudioPublished | null
 }
 
 export interface SaveWorkingCopyPayload {

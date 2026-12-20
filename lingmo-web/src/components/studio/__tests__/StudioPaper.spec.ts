@@ -123,6 +123,17 @@ describe('StudioPaper · 定稿与正典状态', () => {
     expect(wrapper.find('[data-draft-paper]').attributes('data-editable')).toBe('false')
   })
 
+  it('已发布时展示已发布印记', () => {
+    const wrapper = mount(StudioPaper, {
+      props: {
+        studio: studio({ published: { published: true, chapterId: 77, contentRevision: 3 } }),
+        ...baseProps,
+      },
+    })
+
+    expect(wrapper.find('[data-published-pill]').text()).toBe('已发布')
+  })
+
   it('正典同步失败时用醒目样式展示原因', () => {
     const wrapper = mount(StudioPaper, {
       props: {

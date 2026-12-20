@@ -4,6 +4,7 @@ import com.linpj.novel.create.exception.BusinessException;
 import com.linpj.novel.create.exception.ErrorCode;
 import com.linpj.novel.create.mapper.novel.BookChapterStudioDecisionMapper;
 import com.linpj.novel.create.mapper.novel.BookChapterStudioAnnotationMapper;
+import com.linpj.novel.create.mapper.novel.BookChapterMapper;
 import com.linpj.novel.create.mapper.novel.BookChapterWorkingCopyMapper;
 import com.linpj.novel.create.mapper.novel.BookCreationRunMapper;
 import com.linpj.novel.create.mapper.novel.BookPlanMapper;
@@ -18,6 +19,7 @@ import com.linpj.novel.create.pojo.dto.ChapterReReviewRequest;
 import com.linpj.novel.create.pojo.dto.ChapterWorkingCopyRequest;
 import com.linpj.novel.create.pojo.entity.BookChapterStudioDecision;
 import com.linpj.novel.create.pojo.entity.BookChapterStudioAnnotation;
+import com.linpj.novel.create.pojo.entity.BookChapter;
 import com.linpj.novel.create.pojo.entity.BookChapterWorkingCopy;
 import com.linpj.novel.create.pojo.entity.CreateBook;
 import com.linpj.novel.create.agent.CriticAgent;
@@ -71,8 +73,9 @@ class ChapterStudioServiceTest {
     private final BookAdoptionService adoption = mock(BookAdoptionService.class);
     private final BookSettlementMapper settlements = mock(BookSettlementMapper.class);
     private final BookChapterStudioAnnotationMapper annotationStore = mock(BookChapterStudioAnnotationMapper.class);
+    private final BookChapterMapper bookChapters = mock(BookChapterMapper.class);
     private final ChapterStudioService service = new ChapterStudioService(runs, plans, workingCopies, decisions,
-            continuity, drafts, inputs, critic, adoption, settlements, annotationStore);
+            continuity, drafts, inputs, critic, adoption, settlements, annotationStore, bookChapters);
 
     @Test
     void studioReturnsCandidateAndReviewWithoutWorkingCopy() {
@@ -425,6 +428,28 @@ class ChapterStudioServiceTest {
         assertEquals("候选正文。", vo.comparison().candidateText());
         assertEquals("定稿后的正文。", vo.comparison().finalText());
         assertTrue(vo.comparison().hasFinal());
+        assertTrue(vo.capabilities().canPublish());
+        assertFalse(vo.published().published());
+    }
+
+    @Test
+    void publishedChapterDisablesPublishAction() {
+        stubAdoptedChapter();
+        BookChapter row = new BookChapter();
+        row.setId(77L);
+        row.setBookId(BOOK_ID);
+        row.setChapterNum(4);
+        row.setSourceDraftId(51L);
+        row.setSourceContentRevision(3L);
+        when(bookChapters.selectOne(any())).thenReturn(row);
+
+        ChapterStudioVo vo = service.studio(BOOK_ID, RUN_ID, KEY);
+
+        assertTrue(vo.published().published());
+        assertEquals(77L, vo.published().chapterId());
+        assertEquals(3, vo.published().contentRevision());
+        assertFalse(vo.capabilities().canPublish());
+        assertEquals("PUBLISHED", vo.capabilities().primaryAction());
     }
 
     @Test

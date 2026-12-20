@@ -175,6 +175,13 @@ const endingExcerpt = computed(() => {
         <span class="rounded-full border border-mist-line px-2 py-0.5 text-caption text-ink-secondary">
           {{ versionLabel }}
         </span>
+        <span
+          v-if="studio.published?.published"
+          class="rounded-full border border-success/30 bg-success-wash px-2 py-0.5 text-caption text-success"
+          data-published-pill
+        >
+          已发布
+        </span>
         <span class="ml-auto flex items-center gap-2 text-caption" data-save-status aria-live="polite">
           <span v-if="conflict" class="text-cinnabar">版本冲突</span>
           <span v-else-if="saving" class="text-ink-tertiary">保存中…</span>

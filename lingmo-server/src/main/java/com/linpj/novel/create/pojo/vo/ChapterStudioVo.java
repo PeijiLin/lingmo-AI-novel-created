@@ -16,7 +16,8 @@ public record ChapterStudioVo(
         Decision decision,
         Canon canon,
         Comparison comparison,
-        List<Annotation> annotations) {
+        List<Annotation> annotations,
+        Published published) {
 
     public record Chapter(int ordinal, String chapterKey, String title, String objective, String plotTurn,
                           String status, int targetWords, String qualityMode, int actualWords) {
@@ -73,6 +74,10 @@ public record ChapterStudioVo(
 
     /** 作者标注：段落锚点 + 选中引文 + 批注。 */
     public record Annotation(long id, int paragraph, String quote, String note, Instant createdAt) {
+    }
+
+    /** 发布状态：当前定稿版本是否已经发布为读者可见章节。 */
+    public record Published(boolean published, Long chapterId, Integer contentRevision) {
     }
 
     /** 引用来源（候选冻结快照里的证据）：正典页/知识库片段/前文正文，可追溯。 */

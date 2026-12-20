@@ -130,6 +130,8 @@ const primaryLabel = computed(() => {
       return '采用候选'
     case 'PUBLISH':
       return '发布本章'
+    case 'PUBLISHED':
+      return '已发布'
     case 'RESOLVE_HIGH':
       return '处理 HIGH 审校'
     case 'REVIEW_STALE':
@@ -140,7 +142,7 @@ const primaryLabel = computed(() => {
 })
 const primaryBusy = computed(() => adopting.value || reReviewing.value || publishing.value)
 const primaryDisabled = computed(() =>
-  primaryBusy.value || ['WAIT', 'RESOLVE_HIGH'].includes(primaryAction.value),
+  primaryBusy.value || ['WAIT', 'RESOLVE_HIGH', 'PUBLISHED'].includes(primaryAction.value),
 )
 
 const chapters = computed(() =>

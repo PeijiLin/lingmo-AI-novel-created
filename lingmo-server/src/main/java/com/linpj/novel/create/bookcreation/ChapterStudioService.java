@@ -7,6 +7,7 @@ import com.linpj.novel.create.exception.ErrorCode;
 import com.linpj.novel.create.exception.ThrowsUtils;
 import com.linpj.novel.create.mapper.novel.BookChapterStudioDecisionMapper;
 import com.linpj.novel.create.mapper.novel.BookChapterStudioAnnotationMapper;
+import com.linpj.novel.create.mapper.novel.BookChapterMapper;
 import com.linpj.novel.create.mapper.novel.BookChapterWorkingCopyMapper;
 import com.linpj.novel.create.mapper.novel.BookCreationRunMapper;
 import com.linpj.novel.create.mapper.novel.BookPlanMapper;
@@ -22,6 +23,7 @@ import com.linpj.novel.create.pojo.dto.ChapterReReviewRequest;
 import com.linpj.novel.create.pojo.dto.ChapterWorkingCopyRequest;
 import com.linpj.novel.create.pojo.entity.BookChapterStudioDecision;
 import com.linpj.novel.create.pojo.entity.BookChapterStudioAnnotation;
+import com.linpj.novel.create.pojo.entity.BookChapter;
 import com.linpj.novel.create.pojo.entity.BookChapterWorkingCopy;
 import com.linpj.novel.create.pojo.entity.CreateBook;
 import com.linpj.novel.create.pojo.pipeline.BookPlanContent.ChapterCard;
@@ -37,6 +39,7 @@ import com.linpj.novel.create.pojo.vo.ChapterStudioVo.Decision;
 import com.linpj.novel.create.pojo.vo.ChapterStudioVo.DecisionOption;
 import com.linpj.novel.create.pojo.vo.ChapterStudioVo.Dimension;
 import com.linpj.novel.create.pojo.vo.ChapterStudioVo.Issue;
+import com.linpj.novel.create.pojo.vo.ChapterStudioVo.Published;
 import com.linpj.novel.create.pojo.vo.ChapterStudioVo.Reference;
 import com.linpj.novel.create.pojo.vo.ChapterStudioVo.Review;
 import com.linpj.novel.create.pojo.vo.ChapterStudioVo.Versions;
@@ -87,13 +90,14 @@ public class ChapterStudioService {
     private final BookAdoptionService adoption;
     private final BookSettlementMapper settlements;
     private final BookChapterStudioAnnotationMapper annotationStore;
+    private final BookChapterMapper bookChapters;
 
     public ChapterStudioService(BookCreationRunMapper runs, BookPlanMapper plans,
                                 BookChapterWorkingCopyMapper workingCopies,
                                 BookChapterStudioDecisionMapper decisions, BookContinuityService continuity,
                                 CreateBookMapper drafts, BookCreationContextService inputs, CriticAgent critic,
                                 BookAdoptionService adoption, BookSettlementMapper settlements,
-                                BookChapterStudioAnnotationMapper annotations) {
+                                BookChapterStudioAnnotationMapper annotations, BookChapterMapper bookChapters) {
         this.runs = runs;
         this.plans = plans;
         this.workingCopies = workingCopies;
@@ -105,6 +109,7 @@ public class ChapterStudioService {
         this.adoption = adoption;
         this.settlements = settlements;
         this.annotationStore = annotations;
+        this.bookChapters = bookChapters;
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -144,9 +149,12 @@ public class ChapterStudioService {
                 .filter(issue -> !issue.resolved() && "HIGH".equals(issue.severity())).count();
         int openIssueCount = (int) issues.stream().filter(issue -> !issue.resolved()).count();
         boolean reviewFresh = report != null && !stale;
+        Published published = published(draft);
+        boolean isPublished = published != null && published.published();
         List<Blocker> blockers = blockers(chapter, hasCandidate, report, stale, highCount, issues, adopted);
         boolean canAdopt = !adopted && blockers.isEmpty() && hasCandidate;
-        String primaryAction = adopted ? "PUBLISH" : primaryAction(hasCandidate, highCount, stale, canAdopt);
+        String primaryAction = isPublished ? "PUBLISHED"
+                : adopted ? "PUBLISH" : primaryAction(hasCandidate, highCount, stale, canAdopt);
         Decision decision = buildDecision(continuityReport, decisionRows);
 
         Review review = new Review(
@@ -186,11 +194,12 @@ public class ChapterStudioService {
                 card == null || card.qualityMode() == null ? null : card.qualityMode().name(),
                 wordCount);
 
-        Capabilities capabilities = new Capabilities(!adopted, canAdopt, adopted, primaryAction, blockers);
+        Capabilities capabilities = new Capabilities(!adopted, canAdopt, adopted && !isPublished, primaryAction,
+                blockers);
         Canon canon = adopted ? canon(draft) : null;
         Comparison comparison = new Comparison(candidateText, draft == null ? null : draftText, draft != null);
         return new ChapterStudioVo(chapterView, versions, workingCopy, review, issues, capabilities, decision, canon,
-                comparison, annotations(runId, chapterKey));
+                comparison, annotations(runId, chapterKey), published);
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -497,6 +506,26 @@ public class ChapterStudioService {
                     row.getCreatedAt() == null ? null : row.getCreatedAt().toInstant()));
         }
         return List.copyOf(result);
+    }
+
+    /** 发布状态：定稿草稿的当前内容版本是否已经是读者可见章节。 */
+    private Published published(CreateBook draft) {
+        if (draft == null) {
+            return new Published(false, null, null);
+        }
+        try {
+            BookChapter row = bookChapters.selectOne(new LambdaQueryWrapper<BookChapter>()
+                    .eq(BookChapter::getBookId, draft.getBookId())
+                    .eq(BookChapter::getChapterNum, draft.getNumber())
+                    .eq(BookChapter::getSourceDraftId, draft.getId())
+                    .eq(BookChapter::getSourceContentRevision, draft.getContentRevision())
+                    .last("LIMIT 1"));
+            return row == null ? new Published(false, null, null)
+                    : new Published(true, row.getId(),
+                    row.getSourceContentRevision() == null ? null : row.getSourceContentRevision().intValue());
+        } catch (RuntimeException ignored) {
+            return new Published(false, null, null);
+        }
     }
 
     /* ---------------- 读模型拼装 ---------------- */
