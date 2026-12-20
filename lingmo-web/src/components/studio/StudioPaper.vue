@@ -79,8 +79,20 @@ defineExpose({ locateParagraph })
 
 const versionLabel = computed(() => {
   const versions = props.studio.versions
+  if (!versions.hasCandidate && versions.finalDraftId) return `定稿 v${versions.finalRevision ?? 1}`
   if (!versions.hasCandidate) return '尚无候选'
   return `候选 v${versions.candidateRevision ?? 1}`
+})
+
+const canonClass = computed(() => {
+  switch (props.studio.canon?.status) {
+    case 'SYNCED':
+      return 'border-success/30 bg-success-wash/40 text-success'
+    case 'FAILED':
+      return 'border-cinnabar-line bg-cinnabar-wash text-cinnabar'
+    default:
+      return 'border-mist-line bg-paper text-ink-tertiary'
+  }
 })
 
 const savedLabel = computed(() => {
@@ -116,6 +128,17 @@ const savedLabel = computed(() => {
       </p>
     </header>
 
+    <p
+      v-if="studio.canon"
+      class="flex items-center gap-1.5 border-b px-5 py-1.5 text-caption"
+      :class="canonClass"
+      data-canon-note
+      :data-canon-status="studio.canon.status"
+    >
+      <span aria-hidden="true">{{ studio.canon.status === 'SYNCED' ? '✓' : studio.canon.status === 'FAILED' ? '!' : '…' }}</span>
+      <span>{{ studio.canon.message }}</span>
+    </p>
+
     <div
       v-if="conflict"
       role="alert"
@@ -148,7 +171,7 @@ const savedLabel = computed(() => {
     </p>
 
     <div class="min-h-0 flex-1">
-      <DraftPaper ref="paperRef" :notes="[]" @change="handleChange" />
+      <DraftPaper ref="paperRef" :notes="[]" :editable="studio.capabilities.canEdit" @change="handleChange" />
     </div>
   </div>
 </template>

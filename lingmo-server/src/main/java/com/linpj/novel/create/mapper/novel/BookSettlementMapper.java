@@ -136,4 +136,7 @@ public interface BookSettlementMapper {
 
     /** 前缀内是否存在尚未完成核心结算的采用记录（PENDING/FAILED）。 */
     boolean hasUnsettledPrefix(@Param("bookId") long bookId, @Param("prefix") int prefix);
+
+    /** 指定草稿版本的最新正式结算行（章节创作台展示正典同步状态；无记录返回 null）。 */
+    Settlement latestForChapter(@Param("chapterId") long chapterId, @Param("contentRevision") long contentRevision);
 }

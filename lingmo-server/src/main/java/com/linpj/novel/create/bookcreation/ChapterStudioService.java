@@ -9,6 +9,7 @@ import com.linpj.novel.create.mapper.novel.BookChapterStudioDecisionMapper;
 import com.linpj.novel.create.mapper.novel.BookChapterWorkingCopyMapper;
 import com.linpj.novel.create.mapper.novel.BookCreationRunMapper;
 import com.linpj.novel.create.mapper.novel.BookPlanMapper;
+import com.linpj.novel.create.mapper.novel.BookSettlementMapper;
 import com.linpj.novel.create.mapper.novel.CreateBookMapper;
 import com.linpj.novel.create.pojo.dto.BookCreationIssueResolveRequest;
 import com.linpj.novel.create.pojo.dto.BookAdoptionRequest;
@@ -25,6 +26,7 @@ import com.linpj.novel.create.pojo.pipeline.ReviewReport;
 import com.linpj.novel.create.pojo.vo.ChapterStudioVo;
 import com.linpj.novel.create.pojo.vo.ChapterStudioVo.Anchor;
 import com.linpj.novel.create.pojo.vo.ChapterStudioVo.Blocker;
+import com.linpj.novel.create.pojo.vo.ChapterStudioVo.Canon;
 import com.linpj.novel.create.pojo.vo.ChapterStudioVo.Capabilities;
 import com.linpj.novel.create.pojo.vo.ChapterStudioVo.Decision;
 import com.linpj.novel.create.pojo.vo.ChapterStudioVo.DecisionOption;
@@ -77,12 +79,13 @@ public class ChapterStudioService {
     private final BookCreationContextService inputs;
     private final CriticAgent critic;
     private final BookAdoptionService adoption;
+    private final BookSettlementMapper settlements;
 
     public ChapterStudioService(BookCreationRunMapper runs, BookPlanMapper plans,
                                 BookChapterWorkingCopyMapper workingCopies,
                                 BookChapterStudioDecisionMapper decisions, BookContinuityService continuity,
                                 CreateBookMapper drafts, BookCreationContextService inputs, CriticAgent critic,
-                                BookAdoptionService adoption) {
+                                BookAdoptionService adoption, BookSettlementMapper settlements) {
         this.runs = runs;
         this.plans = plans;
         this.workingCopies = workingCopies;
@@ -92,6 +95,7 @@ public class ChapterStudioService {
         this.inputs = inputs;
         this.critic = critic;
         this.adoption = adoption;
+        this.settlements = settlements;
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -173,7 +177,8 @@ public class ChapterStudioService {
                 wordCount);
 
         Capabilities capabilities = new Capabilities(!adopted, canAdopt, adopted, primaryAction, blockers);
-        return new ChapterStudioVo(chapterView, versions, workingCopy, review, issues, capabilities, decision);
+        Canon canon = adopted ? canon(draft) : null;
+        return new ChapterStudioVo(chapterView, versions, workingCopy, review, issues, capabilities, decision, canon);
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -357,6 +362,37 @@ public class ChapterStudioService {
                 new Selection(chapterKey, candidate.id(), candidate.revision(), snapshot.placeholderId(),
                         snapshot.placeholderRevision(), copy == null ? null : copy.getWorkingRevision()))));
         return studio(bookId, runId, chapterKey);
+    }
+
+    /** 正典同步状态：读取本章定稿版本对应的正式结算行（核心/RAG/Wiki 三阶段）。 */
+    private Canon canon(CreateBook draft) {
+        try {
+            var row = settlements.latestForChapter(draft.getId(), draft.getContentRevision());
+            if (row == null) {
+                return new Canon("NOT_SYNCED", "定稿尚未登记正典结算", null, null, null, null);
+            }
+            String core = row.coreStatus();
+            String rag = row.ragStatus();
+            String wiki = row.wikiStatus();
+            String status;
+            String message;
+            if ("FAILED".equals(core)) {
+                status = "FAILED";
+                message = "正典写入失败：" + nullToEmpty(row.coreFailure());
+            } else if ("DONE".equals(core) && "DONE".equals(rag) && "DONE".equals(wiki)) {
+                status = "SYNCED";
+                message = "已写入正典 · 章节摘要与知识库已同步";
+            } else if ("DONE".equals(core)) {
+                status = "SYNCING";
+                message = "正典正文已写入，知识库与 Wiki 投影同步中…";
+            } else {
+                status = "SYNCING";
+                message = "正在写入正典…";
+            }
+            return new Canon(status, message, row.id(), core, rag, wiki);
+        } catch (RuntimeException ignored) {
+            return null;
+        }
     }
 
     /* ---------------- 读模型拼装 ---------------- */

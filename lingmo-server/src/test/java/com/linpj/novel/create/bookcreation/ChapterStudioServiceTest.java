@@ -6,6 +6,7 @@ import com.linpj.novel.create.mapper.novel.BookChapterStudioDecisionMapper;
 import com.linpj.novel.create.mapper.novel.BookChapterWorkingCopyMapper;
 import com.linpj.novel.create.mapper.novel.BookCreationRunMapper;
 import com.linpj.novel.create.mapper.novel.BookPlanMapper;
+import com.linpj.novel.create.mapper.novel.BookSettlementMapper;
 import com.linpj.novel.create.mapper.novel.CreateBookMapper;
 import com.linpj.novel.create.pojo.dto.BookAdoptionRequest;
 import com.linpj.novel.create.pojo.dto.BookCreationIssueResolveRequest;
@@ -65,8 +66,9 @@ class ChapterStudioServiceTest {
     private final BookCreationContextService inputs = mock(BookCreationContextService.class);
     private final CriticAgent critic = mock(CriticAgent.class);
     private final BookAdoptionService adoption = mock(BookAdoptionService.class);
+    private final BookSettlementMapper settlements = mock(BookSettlementMapper.class);
     private final ChapterStudioService service = new ChapterStudioService(runs, plans, workingCopies, decisions,
-            continuity, drafts, inputs, critic, adoption);
+            continuity, drafts, inputs, critic, adoption, settlements);
 
     @Test
     void studioReturnsCandidateAndReviewWithoutWorkingCopy() {
@@ -399,17 +401,10 @@ class ChapterStudioServiceTest {
 
     @Test
     void adoptedChapterShowsFinalDraftAndPublishAction() {
-        when(runs.find(BOOK_ID, RUN_ID)).thenReturn(run());
-        when(runs.chapters(RUN_ID)).thenReturn(List.of(new BookCreationRunMapper.Chapter(
-                KEY.toString(), 4, "ADOPTED", 1, 71L, "COMPLETED", null, null, 11L, 5L, "候选正文。", true, 2000)));
-        when(runs.candidate(RUN_ID, KEY.toString())).thenReturn(null);
-        CreateBook draft = new CreateBook();
-        draft.setId(51L);
-        draft.setBookId(BOOK_ID);
-        draft.setNumber(4);
-        draft.setContentRevision(3L);
-        draft.setContent("定稿后的正文。");
-        when(drafts.selectOne(any())).thenReturn(draft);
+        stubAdoptedChapter();
+        when(settlements.latestForChapter(51L, 3L)).thenReturn(new BookSettlementMapper.Settlement(
+                61L, BOOK_ID, 51L, 3L, 4, "雨夜来客", "DONE", null, "DONE", 0, null,
+                "DONE", 0, null, "{}", "{}"));
 
         ChapterStudioVo vo = service.studio(BOOK_ID, RUN_ID, KEY);
 
@@ -421,6 +416,35 @@ class ChapterStudioServiceTest {
         assertTrue(vo.capabilities().canPublish());
         assertEquals("PUBLISH", vo.capabilities().primaryAction());
         assertTrue(vo.capabilities().blockedReasons().isEmpty());
+        assertEquals("SYNCED", vo.canon().status());
+        assertEquals("已写入正典 · 章节摘要与知识库已同步", vo.canon().message());
+    }
+
+    @Test
+    void canonStatusReportsSyncingWhileProjectionPending() {
+        stubAdoptedChapter();
+        when(settlements.latestForChapter(51L, 3L)).thenReturn(new BookSettlementMapper.Settlement(
+                61L, BOOK_ID, 51L, 3L, 4, "雨夜来客", "DONE", null, "PENDING", 0, null,
+                "DONE", 0, null, "{}", "{}"));
+
+        ChapterStudioVo vo = service.studio(BOOK_ID, RUN_ID, KEY);
+
+        assertEquals("SYNCING", vo.canon().status());
+        assertTrue(vo.canon().message().contains("同步中"));
+    }
+
+    private void stubAdoptedChapter() {
+        when(runs.find(BOOK_ID, RUN_ID)).thenReturn(run());
+        when(runs.chapters(RUN_ID)).thenReturn(List.of(new BookCreationRunMapper.Chapter(
+                KEY.toString(), 4, "ADOPTED", 1, 71L, "COMPLETED", null, null, 11L, 5L, "候选正文。", true, 2000)));
+        when(runs.candidate(RUN_ID, KEY.toString())).thenReturn(null);
+        CreateBook draft = new CreateBook();
+        draft.setId(51L);
+        draft.setBookId(BOOK_ID);
+        draft.setNumber(4);
+        draft.setContentRevision(3L);
+        draft.setContent("定稿后的正文。");
+        when(drafts.selectOne(any())).thenReturn(draft);
     }
 
     @Test

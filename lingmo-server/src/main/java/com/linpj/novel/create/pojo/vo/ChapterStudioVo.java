@@ -13,7 +13,8 @@ public record ChapterStudioVo(
         Review review,
         List<Issue> issues,
         Capabilities capabilities,
-        Decision decision) {
+        Decision decision,
+        Canon canon) {
 
     public record Chapter(int ordinal, String chapterKey, String title, String objective, String plotTurn,
                           String status, int targetWords, String qualityMode, int actualWords) {
@@ -57,5 +58,10 @@ public record ChapterStudioVo(
 
     public record DecisionOption(String plan, String name, String sub, String description, String risk,
                                  String meta) {
+    }
+
+    /** 正典同步状态：NOT_SYNCED / SYNCING / SYNCED / FAILED。 */
+    public record Canon(String status, String message, Long settlementId, String coreStatus,
+                        String ragStatus, String wikiStatus) {
     }
 }

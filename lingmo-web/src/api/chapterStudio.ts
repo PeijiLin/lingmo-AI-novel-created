@@ -100,6 +100,15 @@ export interface StudioDecision {
   options: StudioDecisionOption[]
 }
 
+export interface StudioCanon {
+  status: 'NOT_SYNCED' | 'SYNCING' | 'SYNCED' | 'FAILED'
+  message: string
+  settlementId?: number | null
+  coreStatus?: string | null
+  ragStatus?: string | null
+  wikiStatus?: string | null
+}
+
 export interface StudioBlocker {
   code: string
   message: string
@@ -122,6 +131,7 @@ export interface ChapterStudioVo {
   issues: StudioIssue[]
   capabilities: StudioCapabilities
   decision?: StudioDecision | null
+  canon?: StudioCanon | null
 }
 
 export interface SaveWorkingCopyPayload {

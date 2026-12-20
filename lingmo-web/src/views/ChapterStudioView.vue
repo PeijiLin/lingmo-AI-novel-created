@@ -307,7 +307,7 @@ onBeforeUnmount(() => {
             <span class="min-w-0 flex-1 truncate">
               {{ chapterTitles[ch.chapterKey] || `第 ${ch.ordinal} 章` }}
             </span>
-            <span class="shrink-0 rounded-full border border-mist-line px-1.5 py-0.5 text-[10px]">
+            <span class="shrink-0 rounded-full border border-mist-line px-1.5 py-0.5 text-caption">
               {{ statusLabel(ch.status) }}
             </span>
           </button>

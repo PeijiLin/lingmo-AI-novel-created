@@ -245,12 +245,12 @@ function focusDecision() {
             @click="choosePlan(option.plan)"
           >
             <span class="flex items-center gap-1">
-              <span class="inline-flex size-4 items-center justify-center rounded-full border border-current text-[10px] font-bold">
+              <span class="inline-flex size-4 items-center justify-center rounded-full border border-current text-caption font-bold">
                 {{ option.plan }}
               </span>
               <span class="truncate text-caption font-semibold">{{ option.name }}</span>
             </span>
-            <span class="mt-0.5 block truncate text-[10px] text-ink-tertiary">{{ option.sub }}</span>
+            <span class="mt-0.5 block truncate text-caption text-ink-tertiary">{{ option.sub }}</span>
           </button>
         </div>
 
@@ -345,7 +345,7 @@ function focusDecision() {
             <span class="min-w-0 flex-1 truncate text-caption font-medium text-ink">
               {{ issue.problem || issue.type || issue.id }}
             </span>
-            <span class="shrink-0 text-[10px] text-ink-tertiary" aria-hidden="true">
+            <span class="shrink-0 text-caption text-ink-tertiary" aria-hidden="true">
               {{ expandedId === issue.id ? '收起' : '展开' }}
             </span>
           </button>

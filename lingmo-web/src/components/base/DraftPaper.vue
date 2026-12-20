@@ -82,6 +82,8 @@ const props = defineProps<{
   notes: VermilionNoteData[]
   /** 稿纸右侧边际是否渲染浮动朱批层（宽屏）；窄屏由父级收进侧栏 */
   marginNotes?: boolean
+  /** 是否可编辑；定稿/已发布快照为只读（默认可编辑，兼容既有调用方） */
+  editable?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -123,6 +125,7 @@ const editor = useEditor({
     VermilionAnchor,
   ],
   content: normalizeDoc(undefined),
+  editable: props.editable !== false,
   editorProps: {
     attributes: {
       class: 'draft-paper-prose focus:outline-none',
@@ -148,6 +151,14 @@ const editor = useEditor({
 // useEditor 返回 shallowRef，事务不会自动触发 Vue 响应式；
 // 字数必须在 onUpdate / setDoc 中显式写入 ref，否则工具栏会一直显示 0 字。
 const wordCount = ref(0)
+
+// 只读切换（如采用后的定稿视图）：不重建编辑器，避免光标与选区丢失。
+watch(
+  () => props.editable,
+  (value) => {
+    editor.value?.setEditable(value !== false)
+  },
+)
 
 /* ---------------- 对外方法 ---------------- */
 

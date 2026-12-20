@@ -114,4 +114,10 @@
         )
     </select>
 
+    <select id="latestForChapter" resultType="com.linpj.novel.create.mapper.novel.BookSettlementMapper$Settlement">
+        <include refid="SETTLEMENT"/>
+        WHERE s.chapter_id=#{chapterId} AND s.content_revision=#{contentRevision}
+        ORDER BY s.id DESC LIMIT 1
+    </select>
+
 </mapper>

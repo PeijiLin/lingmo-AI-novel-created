@@ -96,6 +96,18 @@ describe('DraftPaper 稿纸挂载', () => {
     wrapper.unmount()
   })
 
+  it('editable=false 时稿纸只读，切回 true 后恢复可编辑', async () => {
+    const wrapper = mount(DraftPaper, { props: { notes: [], editable: false }, attachTo: document.body })
+    await vi.waitFor(() => expect(wrapper.find('.paper-editor .ProseMirror').exists()).toBe(true))
+
+    expect(wrapper.find('.paper-editor .ProseMirror').attributes('contenteditable')).toBe('false')
+
+    await wrapper.setProps({ editable: true })
+    await nextTick()
+    expect(wrapper.find('.paper-editor .ProseMirror').attributes('contenteditable')).toBe('true')
+    wrapper.unmount()
+  })
+
   it('A1：落笔触发 change 事件，程序化 setDoc 不触发（自动保存脏标记依据）', async () => {
     const wrapper = mount(DraftPaper, { props: { notes: [] }, attachTo: document.body })
     await vi.waitFor(() => expect(wrapper.find('.paper-editor .ProseMirror').exists()).toBe(true))
