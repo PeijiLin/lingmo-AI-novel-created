@@ -1,6 +1,7 @@
 package com.linpj.novel.create.bookcreation;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.linpj.novel.create.agent.CriticAgent;
 import com.linpj.novel.create.exception.BusinessException;
 import com.linpj.novel.create.exception.ErrorCode;
 import com.linpj.novel.create.exception.ThrowsUtils;
@@ -11,6 +12,7 @@ import com.linpj.novel.create.mapper.novel.BookPlanMapper;
 import com.linpj.novel.create.mapper.novel.CreateBookMapper;
 import com.linpj.novel.create.pojo.dto.BookCreationIssueResolveRequest;
 import com.linpj.novel.create.pojo.dto.ChapterDecisionRequest;
+import com.linpj.novel.create.pojo.dto.ChapterReReviewRequest;
 import com.linpj.novel.create.pojo.dto.ChapterWorkingCopyRequest;
 import com.linpj.novel.create.pojo.entity.BookChapterStudioDecision;
 import com.linpj.novel.create.pojo.entity.BookChapterWorkingCopy;
@@ -69,17 +71,21 @@ public class ChapterStudioService {
     private final BookChapterStudioDecisionMapper decisions;
     private final BookContinuityService continuity;
     private final CreateBookMapper drafts;
+    private final BookCreationContextService inputs;
+    private final CriticAgent critic;
 
     public ChapterStudioService(BookCreationRunMapper runs, BookPlanMapper plans,
                                 BookChapterWorkingCopyMapper workingCopies,
                                 BookChapterStudioDecisionMapper decisions, BookContinuityService continuity,
-                                CreateBookMapper drafts) {
+                                CreateBookMapper drafts, BookCreationContextService inputs, CriticAgent critic) {
         this.runs = runs;
         this.plans = plans;
         this.workingCopies = workingCopies;
         this.decisions = decisions;
         this.continuity = continuity;
         this.drafts = drafts;
+        this.inputs = inputs;
+        this.critic = critic;
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -103,7 +109,8 @@ public class ChapterStudioService {
         String content = copy != null ? nullToEmpty(copy.getContent()) : candidateText;
         int wordCount = copy != null ? intValue(copy.getWordCount()) : ChapterText.countWords(candidateText);
 
-        ReviewReport report = parseReview(candidate == null ? null : candidate.review());
+        ReviewReport report = parseReview(copy != null && copy.getReviewReport() != null
+                ? copy.getReviewReport() : candidate == null ? null : candidate.review());
         boolean stale = copy != null && (copy.getReviewedRevision() == null
                 || !copy.getReviewedRevision().equals(copy.getWorkingRevision()));
         boolean hasCandidate = candidate != null && !ChapterText.isEmpty(candidate.content());
@@ -270,6 +277,48 @@ public class ChapterStudioService {
         };
         continuity.adjudicate(bookId, runId, chapterKey, checkId,
                 new BookCreationIssueResolveRequest(run.version(), candidate.id(), candidate.revision(), reason));
+        return studio(bookId, runId, chapterKey);
+    }
+
+    /**
+     * 重新审校：针对当前工作副本正文重跑六维 Critic，报告写回工作副本并标记为最新版本。
+     * 审校使用候选冻结快照（章卡/前文/证据不变），只有待审正文换成作者当前稿。
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public ChapterStudioVo reReview(long bookId, long runId, UUID chapterKey, ChapterReReviewRequest request,
+                                    Long userId) {
+        ThrowsUtils.throwIf(chapterKey == null, ErrorCode.PARAMS_ERROR, "章节标识无效");
+        ThrowsUtils.throwIf(request == null || request.expectedRevision() == null || request.expectedRevision() <= 0,
+                ErrorCode.PARAMS_ERROR, "缺少工作副本版本号");
+        var run = runs.find(bookId, runId);
+        ThrowsUtils.throwIf(run == null, ErrorCode.NOT_FOUND_ERROR, "整书任务不存在");
+        requireChapter(runId, chapterKey);
+        var candidate = runs.candidate(runId, chapterKey.toString());
+        ThrowsUtils.throwIf(candidate == null, ErrorCode.NOT_FOUND_ERROR, "章节候选稿尚未就绪");
+        BookChapterWorkingCopy copy = workingCopies.find(runId, chapterKey);
+        ThrowsUtils.throwIf(copy == null, ErrorCode.CONFLICT_ERROR, "尚无工作副本，候选稿自带审校结果");
+        ThrowsUtils.throwIf(!copy.getWorkingRevision().equals(request.expectedRevision()),
+                ErrorCode.CONFLICT_ERROR, "工作副本已在其他位置更新，请重新加载");
+        long revision = copy.getWorkingRevision();
+        if (workingCopies.markReviewRunning(runId, chapterKey, revision) != 1) {
+            throw new BusinessException(ErrorCode.CONFLICT_ERROR, "工作副本已在其他位置更新，请重新加载");
+        }
+        try {
+            var snapshot = inputs.load(candidate.snapshotId(), candidate.fingerprint(), runId, chapterKey,
+                    bookId, run.planId());
+            var context = snapshot.critic(ChapterText.plainText(copy.getContent()), snapshot.outline());
+            var result = critic.review(context);
+            ThrowsUtils.throwIf(result == null || result.report() == null, ErrorCode.SYSTEM_ERROR, "审校结果为空");
+            if (workingCopies.saveReview(runId, chapterKey, revision, JsonUtil.toJson(result.report()), userId) != 1) {
+                throw new BusinessException(ErrorCode.CONFLICT_ERROR, "工作副本已在其他位置更新，请重新加载");
+            }
+        } catch (BusinessException e) {
+            workingCopies.failReview(runId, chapterKey, revision);
+            throw e;
+        } catch (RuntimeException e) {
+            workingCopies.failReview(runId, chapterKey, revision);
+            throw new BusinessException(ErrorCode.SYSTEM_ERROR, "重新审校失败：" + e.getMessage());
+        }
         return studio(bookId, runId, chapterKey);
     }
 

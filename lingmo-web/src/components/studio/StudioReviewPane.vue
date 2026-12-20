@@ -9,12 +9,14 @@ import type { ChapterStudioVo, StudioIssue } from '@/api/chapterStudio'
 const props = defineProps<{
   studio: ChapterStudioVo
   deciding?: boolean
+  reReviewing?: boolean
   actionError?: string | null
 }>()
 
 const emit = defineEmits<{
   locate: [issue: StudioIssue]
   decide: [plan: 'A' | 'B' | 'C']
+  're-review': []
 }>()
 
 const review = computed(() => props.studio.review)
@@ -156,7 +158,16 @@ function focusDecision() {
             {{ review.overallScore ?? '—' }}
           </span>
           <span class="text-caption text-ink-tertiary">总分 / 10</span>
-          <span v-if="review.stale" class="ml-auto text-caption text-warning">审校已过期</span>
+          <button
+            v-if="review.stale"
+            type="button"
+            class="ml-auto rounded-md border border-warning/40 px-2 py-0.5 text-caption font-medium text-warning transition-colors hover:bg-warning-wash focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40 disabled:cursor-not-allowed disabled:opacity-50"
+            data-re-review
+            :disabled="reReviewing"
+            @click="emit('re-review')"
+          >
+            {{ reReviewing ? '审校中…' : '重新审校' }}
+          </button>
         </div>
         <p v-if="review.summary" class="mt-1.5 text-caption leading-5 text-ink-secondary">
           {{ review.summary }}

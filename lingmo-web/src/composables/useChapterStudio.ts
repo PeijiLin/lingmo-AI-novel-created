@@ -11,6 +11,7 @@ import { countWords } from '@/utils/tiptap'
 import {
   decideChapter,
   getChapterStudio,
+  reReviewChapter,
   saveChapterWorkingCopy,
   type ChapterStudioVo,
   type StudioWorkingCopy,
@@ -41,6 +42,7 @@ export function useChapterStudio() {
   const saveError = ref<string | null>(null)
   const conflict = ref(false)
   const deciding = ref(false)
+  const reReviewing = ref(false)
   const actionError = ref<string | null>(null)
 
   let target: StudioTarget | null = null
@@ -220,6 +222,45 @@ export function useChapterStudio() {
     }
   }
 
+  /** 重新审校：先落库未保存修改，再让后端针对当前工作副本正文重跑六维审校。 */
+  async function reReview(): Promise<boolean> {
+    if (!target || !studio.value || reReviewing.value) return false
+    actionError.value = null
+    const saved = await flushSave()
+    if (!saved) {
+      actionError.value = conflict.value ? '请先处理工作副本冲突，再重新审校' : (saveError.value || '正文尚未保存，请重试')
+      return false
+    }
+    if (studio.value.workingCopy.revision <= 0) {
+      actionError.value = '正文没有改动，候选稿的审校结果仍然有效'
+      return false
+    }
+    const snapshotTarget = target
+    reReviewing.value = true
+    try {
+      const data = await reReviewChapter(snapshotTarget.bookId, snapshotTarget.runId, snapshotTarget.chapterKey, {
+        expectedRevision: studio.value.workingCopy.revision,
+      })
+      if (target !== snapshotTarget) return true
+      studio.value = data
+      draftText.value = data.workingCopy.content
+      dirty.value = false
+      savedAt.value = data.workingCopy.updatedAt ?? new Date().toISOString()
+      conflict.value = false
+      return true
+    } catch (err) {
+      if (target === snapshotTarget) {
+        if (err instanceof ApiClientError && err.code === CONFLICT_CODE) {
+          conflict.value = true
+        }
+        actionError.value = messageOf(err)
+      }
+      return false
+    } finally {
+      reReviewing.value = false
+    }
+  }
+
   return {
     studio,
     loading,
@@ -231,6 +272,7 @@ export function useChapterStudio() {
     saveError,
     conflict,
     deciding,
+    reReviewing,
     actionError,
     wordCount,
     revision,
@@ -241,5 +283,6 @@ export function useChapterStudio() {
     reloadServer,
     keepLocalAndSave,
     decide,
+    reReview,
   }
 }

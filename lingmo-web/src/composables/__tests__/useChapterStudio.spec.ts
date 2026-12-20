@@ -5,6 +5,7 @@ const api = vi.hoisted(() => ({
   getChapterStudio: vi.fn(),
   saveChapterWorkingCopy: vi.fn(),
   decideChapter: vi.fn(),
+  reReviewChapter: vi.fn(),
 }))
 vi.mock('@/api/chapterStudio', () => api)
 
@@ -354,5 +355,61 @@ describe('useChapterStudio · 可编辑工作副本', () => {
     expect(s.conflict.value).toBe(true)
     expect(s.draftText.value).toBe('原始候选正文。')
     expect(s.deciding.value).toBe(false)
+  })
+
+  it('重新审校前先保存，再携带当前 revision 请求并刷新评分', async () => {
+    api.getChapterStudio.mockResolvedValue(studio())
+    api.saveChapterWorkingCopy.mockResolvedValue({
+      revision: 1,
+      content: '作者改后的正文。',
+      wordCount: 7,
+      updatedAt: '2026-12-20T08:04:00Z',
+      baseCandidateId: 11,
+      dirty: true,
+    })
+    api.reReviewChapter.mockResolvedValue(studio({
+      workingCopy: {
+        revision: 1,
+        content: '作者改后的正文。',
+        wordCount: 7,
+        updatedAt: '2026-12-20T08:06:00Z',
+        baseCandidateId: 11,
+        dirty: true,
+      },
+      review: {
+        status: 'READY', stale: false, overallScore: 9, approved: true, summary: '更稳了',
+        dimensions: [], issueCount: 0, highCount: 0, reviewedRevision: 1,
+      },
+      capabilities: {
+        canEdit: true, canAdopt: true, canPublish: false, primaryAction: 'ADOPT', blockedReasons: [],
+      },
+    }))
+    const s = useChapterStudio()
+    await s.load(8, 31, 'k4')
+    s.markEdited('作者改后的正文。')
+
+    const ok = await s.reReview()
+
+    expect(ok).toBe(true)
+    expect(api.saveChapterWorkingCopy).toHaveBeenCalledWith(8, 31, 'k4', {
+      expectedRevision: 0,
+      content: '作者改后的正文。',
+    })
+    expect(api.reReviewChapter).toHaveBeenCalledWith(8, 31, 'k4', { expectedRevision: 1 })
+    expect(s.studio.value?.review.overallScore).toBe(9)
+    expect(s.reReviewing.value).toBe(false)
+    expect(s.actionError.value).toBeNull()
+  })
+
+  it('没有工作副本时拒绝重新审校且不发请求', async () => {
+    api.getChapterStudio.mockResolvedValue(studio())
+    const s = useChapterStudio()
+    await s.load(8, 31, 'k4')
+
+    const ok = await s.reReview()
+
+    expect(ok).toBe(false)
+    expect(api.reReviewChapter).not.toHaveBeenCalled()
+    expect(s.actionError.value).toBe('正文没有改动，候选稿的审校结果仍然有效')
   })
 })

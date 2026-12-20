@@ -135,6 +135,10 @@ export interface DecideChapterPayload {
   plan: 'A' | 'B' | 'C'
 }
 
+export interface ReReviewChapterPayload {
+  expectedRevision: number
+}
+
 export function getChapterStudio(
   bookId: number,
   runId: number,
@@ -165,6 +169,18 @@ export function decideChapter(
 ): Promise<ChapterStudioVo> {
   return http.post<ChapterStudioVo>(
     `/books/${bookId}/creation/runs/${runId}/chapters/${chapterKey}/studio/decisions`,
+    payload,
+  )
+}
+
+export function reReviewChapter(
+  bookId: number,
+  runId: number,
+  chapterKey: string,
+  payload: ReReviewChapterPayload,
+): Promise<ChapterStudioVo> {
+  return http.post<ChapterStudioVo>(
+    `/books/${bookId}/creation/runs/${runId}/chapters/${chapterKey}/studio/re-review`,
     payload,
   )
 }

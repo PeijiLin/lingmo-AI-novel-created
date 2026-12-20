@@ -23,4 +23,17 @@ public interface BookChapterWorkingCopyMapper extends BaseMapper<BookChapterWork
     /** 作者裁定后接受当前正文：把审校标记为与当前工作版本一致。 */
     int markReviewed(@Param("runId") long runId, @Param("chapterKey") UUID chapterKey,
                      @Param("revision") long revision);
+
+    /** 重新审校开始：仅当前版本可置 RUNNING。 */
+    int markReviewRunning(@Param("runId") long runId, @Param("chapterKey") UUID chapterKey,
+                          @Param("revision") long revision);
+
+    /** 重新审校完成：写入报告并把审校标记为与当前工作版本一致。 */
+    int saveReview(@Param("runId") long runId, @Param("chapterKey") UUID chapterKey,
+                   @Param("revision") long revision, @Param("reviewReport") String reviewReport,
+                   @Param("userId") Long userId);
+
+    /** 重新审校失败：恢复 STALE，允许再次发起。 */
+    int failReview(@Param("runId") long runId, @Param("chapterKey") UUID chapterKey,
+                   @Param("revision") long revision);
 }

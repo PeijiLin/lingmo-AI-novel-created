@@ -146,4 +146,27 @@ describe('StudioReviewPane · 连续性裁定卡', () => {
     await wrapper.find('[data-locate="continuity:c1"]').trigger('click')
     expect(wrapper.emitted('locate')?.[0]?.[0]).toMatchObject({ id: 'continuity:c1' })
   })
+
+  it('审校过期时提供重新审校按钮，审校中禁用', async () => {
+    const base = studio()
+    const stale = studio({
+      review: { ...base.review, status: 'STALE', stale: true },
+    })
+    const wrapper = mount(StudioReviewPane, { props: { studio: stale } })
+
+    const button = wrapper.find('[data-re-review]')
+    expect(button.exists()).toBe(true)
+    expect(button.text()).toBe('重新审校')
+    await button.trigger('click')
+    expect(wrapper.emitted('re-review')).toEqual([[]])
+
+    await wrapper.setProps({ reReviewing: true })
+    expect(wrapper.find('[data-re-review]').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('[data-re-review]').text()).toBe('审校中…')
+  })
+
+  it('审校新鲜时不显示重新审校按钮', () => {
+    const wrapper = mount(StudioReviewPane, { props: { studio: studio() } })
+    expect(wrapper.find('[data-re-review]').exists()).toBe(false)
+  })
 })

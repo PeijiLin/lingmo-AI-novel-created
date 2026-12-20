@@ -6,7 +6,8 @@
 
     <select id="find" resultType="com.linpj.novel.create.pojo.entity.BookChapterWorkingCopy">
         SELECT id, run_id, chapter_key, base_candidate_id, working_revision, content, word_count,
-               review_status, reviewed_revision, updated_by, created_at, updated_at
+               review_status, reviewed_revision, review_report::text AS review_report, reviewed_at,
+               updated_by, created_at, updated_at
         FROM book_chapter_working_copy
         WHERE run_id = #{runId} AND chapter_key = CAST(#{chapterKey} AS uuid)
     </select>
@@ -23,6 +24,31 @@
     <update id="markReviewed">
         UPDATE book_chapter_working_copy
         SET review_status = 'FRESH', reviewed_revision = working_revision
+        WHERE run_id = #{runId} AND chapter_key = CAST(#{chapterKey} AS uuid)
+          AND working_revision = #{revision}
+    </update>
+
+    <update id="markReviewRunning">
+        UPDATE book_chapter_working_copy
+        SET review_status = 'RUNNING'
+        WHERE run_id = #{runId} AND chapter_key = CAST(#{chapterKey} AS uuid)
+          AND working_revision = #{revision}
+    </update>
+
+    <update id="saveReview">
+        UPDATE book_chapter_working_copy
+        SET review_report = CAST(#{reviewReport} AS jsonb),
+            reviewed_revision = working_revision,
+            review_status = 'FRESH',
+            reviewed_at = CURRENT_TIMESTAMP,
+            updated_by = #{userId}
+        WHERE run_id = #{runId} AND chapter_key = CAST(#{chapterKey} AS uuid)
+          AND working_revision = #{revision}
+    </update>
+
+    <update id="failReview">
+        UPDATE book_chapter_working_copy
+        SET review_status = 'STALE'
         WHERE run_id = #{runId} AND chapter_key = CAST(#{chapterKey} AS uuid)
           AND working_revision = #{revision}
     </update>

@@ -9,12 +9,18 @@ import com.linpj.novel.create.mapper.novel.BookPlanMapper;
 import com.linpj.novel.create.mapper.novel.CreateBookMapper;
 import com.linpj.novel.create.pojo.dto.BookCreationIssueResolveRequest;
 import com.linpj.novel.create.pojo.dto.ChapterDecisionRequest;
+import com.linpj.novel.create.pojo.dto.ChapterReReviewRequest;
 import com.linpj.novel.create.pojo.dto.ChapterWorkingCopyRequest;
 import com.linpj.novel.create.pojo.entity.BookChapterStudioDecision;
 import com.linpj.novel.create.pojo.entity.BookChapterWorkingCopy;
+import com.linpj.novel.create.agent.CriticAgent;
+import com.linpj.novel.create.pojo.pipeline.BookPlanContent;
+import com.linpj.novel.create.pojo.pipeline.ChapterOutline;
+import com.linpj.novel.create.pojo.pipeline.CriticContext;
 import com.linpj.novel.create.pojo.pipeline.Issue;
 import com.linpj.novel.create.pojo.pipeline.ReviewReport;
 import com.linpj.novel.create.pojo.vo.ChapterStudioVo;
+import com.linpj.novel.create.rule.FrozenRuleFacts;
 import com.linpj.novel.create.utils.JsonUtil;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -22,6 +28,7 @@ import org.mockito.ArgumentCaptor;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -52,8 +59,10 @@ class ChapterStudioServiceTest {
     private final BookChapterStudioDecisionMapper decisions = mock(BookChapterStudioDecisionMapper.class);
     private final BookContinuityService continuity = mock(BookContinuityService.class);
     private final CreateBookMapper drafts = mock(CreateBookMapper.class);
+    private final BookCreationContextService inputs = mock(BookCreationContextService.class);
+    private final CriticAgent critic = mock(CriticAgent.class);
     private final ChapterStudioService service = new ChapterStudioService(runs, plans, workingCopies, decisions,
-            continuity, drafts);
+            continuity, drafts, inputs, critic);
 
     @Test
     void studioReturnsCandidateAndReviewWithoutWorkingCopy() {
@@ -290,6 +299,70 @@ class ChapterStudioServiceTest {
     }
 
     @Test
+    void reReviewRunsCriticOnWorkingCopyAndStoresFreshReport() {
+        String content = "作者改后的正文。";
+        ReviewReport oldReport = report(6, false, Map.of("PROSE", 3), List.of());
+        stubChapter("READY", true, "原始候选正文。", oldReport);
+        BookChapterWorkingCopy copy = copy(2L, 1L, content);
+        copy.setReviewReport(JsonUtil.toJson(oldReport));
+        when(workingCopies.find(RUN_ID, KEY)).thenAnswer(invocation -> copy);
+        when(workingCopies.markReviewRunning(RUN_ID, KEY, 2L)).thenReturn(1);
+        ReviewReport fresh = report(9, true,
+                Map.of("PLOT_ADVANCE", 5, "CHARACTER", 4, "CONFLICT", 4, "PACING", 4, "PROSE", 5, "ENDING_HOOK", 4),
+                List.of());
+        when(inputs.load(5L, "fp", RUN_ID, KEY, BOOK_ID, PLAN_ID)).thenReturn(snapshot());
+        when(critic.review(any(CriticContext.class))).thenReturn(new CriticAgent.ReviewResult(fresh, 120));
+        when(workingCopies.saveReview(eq(RUN_ID), eq(KEY), eq(2L), any(), eq(99L))).thenAnswer(invocation -> {
+            copy.setReviewReport(invocation.getArgument(3));
+            copy.setReviewedRevision(2L);
+            copy.setReviewStatus("FRESH");
+            copy.setReviewedAt(new Date());
+            return 1;
+        });
+
+        ChapterStudioVo vo = service.reReview(BOOK_ID, RUN_ID, KEY, new ChapterReReviewRequest(2L), 99L);
+
+        verify(workingCopies).markReviewRunning(RUN_ID, KEY, 2L);
+        ArgumentCaptor<String> reportJson = ArgumentCaptor.forClass(String.class);
+        verify(workingCopies).saveReview(eq(RUN_ID), eq(KEY), eq(2L), reportJson.capture(), eq(99L));
+        assertEquals(9, JsonUtil.fromJson(reportJson.getValue(), ReviewReport.class).getOverallScore());
+        assertEquals(9, vo.review().overallScore());
+        assertEquals("READY", vo.review().status());
+        assertFalse(vo.review().stale());
+        assertTrue(vo.capabilities().canAdopt());
+    }
+
+    @Test
+    void reReviewRejectsStaleRevisionWithoutCallingCritic() {
+        stubChapter("READY", true, "原始候选正文。", report(7, true, Map.of("PROSE", 4), List.of()));
+        when(workingCopies.find(RUN_ID, KEY)).thenReturn(copy(2L, 1L, "作者改后的正文。"));
+
+        BusinessException error = assertThrows(BusinessException.class, () -> service.reReview(
+                BOOK_ID, RUN_ID, KEY, new ChapterReReviewRequest(1L), 99L));
+
+        assertEquals(ErrorCode.CONFLICT_ERROR.getCode(), error.getCode());
+        verify(critic, never()).review(any(CriticContext.class));
+        verify(workingCopies, never()).markReviewRunning(anyLong(), any(), anyLong());
+    }
+
+    @Test
+    void reReviewMarksStaleWhenCriticFails() {
+        stubChapter("READY", true, "原始候选正文。", report(7, true, Map.of("PROSE", 4), List.of()));
+        BookChapterWorkingCopy copy = copy(2L, 1L, "作者改后的正文。");
+        when(workingCopies.find(RUN_ID, KEY)).thenReturn(copy);
+        when(workingCopies.markReviewRunning(RUN_ID, KEY, 2L)).thenReturn(1);
+        when(inputs.load(5L, "fp", RUN_ID, KEY, BOOK_ID, PLAN_ID)).thenReturn(snapshot());
+        when(critic.review(any(CriticContext.class))).thenThrow(new IllegalStateException("模型不可用"));
+
+        BusinessException error = assertThrows(BusinessException.class, () -> service.reReview(
+                BOOK_ID, RUN_ID, KEY, new ChapterReReviewRequest(2L), 99L));
+
+        assertEquals(ErrorCode.SYSTEM_ERROR.getCode(), error.getCode());
+        verify(workingCopies).failReview(RUN_ID, KEY, 2L);
+        verify(workingCopies, never()).saveReview(anyLong(), any(), anyLong(), any(), any());
+    }
+
+    @Test
     void studioAnchorMarksUnmatchedQuoteUnverified() {
         var anchor = ChapterStudioService.anchor("第一段。\n第二段。", "不存在的引文");
         assertNotNull(anchor);
@@ -390,8 +463,16 @@ class ChapterStudioServiceTest {
                         null, "COMPLETED", null, null, null, continuityJson, null));
     }
 
-    private static BookCreationRunMapper.Run run() {
-        return new BookCreationRunMapper.Run(RUN_ID, BOOK_ID, PLAN_ID, 2L, null, "WORKFLOW", "STANDARD", 1, 12,
+    private static BookCreationSnapshot snapshot() {
+        var card = new BookPlanContent.ChapterCard(KEY, "雨夜来客", "推进主线", "发现铜铃", 2000, "第三日");
+        var facts = new FrozenRuleFacts(List.of(), List.of(), Map.of(), Map.of(), Map.of(), List.of(),
+                List.of(), List.of(), List.of(), Map.of(), Set.of(), Set.of(), Map.of());
+        return new BookCreationSnapshot(1, RUN_ID, BOOK_ID, PLAN_ID, 2L, KEY, 4, 1, card,
+                null, null, "第三人称", "冷峻克制", List.of(), "世界设定", List.of(), List.of(), List.of(),
+                facts, List.of(), false);
+    }
+
+    private static BookCreationRunMapper.Run run() {        return new BookCreationRunMapper.Run(RUN_ID, BOOK_ID, PLAN_ID, 2L, null, "WORKFLOW", "STANDARD", 1, 12,
                 "{}", "{}", "READY", 3L, true, false, null, null, "fingerprint");
     }
 

@@ -5,6 +5,7 @@ import com.linpj.novel.create.constant.BaseResponse;
 import com.linpj.novel.create.constant.ResultUtils;
 import com.linpj.novel.create.context.UserStatusContext;
 import com.linpj.novel.create.pojo.dto.ChapterDecisionRequest;
+import com.linpj.novel.create.pojo.dto.ChapterReReviewRequest;
 import com.linpj.novel.create.pojo.dto.ChapterWorkingCopyRequest;
 import com.linpj.novel.create.pojo.vo.ChapterStudioVo;
 import com.linpj.novel.create.service.BookOwnershipService;
@@ -61,6 +62,15 @@ public class ChapterStudioController {
                                                 @RequestBody ChapterDecisionRequest request) {
         ownership.requireOwnedBook(bookId);
         return ResultUtils.success(studio.decide(bookId, runId, chapterKey, request,
+                UserStatusContext.getCurrentUserId()));
+    }
+
+    @PostMapping("/re-review")
+    public BaseResponse<ChapterStudioVo> reReview(@PathVariable long bookId, @PathVariable long runId,
+                                                  @PathVariable UUID chapterKey,
+                                                  @RequestBody ChapterReReviewRequest request) {
+        ownership.requireOwnedBook(bookId);
+        return ResultUtils.success(studio.reReview(bookId, runId, chapterKey, request,
                 UserStatusContext.getCurrentUserId()));
     }
 }

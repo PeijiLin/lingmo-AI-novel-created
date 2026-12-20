@@ -38,6 +38,7 @@ const {
   saveError,
   conflict,
   deciding,
+  reReviewing,
   actionError,
   wordCount,
   load,
@@ -46,6 +47,7 @@ const {
   reloadServer,
   keepLocalAndSave,
   decide,
+  reReview,
 } = useChapterStudio()
 
 const run = ref<BookRunDetail | null>(null)
@@ -131,6 +133,15 @@ async function handleDecide(plan: 'A' | 'B' | 'C') {
     toast.success(`已按 ${plan} 案处理`, '连续性裁定已记录，可以继续打磨或采用候选')
   } else if (actionError.value) {
     toast.error('裁定未完成', actionError.value)
+  }
+}
+
+async function handleReReview() {
+  const ok = await reReview()
+  if (ok) {
+    toast.success('已重新审校', '评分与问题列表已按当前正文更新')
+  } else if (actionError.value) {
+    toast.error('重新审校未完成', actionError.value)
   }
 }
 
@@ -274,9 +285,11 @@ onBeforeUnmount(() => {
         v-if="studio"
         :studio="studio"
         :deciding="deciding"
+        :re-reviewing="reReviewing"
         :action-error="actionError"
         @locate="locateIssue"
         @decide="handleDecide"
+        @re-review="handleReReview"
       />
       <div v-else class="p-4 text-xs text-ink-tertiary">等待章节数据…</div>
     </template>

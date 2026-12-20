@@ -35,6 +35,11 @@ public class BookChapterWorkingCopy implements Serializable {
 
     private Long reviewedRevision;
 
+    /** 最近一次针对该工作版本的 Critic 报告（JSON 文本，库内 jsonb）。 */
+    private String reviewReport;
+
+    private Date reviewedAt;
+
     private Long updatedBy;
 
     private Date createdAt;
