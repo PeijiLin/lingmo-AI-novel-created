@@ -2,6 +2,7 @@ package com.linpj.novel.create.bookcreation;
 
 import com.linpj.novel.create.mapper.novel.BookAdoptionMapper;
 import com.linpj.novel.create.mapper.novel.BookChapterExecutionMapper;
+import com.linpj.novel.create.mapper.novel.BookChapterWorkingCopyMapper;
 import com.linpj.novel.create.mapper.novel.BookCreationRunMapper;
 import com.linpj.novel.create.mapper.novel.BookPlanMapper;
 import com.linpj.novel.create.mapper.novel.BookRunRevisionMapper;
@@ -9,9 +10,11 @@ import com.linpj.novel.create.mapper.novel.CreateBookMapper;
 import com.linpj.novel.create.pojo.dto.BookAdoptionRequest;
 import com.linpj.novel.create.pojo.dto.BookAdoptionRequest.Selection;
 import com.linpj.novel.create.pojo.entity.BookInfo;
+import com.linpj.novel.create.pojo.entity.BookChapterWorkingCopy;
 import com.linpj.novel.create.pojo.entity.CreateBook;
 import com.linpj.novel.create.pojo.pipeline.BookContinuationBaseline;
 import com.linpj.novel.create.pojo.pipeline.BookPlanContent.ChapterCard;
+import com.linpj.novel.create.pojo.pipeline.ReviewReport;
 import com.linpj.novel.create.service.BookOwnershipService;
 import com.linpj.novel.create.utils.ChapterText;
 import com.linpj.novel.create.utils.JsonUtil;
@@ -35,11 +38,12 @@ class BookAdoptionServiceTest {
     private final CreateBookMapper drafts = mock(CreateBookMapper.class);
     private final BookChapterExecutionMapper chapters = mock(BookChapterExecutionMapper.class);
     private final BookCreationContextService inputs = mock(BookCreationContextService.class);
+    private final BookChapterWorkingCopyMapper workingCopies = mock(BookChapterWorkingCopyMapper.class);
     private final BookAdoptionMapper storage = mock(BookAdoptionMapper.class);
     private final BookOwnershipService ownership = mock(BookOwnershipService.class);
     private final CreationOutbox outbox = mock(CreationOutbox.class);
     private final BookAdoptionService service = new BookAdoptionService(books, runs, revisions, drafts, chapters, inputs,
-            storage, ownership, outbox);
+            storage, workingCopies, ownership, outbox);
 
     @BeforeEach
     void ownedBook() {
@@ -145,6 +149,79 @@ class BookAdoptionServiceTest {
         verify(storage).fillPlaceholder(eq(8L), eq(51L), eq(1), eq(2L), anyString(), eq(4));
         verify(outbox).enqueue("chapter-settlement:51:3", BookAdoptionService.SETTLEMENT_EVENT, "8",
                 new BookAdoptionService.SettlementEvent(61, 8, 51, 3, 1));
+    }
+
+    @Test
+    void adoptsReviewedWorkingCopyTextInsteadOfCandidate() {
+        when(runs.lockOwned(8L, 31L)).thenReturn(run("PAUSED", 4, null));
+        when(runs.chapters(31L)).thenReturn(List.of(candidate(first, 1, 81, 71, "READY")));
+        when(drafts.selectList(any())).thenReturn(List.of(draft(51, 1, 2, "占位")));
+        ready(first, 1, 81, 71, 51L, 2L);
+        when(workingCopies.find(31L, first)).thenReturn(workingCopy(2L, 81L, "作者定稿正文。", "FRESH", 2L,
+                reviewJson("MEDIUM")));
+        when(storage.fillPlaceholder(eq(8L), eq(51L), eq(1), eq(2L), anyString(),
+                eq(ChapterText.countWords("作者定稿正文。")))).thenReturn(1);
+        when(storage.insertSettlement(eq(8L), eq(31L), eq(1), eq(81L), eq(51L), eq(3L), anyString(), eq(13L))).thenReturn(61L);
+        when(storage.markAdopted(eq(31L), anyString(), anyLong(), eq(1))).thenReturn(1);
+        when(runs.transition(31L, 4L, "PAUSED", null, null)).thenReturn(1);
+        when(storage.record(eq(31L), eq(4L), anyString(), anyString())).thenReturn(1);
+
+        service.adopt(8L, 31L, new BookAdoptionRequest(4,
+                List.of(new Selection(first, 81, 1, 51L, 2L, 2L))));
+
+        var document = ArgumentCaptor.forClass(String.class);
+        verify(storage).fillPlaceholder(eq(8L), eq(51L), eq(1), eq(2L), document.capture(),
+                eq(ChapterText.countWords("作者定稿正文。")));
+        assertEquals("作者定稿正文。", ChapterText.plainText(document.getValue()));
+    }
+
+    @Test
+    void rejectsWorkingCopyAdoptionWhenReviewIsStaleOrHasHighIssue() {
+        when(runs.lockOwned(8L, 31L)).thenReturn(run("PAUSED", 4, null));
+        when(runs.chapters(31L)).thenReturn(List.of(candidate(first, 1, 81, 71, "READY")));
+        when(drafts.selectList(any())).thenReturn(List.of(draft(51, 1, 2, "占位")));
+        ready(first, 1, 81, 71, 51L, 2L);
+        when(workingCopies.find(31L, first)).thenReturn(workingCopy(2L, 81L, "作者正文。", "FRESH", 1L,
+                reviewJson("LOW")));
+        var stale = assertThrows(BookAdoptionService.Conflict.class, () -> service.adopt(8L, 31L,
+                new BookAdoptionRequest(4, List.of(new Selection(first, 81, 1, 51L, 2L, 2L)))));
+        assertEquals("REVIEW_STALE", stale.result().conflicts().get(0).type());
+
+        when(workingCopies.find(31L, first)).thenReturn(workingCopy(2L, 81L, "作者正文。", "FRESH", 2L,
+                reviewJson("HIGH")));
+        var high = assertThrows(BookAdoptionService.Conflict.class, () -> service.adopt(8L, 31L,
+                new BookAdoptionRequest(4, List.of(new Selection(first, 81, 1, 51L, 2L, 2L)))));
+        assertEquals("REVIEW_HIGH", high.result().conflicts().get(0).type());
+        verify(storage, never()).fillPlaceholder(anyLong(), anyLong(), anyInt(), anyLong(), anyString(), anyInt());
+        verifyNoInteractions(outbox);
+    }
+
+    private static BookChapterWorkingCopy workingCopy(long revision, long candidateId, String content,
+                                                      String reviewStatus, long reviewedRevision, String report) {
+        var copy = new BookChapterWorkingCopy();
+        copy.setRunId(31L);
+        copy.setChapterKey(UUID.randomUUID());
+        copy.setBaseCandidateId(candidateId);
+        copy.setWorkingRevision(revision);
+        copy.setContent(content);
+        copy.setWordCount(ChapterText.countWords(content));
+        copy.setReviewStatus(reviewStatus);
+        copy.setReviewedRevision(reviewedRevision);
+        copy.setReviewReport(report);
+        return copy;
+    }
+
+    private static String reviewJson(String severity) {
+        var report = new ReviewReport();
+        report.setOverallScore(8);
+        report.setApproved(!"HIGH".equals(severity));
+        if (!"LOW".equals(severity)) {
+            var issue = new com.linpj.novel.create.pojo.pipeline.Issue();
+            issue.setSeverity(severity);
+            issue.setProblem("问题");
+            report.setIssues(new java.util.ArrayList<>(List.of(issue)));
+        }
+        return JsonUtil.toJson(report);
     }
 
     private static BookCreationRunMapper.Run run(String status, long version, String detail) {

@@ -139,6 +139,10 @@ export interface ReReviewChapterPayload {
   expectedRevision: number
 }
 
+export interface AdoptChapterPayload {
+  expectedVersion: number
+}
+
 export function getChapterStudio(
   bookId: number,
   runId: number,
@@ -181,6 +185,18 @@ export function reReviewChapter(
 ): Promise<ChapterStudioVo> {
   return http.post<ChapterStudioVo>(
     `/books/${bookId}/creation/runs/${runId}/chapters/${chapterKey}/studio/re-review`,
+    payload,
+  )
+}
+
+export function adoptChapter(
+  bookId: number,
+  runId: number,
+  chapterKey: string,
+  payload: AdoptChapterPayload,
+): Promise<ChapterStudioVo> {
+  return http.post<ChapterStudioVo>(
+    `/books/${bookId}/creation/runs/${runId}/chapters/${chapterKey}/studio/adopt`,
     payload,
   )
 }

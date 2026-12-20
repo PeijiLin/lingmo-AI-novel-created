@@ -6,6 +6,7 @@ const api = vi.hoisted(() => ({
   saveChapterWorkingCopy: vi.fn(),
   decideChapter: vi.fn(),
   reReviewChapter: vi.fn(),
+  adoptChapter: vi.fn(),
 }))
 vi.mock('@/api/chapterStudio', () => api)
 
@@ -411,5 +412,48 @@ describe('useChapterStudio · 可编辑工作副本', () => {
     expect(ok).toBe(false)
     expect(api.reReviewChapter).not.toHaveBeenCalled()
     expect(s.actionError.value).toBe('正文没有改动，候选稿的审校结果仍然有效')
+  })
+
+  it('采用候选先保存，再携带任务版本提交并切换到定稿视图', async () => {
+    api.getChapterStudio.mockResolvedValue(studio())
+    api.saveChapterWorkingCopy.mockResolvedValue({
+      revision: 1,
+      content: '作者改后的正文。',
+      wordCount: 7,
+      updatedAt: '2026-12-20T08:04:00Z',
+      baseCandidateId: 11,
+      dirty: true,
+    })
+    api.adoptChapter.mockResolvedValue(studio({
+      workingCopy: {
+        revision: 1,
+        content: '定稿正文。',
+        wordCount: 5,
+        updatedAt: '2026-12-20T08:10:00Z',
+        baseCandidateId: 11,
+        dirty: false,
+      },
+      versions: {
+        candidateId: 11, candidateRevision: 2, finalDraftId: 51, finalRevision: 3, hasCandidate: false,
+      },
+      capabilities: {
+        canEdit: false, canAdopt: false, canPublish: true, primaryAction: 'PUBLISH', blockedReasons: [],
+      },
+    }))
+    const s = useChapterStudio()
+    await s.load(8, 31, 'k4')
+    s.markEdited('作者改后的正文。')
+
+    const ok = await s.adopt(12)
+
+    expect(ok).toBe(true)
+    expect(api.saveChapterWorkingCopy).toHaveBeenCalledWith(8, 31, 'k4', {
+      expectedRevision: 0,
+      content: '作者改后的正文。',
+    })
+    expect(api.adoptChapter).toHaveBeenCalledWith(8, 31, 'k4', { expectedVersion: 12 })
+    expect(s.studio.value?.capabilities.primaryAction).toBe('PUBLISH')
+    expect(s.draftText.value).toBe('定稿正文。')
+    expect(s.adopting.value).toBe(false)
   })
 })

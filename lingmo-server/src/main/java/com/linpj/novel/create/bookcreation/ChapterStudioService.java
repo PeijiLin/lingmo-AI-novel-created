@@ -11,6 +11,9 @@ import com.linpj.novel.create.mapper.novel.BookCreationRunMapper;
 import com.linpj.novel.create.mapper.novel.BookPlanMapper;
 import com.linpj.novel.create.mapper.novel.CreateBookMapper;
 import com.linpj.novel.create.pojo.dto.BookCreationIssueResolveRequest;
+import com.linpj.novel.create.pojo.dto.BookAdoptionRequest;
+import com.linpj.novel.create.pojo.dto.BookAdoptionRequest.Selection;
+import com.linpj.novel.create.pojo.dto.ChapterAdoptRequest;
 import com.linpj.novel.create.pojo.dto.ChapterDecisionRequest;
 import com.linpj.novel.create.pojo.dto.ChapterReReviewRequest;
 import com.linpj.novel.create.pojo.dto.ChapterWorkingCopyRequest;
@@ -73,11 +76,13 @@ public class ChapterStudioService {
     private final CreateBookMapper drafts;
     private final BookCreationContextService inputs;
     private final CriticAgent critic;
+    private final BookAdoptionService adoption;
 
     public ChapterStudioService(BookCreationRunMapper runs, BookPlanMapper plans,
                                 BookChapterWorkingCopyMapper workingCopies,
                                 BookChapterStudioDecisionMapper decisions, BookContinuityService continuity,
-                                CreateBookMapper drafts, BookCreationContextService inputs, CriticAgent critic) {
+                                CreateBookMapper drafts, BookCreationContextService inputs, CriticAgent critic,
+                                BookAdoptionService adoption) {
         this.runs = runs;
         this.plans = plans;
         this.workingCopies = workingCopies;
@@ -86,6 +91,7 @@ public class ChapterStudioService {
         this.drafts = drafts;
         this.inputs = inputs;
         this.critic = critic;
+        this.adoption = adoption;
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -106,8 +112,11 @@ public class ChapterStudioService {
         }
 
         String candidateText = candidate == null ? "" : ChapterText.plainText(candidate.content());
-        String content = copy != null ? nullToEmpty(copy.getContent()) : candidateText;
-        int wordCount = copy != null ? intValue(copy.getWordCount()) : ChapterText.countWords(candidateText);
+        String draftText = draft == null ? "" : ChapterText.plainText(draft.getContent());
+        boolean adopted = "ADOPTED".equals(chapter.status()) && draft != null;
+        String content = adopted ? draftText : copy != null ? nullToEmpty(copy.getContent()) : candidateText;
+        int wordCount = adopted ? ChapterText.countWords(draftText)
+                : copy != null ? intValue(copy.getWordCount()) : ChapterText.countWords(candidateText);
 
         ReviewReport report = parseReview(copy != null && copy.getReviewReport() != null
                 ? copy.getReviewReport() : candidate == null ? null : candidate.review());
@@ -121,9 +130,9 @@ public class ChapterStudioService {
                 .filter(issue -> !issue.resolved() && "HIGH".equals(issue.severity())).count();
         int openIssueCount = (int) issues.stream().filter(issue -> !issue.resolved()).count();
         boolean reviewFresh = report != null && !stale;
-        List<Blocker> blockers = blockers(chapter, hasCandidate, report, stale, highCount, issues);
-        boolean canAdopt = blockers.isEmpty() && hasCandidate;
-        String primaryAction = primaryAction(hasCandidate, highCount, stale, canAdopt);
+        List<Blocker> blockers = blockers(chapter, hasCandidate, report, stale, highCount, issues, adopted);
+        boolean canAdopt = !adopted && blockers.isEmpty() && hasCandidate;
+        String primaryAction = adopted ? "PUBLISH" : primaryAction(hasCandidate, highCount, stale, canAdopt);
         Decision decision = buildDecision(continuityReport, decisionRows);
 
         Review review = new Review(
@@ -144,7 +153,11 @@ public class ChapterStudioService {
                 draft == null ? null : draft.getContentRevision(),
                 hasCandidate);
 
-        WorkingCopy workingCopy = copy == null
+        WorkingCopy workingCopy = adopted
+                ? new WorkingCopy(copy == null ? 0L : copy.getWorkingRevision(), content, wordCount,
+                copy == null || copy.getUpdatedAt() == null ? null : copy.getUpdatedAt().toInstant(),
+                copy == null ? null : copy.getBaseCandidateId(), false)
+                : copy == null
                 ? new WorkingCopy(0L, content, wordCount, null, null, false)
                 : new WorkingCopy(copy.getWorkingRevision(), content, wordCount,
                 copy.getUpdatedAt() == null ? null : copy.getUpdatedAt().toInstant(),
@@ -159,7 +172,7 @@ public class ChapterStudioService {
                 card == null || card.qualityMode() == null ? null : card.qualityMode().name(),
                 wordCount);
 
-        Capabilities capabilities = new Capabilities(true, canAdopt, false, primaryAction, blockers);
+        Capabilities capabilities = new Capabilities(!adopted, canAdopt, adopted, primaryAction, blockers);
         return new ChapterStudioVo(chapterView, versions, workingCopy, review, issues, capabilities, decision);
     }
 
@@ -319,6 +332,30 @@ public class ChapterStudioService {
             workingCopies.failReview(runId, chapterKey, revision);
             throw new BusinessException(ErrorCode.SYSTEM_ERROR, "重新审校失败：" + e.getMessage());
         }
+        return studio(bookId, runId, chapterKey);
+    }
+
+    /**
+     * 采用候选：统一走 {@link BookAdoptionService} 的校验、写入与正式结算。
+     *
+     * <p>存在工作副本时携带其版本：采用的是作者当前正文，且该版本必须已审校、无 HIGH 问题，
+     * 否则由采用服务以 40900 拒绝并给出原因。
+     */
+    public ChapterStudioVo adopt(long bookId, long runId, UUID chapterKey, ChapterAdoptRequest request) {
+        ThrowsUtils.throwIf(chapterKey == null, ErrorCode.PARAMS_ERROR, "章节标识无效");
+        ThrowsUtils.throwIf(request == null || request.expectedVersion() == null || request.expectedVersion() <= 0,
+                ErrorCode.PARAMS_ERROR, "缺少任务版本号");
+        var run = runs.find(bookId, runId);
+        ThrowsUtils.throwIf(run == null, ErrorCode.NOT_FOUND_ERROR, "整书任务不存在");
+        requireChapter(runId, chapterKey);
+        var candidate = runs.candidate(runId, chapterKey.toString());
+        ThrowsUtils.throwIf(candidate == null, ErrorCode.NOT_FOUND_ERROR, "章节候选稿尚未就绪");
+        var snapshot = inputs.load(candidate.snapshotId(), candidate.fingerprint(), runId, chapterKey,
+                bookId, run.planId());
+        var copy = workingCopies.find(runId, chapterKey);
+        adoption.adopt(bookId, runId, new BookAdoptionRequest(request.expectedVersion(), List.of(
+                new Selection(chapterKey, candidate.id(), candidate.revision(), snapshot.placeholderId(),
+                        snapshot.placeholderRevision(), copy == null ? null : copy.getWorkingRevision()))));
         return studio(bookId, runId, chapterKey);
     }
 
@@ -598,7 +635,11 @@ public class ChapterStudioService {
     }
 
     private static List<Blocker> blockers(BookCreationRunMapper.Chapter chapter, boolean hasCandidate,
-                                          ReviewReport report, boolean stale, int highCount, List<Issue> issues) {
+                                          ReviewReport report, boolean stale, int highCount, List<Issue> issues,
+                                          boolean adopted) {
+        if (adopted) {
+            return List.of();
+        }
         List<Blocker> blockers = new ArrayList<>();
         if (highCount > 0) {
             String firstHigh = issues.stream()

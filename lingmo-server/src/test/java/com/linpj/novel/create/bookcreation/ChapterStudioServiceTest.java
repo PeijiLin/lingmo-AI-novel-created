@@ -7,12 +7,15 @@ import com.linpj.novel.create.mapper.novel.BookChapterWorkingCopyMapper;
 import com.linpj.novel.create.mapper.novel.BookCreationRunMapper;
 import com.linpj.novel.create.mapper.novel.BookPlanMapper;
 import com.linpj.novel.create.mapper.novel.CreateBookMapper;
+import com.linpj.novel.create.pojo.dto.BookAdoptionRequest;
 import com.linpj.novel.create.pojo.dto.BookCreationIssueResolveRequest;
+import com.linpj.novel.create.pojo.dto.ChapterAdoptRequest;
 import com.linpj.novel.create.pojo.dto.ChapterDecisionRequest;
 import com.linpj.novel.create.pojo.dto.ChapterReReviewRequest;
 import com.linpj.novel.create.pojo.dto.ChapterWorkingCopyRequest;
 import com.linpj.novel.create.pojo.entity.BookChapterStudioDecision;
 import com.linpj.novel.create.pojo.entity.BookChapterWorkingCopy;
+import com.linpj.novel.create.pojo.entity.CreateBook;
 import com.linpj.novel.create.agent.CriticAgent;
 import com.linpj.novel.create.pojo.pipeline.BookPlanContent;
 import com.linpj.novel.create.pojo.pipeline.ChapterOutline;
@@ -61,8 +64,9 @@ class ChapterStudioServiceTest {
     private final CreateBookMapper drafts = mock(CreateBookMapper.class);
     private final BookCreationContextService inputs = mock(BookCreationContextService.class);
     private final CriticAgent critic = mock(CriticAgent.class);
+    private final BookAdoptionService adoption = mock(BookAdoptionService.class);
     private final ChapterStudioService service = new ChapterStudioService(runs, plans, workingCopies, decisions,
-            continuity, drafts, inputs, critic);
+            continuity, drafts, inputs, critic, adoption);
 
     @Test
     void studioReturnsCandidateAndReviewWithoutWorkingCopy() {
@@ -360,6 +364,63 @@ class ChapterStudioServiceTest {
         assertEquals(ErrorCode.SYSTEM_ERROR.getCode(), error.getCode());
         verify(workingCopies).failReview(RUN_ID, KEY, 2L);
         verify(workingCopies, never()).saveReview(anyLong(), any(), anyLong(), any(), any());
+    }
+
+    @Test
+    void adoptDelegatesToBookAdoptionWithWorkingCopyRevision() {
+        stubChapter("READY", true, "原始候选正文。", report(7, true, Map.of("PROSE", 4), List.of()));
+        when(inputs.load(5L, "fp", RUN_ID, KEY, BOOK_ID, PLAN_ID)).thenReturn(snapshot());
+        when(workingCopies.find(RUN_ID, KEY)).thenReturn(copy(2L, 2L, "作者改后的正文。"));
+
+        service.adopt(BOOK_ID, RUN_ID, KEY, new ChapterAdoptRequest(3L));
+
+        ArgumentCaptor<BookAdoptionRequest> captured = ArgumentCaptor.forClass(BookAdoptionRequest.class);
+        verify(adoption).adopt(eq(BOOK_ID), eq(RUN_ID), captured.capture());
+        assertEquals(3L, captured.getValue().expectedVersion());
+        var selection = captured.getValue().chapters().get(0);
+        assertEquals(KEY, selection.chapterKey());
+        assertEquals(11L, selection.candidateId());
+        assertEquals(2, selection.candidateRevision());
+        assertEquals(2L, selection.workingRevision());
+    }
+
+    @Test
+    void adoptWithoutWorkingCopyLeavesWorkingRevisionNull() {
+        stubChapter("READY", true, "原始候选正文。", report(7, true, Map.of("PROSE", 4), List.of()));
+        when(inputs.load(5L, "fp", RUN_ID, KEY, BOOK_ID, PLAN_ID)).thenReturn(snapshot());
+        when(workingCopies.find(RUN_ID, KEY)).thenReturn(null);
+
+        service.adopt(BOOK_ID, RUN_ID, KEY, new ChapterAdoptRequest(3L));
+
+        ArgumentCaptor<BookAdoptionRequest> captured = ArgumentCaptor.forClass(BookAdoptionRequest.class);
+        verify(adoption).adopt(eq(BOOK_ID), eq(RUN_ID), captured.capture());
+        assertNull(captured.getValue().chapters().get(0).workingRevision());
+    }
+
+    @Test
+    void adoptedChapterShowsFinalDraftAndPublishAction() {
+        when(runs.find(BOOK_ID, RUN_ID)).thenReturn(run());
+        when(runs.chapters(RUN_ID)).thenReturn(List.of(new BookCreationRunMapper.Chapter(
+                KEY.toString(), 4, "ADOPTED", 1, 71L, "COMPLETED", null, null, 11L, 5L, "候选正文。", true, 2000)));
+        when(runs.candidate(RUN_ID, KEY.toString())).thenReturn(null);
+        CreateBook draft = new CreateBook();
+        draft.setId(51L);
+        draft.setBookId(BOOK_ID);
+        draft.setNumber(4);
+        draft.setContentRevision(3L);
+        draft.setContent("定稿后的正文。");
+        when(drafts.selectOne(any())).thenReturn(draft);
+
+        ChapterStudioVo vo = service.studio(BOOK_ID, RUN_ID, KEY);
+
+        assertEquals("定稿后的正文。", vo.workingCopy().content());
+        assertEquals(51L, vo.versions().finalDraftId());
+        assertEquals(3L, vo.versions().finalRevision());
+        assertFalse(vo.capabilities().canEdit());
+        assertFalse(vo.capabilities().canAdopt());
+        assertTrue(vo.capabilities().canPublish());
+        assertEquals("PUBLISH", vo.capabilities().primaryAction());
+        assertTrue(vo.capabilities().blockedReasons().isEmpty());
     }
 
     @Test

@@ -15,7 +15,7 @@ import StudioReviewPane from '@/components/studio/StudioReviewPane.vue'
 import { useChapterStudio } from '@/composables/useChapterStudio'
 import { useToast } from '@/composables/useToast'
 import { getBookPlan, getBookRun, type BookRunDetail } from '@/api/wholeBook'
-import { getBookInfo } from '@/api/books'
+import { getBookInfo, publishBook } from '@/api/books'
 import type { StudioIssue } from '@/api/chapterStudio'
 
 const props = defineProps<{
@@ -39,6 +39,7 @@ const {
   conflict,
   deciding,
   reReviewing,
+  adopting,
   actionError,
   wordCount,
   load,
@@ -48,13 +49,36 @@ const {
   keepLocalAndSave,
   decide,
   reReview,
+  adopt,
 } = useChapterStudio()
 
 const run = ref<BookRunDetail | null>(null)
 const bookTitle = ref('')
 const chapterTitles = ref<Record<string, string>>({})
 const focusMode = ref(false)
+const publishing = ref(false)
 const paperRef = ref<InstanceType<typeof StudioPaper> | null>(null)
+
+const runVersion = computed(() => run.value?.run.version ?? null)
+const primaryAction = computed(() => studio.value?.capabilities.primaryAction ?? 'WAIT')
+const primaryLabel = computed(() => {
+  switch (primaryAction.value) {
+    case 'ADOPT':
+      return '采用候选'
+    case 'PUBLISH':
+      return '发布本章'
+    case 'RESOLVE_HIGH':
+      return '处理 HIGH 审校'
+    case 'REVIEW_STALE':
+      return '重新审校'
+    default:
+      return '等待生成'
+  }
+})
+const primaryBusy = computed(() => adopting.value || reReviewing.value || publishing.value)
+const primaryDisabled = computed(() =>
+  primaryBusy.value || ['WAIT', 'RESOLVE_HIGH'].includes(primaryAction.value),
+)
 
 const chapters = computed(() =>
   [...(run.value?.chapters ?? [])].sort((a, b) => a.ordinal - b.ordinal),
@@ -145,6 +169,51 @@ async function handleReReview() {
   }
 }
 
+async function handleAdopt() {
+  if (runVersion.value == null) {
+    toast.error('采用失败', '任务版本尚未加载，请稍后重试')
+    return
+  }
+  const ok = await adopt(runVersion.value)
+  if (ok) {
+    toast.success('已采用候选', '本章已定稿，可以继续发布')
+    await loadContext()
+    await load(props.bookId, props.runId, props.chapterKey)
+  } else if (actionError.value) {
+    toast.error('采用未完成', actionError.value)
+  }
+}
+
+async function handlePublish() {
+  const versions = studio.value?.versions
+  if (!versions?.finalDraftId || !versions.finalRevision) {
+    toast.error('发布失败', '本章还没有可发布的定稿版本')
+    return
+  }
+  publishing.value = true
+  try {
+    await publishBook(props.bookId, [
+      { chapterId: versions.finalDraftId, contentRevision: versions.finalRevision },
+    ])
+    toast.success('本章已发布', '读者现在可以看到本章')
+    await load(props.bookId, props.runId, props.chapterKey)
+  } catch (err) {
+    toast.error('发布失败', err instanceof Error ? err.message : '请稍后重试')
+  } finally {
+    publishing.value = false
+  }
+}
+
+async function handlePrimary() {
+  if (primaryAction.value === 'ADOPT') {
+    await handleAdopt()
+  } else if (primaryAction.value === 'PUBLISH') {
+    await handlePublish()
+  } else if (primaryAction.value === 'REVIEW_STALE') {
+    await handleReReview()
+  }
+}
+
 watch(
   () => [props.bookId, props.runId] as const,
   () => {
@@ -193,6 +262,17 @@ onBeforeUnmount(() => {
         </span>
         <span class="hidden truncate text-xs text-ink-secondary sm:inline">{{ chapterHeading }}</span>
       </div>
+      <button
+        type="button"
+        class="inline-flex shrink-0 items-center gap-1 rounded-sm bg-cinnabar px-2.5 py-1 text-xs font-semibold text-white transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40 disabled:cursor-not-allowed disabled:opacity-40"
+        :data-primary-action="primaryAction"
+        :disabled="primaryDisabled"
+        :title="studio?.capabilities.blockedReasons[0]?.message"
+        @click="handlePrimary"
+      >
+        <Loader2 v-if="primaryBusy" class="size-3.5 animate-spin" aria-hidden="true" />
+        {{ primaryLabel }}
+      </button>
       <button
         type="button"
         class="inline-flex shrink-0 items-center gap-1 rounded-sm px-2 py-1 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"

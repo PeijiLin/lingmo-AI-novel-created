@@ -9,6 +9,7 @@ import { computed, ref } from 'vue'
 import { ApiClientError } from '@/utils/http'
 import { countWords } from '@/utils/tiptap'
 import {
+  adoptChapter,
   decideChapter,
   getChapterStudio,
   reReviewChapter,
@@ -43,6 +44,7 @@ export function useChapterStudio() {
   const conflict = ref(false)
   const deciding = ref(false)
   const reReviewing = ref(false)
+  const adopting = ref(false)
   const actionError = ref<string | null>(null)
 
   let target: StudioTarget | null = null
@@ -261,6 +263,41 @@ export function useChapterStudio() {
     }
   }
 
+  /** 采用候选：先落库未保存修改，再携带任务版本提交；成功后刷新聚合数据（章节转已定稿）。 */
+  async function adopt(expectedVersion: number): Promise<boolean> {
+    if (!target || !studio.value || adopting.value) return false
+    actionError.value = null
+    const saved = await flushSave()
+    if (!saved) {
+      actionError.value = conflict.value ? '请先处理工作副本冲突，再采用' : (saveError.value || '正文尚未保存，请重试')
+      return false
+    }
+    const snapshotTarget = target
+    adopting.value = true
+    try {
+      const data = await adoptChapter(snapshotTarget.bookId, snapshotTarget.runId, snapshotTarget.chapterKey, {
+        expectedVersion,
+      })
+      if (target !== snapshotTarget) return true
+      studio.value = data
+      draftText.value = data.workingCopy.content
+      dirty.value = false
+      savedAt.value = data.workingCopy.updatedAt ?? new Date().toISOString()
+      conflict.value = false
+      return true
+    } catch (err) {
+      if (target === snapshotTarget) {
+        if (err instanceof ApiClientError && err.code === CONFLICT_CODE) {
+          conflict.value = true
+        }
+        actionError.value = messageOf(err)
+      }
+      return false
+    } finally {
+      adopting.value = false
+    }
+  }
+
   return {
     studio,
     loading,
@@ -273,6 +310,7 @@ export function useChapterStudio() {
     conflict,
     deciding,
     reReviewing,
+    adopting,
     actionError,
     wordCount,
     revision,
@@ -284,5 +322,6 @@ export function useChapterStudio() {
     keepLocalAndSave,
     decide,
     reReview,
+    adopt,
   }
 }

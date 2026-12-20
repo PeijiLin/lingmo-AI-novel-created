@@ -8,6 +8,7 @@ import com.linpj.novel.create.exception.BusinessException;
 import com.linpj.novel.create.exception.ErrorCode;
 import com.linpj.novel.create.mapper.novel.BookAdoptionMapper;
 import com.linpj.novel.create.mapper.novel.BookChapterExecutionMapper;
+import com.linpj.novel.create.mapper.novel.BookChapterWorkingCopyMapper;
 import com.linpj.novel.create.mapper.novel.BookCreationRunMapper;
 import com.linpj.novel.create.mapper.novel.BookCreationRunMapper.Run;
 import com.linpj.novel.create.mapper.novel.BookPlanMapper;
@@ -18,6 +19,7 @@ import com.linpj.novel.create.pojo.dto.BookAdoptionRequest.Selection;
 import com.linpj.novel.create.pojo.entity.CreateBook;
 import com.linpj.novel.create.pojo.pipeline.BookContinuationBaseline;
 import com.linpj.novel.create.pojo.pipeline.BookContinuationBaseline.DraftRef;
+import com.linpj.novel.create.pojo.pipeline.ReviewReport;
 import com.linpj.novel.create.pojo.vo.BookAdoptionVo;
 import com.linpj.novel.create.pojo.vo.BookAdoptionVo.Adopted;
 import com.linpj.novel.create.service.BookOwnershipService;
@@ -54,12 +56,14 @@ public class BookAdoptionService {
     private final BookChapterExecutionMapper chapters;
     private final BookCreationContextService inputs;
     private final BookAdoptionMapper adoption;
+    private final BookChapterWorkingCopyMapper workingCopies;
     private final BookOwnershipService ownership;
     private final CreationOutbox outbox;
 
     public BookAdoptionService(BookPlanMapper books, BookCreationRunMapper runs, BookRunRevisionMapper revisions,
                                CreateBookMapper drafts, BookChapterExecutionMapper chapters, BookCreationContextService inputs,
-                               BookAdoptionMapper adoption, BookOwnershipService ownership, CreationOutbox outbox) {
+                               BookAdoptionMapper adoption, BookChapterWorkingCopyMapper workingCopies,
+                               BookOwnershipService ownership, CreationOutbox outbox) {
         this.books = books;
         this.runs = runs;
         this.revisions = revisions;
@@ -67,12 +71,13 @@ public class BookAdoptionService {
         this.chapters = chapters;
         this.inputs = inputs;
         this.adoption = adoption;
+        this.workingCopies = workingCopies;
         this.ownership = ownership;
         this.outbox = outbox;
     }
 
     record Ready(Selection selection, int ordinal, BookCreationRunMapper.Candidate candidate,
-                 BookCreationSnapshot snapshot, CreateBook draft) {}
+                 BookCreationSnapshot snapshot, CreateBook draft, String text) {}
     public record SettlementEvent(long settlementId, long bookId, long chapterId, long contentRevision, int ordinal) {}
 
     @Transactional(isolation = Isolation.REPEATABLE_READ)
@@ -204,12 +209,52 @@ public class BookAdoptionService {
             throw conflict(run, "SNAPSHOT_CHANGED", key, ordinal, actual,
                     "候选使用的前文、章卡或证据已变化，请通过定向重写重新生成候选后采用");
         }
-        return new Ready(chosen, ordinal, candidate, snapshot, actual);
+        String text = candidate.content();
+        if (chosen.workingRevision() != null) {
+            text = reviewedWorkingCopy(run, chosen, key, ordinal, actual, candidate);
+        }
+        return new Ready(chosen, ordinal, candidate, snapshot, actual, text);
+    }
+
+    /**
+     * 章节创作台采用路径：正文取工作副本，并要求该版本已审校、无 HIGH 问题。
+     * 工作副本是作者当前稿；候选仍是不可变证据，二者通过 base_candidate_id 绑定。
+     */
+    private String reviewedWorkingCopy(Run run, Selection chosen, UUID key, int ordinal, CreateBook actual,
+                                       BookCreationRunMapper.Candidate candidate) {
+        var copy = workingCopies.find(run.id(), key);
+        if (copy == null || !Objects.equals(copy.getWorkingRevision(), chosen.workingRevision())
+                || !Objects.equals(copy.getBaseCandidateId(), candidate.id())) {
+            throw conflict(run, "WORKING_COPY", key, ordinal, actual, "工作副本已变化，请刷新后重试");
+        }
+        if (ChapterText.isEmpty(copy.getContent())) {
+            throw conflict(run, "WORKING_COPY", key, ordinal, actual, "工作副本正文为空");
+        }
+        if (!"FRESH".equals(copy.getReviewStatus())
+                || !Objects.equals(copy.getReviewedRevision(), copy.getWorkingRevision())) {
+            throw conflict(run, "REVIEW_STALE", key, ordinal, actual, "正文已修改，请先重新审校再采用");
+        }
+        ReviewReport report = parseReview(copy.getReviewReport());
+        if (report != null && report.hasHighIssue()) {
+            throw conflict(run, "REVIEW_HIGH", key, ordinal, actual, "还有 HIGH 审校问题未处理，先处理后才能采用");
+        }
+        return copy.getContent();
+    }
+
+    private static ReviewReport parseReview(String json) {
+        if (json == null || json.isBlank()) {
+            return null;
+        }
+        try {
+            return JsonUtil.fromJson(json, ReviewReport.class);
+        } catch (RuntimeException ignored) {
+            return null;
+        }
     }
 
     private Adopted write(Run run, Ready chapter, long authorId, long operatorId) {
         var selection = chapter.selection();
-        String text = chapter.candidate().content();
+        String text = chapter.text();
         String document = document(text);
         int words = ChapterText.countWords(text);
         Long draftId = selection.draftId();
