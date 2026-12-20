@@ -73,6 +73,31 @@ export interface StudioIssue {
   problem?: string | null
   suggestion?: string | null
   anchor?: StudioIssueAnchor | null
+  resolved: boolean
+  resolution?: string | null
+}
+
+export interface StudioDecisionOption {
+  plan: 'A' | 'B' | 'C'
+  name: string
+  sub: string
+  description: string
+  risk: 'low' | 'medium' | 'high' | string
+  meta: string
+}
+
+export interface StudioDecision {
+  issueId: string
+  checkId: string
+  kicker: string
+  title: string
+  description: string
+  evidence?: string | null
+  reason?: string | null
+  resolved: boolean
+  resolvedPlan?: 'A' | 'B' | 'C' | null
+  resolvedNote?: string | null
+  options: StudioDecisionOption[]
 }
 
 export interface StudioBlocker {
@@ -96,11 +121,18 @@ export interface ChapterStudioVo {
   review: StudioReview
   issues: StudioIssue[]
   capabilities: StudioCapabilities
+  decision?: StudioDecision | null
 }
 
 export interface SaveWorkingCopyPayload {
   expectedRevision: number
   content: string
+}
+
+export interface DecideChapterPayload {
+  expectedRevision: number
+  issueId: string
+  plan: 'A' | 'B' | 'C'
 }
 
 export function getChapterStudio(
@@ -121,6 +153,18 @@ export function saveChapterWorkingCopy(
 ): Promise<StudioWorkingCopy> {
   return http.put<StudioWorkingCopy>(
     `/books/${bookId}/creation/runs/${runId}/chapters/${chapterKey}/studio/working-copy`,
+    payload,
+  )
+}
+
+export function decideChapter(
+  bookId: number,
+  runId: number,
+  chapterKey: string,
+  payload: DecideChapterPayload,
+): Promise<ChapterStudioVo> {
+  return http.post<ChapterStudioVo>(
+    `/books/${bookId}/creation/runs/${runId}/chapters/${chapterKey}/studio/decisions`,
     payload,
   )
 }

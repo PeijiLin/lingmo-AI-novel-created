@@ -4,7 +4,7 @@ import java.time.Instant;
 import java.util.List;
 
 /**
- * 章节创作台聚合读模型（Phase 0）：一屏渲染稿纸、版本、审校与可执行动作。
+ * 章节创作台聚合读模型：一屏渲染稿纸、版本、审校、裁定与可执行动作。
  */
 public record ChapterStudioVo(
         Chapter chapter,
@@ -12,7 +12,8 @@ public record ChapterStudioVo(
         WorkingCopy workingCopy,
         Review review,
         List<Issue> issues,
-        Capabilities capabilities) {
+        Capabilities capabilities,
+        Decision decision) {
 
     public record Chapter(int ordinal, String chapterKey, String title, String objective, String plotTurn,
                           String status, int targetWords, String qualityMode, int actualWords) {
@@ -35,7 +36,7 @@ public record ChapterStudioVo(
     }
 
     public record Issue(String id, String source, String severity, String type, String evidence, String problem,
-                        String suggestion, Anchor anchor) {
+                        String suggestion, Anchor anchor, boolean resolved, String resolution) {
     }
 
     public record Anchor(int paragraph, int start, int end, boolean verified) {
@@ -46,5 +47,15 @@ public record ChapterStudioVo(
     }
 
     public record Blocker(String code, String message, String issueId) {
+    }
+
+    /** 连续性裁定卡：待裁定冲突或已裁定结果。 */
+    public record Decision(String issueId, String checkId, String kicker, String title, String description,
+                           String evidence, String reason, boolean resolved, String resolvedPlan,
+                           String resolvedNote, List<DecisionOption> options) {
+    }
+
+    public record DecisionOption(String plan, String name, String sub, String description, String risk,
+                                 String meta) {
     }
 }

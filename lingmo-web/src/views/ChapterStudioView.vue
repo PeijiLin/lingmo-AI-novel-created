@@ -13,6 +13,7 @@ import CreationShell from '@/layouts/CreationShell.vue'
 import StudioPaper from '@/components/studio/StudioPaper.vue'
 import StudioReviewPane from '@/components/studio/StudioReviewPane.vue'
 import { useChapterStudio } from '@/composables/useChapterStudio'
+import { useToast } from '@/composables/useToast'
 import { getBookPlan, getBookRun, type BookRunDetail } from '@/api/wholeBook'
 import { getBookInfo } from '@/api/books'
 import type { StudioIssue } from '@/api/chapterStudio'
@@ -24,6 +25,7 @@ const props = defineProps<{
 }>()
 
 const router = useRouter()
+const toast = useToast()
 
 const {
   studio,
@@ -35,12 +37,15 @@ const {
   savedAt,
   saveError,
   conflict,
+  deciding,
+  actionError,
   wordCount,
   load,
   markEdited,
   flushSave,
   reloadServer,
   keepLocalAndSave,
+  decide,
 } = useChapterStudio()
 
 const run = ref<BookRunDetail | null>(null)
@@ -118,6 +123,15 @@ function handleEdit(text: string) {
 
 async function handleKeepLocal() {
   await keepLocalAndSave()
+}
+
+async function handleDecide(plan: 'A' | 'B' | 'C') {
+  const ok = await decide(plan)
+  if (ok) {
+    toast.success(`已按 ${plan} 案处理`, '连续性裁定已记录，可以继续打磨或采用候选')
+  } else if (actionError.value) {
+    toast.error('裁定未完成', actionError.value)
+  }
 }
 
 watch(
@@ -256,7 +270,14 @@ onBeforeUnmount(() => {
     </div>
 
     <template #right>
-      <StudioReviewPane v-if="studio" :studio="studio" @locate="locateIssue" />
+      <StudioReviewPane
+        v-if="studio"
+        :studio="studio"
+        :deciding="deciding"
+        :action-error="actionError"
+        @locate="locateIssue"
+        @decide="handleDecide"
+      />
       <div v-else class="p-4 text-xs text-ink-tertiary">等待章节数据…</div>
     </template>
   </CreationShell>

@@ -4,6 +4,7 @@ import { ApiClientError } from '@/utils/http'
 const api = vi.hoisted(() => ({
   getChapterStudio: vi.fn(),
   saveChapterWorkingCopy: vi.fn(),
+  decideChapter: vi.fn(),
 }))
 vi.mock('@/api/chapterStudio', () => api)
 
@@ -272,5 +273,86 @@ describe('useChapterStudio · 可编辑工作副本', () => {
     expect(s.studio.value?.workingCopy.content).toBe('第五章正文。')
     expect(s.draftText.value).toBe('第五章正文。')
     expect(s.dirty.value).toBe(false)
+  })
+
+  it('裁定前先 flush 未保存修改，再携带最新 revision 提交方案并刷新聚合数据', async () => {
+    const pendingDecision = {
+      issueId: 'continuity:c1',
+      checkId: 'c1',
+      kicker: '待你裁定 · 连续性',
+      title: '设定冲突：季节',
+      description: '候选写春三月',
+      resolved: false,
+      options: [],
+    }
+    const resolved = studio({
+      workingCopy: {
+        revision: 2,
+        content: '第一段平静。',
+        wordCount: 5,
+        updatedAt: '2026-12-20T08:05:00Z',
+        baseCandidateId: 11,
+        dirty: true,
+      },
+      decision: { ...pendingDecision, resolved: true, resolvedPlan: 'A', resolvedNote: '删去冲突句' },
+      capabilities: {
+        canEdit: true, canAdopt: true, canPublish: false, primaryAction: 'ADOPT', blockedReasons: [],
+      },
+    })
+    api.getChapterStudio.mockResolvedValue(studio({ decision: pendingDecision }))
+    api.saveChapterWorkingCopy.mockResolvedValue({
+      revision: 1,
+      content: '作者改后的正文。',
+      wordCount: 7,
+      updatedAt: '2026-12-20T08:04:00Z',
+      baseCandidateId: 11,
+      dirty: true,
+    })
+    api.decideChapter.mockResolvedValue(resolved)
+    const s = useChapterStudio()
+    await s.load(8, 31, 'k4')
+    s.markEdited('作者改后的正文。')
+
+    const ok = await s.decide('A')
+
+    expect(ok).toBe(true)
+    expect(api.saveChapterWorkingCopy).toHaveBeenCalledWith(8, 31, 'k4', {
+      expectedRevision: 0,
+      content: '作者改后的正文。',
+    })
+    expect(api.decideChapter).toHaveBeenCalledWith(8, 31, 'k4', {
+      expectedRevision: 1,
+      issueId: 'continuity:c1',
+      plan: 'A',
+    })
+    expect(s.studio.value?.decision?.resolved).toBe(true)
+    expect(s.draftText.value).toBe('第一段平静。')
+    expect(s.dirty.value).toBe(false)
+    expect(s.deciding.value).toBe(false)
+    expect(s.actionError.value).toBeNull()
+  })
+
+  it('裁定失败时保留当前稿纸并暴露 actionError', async () => {
+    const pendingDecision = {
+      issueId: 'continuity:c1',
+      checkId: 'c1',
+      kicker: '待你裁定 · 连续性',
+      title: '设定冲突：季节',
+      description: '候选写春三月',
+      resolved: false,
+      options: [],
+    }
+    api.getChapterStudio.mockResolvedValue(studio({ decision: pendingDecision }))
+    api.decideChapter.mockRejectedValueOnce(new ApiClientError(40900, '任务版本已变化，请刷新后重试'))
+    const s = useChapterStudio()
+    await s.load(8, 31, 'k4')
+
+    const ok = await s.decide('B')
+
+    expect(ok).toBe(false)
+    expect(s.actionError.value).toBe('任务版本已变化，请刷新后重试')
+    expect(s.conflict.value).toBe(true)
+    expect(s.draftText.value).toBe('原始候选正文。')
+    expect(s.deciding.value).toBe(false)
   })
 })

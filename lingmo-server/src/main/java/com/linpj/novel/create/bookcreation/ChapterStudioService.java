@@ -4,11 +4,15 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.linpj.novel.create.exception.BusinessException;
 import com.linpj.novel.create.exception.ErrorCode;
 import com.linpj.novel.create.exception.ThrowsUtils;
+import com.linpj.novel.create.mapper.novel.BookChapterStudioDecisionMapper;
 import com.linpj.novel.create.mapper.novel.BookChapterWorkingCopyMapper;
 import com.linpj.novel.create.mapper.novel.BookCreationRunMapper;
 import com.linpj.novel.create.mapper.novel.BookPlanMapper;
 import com.linpj.novel.create.mapper.novel.CreateBookMapper;
+import com.linpj.novel.create.pojo.dto.BookCreationIssueResolveRequest;
+import com.linpj.novel.create.pojo.dto.ChapterDecisionRequest;
 import com.linpj.novel.create.pojo.dto.ChapterWorkingCopyRequest;
+import com.linpj.novel.create.pojo.entity.BookChapterStudioDecision;
 import com.linpj.novel.create.pojo.entity.BookChapterWorkingCopy;
 import com.linpj.novel.create.pojo.entity.CreateBook;
 import com.linpj.novel.create.pojo.pipeline.BookPlanContent.ChapterCard;
@@ -17,6 +21,8 @@ import com.linpj.novel.create.pojo.vo.ChapterStudioVo;
 import com.linpj.novel.create.pojo.vo.ChapterStudioVo.Anchor;
 import com.linpj.novel.create.pojo.vo.ChapterStudioVo.Blocker;
 import com.linpj.novel.create.pojo.vo.ChapterStudioVo.Capabilities;
+import com.linpj.novel.create.pojo.vo.ChapterStudioVo.Decision;
+import com.linpj.novel.create.pojo.vo.ChapterStudioVo.DecisionOption;
 import com.linpj.novel.create.pojo.vo.ChapterStudioVo.Dimension;
 import com.linpj.novel.create.pojo.vo.ChapterStudioVo.Issue;
 import com.linpj.novel.create.pojo.vo.ChapterStudioVo.Review;
@@ -40,10 +46,10 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * 章节创作台聚合服务（Phase 0）。
+ * 章节创作台聚合服务。
  *
  * <p>AI 候选稿保持不可变；作者编辑写入 {@code book_chapter_working_copy}，
- * 通过 {@code working_revision} 做乐观锁。读模型一次返回稿纸、版本、审校与能力标记，
+ * 通过 {@code working_revision} 做乐观锁。读模型一次返回稿纸、版本、审校、裁定与能力标记，
  * 前端不再并发拼多个接口。
  */
 @Service
@@ -51,6 +57,7 @@ import java.util.UUID;
 public class ChapterStudioService {
 
     private static final int MAX_CONTENT_LENGTH = 200_000;
+    private static final String BUFFER_SENTENCE = "他一时记不清了，方才那句话像一根刺，扎在他以为牢靠的记忆上。";
 
     private static final Map<String, String> DIMENSION_LABELS = dimensionLabels();
 
@@ -59,15 +66,18 @@ public class ChapterStudioService {
     private final BookCreationRunMapper runs;
     private final BookPlanMapper plans;
     private final BookChapterWorkingCopyMapper workingCopies;
+    private final BookChapterStudioDecisionMapper decisions;
     private final BookContinuityService continuity;
     private final CreateBookMapper drafts;
 
     public ChapterStudioService(BookCreationRunMapper runs, BookPlanMapper plans,
-                                BookChapterWorkingCopyMapper workingCopies, BookContinuityService continuity,
+                                BookChapterWorkingCopyMapper workingCopies,
+                                BookChapterStudioDecisionMapper decisions, BookContinuityService continuity,
                                 CreateBookMapper drafts) {
         this.runs = runs;
         this.plans = plans;
         this.workingCopies = workingCopies;
+        this.decisions = decisions;
         this.continuity = continuity;
         this.drafts = drafts;
     }
@@ -83,6 +93,11 @@ public class ChapterStudioService {
         var candidate = runs.candidate(runId, chapterKey.toString());
         var copy = workingCopies.find(runId, chapterKey);
         CreateBook draft = draft(bookId, chapter.ordinal());
+        List<BookChapterStudioDecision> decisionRows = decisionRows(runId, chapterKey);
+        Map<String, BookChapterStudioDecision> decisionByIssue = new LinkedHashMap<>();
+        for (var row : decisionRows) {
+            decisionByIssue.put(row.getIssueId(), row);
+        }
 
         String candidateText = candidate == null ? "" : ChapterText.plainText(candidate.content());
         String content = copy != null ? nullToEmpty(copy.getContent()) : candidateText;
@@ -93,12 +108,16 @@ public class ChapterStudioService {
                 || !copy.getReviewedRevision().equals(copy.getWorkingRevision()));
         boolean hasCandidate = candidate != null && !ChapterText.isEmpty(candidate.content());
 
-        List<Issue> issues = issues(content, report, runId, chapterKey);
-        int highCount = (int) issues.stream().filter(issue -> "HIGH".equals(issue.severity())).count();
+        BookContinuity.Report continuityReport = continuityReport(runId, chapterKey);
+        List<Issue> issues = issues(content, report, continuityReport, decisionByIssue);
+        int highCount = (int) issues.stream()
+                .filter(issue -> !issue.resolved() && "HIGH".equals(issue.severity())).count();
+        int openIssueCount = (int) issues.stream().filter(issue -> !issue.resolved()).count();
         boolean reviewFresh = report != null && !stale;
         List<Blocker> blockers = blockers(chapter, hasCandidate, report, stale, highCount, issues);
         boolean canAdopt = blockers.isEmpty() && hasCandidate;
         String primaryAction = primaryAction(hasCandidate, highCount, stale, canAdopt);
+        Decision decision = buildDecision(continuityReport, decisionRows);
 
         Review review = new Review(
                 report == null ? "NONE" : stale ? "STALE" : "READY",
@@ -107,7 +126,7 @@ public class ChapterStudioService {
                 report == null ? null : report.isApproved(),
                 report == null ? null : report.getSummary(),
                 dimensions(report),
-                issues.size(),
+                openIssueCount,
                 highCount,
                 copy == null ? null : copy.getReviewedRevision());
 
@@ -134,7 +153,7 @@ public class ChapterStudioService {
                 wordCount);
 
         Capabilities capabilities = new Capabilities(true, canAdopt, false, primaryAction, blockers);
-        return new ChapterStudioVo(chapterView, versions, workingCopy, review, issues, capabilities);
+        return new ChapterStudioVo(chapterView, versions, workingCopy, review, issues, capabilities, decision);
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -152,17 +171,119 @@ public class ChapterStudioService {
         var candidate = runs.candidate(runId, chapterKey.toString());
         ThrowsUtils.throwIf(candidate == null, ErrorCode.NOT_FOUND_ERROR, "章节候选稿尚未就绪");
 
-        String content = request.content();
-        int words = ChapterText.countWords(content);
-        long expected = request.expectedRevision();
         BookChapterWorkingCopy copy = workingCopies.find(runId, chapterKey);
+        return writeWorkingCopy(runId, chapterKey, candidate.id(), copy, request.expectedRevision(),
+                request.content(), userId);
+    }
 
+    /**
+     * 连续性裁定：A 删改冲突句 / B 补缓冲句（写入工作副本并置审校过期）；C 不改正文。
+     * 记录裁定并将候选连续性 finding 标为已裁定，使连续性状态可继续推进。
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public ChapterStudioVo decide(long bookId, long runId, UUID chapterKey, ChapterDecisionRequest request,
+                                  Long userId) {
+        ThrowsUtils.throwIf(chapterKey == null, ErrorCode.PARAMS_ERROR, "章节标识无效");
+        ThrowsUtils.throwIf(request == null || request.issueId() == null || request.issueId().isBlank()
+                || request.plan() == null || request.expectedRevision() < 0, ErrorCode.PARAMS_ERROR, "裁定请求无效");
+        String plan = request.plan().strip().toUpperCase(java.util.Locale.ROOT);
+        ThrowsUtils.throwIf(!List.of("A", "B", "C").contains(plan), ErrorCode.PARAMS_ERROR, "裁定方案仅支持 A/B/C");
+        ThrowsUtils.throwIf(!request.issueId().startsWith("continuity:"), ErrorCode.PARAMS_ERROR,
+                "仅连续性冲突支持裁定");
+        String checkId = request.issueId().substring("continuity:".length());
+        var run = runs.find(bookId, runId);
+        ThrowsUtils.throwIf(run == null, ErrorCode.NOT_FOUND_ERROR, "整书任务不存在");
+        requireChapter(runId, chapterKey);
+        var candidate = runs.candidate(runId, chapterKey.toString());
+        ThrowsUtils.throwIf(candidate == null, ErrorCode.NOT_FOUND_ERROR, "章节候选稿尚未就绪");
+
+        BookContinuity.Report report = continuityReport(runId, chapterKey);
+        BookContinuity.Finding finding = report == null || report.checks() == null ? null
+                : report.checks().stream().filter(item -> item != null && checkId.equals(item.checkId()))
+                .findFirst().orElse(null);
+        if (finding == null) {
+            throw new BusinessException(ErrorCode.CONFLICT_ERROR, "问题不存在或已变化，请刷新后重试");
+        }
+        if (finding.verdict() == BookContinuity.Verdict.PASS) {
+            throw new BusinessException(ErrorCode.CONFLICT_ERROR, "该问题已通过，无需裁定");
+        }
+        if (finding.adjudicated()) {
+            throw new BusinessException(ErrorCode.CONFLICT_ERROR, "该问题已裁定，请刷新后重试");
+        }
+        List<BookChapterStudioDecision> rows = decisionRows(runId, chapterKey);
+        if (rows.stream().anyMatch(row -> request.issueId().equals(row.getIssueId()))) {
+            throw new BusinessException(ErrorCode.CONFLICT_ERROR, "该问题已裁定，请刷新后重试");
+        }
+
+        var copy = workingCopies.find(runId, chapterKey);
+        long currentRevision = copy == null ? 0L : copy.getWorkingRevision();
+        if (currentRevision != request.expectedRevision()) {
+            throw new BusinessException(ErrorCode.CONFLICT_ERROR, "工作副本已在其他位置更新，请重新加载");
+        }
+        String current = copy != null ? nullToEmpty(copy.getContent()) : ChapterText.plainText(candidate.content());
+        String next = current;
+        boolean contentApplied = false;
+        String note;
+        switch (plan) {
+            case "A" -> {
+                next = removeConflictSentence(current, finding.evidence());
+                contentApplied = true;
+                note = "删去冲突句";
+            }
+            case "B" -> {
+                next = insertBufferSentence(current, finding.evidence());
+                contentApplied = true;
+                note = "补充缓冲句";
+            }
+            default -> note = "标为不可靠叙述";
+        }
+        if (contentApplied) {
+            ThrowsUtils.throwIf(next == null || next.isBlank(), ErrorCode.PARAMS_ERROR, "改稿后正文为空");
+            ThrowsUtils.throwIf(next.length() > MAX_CONTENT_LENGTH, ErrorCode.PARAMS_ERROR,
+                    "正文超过 " + MAX_CONTENT_LENGTH + " 字符上限");
+            WorkingCopy saved = writeWorkingCopy(runId, chapterKey, candidate.id(), copy, request.expectedRevision(),
+                    next, userId);
+            if (workingCopies.markReviewed(runId, chapterKey, saved.revision()) != 1) {
+                throw new BusinessException(ErrorCode.CONFLICT_ERROR, "工作副本已在其他位置更新，请重新加载");
+            }
+        }
+
+        BookChapterStudioDecision row = new BookChapterStudioDecision();
+        row.setRunId(runId);
+        row.setChapterKey(chapterKey);
+        row.setIssueId(request.issueId());
+        row.setPlan(plan);
+        row.setNote(note);
+        row.setContentApplied(contentApplied);
+        row.setCreatedBy(userId);
+        row.setCreatedAt(new Date());
+        try {
+            decisions.insert(row);
+        } catch (DuplicateKeyException e) {
+            throw new BusinessException(ErrorCode.CONFLICT_ERROR, "该问题已裁定，请刷新后重试");
+        }
+
+        String reason = switch (plan) {
+            case "A" -> "A 案：作者删去冲突句并改稿";
+            case "B" -> "B 案：作者补充缓冲句处理冲突";
+            default -> "C 案：作者标为不可靠叙述";
+        };
+        continuity.adjudicate(bookId, runId, chapterKey, checkId,
+                new BookCreationIssueResolveRequest(run.version(), candidate.id(), candidate.revision(), reason));
+        return studio(bookId, runId, chapterKey);
+    }
+
+    /* ---------------- 读模型拼装 ---------------- */
+
+    private WorkingCopy writeWorkingCopy(long runId, UUID chapterKey, long baseCandidateId,
+                                         BookChapterWorkingCopy copy, long expected, String content, Long userId) {
+        int words = ChapterText.countWords(content);
         if (copy == null) {
             ThrowsUtils.throwIf(expected != 0, ErrorCode.CONFLICT_ERROR, "工作副本已在其他位置创建，请重新加载");
             BookChapterWorkingCopy row = new BookChapterWorkingCopy();
             row.setRunId(runId);
             row.setChapterKey(chapterKey);
-            row.setBaseCandidateId(candidate.id());
+            row.setBaseCandidateId(baseCandidateId);
             row.setWorkingRevision(1L);
             row.setContent(content);
             row.setWordCount(words);
@@ -176,17 +297,28 @@ public class ChapterStudioService {
             } catch (DuplicateKeyException e) {
                 throw new BusinessException(ErrorCode.CONFLICT_ERROR, "工作副本已在其他位置创建，请重新加载");
             }
-            return new WorkingCopy(1L, content, words, now.toInstant(), candidate.id(), true);
+            return new WorkingCopy(1L, content, words, now.toInstant(), baseCandidateId, true);
         }
-
         ThrowsUtils.throwIf(!copy.getWorkingRevision().equals(expected), ErrorCode.CONFLICT_ERROR,
                 "工作副本已在其他位置更新，请重新加载");
         int updated = workingCopies.updateContent(runId, chapterKey, expected, content, words, userId);
         ThrowsUtils.throwIf(updated == 0, ErrorCode.CONFLICT_ERROR, "工作副本已在其他位置更新，请重新加载");
-        return new WorkingCopy(expected + 1, content, words, Instant.now(), candidate.id(), true);
+        return new WorkingCopy(expected + 1, content, words, Instant.now(), baseCandidateId, true);
     }
 
-    /* ---------------- 读模型拼装 ---------------- */
+    private List<BookChapterStudioDecision> decisionRows(long runId, UUID chapterKey) {
+        List<BookChapterStudioDecision> rows = decisions.selectList(new LambdaQueryWrapper<BookChapterStudioDecision>()
+                .eq(BookChapterStudioDecision::getRunId, runId)
+                .eq(BookChapterStudioDecision::getChapterKey, chapterKey));
+        if (rows == null) {
+            return List.of();
+        }
+        List<BookChapterStudioDecision> sorted = new ArrayList<>(rows);
+        sorted.sort(Comparator.comparing(BookChapterStudioDecision::getCreatedAt,
+                Comparator.nullsFirst(Comparator.naturalOrder())).thenComparing(BookChapterStudioDecision::getId,
+                Comparator.nullsFirst(Comparator.naturalOrder())).reversed());
+        return sorted;
+    }
 
     private BookCreationRunMapper.Chapter requireChapter(long runId, UUID chapterKey) {
         return runs.chapters(runId).stream()
@@ -241,7 +373,8 @@ public class ChapterStudioService {
         return result;
     }
 
-    private List<Issue> issues(String content, ReviewReport report, long runId, UUID chapterKey) {
+    private List<Issue> issues(String content, ReviewReport report, BookContinuity.Report continuityReport,
+                               Map<String, BookChapterStudioDecision> decisions) {
         List<Issue> issues = new ArrayList<>();
         if (report != null && report.getIssues() != null) {
             for (int i = 0; i < report.getIssues().size(); i++) {
@@ -250,21 +383,28 @@ public class ChapterStudioService {
                     continue;
                 }
                 issues.add(new Issue("critic:" + i, "CRITIC", severity(item.getSeverity()), item.getType(),
-                        item.getEvidence(), item.getProblem(), item.getSuggestion(), anchor(content, item.getEvidence())));
+                        item.getEvidence(), item.getProblem(), item.getSuggestion(),
+                        anchor(content, item.getEvidence()), false, null));
             }
         }
-        BookContinuity.Report continuityReport = continuityReport(runId, chapterKey);
         if (continuityReport != null && continuityReport.checks() != null) {
             for (int i = 0; i < continuityReport.checks().size(); i++) {
                 var finding = continuityReport.checks().get(i);
-                if (finding == null || finding.verdict() == BookContinuity.Verdict.PASS || finding.adjudicated()) {
+                if (finding == null || finding.verdict() == BookContinuity.Verdict.PASS) {
                     continue;
                 }
                 String id = "continuity:" + (finding.checkId() == null ? String.valueOf(i) : finding.checkId());
+                var decision = decisions.get(id);
+                if (finding.adjudicated() && decision == null) {
+                    continue;
+                }
+                boolean resolved = decision != null;
+                String resolution = resolved ? "已处理 · 按 " + decision.getPlan() + " 案 · 作者裁定" : null;
                 String quote = finding.evidence() == null ? null : finding.evidence().quote();
                 String severity = finding.verdict() == BookContinuity.Verdict.CONFLICT ? "HIGH" : "MEDIUM";
-                issues.add(new Issue(id, "CONTINUITY", severity, finding.kind() == null ? null : finding.kind().name(),
-                        quote, finding.description(), finding.reason(), anchor(content, quote)));
+                issues.add(new Issue(id, "CONTINUITY", severity,
+                        finding.kind() == null ? null : finding.kind().name(),
+                        quote, finding.description(), finding.reason(), anchor(content, quote), resolved, resolution));
             }
         }
         issues.sort(Comparator.comparingInt(issue -> SEVERITY_RANK.getOrDefault(issue.severity(), 3)));
@@ -283,12 +423,137 @@ public class ChapterStudioService {
         }
     }
 
+    private static Decision buildDecision(BookContinuity.Report report, List<BookChapterStudioDecision> rows) {
+        Map<String, BookChapterStudioDecision> byIssue = new LinkedHashMap<>();
+        for (var row : rows) {
+            byIssue.put(row.getIssueId(), row);
+        }
+        if (report != null && report.checks() != null) {
+            for (var finding : report.checks()) {
+                if (finding == null || finding.verdict() == BookContinuity.Verdict.PASS) {
+                    continue;
+                }
+                String issueId = "continuity:" + finding.checkId();
+                if (!finding.adjudicated() && !byIssue.containsKey(issueId)) {
+                    return decision(finding, issueId, null);
+                }
+            }
+        }
+        for (var row : rows) {
+            if (report == null || report.checks() == null) {
+                continue;
+            }
+            String checkId = row.getIssueId().startsWith("continuity:")
+                    ? row.getIssueId().substring("continuity:".length()) : row.getIssueId();
+            var finding = report.checks().stream()
+                    .filter(item -> item != null && checkId.equals(item.checkId()))
+                    .findFirst().orElse(null);
+            if (finding != null) {
+                return decision(finding, row.getIssueId(), row);
+            }
+        }
+        return null;
+    }
+
+    private static Decision decision(BookContinuity.Finding finding, String issueId,
+                                     BookChapterStudioDecision resolvedRow) {
+        boolean resolved = resolvedRow != null;
+        String quote = finding.evidence() == null ? null : finding.evidence().quote();
+        String reason = nullToEmpty(finding.reason());
+        String kind = switch (finding.kind() == null ? "" : finding.kind().name()) {
+            case "LOCKED" -> "设定冲突";
+            case "REVEAL" -> "剧透冲突";
+            case "REQUIRED_EVENT" -> "必需事件";
+            case "PRIOR_STATE" -> "前文状态冲突";
+            default -> "连续性冲突";
+        };
+        String description = finding.description() == null || finding.description().isBlank()
+                ? kind : kind + "：" + finding.description();
+        String detail = resolved
+                ? "已按 " + resolvedRow.getPlan() + " 案处理：" + reason
+                : reason + (quote == null || quote.isBlank() ? "" : " 正文：「" + quote + "」");
+        return new Decision(issueId, finding.checkId(),
+                resolved ? "已裁定 · 连续性" : "待你裁定 · 连续性",
+                description, detail, quote, finding.reason(), resolved,
+                resolved ? resolvedRow.getPlan() : null,
+                resolved ? resolvedRow.getNote() : null,
+                options());
+    }
+
+    private static List<DecisionOption> options() {
+        return List.of(
+                new DecisionOption("A", "改冲突句", "推荐 · 删改 1 句",
+                        "删去与既定设定冲突的句子，保留上下文；稿纸会减少一句。", "low", "改动 1 处"),
+                new DecisionOption("B", "补一句缓冲", "+1 句 · 中风险",
+                        "保留原句，在后补一句缓冲说明，把冲突转成人物认知偏差。", "medium", "新增 1 句"),
+                new DecisionOption("C", "标不可靠叙述", "不改正文",
+                        "不改动正文，把这条连续性判定记为不可靠叙述；稿纸保持不变。", "low", "不改正文"));
+    }
+
+    private static String removeConflictSentence(String content, BookContinuity.Evidence evidence) {
+        String quote = evidence == null ? null : evidence.quote();
+        String matched = locateQuote(content, quote);
+        if (matched == null) {
+            throw new BusinessException(ErrorCode.CONFLICT_ERROR, "冲突句不在当前正文中，请手动修改后重新审校");
+        }
+        int index = content.indexOf(matched);
+        int start = index;
+        while (start > 0) {
+            char c = content.charAt(start - 1);
+            if (c == '\n' || c == '。' || c == '！' || c == '？' || c == '!' || c == '?') {
+                break;
+            }
+            start--;
+        }
+        int end = index + matched.length();
+        while (end < content.length()) {
+            char c = content.charAt(end);
+            end++;
+            if (c == '\n' || c == '。' || c == '！' || c == '？' || c == '!' || c == '?') {
+                break;
+            }
+        }
+        while (end < content.length() && "”\"」".indexOf(content.charAt(end)) >= 0) {
+            end++;
+        }
+        String result = (content.substring(0, start) + content.substring(end)).replaceAll("\\n{3,}", "\n\n").strip();
+        if (result.isBlank()) {
+            throw new BusinessException(ErrorCode.CONFLICT_ERROR, "删去冲突句后正文为空，请手动修改");
+        }
+        return result;
+    }
+
+    private static String insertBufferSentence(String content, BookContinuity.Evidence evidence) {
+        String quote = evidence == null ? null : evidence.quote();
+        String matched = locateQuote(content, quote);
+        if (matched == null) {
+            throw new BusinessException(ErrorCode.CONFLICT_ERROR, "冲突句不在当前正文中，请手动修改后重新审校");
+        }
+        int index = content.indexOf(matched);
+        int lineEnd = content.indexOf('\n', index + matched.length());
+        if (lineEnd < 0) {
+            return content + "\n" + BUFFER_SENTENCE;
+        }
+        return content.substring(0, lineEnd + 1) + BUFFER_SENTENCE + "\n" + content.substring(lineEnd + 1);
+    }
+
+    private static String locateQuote(String content, String quote) {
+        if (content == null || quote == null || quote.isBlank()) {
+            return null;
+        }
+        if (content.contains(quote)) {
+            return quote;
+        }
+        String stripped = quote.strip();
+        return !stripped.isEmpty() && content.contains(stripped) ? stripped : null;
+    }
+
     private static List<Blocker> blockers(BookCreationRunMapper.Chapter chapter, boolean hasCandidate,
                                           ReviewReport report, boolean stale, int highCount, List<Issue> issues) {
         List<Blocker> blockers = new ArrayList<>();
         if (highCount > 0) {
             String firstHigh = issues.stream()
-                    .filter(issue -> "HIGH".equals(issue.severity()))
+                    .filter(issue -> !issue.resolved() && "HIGH".equals(issue.severity()))
                     .map(Issue::id).findFirst().orElse(null);
             blockers.add(new Blocker("HIGH_ISSUES", "还有 " + highCount + " 个高优先级审校问题未处理", firstHigh));
         }

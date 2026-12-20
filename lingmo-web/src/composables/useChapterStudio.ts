@@ -9,6 +9,7 @@ import { computed, ref } from 'vue'
 import { ApiClientError } from '@/utils/http'
 import { countWords } from '@/utils/tiptap'
 import {
+  decideChapter,
   getChapterStudio,
   saveChapterWorkingCopy,
   type ChapterStudioVo,
@@ -39,6 +40,8 @@ export function useChapterStudio() {
   const savedAt = ref<string | null>(null)
   const saveError = ref<string | null>(null)
   const conflict = ref(false)
+  const deciding = ref(false)
+  const actionError = ref<string | null>(null)
 
   let target: StudioTarget | null = null
   let timer: ReturnType<typeof setTimeout> | null = null
@@ -61,6 +64,7 @@ export function useChapterStudio() {
     loading.value = true
     error.value = null
     saveError.value = null
+    actionError.value = null
     conflict.value = false
     try {
       const data = await getChapterStudio(bookId, runId, chapterKey)
@@ -174,6 +178,48 @@ export function useChapterStudio() {
     }
   }
 
+  /** 连续性裁定：先落库未保存修改，再按所选 A/B/C 方案提交裁定并刷新聚合数据。 */
+  async function decide(plan: 'A' | 'B' | 'C', issueId?: string): Promise<boolean> {
+    if (!target || !studio.value || deciding.value) return false
+    actionError.value = null
+    const saved = await flushSave()
+    if (!saved) {
+      actionError.value = conflict.value ? '请先处理工作副本冲突，再裁定' : (saveError.value || '正文尚未保存，请重试')
+      return false
+    }
+    const targetIssue = issueId || studio.value.decision?.issueId
+    if (!targetIssue) {
+      actionError.value = '当前没有待裁定的连续性问题'
+      return false
+    }
+    const snapshotTarget = target
+    deciding.value = true
+    try {
+      const data = await decideChapter(snapshotTarget.bookId, snapshotTarget.runId, snapshotTarget.chapterKey, {
+        expectedRevision: studio.value.workingCopy.revision,
+        issueId: targetIssue,
+        plan,
+      })
+      if (target !== snapshotTarget) return true
+      studio.value = data
+      draftText.value = data.workingCopy.content
+      dirty.value = false
+      savedAt.value = data.workingCopy.updatedAt ?? new Date().toISOString()
+      conflict.value = false
+      return true
+    } catch (err) {
+      if (target === snapshotTarget) {
+        if (err instanceof ApiClientError && err.code === CONFLICT_CODE) {
+          conflict.value = true
+        }
+        actionError.value = messageOf(err)
+      }
+      return false
+    } finally {
+      deciding.value = false
+    }
+  }
+
   return {
     studio,
     loading,
@@ -184,6 +230,8 @@ export function useChapterStudio() {
     savedAt,
     saveError,
     conflict,
+    deciding,
+    actionError,
     wordCount,
     revision,
     canEdit,
@@ -192,5 +240,6 @@ export function useChapterStudio() {
     flushSave,
     reloadServer,
     keepLocalAndSave,
+    decide,
   }
 }

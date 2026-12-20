@@ -19,4 +19,11 @@
         WHERE run_id = #{runId} AND chapter_key = CAST(#{chapterKey} AS uuid)
           AND working_revision = #{expectedRevision}
     </update>
+
+    <update id="markReviewed">
+        UPDATE book_chapter_working_copy
+        SET review_status = 'FRESH', reviewed_revision = working_revision
+        WHERE run_id = #{runId} AND chapter_key = CAST(#{chapterKey} AS uuid)
+          AND working_revision = #{revision}
+    </update>
 </mapper>

@@ -2,17 +2,22 @@ package com.linpj.novel.create.bookcreation;
 
 import com.linpj.novel.create.exception.BusinessException;
 import com.linpj.novel.create.exception.ErrorCode;
+import com.linpj.novel.create.mapper.novel.BookChapterStudioDecisionMapper;
 import com.linpj.novel.create.mapper.novel.BookChapterWorkingCopyMapper;
 import com.linpj.novel.create.mapper.novel.BookCreationRunMapper;
 import com.linpj.novel.create.mapper.novel.BookPlanMapper;
 import com.linpj.novel.create.mapper.novel.CreateBookMapper;
+import com.linpj.novel.create.pojo.dto.BookCreationIssueResolveRequest;
+import com.linpj.novel.create.pojo.dto.ChapterDecisionRequest;
 import com.linpj.novel.create.pojo.dto.ChapterWorkingCopyRequest;
+import com.linpj.novel.create.pojo.entity.BookChapterStudioDecision;
 import com.linpj.novel.create.pojo.entity.BookChapterWorkingCopy;
 import com.linpj.novel.create.pojo.pipeline.Issue;
 import com.linpj.novel.create.pojo.pipeline.ReviewReport;
 import com.linpj.novel.create.pojo.vo.ChapterStudioVo;
 import com.linpj.novel.create.utils.JsonUtil;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 import java.util.Date;
 import java.util.List;
@@ -44,9 +49,11 @@ class ChapterStudioServiceTest {
     private final BookCreationRunMapper runs = mock(BookCreationRunMapper.class);
     private final BookPlanMapper plans = mock(BookPlanMapper.class);
     private final BookChapterWorkingCopyMapper workingCopies = mock(BookChapterWorkingCopyMapper.class);
+    private final BookChapterStudioDecisionMapper decisions = mock(BookChapterStudioDecisionMapper.class);
     private final BookContinuityService continuity = mock(BookContinuityService.class);
     private final CreateBookMapper drafts = mock(CreateBookMapper.class);
-    private final ChapterStudioService service = new ChapterStudioService(runs, plans, workingCopies, continuity, drafts);
+    private final ChapterStudioService service = new ChapterStudioService(runs, plans, workingCopies, decisions,
+            continuity, drafts);
 
     @Test
     void studioReturnsCandidateAndReviewWithoutWorkingCopy() {
@@ -141,6 +148,148 @@ class ChapterStudioServiceTest {
     }
 
     @Test
+    void studioBuildsDecisionCardForUnresolvedContinuityConflict() {
+        String content = "第一段平静。\n春三月的水，不冷。";
+        ReviewReport report = report(7, true, Map.of("PROSE", 4), List.of());
+        stubChapter("READY", true, content, report);
+        stubContinuity(content, new BookContinuity.Finding("c1", BookContinuity.Kind.LOCKED, "十月刚过，江面结薄冰",
+                BookContinuity.Verdict.CONFLICT, "季节倒退，与第 2 章冲突",
+                new BookContinuity.Evidence(2, 0, 8, "春三月的水，不冷。"), false, null));
+
+        ChapterStudioVo vo = service.studio(BOOK_ID, RUN_ID, KEY);
+
+        assertNotNull(vo.decision());
+        assertEquals("continuity:c1", vo.decision().issueId());
+        assertEquals("c1", vo.decision().checkId());
+        assertFalse(vo.decision().resolved());
+        assertEquals("待你裁定 · 连续性", vo.decision().kicker());
+        assertTrue(vo.decision().title().contains("十月刚过，江面结薄冰"));
+        assertEquals("春三月的水，不冷。", vo.decision().evidence());
+        assertEquals(3, vo.decision().options().size());
+        assertEquals(List.of("A", "B", "C"),
+                vo.decision().options().stream().map(ChapterStudioVo.DecisionOption::plan).toList());
+        assertFalse(vo.issues().get(0).resolved());
+    }
+
+    @Test
+    void decidePlanARemovesConflictSentenceAndAdjudicatesContinuity() {
+        String content = "第一段平静。\n春三月的水，不冷。";
+        ReviewReport report = report(7, true, Map.of("PROSE", 4), List.of());
+        stubChapter("READY", true, content, report);
+        stubContinuity(content, new BookContinuity.Finding("c1", BookContinuity.Kind.LOCKED, "十月刚过，江面结薄冰",
+                BookContinuity.Verdict.CONFLICT, "季节倒退，与第 2 章冲突",
+                new BookContinuity.Evidence(2, 0, 8, "春三月的水，不冷。"), false, null));
+        java.util.concurrent.atomic.AtomicReference<BookChapterWorkingCopy> saved =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        when(workingCopies.find(RUN_ID, KEY)).thenAnswer(invocation -> saved.get());
+        when(workingCopies.insert(any(BookChapterWorkingCopy.class))).thenAnswer(invocation -> {
+            saved.set(invocation.getArgument(0));
+            return 1;
+        });
+        when(workingCopies.markReviewed(eq(RUN_ID), eq(KEY), anyLong())).thenAnswer(invocation -> {
+            BookChapterWorkingCopy row = saved.get();
+            if (row == null || !row.getWorkingRevision().equals(invocation.getArgument(2))) {
+                return 0;
+            }
+            row.setReviewedRevision(row.getWorkingRevision());
+            row.setReviewStatus("FRESH");
+            return 1;
+        });
+        List<BookChapterStudioDecision> store = new java.util.ArrayList<>();
+        when(decisions.selectList(any())).thenAnswer(invocation -> new java.util.ArrayList<>(store));
+        when(decisions.insert(any(BookChapterStudioDecision.class))).thenAnswer(invocation -> {
+            store.add(invocation.getArgument(0));
+            return 1;
+        });
+
+        ChapterStudioVo vo = service.decide(BOOK_ID, RUN_ID, KEY,
+                new ChapterDecisionRequest(0L, "continuity:c1", "A"), 99L);
+
+        ArgumentCaptor<BookChapterWorkingCopy> savedCopy = ArgumentCaptor.forClass(BookChapterWorkingCopy.class);
+        verify(workingCopies).insert(savedCopy.capture());
+        assertEquals("第一段平静。", savedCopy.getValue().getContent());
+        ArgumentCaptor<BookChapterStudioDecision> savedDecision =
+                ArgumentCaptor.forClass(BookChapterStudioDecision.class);
+        verify(decisions).insert(savedDecision.capture());
+        assertEquals("A", savedDecision.getValue().getPlan());
+        assertTrue(savedDecision.getValue().getContentApplied());
+        ArgumentCaptor<BookCreationIssueResolveRequest> resolve =
+                ArgumentCaptor.forClass(BookCreationIssueResolveRequest.class);
+        verify(continuity).adjudicate(eq(BOOK_ID), eq(RUN_ID), eq(KEY), eq("c1"), resolve.capture());
+        assertEquals(3L, resolve.getValue().expectedVersion());
+        assertEquals(11L, resolve.getValue().candidateId());
+        assertEquals(2, resolve.getValue().candidateRevision());
+
+        assertTrue(vo.decision().resolved());
+        assertEquals("A", vo.decision().resolvedPlan());
+        assertEquals("已裁定 · 连续性", vo.decision().kicker());
+        assertEquals(0, vo.review().highCount());
+        assertEquals(0, vo.review().issueCount());
+        assertTrue(vo.issues().stream().allMatch(ChapterStudioVo.Issue::resolved));
+        assertEquals("READY", vo.review().status());
+        assertFalse(vo.review().stale());
+        assertTrue(vo.capabilities().canAdopt());
+        assertEquals("ADOPT", vo.capabilities().primaryAction());
+    }
+
+    @Test
+    void decidePlanCKeepsContentAndAdjudicates() {
+        String content = "第一段平静。\n春三月的水，不冷。";
+        ReviewReport report = report(7, true, Map.of("PROSE", 4), List.of());
+        stubChapter("READY", true, content, report);
+        stubContinuity(content, new BookContinuity.Finding("c1", BookContinuity.Kind.LOCKED, "十月刚过，江面结薄冰",
+                BookContinuity.Verdict.CONFLICT, "季节倒退",
+                new BookContinuity.Evidence(2, 0, 8, "春三月的水，不冷。"), false, null));
+        when(workingCopies.find(RUN_ID, KEY)).thenReturn(null);
+        List<BookChapterStudioDecision> store = new java.util.ArrayList<>();
+        when(decisions.selectList(any())).thenAnswer(invocation -> new java.util.ArrayList<>(store));
+        when(decisions.insert(any(BookChapterStudioDecision.class))).thenAnswer(invocation -> {
+            store.add(invocation.getArgument(0));
+            return 1;
+        });
+
+        ChapterStudioVo vo = service.decide(BOOK_ID, RUN_ID, KEY,
+                new ChapterDecisionRequest(0L, "continuity:c1", "C"), 99L);
+
+        verify(workingCopies, never()).insert(any(BookChapterWorkingCopy.class));
+        verify(workingCopies, never()).updateContent(anyLong(), any(), anyLong(), any(), anyInt(), any());
+        verify(continuity).adjudicate(eq(BOOK_ID), eq(RUN_ID), eq(KEY), eq("c1"), any());
+        assertTrue(vo.decision().resolved());
+        assertEquals("C", vo.decision().resolvedPlan());
+        assertEquals("READY", vo.review().status());
+        assertEquals(0, vo.review().highCount());
+    }
+
+    @Test
+    void decideRejectsStaleRevisionInvalidPlanAndDuplicateDecision() {
+        String content = "第一段平静。\n春三月的水，不冷。";
+        ReviewReport report = report(7, true, Map.of("PROSE", 4), List.of());
+        stubChapter("READY", true, content, report);
+        stubContinuity(content, new BookContinuity.Finding("c1", BookContinuity.Kind.LOCKED, "十月刚过，江面结薄冰",
+                BookContinuity.Verdict.CONFLICT, "季节倒退",
+                new BookContinuity.Evidence(2, 0, 8, "春三月的水，不冷。"), false, null));
+        when(workingCopies.find(RUN_ID, KEY)).thenReturn(copy(2L, 2L, content));
+
+        assertEquals(ErrorCode.PARAMS_ERROR.getCode(), assertThrows(BusinessException.class,
+                () -> service.decide(BOOK_ID, RUN_ID, KEY,
+                        new ChapterDecisionRequest(2L, "continuity:c1", "Z"), 99L)).getCode());
+        assertEquals(ErrorCode.CONFLICT_ERROR.getCode(), assertThrows(BusinessException.class,
+                () -> service.decide(BOOK_ID, RUN_ID, KEY,
+                        new ChapterDecisionRequest(1L, "continuity:c1", "C"), 99L)).getCode());
+
+        BookChapterStudioDecision existing = new BookChapterStudioDecision();
+        existing.setId(5L);
+        existing.setRunId(RUN_ID);
+        existing.setChapterKey(KEY);
+        existing.setIssueId("continuity:c1");
+        existing.setPlan("C");
+        when(decisions.selectList(any())).thenReturn(List.of(existing));
+        assertEquals(ErrorCode.CONFLICT_ERROR.getCode(), assertThrows(BusinessException.class,
+                () -> service.decide(BOOK_ID, RUN_ID, KEY,
+                        new ChapterDecisionRequest(2L, "continuity:c1", "C"), 99L)).getCode());
+    }
+
+    @Test
     void studioAnchorMarksUnmatchedQuoteUnverified() {
         var anchor = ChapterStudioService.anchor("第一段。\n第二段。", "不存在的引文");
         assertNotNull(anchor);
@@ -230,6 +379,15 @@ class ChapterStudioServiceTest {
                 KEY.toString(), 4, status, 1, 71L, "COMPLETED", null, null, 11L, 5L, content, continuityReady, 2000)));
         when(runs.candidate(RUN_ID, KEY.toString())).thenReturn(
                 new BookCreationRunMapper.Candidate(11L, 2, content, JsonUtil.toJson(report), 5L, "fp"));
+    }
+
+    private void stubContinuity(String content, BookContinuity.Finding... findings) {
+        String continuityJson = JsonUtil.toJson(new BookContinuity.Report("第三日", "摘要", List.of(),
+                List.of(findings), List.of()));
+        when(continuity.current(RUN_ID, KEY.toString())).thenReturn(
+                new com.linpj.novel.create.mapper.novel.BookContinuityMapper.Current(
+                        1L, RUN_ID, BOOK_ID, PLAN_ID, KEY.toString(), 1, 5L, "fp", content,
+                        null, "COMPLETED", null, null, null, continuityJson, null));
     }
 
     private static BookCreationRunMapper.Run run() {

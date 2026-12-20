@@ -19,4 +19,8 @@ public interface BookChapterWorkingCopyMapper extends BaseMapper<BookChapterWork
                       @Param("content") String content,
                       @Param("wordCount") int wordCount,
                       @Param("userId") Long userId);
+
+    /** 作者裁定后接受当前正文：把审校标记为与当前工作版本一致。 */
+    int markReviewed(@Param("runId") long runId, @Param("chapterKey") UUID chapterKey,
+                     @Param("revision") long revision);
 }

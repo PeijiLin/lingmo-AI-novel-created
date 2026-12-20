@@ -4,12 +4,14 @@ import com.linpj.novel.create.bookcreation.ChapterStudioService;
 import com.linpj.novel.create.constant.BaseResponse;
 import com.linpj.novel.create.constant.ResultUtils;
 import com.linpj.novel.create.context.UserStatusContext;
+import com.linpj.novel.create.pojo.dto.ChapterDecisionRequest;
 import com.linpj.novel.create.pojo.dto.ChapterWorkingCopyRequest;
 import com.linpj.novel.create.pojo.vo.ChapterStudioVo;
 import com.linpj.novel.create.service.BookOwnershipService;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -50,6 +52,15 @@ public class ChapterStudioController {
                                                                      @RequestBody ChapterWorkingCopyRequest request) {
         ownership.requireOwnedBook(bookId);
         return ResultUtils.success(studio.saveWorkingCopy(bookId, runId, chapterKey, request,
+                UserStatusContext.getCurrentUserId()));
+    }
+
+    @PostMapping("/decisions")
+    public BaseResponse<ChapterStudioVo> decide(@PathVariable long bookId, @PathVariable long runId,
+                                                @PathVariable UUID chapterKey,
+                                                @RequestBody ChapterDecisionRequest request) {
+        ownership.requireOwnedBook(bookId);
+        return ResultUtils.success(studio.decide(bookId, runId, chapterKey, request,
                 UserStatusContext.getCurrentUserId()));
     }
 }
