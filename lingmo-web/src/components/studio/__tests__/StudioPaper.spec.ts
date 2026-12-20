@@ -168,7 +168,7 @@ describe('StudioPaper · 定稿与正典状态', () => {
     expect(wrapper.find('[data-draft-paper]').attributes('data-text')).toBe('定稿正文。')
   })
 
-  it('没有定稿时不显示版本页签，当前稿仍可编辑', () => {
+  it('没有定稿且正文未改动时不显示版本页签，当前稿仍可编辑', () => {
     const wrapper = mount(StudioPaper, {
       props: {
         studio: studio({
@@ -176,7 +176,7 @@ describe('StudioPaper · 定稿与正典状态', () => {
           capabilities: {
             canEdit: true, canAdopt: true, canPublish: false, primaryAction: 'ADOPT', blockedReasons: [],
           },
-          comparison: { candidateText: '候选第一段。', finalText: null, hasFinal: false },
+          comparison: { candidateText: '定稿正文。', finalText: null, hasFinal: false },
           canon: null,
         }),
         ...baseProps,
@@ -185,6 +185,30 @@ describe('StudioPaper · 定稿与正典状态', () => {
 
     expect(wrapper.find('[data-version-tabs]').exists()).toBe(false)
     expect(wrapper.find('[data-draft-paper]').attributes('data-editable')).toBe('true')
+  })
+
+  it('未定稿但正文已改动时，对照页签比较候选与当前稿', async () => {
+    const wrapper = mount(StudioPaper, {
+      props: {
+        studio: studio({
+          versions: { candidateId: 11, candidateRevision: 3, finalDraftId: null, finalRevision: null, hasCandidate: true },
+          capabilities: {
+            canEdit: true, canAdopt: false, canPublish: false, primaryAction: 'REVIEW_STALE', blockedReasons: [],
+          },
+          comparison: { candidateText: '候选第一段。', finalText: null, hasFinal: false },
+          canon: null,
+        }),
+        ...baseProps,
+        draftText: '作者改后的第一段。',
+      },
+    })
+
+    expect(wrapper.find('[data-version-tab="final"]').exists()).toBe(false)
+    expect(wrapper.find('[data-version-tab="compare"]').exists()).toBe(true)
+
+    await wrapper.find('[data-version-tab="compare"]').trigger('click')
+    expect(wrapper.find('[data-studio-compare]').exists()).toBe(true)
+    expect(wrapper.find('[data-compare-banner]').text()).toContain('当前稿')
   })
 
   it('转发稿纸选区文本供作者标注使用', async () => {

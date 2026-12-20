@@ -295,14 +295,6 @@ function handleBlocked(): void {
         >
           章节创作台
         </RouterLink>
-        <RouterLink
-          v-if="state === 'adopted'"
-          :to="`/creator/${bookId}`"
-          class="inline-flex h-7 items-center gap-1.5 rounded-md border border-mist-line bg-paper-surface px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:border-ink-indigo/40 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
-          data-action-open-creator
-        >
-          在创作台打开
-        </RouterLink>
         <Button
           v-if="state === 'ready' || state === 'adopted' || state === 'blocked'"
           variant="outline"

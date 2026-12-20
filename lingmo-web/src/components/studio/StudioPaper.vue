@@ -43,15 +43,31 @@ const hasFinal = computed(
   () => !!(props.studio.comparison?.hasFinal || props.studio.versions.finalDraftId),
 )
 
+const hasWorkingDiff = computed(
+  () => (props.studio.comparison?.candidateText ?? '') !== props.draftText,
+)
+
 const versionTabs = computed(() => {
-  if (!hasFinal.value) return []
-  const versions = props.studio.versions
-  return [
-    { value: 'candidate' as const, label: `候选 v${versions.candidateRevision ?? 1}` },
-    { value: 'final' as const, label: `定稿 v${versions.finalRevision ?? 1}` },
-    { value: 'compare' as const, label: '对照' },
-  ]
+  const tabs: Array<{ value: 'candidate' | 'final' | 'compare'; label: string }> = []
+  if (hasFinal.value || hasWorkingDiff.value) {
+    tabs.push({ value: 'candidate', label: `候选 v${props.studio.versions.candidateRevision ?? 1}` })
+  }
+  if (hasFinal.value) {
+    tabs.push({ value: 'final', label: `定稿 v${props.studio.versions.finalRevision ?? 1}` })
+  }
+  if (hasFinal.value || hasWorkingDiff.value) {
+    tabs.push({ value: 'compare', label: '对照' })
+  }
+  return tabs
 })
+
+const compareText = computed(() =>
+  hasFinal.value ? (props.studio.comparison?.finalText ?? '') : props.draftText,
+)
+
+const compareLabel = computed(() =>
+  hasFinal.value ? `定稿 v${props.studio.versions.finalRevision ?? 1}` : '当前稿',
+)
 
 const paperText = computed(() => {
   const comparison = props.studio.comparison
@@ -266,9 +282,9 @@ const endingExcerpt = computed(() => {
       <StudioCompare
         v-if="activeVersion === 'compare'"
         :candidate-text="studio.comparison?.candidateText"
-        :final-text="studio.comparison?.finalText"
+        :final-text="compareText"
         :candidate-label="`候选 v${studio.versions.candidateRevision ?? 1}`"
-        :final-label="`定稿 v${studio.versions.finalRevision ?? 1}`"
+        :final-label="compareLabel"
       />
       <DraftPaper v-else ref="paperRef" :notes="[]" :editable="paperEditable" @change="handleChange"
         @selection-change="handleSelection" />
