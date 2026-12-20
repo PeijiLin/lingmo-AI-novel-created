@@ -3,8 +3,15 @@
  * 工作台壳（CreationShell）：沉浸式创作布局
  * 顶栏（返回 / 书名 / 保存状态 / 专注 / 发布）+ 左章节树 + 中稿纸 + 右流水线面板。
  * 顶栏可经 `header` 插槽整体替换（CreatorTopBar）；右栏 ≥lg 常驻，可折叠为窄图标条。
+ *
+ * 移动端（<md）：默认仍只显示中栏；传 mobilePanel 后三栏变为单选面板，
+ * 由页面通过 `#mobile-nav` 插槽提供底部切换条（v-model:mobile-panel）。
  */
-defineProps<{
+import { computed } from 'vue'
+
+export type MobilePanel = 'left' | 'main' | 'right'
+
+const props = defineProps<{
   /** 书名（顶栏展示） */
   bookTitle?: string
   /** 章节题（顶栏展示） */
@@ -13,13 +20,18 @@ defineProps<{
   focusMode?: boolean
   /** 右侧流水线栏折叠为窄图标条（1024–1279px 默认折叠） */
   rightCollapsed?: boolean
+  /** 移动端当前面板（不传则保持旧的仅中栏行为） */
+  mobilePanel?: MobilePanel
 }>()
 
 const emit = defineEmits<{
   save: []
   publish: []
   back: []
+  'update:mobilePanel': [panel: MobilePanel]
 }>()
+
+const panel = computed<MobilePanel>(() => props.mobilePanel ?? 'main')
 </script>
 
 <template>
@@ -44,22 +56,43 @@ const emit = defineEmits<{
       </slot>
     </header>
 
-    <!-- 三栏主体 -->
+    <!-- 三栏主体（移动端按 mobilePanel 单选） -->
     <div class="flex min-h-0 flex-1">
-      <aside v-if="!focusMode" class="hidden w-60 shrink-0 border-r border-mist-line bg-paper-surface md:flex md:flex-col">
+      <aside
+        v-if="!focusMode"
+        class="w-60 shrink-0 border-r border-mist-line bg-paper-surface md:flex md:flex-col"
+        :class="mobilePanel && panel === 'left' ? 'flex flex-col' : 'hidden'"
+        data-shell-left
+      >
         <slot name="left" />
       </aside>
-      <main class="flex min-w-0 flex-1 flex-col">
+      <main
+        class="flex min-w-0 flex-1 flex-col"
+        :class="mobilePanel && panel !== 'main' ? 'hidden md:flex' : ''"
+        data-shell-main
+      >
         <slot />
       </main>
       <aside
         v-if="!focusMode"
-        class="hidden shrink-0 border-l border-mist-line bg-paper-surface lg:flex lg:flex-col"
-        :class="rightCollapsed ? 'w-11' : 'w-[21rem]'"
+        class="shrink-0 border-l border-mist-line bg-paper-surface md:hidden lg:flex lg:flex-col"
+        :class="[
+          rightCollapsed ? 'w-11' : 'w-[21rem]',
+          mobilePanel && panel === 'right' ? 'flex flex-col' : 'hidden',
+        ]"
         data-creation-right-rail
       >
         <slot name="right" />
       </aside>
     </div>
+
+    <!-- 移动端底部面板切换 -->
+    <nav
+      v-if="$slots['mobile-nav']"
+      class="shrink-0 border-t border-mist-line bg-paper-surface pb-[env(safe-area-inset-bottom)] md:hidden"
+      aria-label="创作台面板"
+    >
+      <slot name="mobile-nav" />
+    </nav>
   </div>
 </template>

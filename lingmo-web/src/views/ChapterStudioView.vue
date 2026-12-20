@@ -76,6 +76,12 @@ const chapterTitles = ref<Record<string, string>>({})
 const focusMode = ref(false)
 const readerOpen = ref(false)
 const publishing = ref(false)
+const mobilePanel = ref<'left' | 'main' | 'right'>('main')
+const MOBILE_PANELS = [
+  { value: 'left' as const, label: '章目' },
+  { value: 'main' as const, label: '稿纸' },
+  { value: 'right' as const, label: '审校' },
+]
 const paperRef = ref<InstanceType<typeof StudioPaper> | null>(null)
 const deskTab = ref<'review' | 'task' | 'process' | 'dialogue'>('review')
 const activity = ref<RunActivity | null>(null)
@@ -368,6 +374,7 @@ onBeforeUnmount(() => {
 
 <template>
   <CreationShell
+    v-model:mobile-panel="mobilePanel"
     :book-title="bookTitle || '章节创作台'"
     :chapter-title="chapterHeading"
     :focus-mode="focusMode"
@@ -561,6 +568,27 @@ onBeforeUnmount(() => {
         </div>
       </Tabs>
       <div v-else class="p-4 text-xs text-ink-tertiary">等待章节数据…</div>
+    </template>
+    <template #mobile-nav>
+      <div class="grid grid-cols-3" role="group" aria-label="切换章目、稿纸与审校">
+        <button
+          v-for="item in MOBILE_PANELS"
+          :key="item.value"
+          type="button"
+          class="flex flex-col items-center gap-0.5 py-2 text-caption transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ink-indigo/40"
+          :class="mobilePanel === item.value ? 'text-cinnabar' : 'text-ink-tertiary'"
+          :data-mobile-panel="item.value"
+          :aria-pressed="mobilePanel === item.value"
+          @click="mobilePanel = item.value"
+        >
+          <span
+            class="size-1.5 rounded-full"
+            :class="mobilePanel === item.value ? 'bg-cinnabar' : 'bg-mist'"
+            aria-hidden="true"
+          />
+          {{ item.label }}
+        </button>
+      </div>
     </template>
   </CreationShell>
 </template>
