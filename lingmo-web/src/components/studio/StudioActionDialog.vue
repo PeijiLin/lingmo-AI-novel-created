@@ -6,7 +6,7 @@
  * 发布：展示稿件版本、字数、状态与全书进度，并提示发布不可逆。
  * Esc 或点击遮罩关闭；确认按钮在提交中禁用。
  */
-import { computed, onBeforeUnmount, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import type { ChapterStudioVo } from '@/api/chapterStudio'
 
 const props = defineProps<{
@@ -20,6 +20,9 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{ close: []; confirm: [] }>()
+
+const dialogEl = ref<HTMLElement | null>(null)
+let restoreFocus: HTMLElement | null = null
 
 const unresolved = computed(() => {
   const open = props.studio.issues.filter((issue) => !issue.resolved)
@@ -59,6 +62,23 @@ function bind(open: boolean) {
 }
 
 watch(() => props.open, bind, { immediate: true })
+
+// 打开时把焦点移入弹窗，关闭后还给触发元素（键盘与读屏用户不丢上下文）。
+watch(
+  () => props.open,
+  async (open) => {
+    if (open) {
+      restoreFocus = (document.activeElement as HTMLElement | null) ?? null
+      await nextTick()
+      dialogEl.value?.focus()
+    } else {
+      restoreFocus?.focus?.()
+      restoreFocus = null
+    }
+  },
+  { immediate: true },
+)
+
 onBeforeUnmount(() => bind(false))
 </script>
 
@@ -70,10 +90,12 @@ onBeforeUnmount(() => bind(false))
     @click.self="emit('close')"
   >
     <section
+      ref="dialogEl"
+      tabindex="-1"
       role="dialog"
       aria-modal="true"
       aria-labelledby="studioActionTitle"
-      class="w-full max-w-md overflow-hidden rounded-lg border border-mist-line bg-paper-surface shadow-xl"
+      class="w-full max-w-md overflow-hidden rounded-lg border border-mist-line bg-paper-surface shadow-xl focus:outline-none"
     >
       <header class="border-b border-mist-line px-5 py-3">
         <h2 id="studioActionTitle" class="font-book text-sm font-semibold text-ink">{{ title }}</h2>

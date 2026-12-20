@@ -135,4 +135,24 @@ describe('StudioActionDialog · 采用/发布确认', () => {
     expect(wrapper.emitted('close')).toHaveLength(1)
     wrapper.unmount()
   })
+
+  it('打开时焦点移入弹窗，关闭后还给触发元素', async () => {
+    const trigger = document.createElement('button')
+    document.body.appendChild(trigger)
+    trigger.focus()
+
+    const wrapper = mount(StudioActionDialog, {
+      props: { open: false, mode: 'publish', studio: studio() },
+      attachTo: document.body,
+    })
+
+    await wrapper.setProps({ open: true })
+    await wrapper.vm.$nextTick()
+    expect(document.activeElement?.getAttribute('role')).toBe('dialog')
+
+    await wrapper.setProps({ open: false })
+    expect(document.activeElement).toBe(trigger)
+    wrapper.unmount()
+    trigger.remove()
+  })
 })
