@@ -28,6 +28,7 @@ import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 import { useChapterOps } from '@/composables/useChapterOps'
 import { useCreatorBookInfo } from '@/composables/useCreatorBookInfo'
 import type { ChapterDraft } from '@/api/types'
+import { useStudioEntry } from '@/composables/useStudioEntry'
 import { sanitizeTiptapContent } from '@/utils/draftText'
 import { consumePendingContext } from '@/utils/wikiGraphV2'
 
@@ -58,6 +59,8 @@ const {
 
 const chapterTitle = ref('')
 const chapters = useChapters(bookId)
+/** Phase 3：整书任务存在时旧创作台入口统一进章节创作台。 */
+const { redirectToStudio } = useStudioEntry(bookId, route, router)
 const paperRef = ref<InstanceType<typeof DraftPaper> | null>(null)
 const focusMode = ref(false)
 /** 1024–1279px 右栏默认折叠为图标条；≥1280 默认展开 */
@@ -115,6 +118,7 @@ function openBookCreation() {
 
 onMounted(async () => {
   await Promise.all([loadBook(), chapters.loadAll()])
+  if (await redirectToStudio(chapters.chapters.value)) return
   // 溯源入口：/creator/{bookId}?chapter={chapterId} 定位到指定章节
   const requested = Number(route.query.chapter)
   if (Number.isFinite(requested) && requested > 0) {

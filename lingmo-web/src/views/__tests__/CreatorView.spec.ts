@@ -9,10 +9,14 @@ const api = vi.hoisted(() => ({
   deleteChapter: vi.fn(), reorderChapters: vi.fn(),
 }))
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), warning: vi.fn() }))
+const wholeBookApi = vi.hoisted(() => ({ listBookRuns: vi.fn(), getBookRun: vi.fn() }))
 vi.mock('@/api/books', async (original) => ({ ...await original<object>(), getBookInfo: api.getBookInfo, publishBook: api.publishBook, updateBook: api.updateBook }))
 vi.mock('@/api/chapters', async (original) => ({ ...await original<object>(), pageChapterDrafts: api.pageChapterDrafts, updateChapter: api.updateChapter, deleteChapter: api.deleteChapter, reorderChapters: api.reorderChapters }))
 vi.mock('@/api/wiki', () => ({ listWikiPages: vi.fn().mockResolvedValue([]) }))
 vi.mock('@/api/governance', () => ({ getReviewOverview: vi.fn().mockResolvedValue({ counts: {} }) }))
+vi.mock('@/api/wholeBook', () => wholeBookApi)
+// 默认没有整书任务：旧创作台保持原行为（有任务的跳转由 studioEntry 单测覆盖）
+wholeBookApi.listBookRuns.mockResolvedValue([])
 vi.mock('vue-router', () => ({
   useRoute: () => ({ params: { id: '1' }, query: {} }),
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
