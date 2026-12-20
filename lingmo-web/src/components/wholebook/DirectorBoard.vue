@@ -43,7 +43,7 @@ async function submitDecision(payload: DecisionSubmitPayload): Promise<boolean> 
   const ok =
     payload.replyType === 'ANSWER'
       ? await store.answerRequest(payload.text, payload.optionId)
-      : await store.decideRequest(payload.replyType)
+      : await store.decideRequest(payload.replyType, payload.text)
   if (ok) await refreshDialogue()
   return ok
 }

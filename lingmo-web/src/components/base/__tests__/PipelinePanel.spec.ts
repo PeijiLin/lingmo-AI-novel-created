@@ -1,4 +1,4 @@
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/api/pipeline', () => ({
@@ -28,7 +28,7 @@ function stateWith(overrides: Partial<AiRunState>): AiRunState {
   }
 }
 
-function mountPanel(overrides: Partial<AiRunState> = {}) {
+function mountPanel(overrides: Partial<AiRunState> = {}, revise = vi.fn().mockResolvedValue(true)) {
   return mount(PipelinePanel, {
     props: {
       state: stateWith({
@@ -43,6 +43,7 @@ function mountPanel(overrides: Partial<AiRunState> = {}) {
       action: '续写',
       targetWordCount: '',
       pov: '',
+      revise,
     },
     global: {
       stubs: {
@@ -77,6 +78,45 @@ describe('PipelinePanel 步骤轨迹入口', () => {
     expect(wrapper.find('[data-ink-trace]').exists()).toBe(true)
     expect(wrapper.find('[data-ink-trace] [role="alert"]').exists()).toBe(true)
     wrapper.unmount()
+  })
+})
+
+describe('PipelinePanel 作者判断（HITL）', () => {
+  const review = {
+    issues: [
+      { severity: 'HIGH', problem: '季节与正典冲突', suggestion: '改为冬末' },
+      { severity: 'MEDIUM', problem: '意象重复', suggestion: '保留首尾两处' },
+    ],
+  }
+
+  it('真实审校结果生成选项，提交选择与补充后交给修订回调', async () => {
+    const revise = vi.fn().mockResolvedValue(true)
+    const wrapper = mountPanel({ review, taskId: 91 }, revise)
+
+    expect(wrapper.find('[data-chapter-hitl]').exists()).toBe(true)
+    await wrapper.find('[data-option-id="issue-0"]').trigger('click')
+    await wrapper.find('[data-decision-supplement]').setValue('保留章尾铜铃')
+    await wrapper.find('[data-decision-submit]').trigger('click')
+    await flushPromises()
+
+    expect(revise).toHaveBeenCalledWith(expect.stringContaining('季节与正典冲突'))
+    expect(revise).toHaveBeenCalledWith(expect.stringContaining('保留章尾铜铃'))
+    expect(wrapper.text()).toContain('新起一次')
+    wrapper.unmount()
+  })
+
+  it('聊天框可直接提交作者判断，无审校结果时不显示空壳', async () => {
+    const revise = vi.fn().mockResolvedValue(true)
+    const wrapper = mountPanel({ review, taskId: 91 }, revise)
+    await wrapper.find('[data-dialogue-input]').setValue('先压缩对话')
+    await wrapper.find('[data-dialogue-send]').trigger('click')
+    await flushPromises()
+    expect(revise).toHaveBeenCalledWith('作者修订决定：先压缩对话')
+    wrapper.unmount()
+
+    const empty = mountPanel({ review: null })
+    expect(empty.find('[data-chapter-hitl]').exists()).toBe(false)
+    empty.unmount()
   })
 })
 
@@ -136,6 +176,7 @@ describe('PipelinePanel 错误分类与降级重试（QA #06）', () => {
         action: '审校',
         targetWordCount: '',
         pov: '',
+        revise: vi.fn(),
       },
       global: {
         stubs: { PipelineScroll: true, ReviewInk: true, DraftCompare: true, VermilionNote: true },

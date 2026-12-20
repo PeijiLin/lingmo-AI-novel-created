@@ -161,4 +161,21 @@ class WriterAgentResumeTest {
         assertEquals("conn refused", ex.getMessage());
         assertNotEquals(WriterTimeoutException.class, ex.getClass());
     }
+
+    @Test
+    void authorDirectiveEntersPromptAsInstructionNotData() {
+        var model = mock(ChatModel.class);
+        when(model.stream(any(Prompt.class))).thenReturn(Flux.just(chunk("修订后文。")));
+        var agent = agentWithModel(model);
+        var context = context();
+        context.setAuthorDirective("优先修复季节矛盾，保留章尾铜铃");
+
+        agent.write(context, chunkText -> { }, new WriteCapture());
+
+        ArgumentCaptor<Prompt> captor = ArgumentCaptor.forClass(Prompt.class);
+        org.mockito.Mockito.verify(model).stream(captor.capture());
+        String prompt = promptText(captor.getValue());
+        assertTrue(prompt.contains("【作者修订指令（仅本次修订生效）】"), prompt);
+        assertTrue(prompt.contains("优先修复季节矛盾"), prompt);
+    }
 }

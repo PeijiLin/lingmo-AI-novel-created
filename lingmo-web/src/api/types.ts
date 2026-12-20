@@ -430,6 +430,8 @@ export interface AiChatRequest {
   targetWordCount?: number
   /** 叙事视角约束；不传则后端 RC-12 POV 规则静默 */
   pov?: string
+  /** 作者对本次修订的明确判断；独立于正文 userInput，仅本次请求生效 */
+  authorDirective?: string
   /** 章节预览（仅同步管道支持）：dryRun，不写大纲/伏笔/审计/人审；异步忽略 */
   preview?: boolean
 }

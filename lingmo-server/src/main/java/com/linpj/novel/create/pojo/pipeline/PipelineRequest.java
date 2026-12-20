@@ -53,6 +53,12 @@ public class PipelineRequest implements Serializable {
     /** 视角约束（如"第三人称限知"；可空：未配置时 RC-12 POV 规则静默） */
     private String pov;
 
+    /**
+     * 章节作者判断（HITL）：作者对本次修订的明确决定；不混入 userInput，
+     * 由 Writer/重写提示词以「作者修订指令」身份注入，仅本次运行生效。
+     */
+    private String authorDirective;
+
     /** 章节预览：dryRun 语义（安全修复照做，但不写大纲/伏笔/提案/审计/人审） */
     private boolean preview;
 
@@ -86,6 +92,7 @@ public class PipelineRequest implements Serializable {
         pipelineRequest.setAutonomyOverrides(request.getAutonomyOverrides());
         pipelineRequest.setTargetWordCount(request.getTargetWordCount());
         pipelineRequest.setPov(request.getPov());
+        pipelineRequest.setAuthorDirective(request.getAuthorDirective());
         pipelineRequest.setPreview(Boolean.TRUE.equals(request.getPreview()));
         return pipelineRequest;
     }

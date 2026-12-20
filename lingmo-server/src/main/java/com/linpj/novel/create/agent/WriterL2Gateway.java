@@ -477,6 +477,10 @@ public class WriterL2Gateway {
         if (WriterAgent.notBlank(request.getUserInput())) {
             prompt.append("【用户创作意图】\n").append(request.getUserInput()).append("\n\n");
         }
+        if (WriterAgent.notBlank(request.getAuthorDirective())) {
+            prompt.append("【作者修订指令（仅本次修订生效，不得违反硬约束）】\n")
+                    .append(request.getAuthorDirective()).append("\n\n");
+        }
         return prompt.toString();
     }
 

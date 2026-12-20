@@ -37,6 +37,7 @@ const props = defineProps<{
   notes: VermilionNoteData[]
   hasSelection: boolean
   diffFor: (note: VermilionNoteData) => NoteDiffInfo | null
+  revise?: (authorDirective: string) => Promise<boolean> | boolean
   taskId: number | null
   reviewConfirmOpen: boolean
   reviewConfirmLength: number
@@ -152,6 +153,7 @@ const activeNotes = computed(() => props.notes.filter((n) => n.status !== 'dismi
       :has-selection="hasSelection"
       :notes="notes"
       :diff-for="diffFor"
+      :revise="revise"
       @run="(a, m) => { pipelineSheetOpen = false; emit('pipeline-run', a, m) }"
       @abort="emit('pipeline-abort')"
       @adopt-draft="emit('adopt-draft', $event)"

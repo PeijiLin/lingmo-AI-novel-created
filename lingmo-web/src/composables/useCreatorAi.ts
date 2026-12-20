@@ -15,6 +15,7 @@ import { playSound, unlockSound } from '@/utils/sound'
 import { parsePositiveInt } from '@/utils/validation'
 import { loadCreatorPrefs, saveCreatorPrefs } from '@/utils/creatorPrefs'
 import { clearPendingNotes, loadPendingNotes, savePendingNotes } from '@/utils/pendingNotes'
+import { withAuthorDirective } from '@/utils/chapterHitl'
 import type DraftPaper from '@/components/base/DraftPaper.vue'
 import type { NoteDiffInfo } from '@/components/base/VermilionNote.vue'
 
@@ -240,6 +241,28 @@ export function useCreatorAi(options: UseCreatorAiOptions) {
 
   /* ---------------- 采纳 / 放弃 ---------------- */
 
+  /** 作者判断 HITL：把指令作为一次明确的新修订发起（固定 STANDARD 稳稿，采纳前不改稿） */
+  async function handleRevise(authorDirective: string): Promise<boolean> {
+    if (!currentChapter.value?.id) {
+      toast.warning('请先创建章节再发起修订')
+      return false
+    }
+    if (ai.state.running) {
+      toast.warning('创作流水线正在执行中', '稍等当前运行结束再提交作者判断')
+      return false
+    }
+    const { request, anchorPos, label } = buildRequest('审校')
+    try {
+      await runWithNoteCapture('审校', withAuthorDirective(request, authorDirective), anchorPos, label)
+      toast.success('已按你的判断完成修订', '请对照朱批后决定是否采纳；采纳前正文不变')
+      return true
+    } catch (err) {
+      if (ai.state.aborted) return false
+      toast.error('修订发起失败', explainAiError(err) ?? (err instanceof Error ? err.message : undefined))
+      return false
+    }
+  }
+
   async function adoptDraft(text: string) {
     if (!text || !paperRef.value) return
     unlockSound()
@@ -373,5 +396,6 @@ export function useCreatorAi(options: UseCreatorAiOptions) {
     reviewConfirm,
     closeReviewConfirm,
     confirmReviewAdopt,
+    handleRevise,
   }
 }

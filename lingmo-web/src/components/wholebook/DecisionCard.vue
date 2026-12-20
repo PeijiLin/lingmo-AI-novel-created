@@ -9,16 +9,17 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { Check, PenLine, X } from 'lucide-vue-next'
 import { Badge, Button, Textarea } from '@/components/ui'
-import type { AuthorOption, AuthorRequest, PlanProposal } from '@/api/wholeBook'
-import type { DecisionSubmitPayload, ProposalResolvePayload } from '@/composables/dialogueTypes'
+import type { PlanProposal } from '@/api/wholeBook'
+import type { AuthorOption, DecisionRequest, DecisionSubmitPayload, ProposalResolvePayload } from '@/composables/dialogueTypes'
 
 const props = withDefaults(
   defineProps<{
-    request?: AuthorRequest | null
+    request?: DecisionRequest | null
     proposal?: PlanProposal | null
     busy?: boolean
+    actorLabel?: string
   }>(),
-  { request: null, proposal: null, busy: false },
+  { request: null, proposal: null, busy: false, actorLabel: '导演' },
 )
 
 const emit = defineEmits<{
@@ -260,7 +261,7 @@ function pretty(json: string | null | undefined): string {
           class="mt-1"
           :rows="2"
           :disabled="busy"
-          :placeholder="otherSelected ? '写下你的改法或补充决定' : '可补充细节，随选择一起交给导演'"
+          :placeholder="otherSelected ? '写下你的改法或补充决定' : `可补充细节，随选择一起交给${actorLabel}`"
           data-decision-supplement
         />
         <div class="mt-2.5 flex justify-end">
@@ -287,7 +288,7 @@ function pretty(json: string | null | undefined): string {
           class="mt-1"
           :rows="3"
           :disabled="busy"
-          placeholder="补充信息或决定，交给导演下一回合"
+          :placeholder="`补充信息或决定，交给${actorLabel}下一回合`"
           data-author-answer
         />
         <div class="mt-2 flex justify-end">

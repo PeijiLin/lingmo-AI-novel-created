@@ -249,6 +249,7 @@ const {
   reviewConfirm,
   closeReviewConfirm,
   confirmReviewAdopt,
+  handleRevise,
 } = useCreatorAi({
   bookId,
   book,
@@ -405,6 +406,7 @@ const replayOpen = ref(false)
             :has-selection="hasSelection"
             :notes="ai.notes"
             :diff-for="diffFor"
+            :revise="handleRevise"
             @run="handleRun"
             @abort="ai.abort"
             @adopt-draft="adoptDraft"
@@ -458,6 +460,7 @@ const replayOpen = ref(false)
     :notes="ai.notes"
     :has-selection="hasSelection"
     :diff-for="diffFor"
+    :revise="handleRevise"
     :task-id="ai.state.taskId"
     :review-confirm-open="reviewConfirm.open"
     :review-confirm-length="reviewConfirm.length"

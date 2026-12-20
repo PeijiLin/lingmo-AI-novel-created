@@ -51,6 +51,12 @@ public class AiChatRequest implements Serializable {
     Map<String, String> autonomyOverrides;
 
     /**
+     * 章节作者判断（HITL）：作者对本次修订的明确决定（选项/聊天合成），
+     * 独立于 userInput（正文仍是小说数据）；仅本次请求生效，不改写作硬约束。
+     */
+    String authorDirective;
+
+    /**
      * 章节预览模式（仅同步管道支持）：允许 userInput 为空、跳过大纲/伏笔/提案/审计落库，
      * 成本照常入账但不计入书级预算。异步入口忽略该字段。
      */

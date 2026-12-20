@@ -9,6 +9,8 @@
  * 受 novel.book-creation.enabled 开关控制，未开启时后端返回 40400。
  */
 import { http, ApiClientError } from '@/utils/http'
+import type { DecisionRequest } from '@/composables/dialogueTypes'
+export type { AuthorOption } from '@/composables/dialogueTypes'
 
 /* ---------------- 类型（对齐后端 BookPlanRequest / BookPlanVo / BookPlanContent） ---------------- */
 
@@ -340,18 +342,9 @@ export interface BookRunChapter {
   tokensUsed?: number
 }
 
-/** 决策卡选项（2–4 项，至多一个 recommended） */
-export interface AuthorOption {
-  id: string
-  label: string
-  description?: string | null
-  recommended?: boolean | null
-}
-
 /** A4/A6 待处理作者请求（问询 / 重写授权） */
-export interface AuthorRequest {
+export interface AuthorRequest extends DecisionRequest {
   id: number
-  requestId: string
   runId: number
   decisionId?: number | null
   originRole: string
@@ -360,23 +353,9 @@ export interface AuthorRequest {
   attempt?: number | null
   snapshotId?: number | null
   suspendedStepNo?: number | null
-  candidateId?: number | null
-  requestType: 'QUESTION' | 'REWRITE_AUTHORIZATION'
-  question: string
-  status: string
-  version: number
-  replyType?: string | null
-  replyText?: string | null
-  /** 选中的选项（对话补充不在此字段） */
-  replyOptionId?: string | null
   repliedAt?: string | null
   consumedAt?: string | null
   createdAt: string
-  /** 导演开场说明（可空，旧卡无此字段） */
-  intro?: string | null
-  /** 多方案选项（可空：旧式卡按自由文本/二元操作渲染） */
-  options?: AuthorOption[] | null
-  allowOther?: boolean
 }
 
 /** A4/A6 待处理规划变更提案 */

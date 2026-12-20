@@ -106,6 +106,7 @@ public class ContextAssemblyService {
         context.setModelRef(request.getModelRef());
         context.setWorldSetting(resolveWorldSetting(request));
         context.setStyle(request.getStyle());
+        context.setAuthorDirective(request.getAuthorDirective());
         context.setStoryDigest(storyDigestService.getDigest(request.getBookId()));
         // M3：正典页卡前置（硬 attrs + provenance 标记 [wiki:id]）——优先于角色卡渲染
         context.setWorldSetting(prepend(

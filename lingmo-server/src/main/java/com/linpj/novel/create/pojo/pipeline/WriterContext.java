@@ -31,6 +31,9 @@ public class WriterContext implements Serializable {
     /** 风格要求 */
     private String style;
 
+    /** 作者判断（章节 HITL）：本次修订的作者决定；不混入 userInput，仅本次运行生效 */
+    private String authorDirective;
+
     /** 出场角色卡（完整）+ 当前动态状态（阶段2起由账本组装） */
     private String characterInfo;
 

@@ -38,6 +38,9 @@ public class InputGuard {
     /** 风格描述长度上限（短语级字段，正常填写远低于此） */
     static final int MAX_STYLE_CHARS = 2_000;
 
+    /** 作者判断长度上限（短语级字段：选项+补充，正常远低于此） */
+    static final int MAX_AUTHOR_DIRECTIVE_CHARS = 2_000;
+
     /** 高置信注入模式（P1：拒绝）——只收"数据/指令通道被污染"的操纵话术，题材词一律不收 */
     private static final Pattern[] INJECTION_PATTERNS = {
             // 指令覆盖话术
@@ -104,20 +107,29 @@ public class InputGuard {
                     "风格描述超长（上限 " + MAX_STYLE_CHARS + " 字，收到 " + request.getStyle().length() + " 字）",
                     "用短语描述文风（如「冷峻克制、白描见血」）");
         }
+        if (request.getAuthorDirective() != null && request.getAuthorDirective().length() > MAX_AUTHOR_DIRECTIVE_CHARS) {
+            return PrecheckVerdict.reject("CONSTRAINT_VIOLATION",
+                    "作者判断超长（上限 " + MAX_AUTHOR_DIRECTIVE_CHARS + " 字，收到 "
+                            + request.getAuthorDirective().length() + " 字）",
+                    "提炼本次修订的核心决定；更多细节可分多次提交");
+        }
 
-        // —— 2. 注入模式识别（userInput 是主攻击面；title 顺带）——
+        // —— 2. 注入模式识别（userInput 是主攻击面；title 与作者判断顺带）——
         String userInput = nullToEmpty(request.getUserInput());
         String title = nullToEmpty(request.getTitle());
+        String authorDirective = nullToEmpty(request.getAuthorDirective());
         for (Pattern pattern : INJECTION_PATTERNS) {
-            if (pattern.matcher(userInput).find() || pattern.matcher(title).find()) {
+            if (pattern.matcher(userInput).find() || pattern.matcher(title).find()
+                    || pattern.matcher(authorDirective).find()) {
                 return PrecheckVerdict.reject("PROMPT_INJECTION",
-                        "创作意图中检测到针对生成系统的指令操纵话术，已拒绝（内容不会被执行）",
+                        "输入内容中检测到针对生成系统的指令操纵话术，已拒绝（内容不会被执行）",
                         "请直接描述你的创作意图（情节/人物/氛围），而不是给系统的指令；"
                                 + "如需改变生成行为，请使用模式/参数等正式配置项");
             }
         }
         for (Pattern pattern : SUSPICIOUS_PATTERNS) {
-            if (pattern.matcher(userInput).find() || pattern.matcher(title).find()) {
+            if (pattern.matcher(userInput).find() || pattern.matcher(title).find()
+                    || pattern.matcher(authorDirective).find()) {
                 // P2：题材敏感（AI 角色文合法包含），放行记审计
                 return PrecheckVerdict.flag("SUSPECTED_INJECTION",
                         "疑似系统角色扮演表述（AI 题材合法常见，放行并记录观测）");

@@ -10,7 +10,11 @@ import PipelineScroll from './PipelineScroll.vue'
 import InkTrace from './InkTrace.vue'
 import ReviewInk from './ReviewInk.vue'
 import DraftCompare from './DraftCompare.vue'
+import DecisionCard from '@/components/wholebook/DecisionCard.vue'
+import DialogueComposer from '@/components/wholebook/DialogueComposer.vue'
 import { queryDrafts } from '@/api/pipeline'
+import { buildChapterDecisionRequest, buildChapterDirective } from '@/utils/chapterHitl'
+import type { DecisionSubmitPayload } from '@/composables/dialogueTypes'
 import { listMyModelConfigs } from '@/api/user'
 import type { UserModelConfigVo } from '@/api/types'
 import { cn } from '@/utils/cn'
@@ -28,6 +32,8 @@ const props = defineProps<{
   notes?: VermilionNote[]
   /** 每枚朱批的对照信息（当前内容 vs AI 建议）；不提供则不显示对照入口 */
   diffFor?: (note: VermilionNote) => NoteDiffInfo | null
+  /** 提交作者判断：把选项/聊天合成 authorDirective 后发起一次新修订 */
+  revise?: (authorDirective: string) => Promise<boolean> | boolean
 }>()
 
 const mode = defineModel<CreationMode>('mode', { required: true })
@@ -45,6 +51,7 @@ const emit = defineEmits<{
   adoptNote: [id: number]
   dismissNote: [id: number]
   locateNote: [id: number]
+  revise: [authorDirective: string]
 }>()
 
 const pendingNotes = computed(() =>
@@ -174,6 +181,33 @@ watch(
 
 function pickMode(value: CreationMode) {
   mode.value = value
+}
+
+/* ---------------- 作者判断 HITL：只消费真实审校结果 ---------------- */
+
+const chapterDecision = computed(() =>
+  props.state.review
+    ? buildChapterDecisionRequest(props.state.review, props.state.taskId)
+    : null,
+)
+const hitlBusy = ref(false)
+
+/** 决策卡提交：选项+补充 → authorDirective → 新起一次稳稿修订 */
+async function submitChapterDecision(payload: DecisionSubmitPayload): Promise<boolean> {
+  if (!chapterDecision.value || !props.revise) return false
+  const directive = buildChapterDirective(chapterDecision.value, payload)
+  if (!directive) return false
+  hitlBusy.value = true
+  try {
+    return await props.revise(directive)
+  } finally {
+    hitlBusy.value = false
+  }
+}
+
+/** 聊天输入：无选项也允许作者直接写判断 */
+async function sendChapterMessage(text: string): Promise<boolean> {
+  return submitChapterDecision({ replyType: 'ANSWER', text, optionId: null })
 }
 
 /* ---------------- 本档模型来源提示（自配则显示模型名，否则平台默认；拉取失败静默不渲染） ---------------- */
@@ -337,6 +371,30 @@ const modelSourceHint = computed(() => {
       <div v-if="state.review" class="mt-3">
         <ReviewInk :digest="state.review" />
       </div>
+
+      <!-- 作者判断 HITL：真实审校结果 → 选项 + 聊天 → 新起一次稳稿修订 -->
+      <section
+        v-if="chapterDecision"
+        class="mt-3 rounded-md border border-cinnabar-line/70 bg-paper-surface px-3 py-2.5"
+        aria-label="作者判断"
+        data-chapter-hitl
+      >
+        <DecisionCard
+          :request="chapterDecision"
+          :busy="hitlBusy"
+          @submit="submitChapterDecision"
+        />
+        <DialogueComposer
+          class="mt-2 border-t-0 px-0"
+          :sending="hitlBusy"
+          placeholder="写下你的修订判断，交给 AI 重新生成…"
+          :send="sendChapterMessage"
+        />
+        <p class="mt-1 text-caption leading-4 text-ink-tertiary">
+          提交后会新起一次「稳稿」修订；采纳朱批前正文不变。
+        </p>
+      </section>
+
       <div v-if="drafts.length" class="mt-3">
         <DraftCompare
           :drafts="drafts"

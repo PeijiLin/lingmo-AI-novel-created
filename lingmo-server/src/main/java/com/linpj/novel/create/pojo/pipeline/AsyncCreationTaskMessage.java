@@ -45,6 +45,9 @@ public class AsyncCreationTaskMessage implements Serializable {
 
     private String pov;
 
+    /** 章节作者判断（HITL）：崩溃重建管道时必须原样携带，否则作者决定丢失 */
+    private String authorDirective;
+
     /** 发起用户（服务端盖章）：异步消费者据此重建用户模型快照；不携带任何 Key 明文。 */
     private Long userId;
 
@@ -77,6 +80,7 @@ public class AsyncCreationTaskMessage implements Serializable {
         message.setAutonomyOverrides(request.getAutonomyOverrides());
         message.setTargetWordCount(request.getTargetWordCount());
         message.setPov(request.getPov());
+        message.setAuthorDirective(request.getAuthorDirective());
         message.setUserId(request.getUserId());
         if (request.getModelRef() != null && request.getModelRef().isPlatform()) {
             message.setModelPlatform(Boolean.TRUE);
@@ -106,6 +110,7 @@ public class AsyncCreationTaskMessage implements Serializable {
         request.setAutonomyOverrides(autonomyOverrides);
         request.setTargetWordCount(targetWordCount);
         request.setPov(pov);
+        request.setAuthorDirective(authorDirective);
         request.setUserId(userId);
         if (Boolean.TRUE.equals(modelPlatform)) {
             request.setModelRef(ModelRef.platform(userId, request.getMode()));
