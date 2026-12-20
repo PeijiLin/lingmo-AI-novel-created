@@ -136,6 +136,31 @@ describe('StudioActionDialog · 采用/发布确认', () => {
     wrapper.unmount()
   })
 
+  it('手动稿件发布弹窗展示手稿版本、草稿状态与已发布进度', () => {
+    const wrapper = mount(StudioActionDialog, {
+      props: {
+        open: true,
+        mode: 'publish',
+        manual: true,
+        studio: studio({
+          chapter: { ...studio().chapter, status: 'DRAFT' },
+          versions: { candidateId: null, candidateRevision: null, finalDraftId: 51, finalRevision: 4, hasCandidate: false },
+          published: { published: false, chapterId: 51, contentRevision: 4 },
+        }),
+        adoptedChapters: 1,
+        totalChapters: 3,
+      },
+      attachTo: document.body,
+    })
+
+    expect(wrapper.find('[data-publish-version]').text()).toBe('手稿 v4')
+    expect(wrapper.text()).toContain('草稿')
+    expect(wrapper.find('[data-publish-progress]').text()).toBe('1 / 3 章已发布')
+    expect(wrapper.find('[data-publish-warning]').text()).toContain('不可撤销')
+    expect(wrapper.find('[data-publish-warning]').text()).not.toContain('正典')
+    wrapper.unmount()
+  })
+
   it('打开时焦点移入弹窗，关闭后还给触发元素', async () => {
     const trigger = document.createElement('button')
     document.body.appendChild(trigger)

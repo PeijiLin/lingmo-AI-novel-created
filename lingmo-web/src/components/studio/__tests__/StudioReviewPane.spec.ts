@@ -86,6 +86,28 @@ function studio(overrides: Record<string, unknown> = {}): ChapterStudioVo {
   } as ChapterStudioVo
 }
 
+describe('StudioReviewPane · 手动稿件模式', () => {
+  it('手动稿件模式提示未审校并引导去 AI 流水线，隐藏作者标注', async () => {
+    const wrapper = mount(StudioReviewPane, {
+      props: { studio: studio({ issues: [], decision: null }), manual: true },
+    })
+
+    const hint = wrapper.find('[data-manual-review-hint]')
+    expect(hint.exists()).toBe(true)
+    expect(hint.text()).toContain('当前为手动稿件')
+    expect(wrapper.find('[data-annotation-section]').exists()).toBe(false)
+
+    await wrapper.find('[data-open-pipeline]').trigger('click')
+    expect(wrapper.emitted('open-pipeline')).toEqual([[]])
+  })
+
+  it('默认模式不显示手动稿件提示，保留作者标注', () => {
+    const wrapper = mount(StudioReviewPane, { props: { studio: studio() } })
+    expect(wrapper.find('[data-manual-review-hint]').exists()).toBe(false)
+    expect(wrapper.find('[data-annotation-section]').exists()).toBe(true)
+  })
+})
+
 describe('StudioReviewPane · 连续性裁定卡', () => {
   it('选择方案后展示细节并允许确认，点击确认派发 decide', async () => {
     const wrapper = mount(StudioReviewPane, { props: { studio: studio() } })

@@ -14,6 +14,8 @@ const props = defineProps<{
   annotations?: StudioAnnotation[]
   selectedText?: string
   actionError?: string | null
+  /** 手动稿件模式：无整书审校报告与作者标注，引导去 AI 流水线 */
+  manual?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -23,6 +25,7 @@ const emit = defineEmits<{
   annotate: [note: string]
   'delete-annotation': [id: number]
   'locate-annotation': [annotation: StudioAnnotation]
+  'open-pipeline': []
 }>()
 
 const review = computed(() => props.studio.review)
@@ -167,6 +170,22 @@ function focusDecision() {
     </header>
 
     <div class="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
+      <section
+        v-if="manual"
+        class="rounded-lg border border-mist-line bg-paper px-3 py-2.5 text-caption leading-5 text-ink-secondary"
+        data-manual-review-hint
+      >
+        <p>当前为手动稿件，尚未生成整书审校报告。</p>
+        <button
+          type="button"
+          class="mt-1.5 rounded-md border border-mist-line px-2 py-0.5 text-caption font-medium text-ink-indigo transition-colors hover:bg-paper-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+          data-open-pipeline
+          @click="emit('open-pipeline')"
+        >
+          去 AI 流水线审校
+        </button>
+      </section>
+
       <!-- 六维评分卡 -->
       <section class="rounded-lg border border-mist-line bg-paper-surface p-3" data-score-card>
         <div class="flex items-baseline gap-2">
@@ -328,8 +347,8 @@ function focusDecision() {
         </ul>
       </section>
 
-      <!-- 作者标注 -->
-      <section class="rounded-lg border border-mist-line bg-paper-surface p-3" data-annotation-section>
+      <!-- 作者标注（手动稿件无工作副本标注存储，隐藏） -->
+      <section v-if="!manual" class="rounded-lg border border-mist-line bg-paper-surface p-3" data-annotation-section>
         <div class="flex items-center gap-2">
           <h3 class="text-caption font-semibold tracking-wide text-ink-tertiary">作者标注</h3>
           <span class="rounded-full bg-paper px-1.5 py-0.5 text-caption text-ink-tertiary" data-annotation-count>

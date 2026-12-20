@@ -46,12 +46,23 @@ const LegacyStub = {
   template: '<div data-legacy :data-studio-entry="studioEntry" />',
 }
 
+const ManualStudioStub = {
+  name: 'ManualChapterStudioView',
+  props: {
+    bookId: [Number, String],
+    chapterKey: String,
+  },
+  emits: ['switch-chapter'],
+  template: '<div data-manual-studio :data-book="bookId" :data-key="chapterKey" />',
+}
+
 function mountEntry() {
   return mount(CreatorEntryView, {
     props: { id: '24' },
     global: {
       stubs: {
         ChapterStudioView: StudioStub,
+        ManualChapterStudioView: ManualStudioStub,
         CreatorView: LegacyStub,
         Loader2: true,
       },
@@ -100,15 +111,74 @@ describe('CreatorEntryView · /creator/:id 直接呈现章节创作台', () => {
     expect(wrapper.find('[data-legacy]').exists()).toBe(false)
   })
 
-  it('没有整书任务时回退旧创作台，保留手动流水线能力', async () => {
+  it('没有整书任务时进入手动稿件章节创作台（新版界面），不再回退旧页', async () => {
     api.listBookRuns.mockResolvedValue([])
+    api.pageChapterDrafts.mockResolvedValue({
+      records: [
+        { id: 45, number: 1, title: '第一章 启程' },
+        { id: 49, number: 2, title: '第二章 渡口' },
+      ],
+      total: 2,
+    })
     const wrapper = mountEntry()
     await flushPromises()
 
     expect(wrapper.find('[data-studio]').exists()).toBe(false)
-    const legacy = wrapper.find('[data-legacy]')
-    expect(legacy.exists()).toBe(true)
-    expect(legacy.attributes('data-studio-entry')).toBe('false')
+    expect(wrapper.find('[data-legacy]').exists()).toBe(false)
+    const manual = wrapper.find('[data-manual-studio]')
+    expect(manual.exists()).toBe(true)
+    expect(manual.attributes('data-book')).toBe('24')
+    expect(manual.attributes('data-key')).toBe('45')
+  })
+
+  it('没有整书任务时 ?chapter={章序} 映射到对应草稿 id', async () => {
+    api.listBookRuns.mockResolvedValue([])
+    route.current.query = { chapter: '2' }
+    api.pageChapterDrafts.mockResolvedValue({
+      records: [
+        { id: 45, number: 1, title: '第一章 启程' },
+        { id: 49, number: 2, title: '第二章 渡口' },
+      ],
+      total: 2,
+    })
+    const wrapper = mountEntry()
+    await flushPromises()
+
+    expect(wrapper.find('[data-manual-studio]').attributes('data-key')).toBe('49')
+  })
+
+  it('没有整书任务也没有草稿章节时仍进入手动创作台空态，不显示旧页', async () => {
+    api.listBookRuns.mockResolvedValue([])
+    api.pageChapterDrafts.mockResolvedValue({ records: [], total: 0 })
+    const wrapper = mountEntry()
+    await flushPromises()
+
+    expect(wrapper.find('[data-legacy]').exists()).toBe(false)
+    const manual = wrapper.find('[data-manual-studio]')
+    expect(manual.exists()).toBe(true)
+    expect(manual.attributes('data-key')).toBe('')
+  })
+
+  it('手动模式切章发出事件并更新查询参数，路径仍为 /creator/:id', async () => {
+    api.listBookRuns.mockResolvedValue([])
+    api.pageChapterDrafts.mockResolvedValue({
+      records: [
+        { id: 45, number: 1, title: '第一章 启程' },
+        { id: 49, number: 2, title: '第二章 渡口' },
+      ],
+      total: 2,
+    })
+    const wrapper = mountEntry()
+    await flushPromises()
+
+    wrapper.findComponent(ManualStudioStub).vm.$emit('switch-chapter', '49')
+    await flushPromises()
+
+    expect(router.replace).toHaveBeenCalledWith({
+      path: '/creator/24',
+      query: { chapter: '49' },
+    })
+    expect(wrapper.find('[data-manual-studio]').attributes('data-key')).toBe('49')
   })
 
   it('整书能力查询失败时回退旧创作台', async () => {
@@ -117,7 +187,10 @@ describe('CreatorEntryView · /creator/:id 直接呈现章节创作台', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-studio]').exists()).toBe(false)
-    expect(wrapper.find('[data-legacy]').exists()).toBe(true)
+    expect(wrapper.find('[data-manual-studio]').exists()).toBe(false)
+    const legacy = wrapper.find('[data-legacy]')
+    expect(legacy.exists()).toBe(true)
+    expect(legacy.attributes('data-studio-entry')).toBe('false')
   })
 
   it('?mode=pipeline 时渲染旧创作台，并告知可切回章节创作台', async () => {

@@ -17,6 +17,8 @@ const props = defineProps<{
   adoptedChapters?: number
   totalChapters?: number
   busy?: boolean
+  /** 手动稿件模式：展示手稿版本与草稿/已发布口径 */
+  manual?: boolean
 }>()
 
 const emit = defineEmits<{ close: []; confirm: [] }>()
@@ -132,7 +134,9 @@ onBeforeUnmount(() => bind(false))
         <template v-else>
           <div class="flex items-center justify-between">
             <span class="text-ink-tertiary">稿件版本</span>
-            <b class="text-ink-secondary" data-publish-version>定稿 v{{ finalRevision }}</b>
+            <b class="text-ink-secondary" data-publish-version>
+              {{ manual ? `手稿 v${finalRevision}` : `定稿 v${finalRevision}` }}
+            </b>
           </div>
           <div class="flex items-center justify-between">
             <span class="text-ink-tertiary">字数</span>
@@ -140,16 +144,22 @@ onBeforeUnmount(() => bind(false))
           </div>
           <div class="flex items-center justify-between">
             <span class="text-ink-tertiary">状态</span>
-            <b class="text-ink-secondary">{{ studio.chapter.status === 'ADOPTED' ? '已定稿' : studio.chapter.status }}</b>
+            <b class="text-ink-secondary">
+              {{
+                manual
+                  ? (studio.published?.published ? '已发布' : '草稿')
+                  : (studio.chapter.status === 'ADOPTED' ? '已定稿' : studio.chapter.status)
+              }}
+            </b>
           </div>
           <div v-if="totalChapters" class="flex items-center justify-between">
             <span class="text-ink-tertiary">全书进度</span>
             <b class="text-ink-secondary" data-publish-progress>
-              {{ adoptedChapters ?? 0 }} / {{ totalChapters }} 章已采用
+              {{ adoptedChapters ?? 0 }} / {{ totalChapters }} 章{{ manual ? '已发布' : '已采用' }}
             </b>
           </div>
           <p class="rounded-md border border-warning/30 bg-warning-wash px-3 py-2 text-warning" data-publish-warning>
-            发布后读者可见，并写入本章正典与版本记录，不可撤销。
+            {{ manual ? '发布后读者可见，并写入版本记录，不可撤销。' : '发布后读者可见，并写入本章正典与版本记录，不可撤销。' }}
           </p>
         </template>
       </div>

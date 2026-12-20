@@ -1,5 +1,5 @@
 import { mount } from '@vue/test-utils'
-import { defineComponent, h, ref } from 'vue'
+import { defineComponent, h, nextTick, ref } from 'vue'
 import { describe, expect, it, vi } from 'vitest'
 import type { ChapterStudioVo } from '@/api/chapterStudio'
 
@@ -13,6 +13,12 @@ vi.mock('@/components/base/DraftPaper.vue', () => ({
       const calls: string[] = []
       expose({
         getPlainText: () => text.value,
+        getDoc: () => ({
+          type: 'doc',
+          content: text.value
+            ? [{ type: 'paragraph', content: [{ type: 'text', text: text.value }] }]
+            : [],
+        }),
         setDoc: (doc: unknown) => {
           const value = typeof doc === 'string' ? doc : ''
           calls.push(value)
@@ -29,6 +35,10 @@ vi.mock('@/components/base/DraftPaper.vue', () => ({
           h('button', {
             'data-emit-selection': '',
             onClick: () => emit('selection-change', { text: '选中的句子', from: 1, to: 6, empty: false }),
+          }),
+          h('button', {
+            'data-emit-change': '',
+            onClick: () => emit('change'),
           }),
         ])
     },
@@ -249,5 +259,49 @@ describe('StudioPaper · 定稿与正典状态', () => {
   it('没有下一章时不显示衔接提示', () => {
     const wrapper = mount(StudioPaper, { props: { studio: studio(), ...baseProps } })
     expect(wrapper.find('[data-next-chapter-hint]').exists()).toBe(false)
+  })
+
+  it('手动稿件模式显示手稿版本与纯字数，不显示候选/定稿版本页签', () => {
+    const wrapper = mount(StudioPaper, {
+      props: {
+        studio: studio({
+          chapter: { ...studio().chapter, targetWords: 0 },
+          comparison: null,
+          canon: null,
+          published: null,
+        }),
+        ...baseProps,
+        manual: true,
+      },
+    })
+
+    expect(wrapper.find('[data-version-tabs]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('手稿 v2')
+    expect(wrapper.text()).toContain('5 字')
+    expect(wrapper.text()).not.toContain('/ 0 字')
+  })
+
+  it('编辑时同时上报纯文本与 Tiptap 文档结构', async () => {
+    const wrapper = mount(StudioPaper, {
+      props: {
+        studio: studio({
+          capabilities: {
+            canEdit: true, canAdopt: false, canPublish: true, primaryAction: 'PUBLISH', blockedReasons: [],
+          },
+          comparison: null,
+          canon: null,
+        }),
+        ...baseProps,
+      },
+    })
+
+    await nextTick()
+    await wrapper.find('[data-emit-change]').trigger('click')
+
+    expect(wrapper.emitted('edit')?.[0]?.[0]).toBe('定稿正文。')
+    expect(wrapper.emitted('edit')?.[0]?.[1]).toEqual({
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: '定稿正文。' }] }],
+    })
   })
 })

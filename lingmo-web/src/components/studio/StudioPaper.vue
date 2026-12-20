@@ -7,6 +7,7 @@
  * - 暴露 locateParagraph 供审校问题定位到稿纸段落。
  */
 import { computed, ref, watch } from 'vue'
+import type { JSONContent } from '@tiptap/core'
 import DraftPaper from '@/components/base/DraftPaper.vue'
 import StudioCompare from './StudioCompare.vue'
 import type { ChapterStudioVo } from '@/api/chapterStudio'
@@ -22,10 +23,12 @@ const props = defineProps<{
   conflict: boolean
   /** 下一章（存在时展示开场衔接提示） */
   nextChapter?: { ordinal: number; title?: string | null } | null
+  /** 手动稿件模式：展示手稿版本与纯字数，不出现候选/定稿对照 */
+  manual?: boolean
 }>()
 
 const emit = defineEmits<{
-  edit: [text: string]
+  edit: [text: string, doc?: JSONContent | null]
   selection: [text: string]
   reloadServer: []
   keepLocal: []
@@ -49,6 +52,7 @@ const hasWorkingDiff = computed(
 
 const versionTabs = computed(() => {
   const tabs: Array<{ value: 'candidate' | 'final' | 'compare'; label: string }> = []
+  if (props.manual) return tabs
   if (hasFinal.value || hasWorkingDiff.value) {
     tabs.push({ value: 'candidate', label: `候选 v${props.studio.versions.candidateRevision ?? 1}` })
   }
@@ -109,7 +113,7 @@ function handleChange() {
   if (!paper || !paperEditable.value) return
   const text = paper.getPlainText()
   lastEmitted = text
-  emit('edit', text)
+  emit('edit', text, paper.getDoc?.() ?? null)
 }
 
 function handleSelection(payload: { text: string }) {
@@ -133,6 +137,10 @@ defineExpose({ locateParagraph })
 
 const versionLabel = computed(() => {
   const versions = props.studio.versions
+  if (props.manual) {
+    const revision = props.studio.workingCopy.revision
+    return revision ? `手稿 v${revision}` : '手稿'
+  }
   if (!versions.hasCandidate && versions.finalDraftId) return `定稿 v${versions.finalRevision ?? 1}`
   if (!versions.hasCandidate) return '尚无候选'
   return `候选 v${versions.candidateRevision ?? 1}`
@@ -189,7 +197,8 @@ const endingExcerpt = computed(() => {
           <span v-else-if="dirty" class="text-ink-tertiary">有未保存修改</span>
           <span v-else-if="savedAt" class="text-ink-tertiary">已保存 {{ savedLabel }}</span>
         </span>
-        <span class="text-caption text-ink-tertiary">{{ wordCount }} / {{ studio.chapter.targetWords }} 字</span>
+        <span v-if="manual" class="text-caption text-ink-tertiary" data-word-count>{{ wordCount }} 字</span>
+        <span v-else class="text-caption text-ink-tertiary">{{ wordCount }} / {{ studio.chapter.targetWords }} 字</span>
       </div>
       <h1 class="mt-1 font-book text-xl font-bold tracking-wide text-ink">
         {{ studio.chapter.title || `第 ${studio.chapter.ordinal} 章` }}
