@@ -99,6 +99,46 @@ class ChapterSettlementServiceTest {
     }
 
     @Test
+    void RAG鉴权失败登记书级警告且仍退避() {
+        when(storage.find(55L)).thenReturn(settlement("PENDING", "PENDING", 0, "PENDING", 0));
+        when(storage.hasNewerRevision(51L, 2L)).thenReturn(false);
+        when(core.settle(55L)).thenReturn(ChapterSettlementCore.Outcome.DONE);
+        doThrow(new IllegalStateException("401 Unauthorized: Incorrect API key provided"))
+                .when(embeddings).indexChapter(8L, 7, "雨夜，他推开了旧宅的门。");
+
+        service.process(55);
+
+        verify(storage).markRagFailed(eq(55L), any(Instant.class));
+        verify(storage).markRagWarning(eq(8L), eq("EMBEDDING_AUTH"), anyString(), any(Instant.class));
+    }
+
+    @Test
+    void RAG非鉴权失败不登记书级警告() {
+        when(storage.find(55L)).thenReturn(settlement("PENDING", "PENDING", 0, "PENDING", 0));
+        when(storage.hasNewerRevision(51L, 2L)).thenReturn(false);
+        when(core.settle(55L)).thenReturn(ChapterSettlementCore.Outcome.DONE);
+        doThrow(new IllegalStateException("embedding 通道暂时不可用"))
+                .when(embeddings).indexChapter(8L, 7, "雨夜，他推开了旧宅的门。");
+
+        service.process(55);
+
+        verify(storage, never()).markRagWarning(anyLong(), anyString(), anyString(), any(Instant.class));
+        verify(storage, never()).clearRagWarning(anyLong());
+    }
+
+    @Test
+    void RAG回灌成功清除书级警告() {
+        when(storage.find(55L)).thenReturn(settlement("PENDING", "PENDING", 0, "PENDING", 0));
+        when(storage.hasNewerRevision(51L, 2L)).thenReturn(false);
+        when(core.settle(55L)).thenReturn(ChapterSettlementCore.Outcome.DONE);
+
+        service.process(55);
+
+        verify(storage).markRagDone(55);
+        verify(storage).clearRagWarning(8L);
+    }
+
+    @Test
     void Wiki失败同样退避且不回滚RAG() {
         when(storage.find(55L)).thenReturn(settlement("DONE", "PENDING", 0, "PENDING", 0));
         when(storage.hasNewerRevision(51L, 2L)).thenReturn(false);

@@ -73,6 +73,27 @@
         WHERE id=#{id} AND rag_status IN ('PENDING','FAILED')
     </update>
 
+    <select id="ragWarning" resultType="com.linpj.novel.create.mapper.novel.BookSettlementMapper$RagWarning">
+        SELECT rag_warning_code AS code, rag_warning_message AS message, rag_warning_at AS at
+        FROM book_creation_book_state
+        WHERE book_id=#{bookId} AND rag_warning_code IS NOT NULL
+    </select>
+
+    <insert id="markRagWarning">
+        INSERT INTO book_creation_book_state(book_id, rag_warning_code, rag_warning_message, rag_warning_at)
+        VALUES (#{bookId}, #{code}, #{message}, #{at})
+        ON CONFLICT (book_id) DO UPDATE SET
+            rag_warning_code=EXCLUDED.rag_warning_code,
+            rag_warning_message=EXCLUDED.rag_warning_message,
+            rag_warning_at=EXCLUDED.rag_warning_at
+    </insert>
+
+    <update id="clearRagWarning">
+        UPDATE book_creation_book_state
+        SET rag_warning_code=NULL, rag_warning_message=NULL, rag_warning_at=NULL
+        WHERE book_id=#{bookId} AND rag_warning_code IS NOT NULL
+    </update>
+
     <update id="markWikiFailed">
         UPDATE chapter_settlement SET wiki_status='FAILED', wiki_attempts=wiki_attempts+1, wiki_retry_at=#{retryAt}
         WHERE id=#{id} AND wiki_status IN ('PENDING','FAILED')

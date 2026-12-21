@@ -114,6 +114,16 @@ public interface BookSettlementMapper {
 
     int markRagFailed(@Param("id") long id, @Param("retryAt") Instant retryAt);
 
+    /** 书级 RAG 警告（Embedding 鉴权失败等确定性故障；成功后清除）。 */
+    record RagWarning(String code, String message, Instant at) {}
+
+    RagWarning ragWarning(@Param("bookId") long bookId);
+
+    int markRagWarning(@Param("bookId") long bookId, @Param("code") String code,
+                       @Param("message") String message, @Param("at") Instant at);
+
+    int clearRagWarning(@Param("bookId") long bookId);
+
     default int markWikiDone(long id) {
         LambdaUpdateWrapper<ChapterSettlement> wrapper = new LambdaUpdateWrapper<ChapterSettlement>()
                 .set(ChapterSettlement::getWikiStatus, "DONE")

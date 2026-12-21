@@ -3,7 +3,9 @@ package com.linpj.novel.create.service.retrieval;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.linpj.novel.create.pojo.entity.NovelRagChunk;
 import com.linpj.novel.create.pojo.entity.NovelWikiPage;
+import com.linpj.novel.create.mapper.novel.BookSettlementMapper;
 import com.linpj.novel.create.mapper.novel.NovelRagChunkMapper;
+import com.linpj.novel.create.service.ingest.EmbeddingAuthFailures;
 import com.linpj.novel.create.service.wiki.WikiPageService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -16,6 +18,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -76,16 +79,19 @@ public class RetrievalRouter {
     private final WikiPageService wikiPageService;
     private final NovelRagChunkMapper chunkMapper;
     private final PgVectorStore vectorStore;
+    private final BookSettlementMapper settlements;
 
     @Value("${novel.pipeline.rag.enabled:true}")
     private boolean ragEnabled;
 
     public RetrievalRouter(WikiPageService wikiPageService,
                            NovelRagChunkMapper chunkMapper,
-                           PgVectorStore vectorStore) {
+                           PgVectorStore vectorStore,
+                           BookSettlementMapper settlements) {
         this.wikiPageService = wikiPageService;
         this.chunkMapper = chunkMapper;
         this.vectorStore = vectorStore;
+        this.settlements = settlements;
     }
 
     /**
@@ -100,7 +106,8 @@ public class RetrievalRouter {
 
     public record Retrieval(List<Evidence> evidence, List<Long> locatedPageIds, boolean similarityDegraded) {}
 
-    @Transactional(propagation = Propagation.REQUIRES_NEW, readOnly = true)
+    // 不设 readOnly：相似度鉴权失败时需在同事务登记书级警告（工作台显式提示）
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public Retrieval retrieveWithStatus(Long bookId, String query, Integer topK) {
         if (bookId == null || query == null || query.isBlank()) {
             return new Retrieval(List.of(), List.of(), false);
@@ -155,13 +162,40 @@ public class RetrievalRouter {
                                 doc.getScore()));
                     }
                 }
+                clearRagWarningQuietly(bookId);
             } catch (Exception e) {
                 // 兜底通道故障：①②的确定性结果照常返回（正典证据不受影响）
                 log.warn("相似度兜底检索失败（保留①②正典证据）: bookId={}, error={}", bookId, e.getMessage());
+                if (EmbeddingAuthFailures.isAuthFailure(e)) {
+                    markRagWarningQuietly(bookId);
+                }
                 return new Retrieval(result, pageIds, true);
             }
         }
         return new Retrieval(result, pageIds, false);
+    }
+
+    /** 书级警告登记/清除失败不影响检索主流程（下一次检索/回灌成功会重新对齐）。 */
+    private void markRagWarningQuietly(Long bookId) {
+        if (settlements == null || bookId == null) {
+            return;
+        }
+        try {
+            settlements.markRagWarning(bookId, EmbeddingAuthFailures.CODE, EmbeddingAuthFailures.MESSAGE, Instant.now());
+        } catch (RuntimeException e) {
+            log.warn("书级 RAG 警告登记失败（不影响检索）: bookId={}, error={}", bookId, e.getMessage());
+        }
+    }
+
+    private void clearRagWarningQuietly(Long bookId) {
+        if (settlements == null || bookId == null) {
+            return;
+        }
+        try {
+            settlements.clearRagWarning(bookId);
+        } catch (RuntimeException e) {
+            log.warn("书级 RAG 警告清除失败（不影响检索）: bookId={}, error={}", bookId, e.getMessage());
+        }
     }
 
     /**

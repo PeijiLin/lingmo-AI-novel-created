@@ -43,7 +43,8 @@ class WholeBookMigrationIT {
             "sql/book_dialogue_hitl.sql",
             "sql/book_volumes.sql",
             "sql/book_dependencies.sql",
-            "sql/book_volume_review.sql"
+            "sql/book_volume_review.sql",
+            "sql/rag_warning.sql"
     );
 
     @Test
@@ -61,6 +62,7 @@ class WholeBookMigrationIT {
             apply(db, "sql/book_volumes.sql");
             apply(db, "sql/book_dependencies.sql");
             apply(db, "sql/book_volume_review.sql");
+            apply(db, "sql/rag_warning.sql");
             apply(db, "sql/chapter_content_revision.sql");
 
             assertColumn(db, "chapter_settlement", "core_failure");
@@ -68,6 +70,10 @@ class WholeBookMigrationIT {
             assertColumn(db, "chapter_settlement", "rag_retry_at");
             assertColumn(db, "chapter_settlement", "wiki_attempts");
             assertColumn(db, "chapter_settlement", "wiki_retry_at");
+            // 书级 RAG 警告（Embedding 鉴权失败显式提示）
+            assertColumn(db, "book_creation_book_state", "rag_warning_code");
+            assertColumn(db, "book_creation_book_state", "rag_warning_message");
+            assertColumn(db, "book_creation_book_state", "rag_warning_at");
             assertUniqueIndex(db, "chapter_settlement", "chapter_id", "content_revision");
             assertUniqueIndex(db, "book_creation_run", "book_id");
             // A2 导演决策账本：回合唯一（重投不重开回合）与执行任务唯一

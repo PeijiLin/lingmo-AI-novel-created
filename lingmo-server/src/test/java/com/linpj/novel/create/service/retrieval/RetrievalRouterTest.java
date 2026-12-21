@@ -2,6 +2,7 @@ package com.linpj.novel.create.service.retrieval;
 
 import com.linpj.novel.create.pojo.entity.NovelRagChunk;
 import com.linpj.novel.create.pojo.entity.NovelWikiPage;
+import com.linpj.novel.create.mapper.novel.BookSettlementMapper;
 import com.linpj.novel.create.mapper.novel.NovelRagChunkMapper;
 import com.linpj.novel.create.service.wiki.WikiPageService;
 import org.junit.jupiter.api.BeforeEach;
@@ -39,13 +40,14 @@ class RetrievalRouterTest {
 
     @Mock private WikiPageService wikiPageService;
     @Mock private NovelRagChunkMapper chunkMapper;
+    @Mock private BookSettlementMapper settlements;
     @Mock private org.springframework.ai.vectorstore.pgvector.PgVectorStore vectorStore;
 
     private RetrievalRouter router;
 
     @BeforeEach
     void setUp() {
-        router = new RetrievalRouter(wikiPageService, chunkMapper, vectorStore);
+        router = new RetrievalRouter(wikiPageService, chunkMapper, vectorStore, settlements);
         ReflectionTestUtils.setField(router, "ragEnabled", true);
     }
 
@@ -281,6 +283,33 @@ class RetrievalRouterTest {
         String sql = captor.getValue().getSqlSegment();
         assertTrue(sql.contains("IN"), "SETTING 块应一次 IN 查完所有命中页: " + sql);
         assertTrue(sql.contains("LIMIT 4"), "SETTING 块查询应在 SQL 层 LIMIT 而非内存截断: " + sql);
+    }
+
+    @Test
+    void similarityAuthFailureRecordsBookWarning() {
+        when(wikiPageService.listCanonPages(1L)).thenReturn(List.of());
+        when(vectorStore.similaritySearch(
+                org.mockito.ArgumentMatchers.<SearchRequest>any()))
+                .thenThrow(new RuntimeException("401 Unauthorized: Incorrect API key provided"));
+
+        router.retrieve(1L, "青锋剑的来历", 4);
+
+        verify(settlements).markRagWarning(org.mockito.ArgumentMatchers.eq(1L),
+                org.mockito.ArgumentMatchers.eq("EMBEDDING_AUTH"),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.any(java.time.Instant.class));
+    }
+
+    @Test
+    void similaritySuccessClearsBookWarning() {
+        when(wikiPageService.listCanonPages(1L)).thenReturn(List.of());
+        when(vectorStore.similaritySearch(
+                org.mockito.ArgumentMatchers.<SearchRequest>any()))
+                .thenReturn(List.of());
+
+        router.retrieve(1L, "青锋剑的来历", 4);
+
+        verify(settlements).clearRagWarning(1L);
     }
 
     /** topK 钳制：调用方传超大 topK 时在服务层封顶，相似度通道与下钻都不放大。 */

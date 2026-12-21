@@ -6,6 +6,7 @@ import com.linpj.novel.create.mapper.novel.BookCreationRunMapper;
 import com.linpj.novel.create.mapper.novel.BookCreationRunMapper.Chapter;
 import com.linpj.novel.create.mapper.novel.BookDirectorDecisionMapper;
 import com.linpj.novel.create.mapper.novel.BookCreationRunMapper.NewRun;
+import com.linpj.novel.create.mapper.novel.BookSettlementMapper;
 import com.linpj.novel.create.mapper.novel.BookPlanMapper;
 import com.linpj.novel.create.mapper.novel.BookModelCallMapper;
 import com.linpj.novel.create.mapper.novel.CreateBookMapper;
@@ -48,9 +49,10 @@ class BookCreationRunServiceTest {
     private final BookRunRevisionService revisions = mock(BookRunRevisionService.class);
     private final BookDirectorDecisionMapper decisions = mock(BookDirectorDecisionMapper.class);
     private final BookPendingService pending = mock(BookPendingService.class);
+    private final BookSettlementMapper settlements = mock(BookSettlementMapper.class);
     private final BookCreationRunService service = new BookCreationRunService(runs, plans, drafts,
             new BookCreationPolicyResolver(false), inputs, advancer, wakeup, calls, continuity, revisions,
-            decisions, pending);
+            decisions, pending, settlements);
 
     @Test
     void versionedSwitchSealsBeforeCreatingTheSuccessorAndReusesBeforePublishing() {

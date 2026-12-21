@@ -7,6 +7,7 @@ import com.google.gson.reflect.TypeToken;
 import com.linpj.novel.create.exception.BusinessException;
 import com.linpj.novel.create.exception.ErrorCode;
 import com.linpj.novel.create.mapper.novel.BookCreationRunMapper;
+import com.linpj.novel.create.mapper.novel.BookSettlementMapper;
 import com.linpj.novel.create.mapper.novel.BookContinuityMapper.Current;
 import com.linpj.novel.create.mapper.novel.BookCreationRunMapper.Run;
 import com.linpj.novel.create.mapper.novel.BookDirectorDecisionMapper;
@@ -66,12 +67,14 @@ public class BookCreationRunService {
     private final BookRunRevisionService revisions;
     private final BookDirectorDecisionMapper decisions;
     private final BookPendingService pending;
+    private final BookSettlementMapper settlements;
 
     public BookCreationRunService(BookCreationRunMapper runs, BookPlanMapper plans, CreateBookMapper drafts,
                                   BookCreationPolicyResolver policies, BookCreationContextService inputs,
                                   BookRunAdvancer advancer, BookRunWakeup wakeup, BookModelCallMapper usage,
                                   BookContinuityService continuity, BookRunRevisionService revisions,
-                                  BookDirectorDecisionMapper decisions, BookPendingService pending) {
+                                  BookDirectorDecisionMapper decisions, BookPendingService pending,
+                                  BookSettlementMapper settlements) {
         this.runs = runs;
         this.plans = plans;
         this.drafts = drafts;
@@ -84,6 +87,7 @@ public class BookCreationRunService {
         this.revisions = revisions;
         this.decisions = decisions;
         this.pending = pending;
+        this.settlements = settlements;
     }
 
     /** 单次生成章数上限：默认 12，配置范围 1–30。 */
@@ -302,9 +306,12 @@ public class BookCreationRunService {
                     adoptedDraft == null ? null : adoptedDraft.contentRevision(),
                     qualityMode, tokensUsed, ch.currentStage());
         }).toList();
+        var warningRow = settlements == null ? null : settlements.ragWarning(run.bookId());
+        var ragWarning = warningRow == null ? null
+                : new BookCreationRunVo.RagWarning(warningRow.code(), warningRow.message(), warningRow.at());
         return new BookCreationRunVo(summary(run), chapters, cost.used(),
                 new BookCreationRunVo.Usage(cost.used(), cost.reserved(), cost.uncertain()),
-                pending.pending(runId));
+                pending.pending(runId), ragWarning);
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)

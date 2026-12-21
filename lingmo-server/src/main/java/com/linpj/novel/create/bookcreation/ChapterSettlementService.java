@@ -1,6 +1,7 @@
 package com.linpj.novel.create.bookcreation;
 
 import com.linpj.novel.create.mapper.novel.BookSettlementMapper;
+import com.linpj.novel.create.service.ingest.EmbeddingAuthFailures;
 import com.linpj.novel.create.service.ingest.EmbeddingIndexService;
 import com.linpj.novel.create.utils.ChapterText;
 import com.linpj.novel.create.worldstate.WikiCuratorService;
@@ -81,8 +82,12 @@ public class ChapterSettlementService {
             try {
                 embeddings.indexChapter(row.bookId(), row.ordinal(), text);
                 storage.markRagDone(settlementId);
+                clearRagWarningQuietly(row.bookId());
             } catch (RuntimeException e) {
                 failProjection(row.id(), row.ragAttempts(), "RAG", e);
+                if (EmbeddingAuthFailures.isAuthFailure(e)) {
+                    markRagWarningQuietly(row.bookId());
+                }
             }
         }
         if (due(row.wikiStatus(), row.wikiAttempts())) {
@@ -95,6 +100,23 @@ public class ChapterSettlementService {
         }
         // L2：投影推进后评估重建门禁（三阶段全 DONE 时清除 rebuild 标记并唤醒等待任务）
         rebuildGate.onProjectionComplete(settlementId);
+    }
+
+    /** 警告登记/清除失败不影响结算主流程（下一次成功/失败会重新对齐）。 */
+    private void markRagWarningQuietly(long bookId) {
+        try {
+            storage.markRagWarning(bookId, EmbeddingAuthFailures.CODE, EmbeddingAuthFailures.MESSAGE, Instant.now());
+        } catch (RuntimeException e) {
+            LOG.warn("书级 RAG 警告登记失败（不影响结算）: bookId={}, cause={}", bookId, e.getMessage());
+        }
+    }
+
+    private void clearRagWarningQuietly(long bookId) {
+        try {
+            storage.clearRagWarning(bookId);
+        } catch (RuntimeException e) {
+            LOG.warn("书级 RAG 警告清除失败（不影响结算）: bookId={}, cause={}", bookId, e.getMessage());
+        }
     }
 
     private void failProjection(long id, int attempts, String phase, RuntimeException cause) {

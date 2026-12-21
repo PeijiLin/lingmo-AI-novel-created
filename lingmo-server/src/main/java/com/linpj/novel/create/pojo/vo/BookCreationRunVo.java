@@ -10,12 +10,20 @@ import java.util.List;
 import java.util.UUID;
 
 public record BookCreationRunVo(Summary run, List<Chapter> chapters, long totalTokens, Usage usage,
-                                Pending pending) {
+                                Pending pending, RagWarning ragWarning) {
+    public BookCreationRunVo(Summary run, List<Chapter> chapters, long totalTokens, Usage usage,
+                             Pending pending) {
+        this(run, chapters, totalTokens, usage, pending, null);
+    }
+
     public BookCreationRunVo(Summary run, List<Chapter> chapters, long totalTokens, Usage usage) {
-        this(run, chapters, totalTokens, usage, null);
+        this(run, chapters, totalTokens, usage, null, null);
     }
 
     public record Usage(long usedTokens, long reservedTokens, long uncertainTokens) {}
+
+    /** 书级 RAG 警告：Embedding 鉴权失败等确定性故障（null 表示当前无警告）。 */
+    public record RagWarning(String code, String message, Instant at) {}
 
     /** A6：刷新后仍可见的待处理卡点（作者请求 / 规划提案）。 */
     public record Pending(BookCreationAuthorRequestVo authorRequest, BookCreationPlanProposalVo planProposal) {}
