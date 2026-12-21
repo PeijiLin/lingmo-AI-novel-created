@@ -30,12 +30,13 @@ export function stripQuotePrefix(line: string): string {
   return line.replace(/^\s{0,3}>\s?/, '')
 }
 
-/** 去掉行首标题与强调标记（纯文本口径） */
+/** 去掉行首标题与强调标记（纯文本口径）；[wiki:id] 引文标记一并剥离 */
 export function stripInlineMarkers(line: string): string {
   return line
     .replace(/^\s{0,3}#{1,6}\s+/, '')
     .replace(/\*\*([^*]+?)\*\*/g, '$1')
     .replace(/\*([^*\n]+?)\*/g, '$1')
+    .replace(/\[wiki:\d+\]/g, '')
 }
 
 /** 纯文本出口的一行：剥引用/标题/强调标记 */

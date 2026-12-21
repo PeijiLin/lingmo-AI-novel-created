@@ -68,11 +68,13 @@ export function useChapterGeneration() {
   }
 
   function buildDraft(): ChapterDraftInput {
+    // P4：校验未通过的引用 id 在落稿时标 CiteMark invalid 失败态（不静默删除）
+    const invalidCiteIds = new Set((state.trace ?? []).flatMap((entry) => entry.invalidCiteIds ?? []))
     return {
       title: (state.outline?.chapterTitle ?? '').trim().slice(0, 50),
       synopsis: (state.outline?.synopsis ?? '').trim().slice(0, 200),
-      content: textToTiptapDoc(state.streamText),
-      wordCount: countWords(state.streamText),
+      content: textToTiptapDoc(state.streamText, { invalidCiteIds }),
+      wordCount: countWords(state.streamText.replace(/\[wiki:\d+\]/g, '')),
     }
   }
 

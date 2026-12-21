@@ -22,7 +22,18 @@ public final class DraftTextSanitizer {
     private static final Pattern CHAPTER_TITLE =
             Pattern.compile("^第[一二三四五六七八九十百千零〇两0-9]+[章节回卷部篇].{0,30}$");
 
+    /** P4 引文标记：存储层保留（展示层解析为 CiteMark），纯文本出口剥离。 */
+    private static final Pattern WIKI_CITATION = Pattern.compile("\\[wiki:\\d+\\]");
+
     private DraftTextSanitizer() {
+    }
+
+    /** 剥离 [wiki:id] 引文标记（发布/阅读/RAG 等纯文本出口专用；clean() 本身保留标记）。 */
+    public static String stripCitations(String text) {
+        if (text == null || text.isEmpty()) {
+            return text;
+        }
+        return WIKI_CITATION.matcher(text).replaceAll("");
     }
 
     public static String clean(String text) {

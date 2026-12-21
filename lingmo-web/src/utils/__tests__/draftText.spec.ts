@@ -22,6 +22,10 @@ describe('sanitizeDraftText 正文兜底清洗', () => {
     expect(sanitizeDraftText('正文<!--')).toBe('正文')
   })
 
+  it('纯文本出口剥离 [wiki:id] 引文标记', () => {
+    expect(sanitizeDraftText('他走进青云宗[wiki:12]。')).toBe('他走进青云宗。')
+  })
+
   it('普通正文保持不变', () => {
     expect(sanitizeDraftText('夜色渐沉，海风未停。')).toBe('夜色渐沉，海风未停。')
   })

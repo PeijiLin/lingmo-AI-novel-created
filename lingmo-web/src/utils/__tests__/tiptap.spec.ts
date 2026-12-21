@@ -66,6 +66,31 @@ describe('tiptapDocToPlainText', () => {
   })
 })
 
+describe('P4 [wiki:id] 引文标记', () => {
+  it('解析为 cite mark 文本节点且不残留字面标记', () => {
+    const doc = textToTiptapDoc('他走进青云宗[wiki:12]。')
+    const nodes = doc.content?.[0]?.content ?? []
+    const cite = nodes.find((node) => (node.marks ?? []).some((mark) => mark.type === 'cite'))
+    expect(cite?.marks).toContainEqual(
+      expect.objectContaining({ type: 'cite', attrs: expect.objectContaining({ pageId: '12', state: 'ok' }) }),
+    )
+    expect(JSON.stringify(doc)).not.toContain('[wiki:')
+  })
+
+  it('纯文本出口剥离引文标记节点', () => {
+    expect(tiptapDocToPlainText(textToTiptapDoc('他走进青云宗[wiki:12]。'))).toBe('他走进青云宗。')
+  })
+
+  it('invalidCiteIds 命中时 cite state=invalid', () => {
+    const doc = textToTiptapDoc('绕到[wiki:99]的后山。', { invalidCiteIds: new Set(['99']) })
+    const nodes = doc.content?.[0]?.content ?? []
+    const cite = nodes.find((node) => (node.marks ?? []).some((mark) => mark.type === 'cite'))
+    expect(cite?.marks).toContainEqual(
+      expect.objectContaining({ type: 'cite', attrs: expect.objectContaining({ pageId: '99', state: 'invalid' }) }),
+    )
+  })
+})
+
 describe('countWords 中文字数', () => {
   it('汉字逐字计数、字母数字串计 1', () => {
     expect(countWords('你好世界')).toBe(4)

@@ -368,7 +368,11 @@ function onGraphSelect(pageId: number) {
 
 onMounted(async () => {
   await Promise.all([loadBook(), loadPages(), loadGraph(), loadWorldEvents()])
-  if (selectedId.value != null) await selectPage(selectedId.value)
+  // P4 引文角标深链：?page=<id> 直达对应正典页（id 不在当前筛选列表也直接按 id 加载）
+  const focusPage = Number(route?.query?.page)
+  if (Number.isFinite(focusPage) && focusPage > 0) {
+    await selectPage(focusPage)
+  } else if (selectedId.value != null) await selectPage(selectedId.value)
 })
 </script>
 

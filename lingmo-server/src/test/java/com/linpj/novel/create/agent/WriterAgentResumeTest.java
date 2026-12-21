@@ -66,6 +66,28 @@ class WriterAgentResumeTest {
     }
 
     @Test
+    void systemPromptRequiresWikiCitationMarkersFromContextOnly() {
+        ChatModel model = mock(ChatModel.class);
+        when(model.stream(any(Prompt.class))).thenReturn(Flux.just(chunk("正文。")));
+        LlmGateway gateway = mock(LlmGateway.class);
+        when(gateway.chatModel(ModelTask.PIPELINE)).thenReturn(model);
+        when(gateway.chatModel(ModelTask.BOOK_LEDGER)).thenReturn(model);
+        var memory = MessageWindowChatMemory.builder()
+                .chatMemoryRepository(new InMemoryChatMemoryRepository())
+                .maxMessages(10)
+                .build();
+        var agent = new WriterAgent(gateway, memory, null, Duration.ofSeconds(5));
+
+        agent.write(context(), chunkText -> { });
+
+        ArgumentCaptor<Prompt> captor = ArgumentCaptor.forClass(Prompt.class);
+        org.mockito.Mockito.verify(model).stream(captor.capture());
+        String system = captor.getValue().getSystemMessage().getText();
+        assertTrue(system.contains("[wiki:"), system);
+        assertTrue(system.contains("引用正典设定时"), system);
+    }
+
+    @Test
     void timeoutThrowsWriterTimeoutExceptionAndCaptureHoldsPartial() {
         var agent = agentWith(Flux.just(chunk("第一段。"), chunk("第二段。")).concatWith(Flux.never()),
                 Duration.ofMillis(100));

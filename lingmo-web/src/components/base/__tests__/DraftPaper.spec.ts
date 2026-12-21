@@ -2,6 +2,7 @@ import { nextTick } from 'vue'
 import { mount } from '@vue/test-utils'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import DraftPaper from '../DraftPaper.vue'
+import { textToTiptapDoc } from '@/utils/tiptap'
 import type { VermilionNote } from '@/composables/useAiCreation'
 
 beforeAll(() => {
@@ -36,6 +37,21 @@ describe('DraftPaper 稿纸挂载', () => {
     const before = (wrapper.vm as unknown as { getPlainText: () => string }).getPlainText()
     await wrapper.trigger('drop', { dataTransfer: makeDT('text/plain', '外来文本') })
     expect((wrapper.vm as unknown as { getPlainText: () => string }).getPlainText()).toBe(before)
+    wrapper.unmount()
+  })
+
+  it('引文标记渲染为可聚焦角标，点击发出 cite-click', async () => {
+    const wrapper = mount(DraftPaper, { props: { notes: [] }, attachTo: document.body })
+    await vi.waitFor(() => expect(wrapper.find('.paper-editor .ProseMirror').exists()).toBe(true))
+
+    wrapper.vm.setDoc(textToTiptapDoc('他走进青云宗[wiki:12]。'))
+    await nextTick()
+
+    const cite = wrapper.find('[data-cite-page="12"]')
+    expect(cite.exists()).toBe(true)
+    expect(cite.attributes('aria-label')).toContain('引用设定')
+    await cite.trigger('click')
+    expect(wrapper.emitted('cite-click')).toEqual([['12']])
     wrapper.unmount()
   })
 

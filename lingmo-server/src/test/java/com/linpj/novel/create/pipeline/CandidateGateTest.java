@@ -1,6 +1,7 @@
 package com.linpj.novel.create.pipeline;
 
 import com.linpj.novel.create.agent.WriterAgent;
+import com.linpj.novel.create.pojo.pipeline.AgentEvent;
 import com.linpj.novel.create.bookcreation.BookCreationSnapshot;
 import com.linpj.novel.create.pojo.pipeline.ChapterOutline;
 import com.linpj.novel.create.pojo.pipeline.PipelineFinalResult.SafetyDisposition;
@@ -169,6 +170,23 @@ class CandidateGateTest {
         assertTrue(journal.writes.stream().anyMatch(w -> w.round() == 1
                 && Map.of("text", partial + "续写段", "resume", "partial").equals(w.artifact())
                 && "h1".equals(w.hash())), journal.writes.toString());
+    }
+
+    @Test
+    void writeCandidateKeepsCitationsAndEmitsCitationCheck() {
+        var context = mock(WriterContext.class);
+        when(context.getWorldSetting()).thenReturn("- [wiki:12] 青云宗");
+        when(writerAgent.write(any(), any())).thenReturn(new WriterAgent.WriteResult(
+                "他走进青云宗[wiki:12]，又绕到[wiki:99]的后山。", 5L));
+
+        var result = gate().writeCandidate(context, emitter, null, null,
+                sessionWith(new StubJournal()), 1, "h1");
+
+        assertTrue(result.text().contains("[wiki:12]"), "存储文本保留引文标记供展示层解析");
+        ArgumentCaptor<AgentEvent> captor = ArgumentCaptor.forClass(AgentEvent.class);
+        verify(emitter).emitAgent(captor.capture());
+        assertEquals("CITATION_CHECK", captor.getValue().getKind());
+        assertEquals(false, captor.getValue().getOk(), "99 不在上下文中应判失败");
     }
 
     @Test

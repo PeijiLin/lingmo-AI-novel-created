@@ -36,15 +36,15 @@ public final class ChapterText {
                 try {
                     content = JsonUtil.fromJson(trimmed, Object.class);
                 } catch (RuntimeException ignored) {
-                    return DraftTextSanitizer.clean(text);
+                    return DraftTextSanitizer.stripCitations(DraftTextSanitizer.clean(text));
                 }
             } else {
-                return DraftTextSanitizer.clean(text);
+                return DraftTextSanitizer.stripCitations(DraftTextSanitizer.clean(text));
             }
         }
         StringBuilder text = new StringBuilder();
         appendText(content, text);
-        return DraftTextSanitizer.clean(text.toString()).strip();
+        return DraftTextSanitizer.stripCitations(DraftTextSanitizer.clean(text.toString())).strip();
     }
 
     private static void appendText(Object node, StringBuilder text) {

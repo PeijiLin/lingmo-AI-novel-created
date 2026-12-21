@@ -31,6 +31,19 @@ class DraftTextSanitizerTest {
     }
 
     @Test
+    void cleanPreservesWikiCitationsForStorage() {
+        // 存储层保留 [wiki:id] 供展示层解析为 CiteMark；纯文本出口另行剥离（见下）
+        assertEquals("他走进青云宗[wiki:12]。", DraftTextSanitizer.clean("他走进青云宗[wiki:12]。"));
+    }
+
+    @Test
+    void stripCitationsRemovesWikiMarkersForPlainTextExits() {
+        assertEquals("他走进青云宗。", DraftTextSanitizer.stripCitations("他走进青云宗[wiki:12]。"));
+        assertEquals("他走进青云宗。", ChapterText.plainText("他走进青云宗[wiki:12]。"));
+        assertEquals("普通正文", ChapterText.plainText("普通正文"));
+    }
+
+    @Test
     void unclosedCommentTailNeverLeaks() {
         assertEquals("正文", DraftTextSanitizer.clean("正文<!--plot: 未完成的标记"));
     }

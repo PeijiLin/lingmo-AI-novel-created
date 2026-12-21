@@ -331,6 +331,7 @@ const replayOpen = ref(false)
       @selection-change="Object.assign(selection, $event)"
       @adopt="handleAdopt"
       @dismiss="handleDismiss"
+      @cite-click="(pageId) => router.push(`/wiki/${bookId}?page=${pageId}`)"
     />
 
     <template #right>

@@ -8,7 +8,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue'
 import { EditorContent, useEditor, type JSONContent } from '@tiptap/vue-3'
 import type { Editor } from '@tiptap/core'
-import { Extension } from '@tiptap/core'
+import { Extension, Mark } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
 import Placeholder from '@tiptap/extension-placeholder'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
@@ -77,6 +77,45 @@ const VermilionAnchor = Extension.create({
 
 /* ---------------- 组件 ---------------- */
 
+/* ---------------- P4 引文角标（[wiki:id] 解析产物） ---------------- */
+
+const CiteMark = Mark.create({
+  name: 'cite',
+  inclusive: false,
+  addAttributes() {
+    return {
+      pageId: {
+        default: null,
+        parseHTML: (element) => element.getAttribute('data-cite-page'),
+        renderHTML: (attributes) => ({ 'data-cite-page': attributes.pageId ?? '' }),
+      },
+      state: {
+        default: 'ok',
+        parseHTML: (element) => element.getAttribute('data-cite-state') ?? 'ok',
+        renderHTML: (attributes) => ({ 'data-cite-state': attributes.state ?? 'ok' }),
+      },
+    }
+  },
+  parseHTML() {
+    return [{ tag: 'span[data-cite-page]' }]
+  },
+  renderHTML({ HTMLAttributes }) {
+    const pageId = String(HTMLAttributes['data-cite-page'] ?? '')
+    const invalid = HTMLAttributes['data-cite-state'] === 'invalid'
+    return [
+      'span',
+      {
+        ...HTMLAttributes,
+        role: 'button',
+        tabindex: '0',
+        'aria-label': `引用设定：页面 ${pageId}`,
+        class: invalid ? 'cite-mark cite-mark--invalid' : 'cite-mark',
+      },
+      0,
+    ]
+  },
+})
+
 const props = defineProps<{
   /** 朱批列表（浮动层渲染 + 段落锚定） */
   notes: VermilionNoteData[]
@@ -89,6 +128,8 @@ const emit = defineEmits<{
   'word-count-change': [count: number]
   /** 用户改写正文（自动保存依据；程序化 setDoc 不触发） */
   change: []
+  /** 点击引文角标：父级据此回指 wiki 页 */
+  'cite-click': [pageId: string]
   adopt: [noteId: number]
   dismiss: [noteId: number]
 }>()
@@ -121,11 +162,34 @@ const editor = useEditor({
     StarterKit,
     Placeholder.configure({ placeholder: '从这里落笔，写下这一章…' }),
     VermilionAnchor,
+    CiteMark,
   ],
   content: normalizeDoc(undefined),
   editorProps: {
     attributes: {
       class: 'draft-paper-prose focus:outline-none',
+    },
+    handleDOMEvents: {
+      click: (_view, event) => {
+        const el = (event.target as HTMLElement | null)?.closest?.('[data-cite-page]') as HTMLElement | null
+        const pageId = el?.getAttribute('data-cite-page')
+        if (pageId) {
+          emit('cite-click', pageId)
+          return true
+        }
+        return false
+      },
+      keydown: (_view, event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return false
+        const el = (event.target as HTMLElement | null)?.closest?.('[data-cite-page]') as HTMLElement | null
+        const pageId = el?.getAttribute('data-cite-page')
+        if (pageId) {
+          emit('cite-click', pageId)
+          event.preventDefault()
+          return true
+        }
+        return false
+      },
     },
   },
   onUpdate({ editor }) {
@@ -474,6 +538,34 @@ const toolbar = computed<ToolButton[]>(() => {
   border-top: 1px solid var(--mist-line);
   margin: 1.6em auto;
   width: 30%;
+}
+
+/* P4 引文角标：行内小角标，可聚焦回指 wiki 页；invalid 为校验未通过态 */
+.draft-paper-prose .cite-mark {
+  display: inline-block;
+  margin: 0 0.15em;
+  padding: 0 0.4em;
+  border: 1px solid var(--mist-line);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--ink-indigo);
+  font-family: var(--font-caption, sans-serif);
+  font-size: 0.72em;
+  line-height: 1.5;
+  vertical-align: super;
+  cursor: pointer;
+}
+
+.draft-paper-prose .cite-mark:focus-visible {
+  outline: 2px solid var(--ink-indigo);
+  outline-offset: 1px;
+}
+
+.draft-paper-prose .cite-mark--invalid {
+  border-color: var(--cinnabar-line);
+  background: var(--cinnabar-wash);
+  color: var(--cinnabar);
+  text-decoration: line-through;
 }
 
 /* 朱批锚定段落：纸面淡朱晕 + 细朱线纵贯 */

@@ -1,6 +1,7 @@
 package com.linpj.novel.create.pipeline;
 
 import com.linpj.novel.create.agent.WriterAgent;
+import com.linpj.novel.create.pojo.pipeline.AgentEvent;
 import com.linpj.novel.create.pojo.pipeline.ChapterOutline;
 import com.linpj.novel.create.pojo.pipeline.PipelineFinalResult.SafetyDisposition;
 import com.linpj.novel.create.pojo.pipeline.ReviewReport;
@@ -58,6 +59,7 @@ public final class CandidateGate {
                     written.tokens(), null, null);
             throw new CreationPipelineService.CandidateRejected("未生成有效候选正文");
         }
+        emitCitationCheck(context, emitter, candidate, round, text);
         return new WriterAgent.WriteResult(text, written.tokens());
     }
 
@@ -79,6 +81,7 @@ public final class CandidateGate {
         }
         candidate.journal.write(StageCode.WRITING, round, Map.of("text", text, "resume", "partial"),
                 written.tokens(), text, inputHash);
+        emitCitationCheck(context, emitter, candidate, round, text);
         return new WriterAgent.WriteResult(text, written.tokens());
     }
 
@@ -119,6 +122,30 @@ public final class CandidateGate {
             throw new CreationPipelineService.CandidateRejected("候选终稿需要安全人审");
         }
         return new GatedDraft(repaired.text(), true, SafetyDisposition.REPAIRED);
+    }
+
+    /**
+     * P4 引文校验发射：正文引用了注入上下文之外的 wiki id 时 ok=false（标记保留在正文里，
+     * 不静默删除）；无引用不发射。发射失败不影响候选主流程。
+     */
+    private void emitCitationCheck(WriterContext context, ProgressEmitter emitter,
+                                   CandidateSession candidate, int round, String text) {
+        var result = WikiCitationCheck.check(text,
+                context == null ? null : context.getWorldSetting(),
+                context == null ? null : context.getCharacterInfo(),
+                context == null ? null : context.getStoryDigest(),
+                context == null ? null : context.getActivePlotThreads(),
+                context == null ? null : context.getUserInput());
+        if (result.cited().isEmpty() || emitter == null) {
+            return;
+        }
+        try {
+            emitter.emitAgent(AgentEvent.citationCheck(
+                    candidate.snapshot == null ? null : candidate.snapshot.runId(),
+                    "WRITING:" + round, round, null, result.ok(), WikiCitationCheck.payload(result)));
+        } catch (RuntimeException ignored) {
+            // 可见性事件失败不阻断候选落盘
+        }
     }
 
     public List<SensitiveTerms.Hit> scanCandidate(String text) {

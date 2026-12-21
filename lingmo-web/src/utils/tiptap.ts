@@ -15,8 +15,15 @@ const HEADING = /^\s{0,3}#{1,6}\s+(.*)$/
 const QUOTE = /^\s{0,3}>\s?(.*)$/
 
 interface MarkedText extends JSONContent {
-  marks?: Array<{ type: string }>
+  marks?: Array<{ type: string; attrs?: Record<string, unknown> }>
 }
+
+/** 行内解析选项：invalidCiteIds 为校验未通过的 wiki 页 id（cite mark 标 invalid 失败态）。 */
+export interface InlineParseOptions {
+  invalidCiteIds?: ReadonlySet<string>
+}
+
+const CITE_MARKER = /^\[wiki:(\d+)\]/
 
 /** 找与起始标记配对的闭合位置；斜体跳过 `**` 对，粗体只认 `**` */
 function findClosing(text: string, from: number, bold: boolean): number {
@@ -34,7 +41,7 @@ function findClosing(text: string, from: number, bold: boolean): number {
  * 行内解析：把一段文本切成 text / text+bold / text+italic 节点序列。
  * 未闭合标记按字面保留；`**` 优先于 `*`；粗体内可再嵌套斜体。
  */
-export function parseInline(text: string): JSONContent[] {
+export function parseInline(text: string, options?: InlineParseOptions): JSONContent[] {
   const nodes: JSONContent[] = []
   if (!text) return nodes
 
@@ -47,13 +54,34 @@ export function parseInline(text: string): JSONContent[] {
 
   let i = 0
   while (i < text.length) {
+    if (text[i] === '[') {
+      const cite = CITE_MARKER.exec(text.slice(i))
+      if (cite) {
+        flush()
+        nodes.push({
+          type: 'text',
+          text: '设定引用',
+          marks: [
+            {
+              type: 'cite',
+              attrs: {
+                pageId: cite[1],
+                state: options?.invalidCiteIds?.has(cite[1]) ? 'invalid' : 'ok',
+              },
+            },
+          ],
+        })
+        i += cite[0].length
+        continue
+      }
+    }
     if (text[i] === '*') {
       const bold = text[i + 1] === '*'
       const markerLength = bold ? 2 : 1
       const start = i + markerLength
       const close = findClosing(text, start, bold)
       if (close > start) {
-        const children = parseInline(text.slice(start, close)) as MarkedText[]
+        const children = parseInline(text.slice(start, close), options) as MarkedText[]
         const mark = { type: bold ? 'bold' : 'italic' }
         flush()
         for (const child of children) {
@@ -73,7 +101,7 @@ export function parseInline(text: string): JSONContent[] {
 }
 
 /** 纯文本 → Tiptap 文档（块级识别 + 行内解析；空行分段） */
-export function textToTiptapDoc(text: string): JSONContent {
+export function textToTiptapDoc(text: string, options?: InlineParseOptions): JSONContent {
   const lines = stripDraftComments(text ?? '').split(/\r?\n/)
   const content: JSONContent[] = []
   let quote: JSONContent[] | null = null
@@ -101,18 +129,18 @@ export function textToTiptapDoc(text: string): JSONContent {
       content.push({
         type: 'heading',
         attrs: { level: 2 },
-        content: parseInline(heading[1].trim()),
+        content: parseInline(heading[1].trim(), options),
       })
       continue
     }
     const quoted = QUOTE.exec(line)
     if (quoted) {
       if (!quote) quote = []
-      quote.push({ type: 'paragraph', content: parseInline(quoted[1].trim()) })
+      quote.push({ type: 'paragraph', content: parseInline(quoted[1].trim(), options) })
       continue
     }
     flushQuote()
-    content.push({ type: 'paragraph', content: parseInline(line) })
+    content.push({ type: 'paragraph', content: parseInline(line, options) })
   }
   flushQuote()
 
@@ -135,7 +163,11 @@ export function tiptapDocToPlainText(doc: JSONContent | null | undefined): strin
   }
 
   function collectText(node: JSONContent): string {
-    if (node.type === 'text') return typeof node.text === 'string' ? node.text : ''
+    if (node.type === 'text') {
+      // cite 角标的占位文字不进纯文本出口（发布/阅读/RAG 与后端 ChapterText 同口径剥离）
+      if ((node.marks ?? []).some((mark) => mark.type === 'cite')) return ''
+      return typeof node.text === 'string' ? node.text : ''
+    }
     if (node.type === 'hardBreak') return '\n'
     if (Array.isArray(node.content)) return node.content.map(collectText).join('')
     return ''

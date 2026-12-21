@@ -53,6 +53,15 @@ describe('trace 适配层 · agent 事件归约', () => {
       kind: 'CANON',
       status: 'failed',
     })
+    expect(
+      agentEventToTrace({
+        kind: 'CITATION_CHECK',
+        nodeId: 'n',
+        step: 5,
+        ok: false,
+        payload: { total: 2, cited: [12, 99], invalid: [99] },
+      })?.detail,
+    ).toContain('99')
   })
 
   it('预算耗尽与人工卡点也有可读原因', () => {

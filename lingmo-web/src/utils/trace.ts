@@ -25,6 +25,8 @@ export interface TraceEntry {
   /** 回执摘要 / 决策原文 / 失败原因 */
   detail?: string
   chapterOrdinal?: number
+  /** CITATION_CHECK 未通过的 wiki 页 id（供落稿时 CiteMark 标失败态） */
+  invalidCiteIds?: string[]
 }
 
 function payloadOf(event: AgentEventPayload): Record<string, unknown> {
@@ -114,6 +116,9 @@ export function agentEventToTrace(event: AgentEventPayload): TraceEntry | null {
     }
     case 'CITATION_CHECK': {
       const failed = event.ok === false
+      const invalid = Array.isArray(payload.invalid)
+        ? payload.invalid.map((id) => String(id)).filter(Boolean)
+        : []
       return {
         key: `CITE:${node}:${step}`,
         kind: 'CANON',
@@ -121,7 +126,12 @@ export function agentEventToTrace(event: AgentEventPayload): TraceEntry | null {
         nodeId: node,
         step,
         tool: event.tool ?? undefined,
-        detail: failed ? '引文校验未通过' : '引文校验通过',
+        detail: failed
+          ? invalid.length
+            ? `引文校验未通过：无上下文来源的引用 ${invalid.join('、')}`
+            : '引文校验未通过'
+          : '引文校验通过',
+        invalidCiteIds: invalid.length ? invalid : undefined,
       }
     }
     case 'ASK_HUMAN': {
