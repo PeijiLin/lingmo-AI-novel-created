@@ -64,4 +64,23 @@ describe('CreatorTopBar · 样张平铺', () => {
     expect(input.classes()).toContain('min-w-0')
     expect(input.classes()).toContain('flex-1')
   })
+
+  it('「更多」在所有宽度都可用，且始终保留保存草稿与编辑作品信息入口', () => {
+    const wrapper = mountBar()
+
+    // 宽屏平铺只覆盖常用入口；「更多」不能整体隐藏，否则保存/编辑作品信息在桌面端无入口
+    expect(wrapper.find('[data-topbar-more]').classes()).not.toContain('lg:hidden')
+    const labels = wrapper.findAll('button').map((b) => b.text())
+    expect(labels.some((t) => t.includes('保存草稿'))).toBe(true)
+    expect(labels.some((t) => t.includes('编辑作品信息'))).toBe(true)
+  })
+
+  it('专注模式在任何宽度都可见（不进 lg 平铺组）', () => {
+    const wrapper = mountBar()
+    const focus = wrapper.find('[data-topbar-focus]')
+
+    expect(focus.exists()).toBe(true)
+    expect(focus.classes()).not.toContain('hidden')
+    expect(wrapper.find('[data-topbar-flat]').find('[data-topbar-focus]').exists()).toBe(false)
+  })
 })

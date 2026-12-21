@@ -79,19 +79,23 @@ const emit = defineEmits<{
       >{{ saveHint }}</span>
     </div>
 
+    <!-- 专注：任何宽度都可见（样张外能力，不进平铺组） -->
+    <Button
+      data-topbar-focus
+      variant="ghost"
+      size="sm"
+      :aria-label="focusMode ? '退出专注模式' : '专注模式'"
+      :aria-pressed="focusMode"
+      :title="focusMode ? '退出专注模式' : '专注模式'"
+      @click="emit('toggle-focus')"
+    >
+      <Minimize2 v-if="focusMode" class="size-3.5 text-cinnabar" />
+      <Maximize2 v-else class="size-3.5" />
+      <span class="hidden sm:inline">{{ focusMode ? '退出专注' : '专注' }}</span>
+    </Button>
+
     <!-- 宽屏平铺组（<lg 全部进「更多」） -->
     <div data-topbar-flat class="hidden shrink-0 items-center gap-0.5 lg:flex">
-      <Button
-        variant="ghost"
-        size="sm"
-        :aria-label="focusMode ? '退出专注模式' : '专注模式'"
-        :aria-pressed="focusMode"
-        :title="focusMode ? '退出专注模式' : '专注模式'"
-        @click="emit('toggle-focus')"
-      >
-        <Minimize2 v-if="focusMode" class="size-3.5 text-cinnabar" />
-        <Maximize2 v-else class="size-3.5" />
-      </Button>
       <Button variant="ghost" size="sm" aria-label="章节目录" @click="emit('open-chapters')">
         <ListTree class="size-3.5" />
       </Button>
@@ -127,14 +131,14 @@ const emit = defineEmits<{
       <span class="hidden sm:inline">发布</span>
     </Button>
 
-    <!-- 窄屏「更多」 -->
+    <!-- 「更多」：常驻（保存草稿/编辑作品信息只在菜单里）；与平铺重复的项在 lg 隐藏 -->
     <DropdownMenu align="end">
       <template #trigger>
-        <Button data-topbar-more variant="ghost" size="icon-sm" class="lg:hidden" aria-label="更多操作" title="更多操作">
+        <Button data-topbar-more variant="ghost" size="icon-sm" aria-label="更多操作" title="更多操作">
           <Ellipsis class="size-4" />
         </Button>
       </template>
-      <DropdownItem aria-label="章节目录" @select="emit('open-chapters')">
+      <DropdownItem class="lg:hidden" aria-label="章节目录" @select="emit('open-chapters')">
         <ListTree class="size-3.5" />
         章节目录
       </DropdownItem>
@@ -146,15 +150,15 @@ const emit = defineEmits<{
         <PenLine class="size-3.5" />
         编辑作品信息
       </DropdownItem>
-      <DropdownItem aria-label="正典设定" @select="emit('open-canon')">
+      <DropdownItem class="lg:hidden" aria-label="正典设定" @select="emit('open-canon')">
         <BookOpen class="size-3.5" />
         正典设定
       </DropdownItem>
-      <DropdownItem aria-label="整书创作" @select="emit('open-creation')">
+      <DropdownItem class="lg:hidden" aria-label="整书创作" @select="emit('open-creation')">
         <BookOpen class="size-3.5" />
         整书创作
       </DropdownItem>
-      <DropdownItem aria-label="人审队列" @select="emit('open-review')">
+      <DropdownItem class="lg:hidden" aria-label="人审队列" @select="emit('open-review')">
         <ShieldCheck class="size-3.5" />
         <span class="flex-1">人审队列</span>
         <span
