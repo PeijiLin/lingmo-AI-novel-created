@@ -131,4 +131,36 @@ describe('DraftPaper 稿纸挂载', () => {
     expect(wrapper.emitted('change')?.length).toBeGreaterThanOrEqual(1)
     wrapper.unmount()
   })
+
+  it('纸卡渲染章标题与「作者 · 草稿」署名', () => {
+    const wrapper = mount(DraftPaper, {
+      props: { notes: [], chapterTitle: '第三章 雪落山门', authorName: '雪中行' },
+      attachTo: document.body,
+    })
+
+    expect(wrapper.find('[data-paper-card]').exists()).toBe(true)
+    expect(wrapper.find('[data-paper-title]').text()).toBe('第三章 雪落山门')
+    expect(wrapper.find('[data-paper-byline]').text()).toBe('雪中行 · 草稿')
+    wrapper.unmount()
+  })
+
+  it('无章节时不渲染标题与署名，纸卡仍在（空态不塌陷）', () => {
+    const wrapper = mount(DraftPaper, { props: { notes: [] }, attachTo: document.body })
+
+    expect(wrapper.find('[data-paper-card]').exists()).toBe(true)
+    expect(wrapper.find('[data-paper-title]').exists()).toBe(false)
+    expect(wrapper.find('[data-paper-byline]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('缺作者名时署名只显示「草稿」，超长标题允许换行', () => {
+    const wrapper = mount(DraftPaper, {
+      props: { notes: [], chapterTitle: '第一章'.repeat(20) },
+      attachTo: document.body,
+    })
+
+    expect(wrapper.find('[data-paper-byline]').text()).toBe('草稿')
+    expect(wrapper.find('[data-paper-title]').classes()).toContain('break-words')
+    wrapper.unmount()
+  })
 })

@@ -121,7 +121,13 @@ const props = defineProps<{
   notes: VermilionNoteData[]
   /** 稿纸右侧边际是否渲染浮动朱批层（宽屏）；窄屏由父级收进侧栏 */
   marginNotes?: boolean
+  /** 纸内章标题（样张：标题在纸卡顶部居中；空则不渲染） */
+  chapterTitle?: string
+  /** 署名作者（样张：作者 · 草稿；缺省只显示草稿） */
+  authorName?: string
 }>()
+
+const byline = computed(() => (props.authorName ? `${props.authorName} · 草稿` : '草稿'))
 
 const emit = defineEmits<{
   'selection-change': [payload: { from: number; to: number; empty: boolean; text: string }]
@@ -468,12 +474,26 @@ const toolbar = computed<ToolButton[]>(() => {
     <!-- 稿纸主体 -->
     <div ref="scrollEl" class="relative min-h-0 flex-1 overflow-y-auto bg-paper">
       <div
-        class="paper-column relative mx-auto w-full max-w-6xl px-6 py-10 lg:px-10"
+        class="paper-column relative mx-auto w-full max-w-6xl px-4 py-6 lg:px-10"
         :class="hasMarginNotes ? 'lg:pr-[19.5rem]' : ''"
       >
-        <div class="mx-auto w-full max-w-[42rem]">
+        <!-- 纸卡（样张：居中白纸、细边、轻阴影；标题与署名在纸内） -->
+        <article
+          data-paper-card
+          class="mx-auto w-full max-w-[620px] rounded-lg border border-mist-line bg-paper-surface px-5 py-7 shadow-card sm:px-11 sm:pt-[30px] sm:pb-9"
+        >
+          <h2
+            v-if="chapterTitle"
+            data-paper-title
+            class="mb-1 break-words text-center font-book text-lg font-semibold leading-snug text-ink"
+          >{{ chapterTitle }}</h2>
+          <p
+            v-if="chapterTitle"
+            data-paper-byline
+            class="mb-5 text-center text-[10.5px] tracking-[0.08em] text-ink-tertiary"
+          >{{ byline }}</p>
           <EditorContent :editor="editor" class="paper-editor" />
-        </div>
+        </article>
 
         <!-- 浮动朱批层：仅在有朱批时占用右侧边际（宽屏；窄屏收进右侧抽屉） -->
         <div
@@ -500,14 +520,14 @@ const toolbar = computed<ToolButton[]>(() => {
 /* 稿纸正文：楷体、书卷行距（全局类供 ProseMirror 内容使用，非 scoped） */
 .draft-paper-prose {
   font-family: var(--font-kai);
-  font-size: 16px;
-  line-height: 1.9;
+  font-size: 14.5px;
+  line-height: 2.05;
   color: var(--ink);
   caret-color: var(--cinnabar);
 }
 
 .draft-paper-prose p {
-  margin: 0 0 0.9em;
+  margin: 0 0 11px;
   text-indent: 2em;
 }
 
