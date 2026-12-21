@@ -38,6 +38,8 @@ public class DialogueService {
     public static final String AUTHOR_REQUEST = "AUTHOR_REQUEST";
     public static final String PLAN_PROPOSAL = "PLAN_PROPOSAL";
     public static final String AUTHOR = "AUTHOR";
+    public static final String DIALOGUE_LINE = "对话补充：";
+    static final String DIALOGUE_SEPARATOR = "\n" + DIALOGUE_LINE;
     private static final int MAX_CONTENT = 2000;
     private static final int MAX_LIMIT = 200;
 
@@ -131,6 +133,52 @@ public class DialogueService {
             throw new IllegalStateException("对话消息未写入");
         }
         return view(saved);
+    }
+
+    /**
+     * 把待处理卡期间未投递的作者对话消息并入直接文本，并在同一事务标记已投递。
+     * 直接文本保持原文，每条对话消息另起一行以 {@code 对话补充：} 为前缀；无未投递消息时原样返回。
+     * 供作者卡点答复（{@link AuthorRequestService}）与规划提案裁定共用，避免两处合并规则分叉。
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public String mergeUndelivered(long runId, String directText) {
+        List<DialogueMessageMapper.Row> pending = messages.findUndeliveredByRun(runId);
+        String merged = joinUndelivered(directText, pending);
+        if (pending != null && !pending.isEmpty()) {
+            messages.markDeliveredByRun(runId);
+        }
+        return merged;
+    }
+
+    /** 直接文本 + 未投递对话消息的纯拼接（无待处理消息时直接文本空白归一为 null）。 */
+    static String joinUndelivered(String directText, List<DialogueMessageMapper.Row> pending) {
+        String direct = directText == null || directText.isBlank() ? null : directText;
+        if (pending == null || pending.isEmpty()) {
+            return direct;
+        }
+        StringBuilder merged = new StringBuilder();
+        if (direct != null) {
+            merged.append(direct);
+        }
+        for (DialogueMessageMapper.Row message : pending) {
+            if (merged.length() > 0) {
+                merged.append('\n');
+            }
+            merged.append(DIALOGUE_LINE).append(message.content());
+        }
+        return merged.toString();
+    }
+
+    /** 还原合并文本中的直接补充部分（去掉 {@code 对话补充：} 行起的尾段）。 */
+    static String directText(String stored) {
+        if (stored == null) {
+            return null;
+        }
+        if (stored.startsWith(DIALOGUE_LINE)) {
+            return null;
+        }
+        int index = stored.indexOf(DIALOGUE_SEPARATOR);
+        return index < 0 ? stored : stored.substring(0, index);
     }
 
     /** 规划提案裁定备注：立即投递的作者消息，写入时间线（与裁定同事务）。 */

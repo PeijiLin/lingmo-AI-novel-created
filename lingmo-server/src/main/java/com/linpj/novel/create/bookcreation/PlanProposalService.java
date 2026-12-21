@@ -126,8 +126,14 @@ public class PlanProposalService {
         if (!"WAITING_CONFIRMATION".equals(run.status()) || !"PLAN_CHANGE".equals(run.waitingReason())) {
             throw conflict("整书任务已不等待规划裁定");
         }
+        // 待决期间作者发的对话消息并入裁定备注（与答复合并同一规则），同事务标记已投递；
+        // 合并超长时整事务回滚，不留下半写入。
+        String mergedNote = dialogue.mergeUndelivered(runId, note);
+        if (mergedNote != null && mergedNote.length() > 2000) {
+            throw invalid("提案裁定备注过长（含对话补充合计最多 2000 字符）");
+        }
         if (!request.accept()) {
-            requireWrite(proposals.resolve(row.id(), row.version(), "REJECTED", userId, null, null, note));
+            requireWrite(proposals.resolve(row.id(), row.version(), "REJECTED", userId, null, null, mergedNote));
             dialogue.writeDeliveredAuthorMessage(run.id(), note, userId);
             requireWrite(runs.transition(run.id(), run.version(), "QUEUED", null, null));
             wakeup.afterTransition(run.id(), run.version() + 1);
@@ -152,7 +158,7 @@ public class PlanProposalService {
         var successor = runService.create(bookId, new BookCreationRunRequest(newPlanId, null,
                 run.executionMode(), CreationMode.valueOf(run.qualityMode()), null, newEnd,
                 run.trialEnabled() && !run.trialConfirmed(), "proposal:" + row.proposalId(), runId, fresh.version()));
-        requireWrite(proposals.resolve(row.id(), row.version(), "ACCEPTED", userId, newPlanId, successor.id(), note));
+        requireWrite(proposals.resolve(row.id(), row.version(), "ACCEPTED", userId, newPlanId, successor.id(), mergedNote));
         dialogue.writeDeliveredAuthorMessage(run.id(), note, userId);
         return view(proposals.findByProposalId(row.proposalId()));
     }

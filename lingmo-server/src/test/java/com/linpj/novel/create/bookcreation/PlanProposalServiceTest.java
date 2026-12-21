@@ -1,8 +1,10 @@
 package com.linpj.novel.create.bookcreation;
 
+import com.linpj.novel.create.mapper.novel.AuthorRequestMapper;
 import com.linpj.novel.create.mapper.novel.BookCreationRunMapper;
 import com.linpj.novel.create.mapper.novel.BookCreationRunMapper.Run;
 import com.linpj.novel.create.mapper.novel.BookPlanMapper;
+import com.linpj.novel.create.mapper.novel.DialogueMessageMapper;
 import com.linpj.novel.create.mapper.novel.PlanProposalMapper;
 import com.linpj.novel.create.mapper.novel.PlanProposalMapper.Row;
 import com.linpj.novel.create.pojo.dto.BookCreationProposalResolveRequest;
@@ -17,6 +19,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -47,6 +50,7 @@ class PlanProposalServiceTest {
         when(plans.lockBook(8L)).thenReturn(8L);
         when(runs.lockOwned(8L, RUN_ID)).thenReturn(run);
         when(proposals.lockPending(8L, RUN_ID, PROPOSAL_ID)).thenReturn(pending);
+        when(dialogue.mergeUndelivered(RUN_ID, "不改")).thenReturn("不改");
         when(proposals.resolve(pending.id(), 1L, "REJECTED", null, null, null, "不改")).thenReturn(1);
         when(runs.transition(RUN_ID, 4L, "QUEUED", null, null)).thenReturn(1);
         when(proposals.findByProposalId(PROPOSAL_ID)).thenReturn(row("REJECTED", 2, "{}", null, null));
@@ -87,6 +91,7 @@ class PlanProposalServiceTest {
         when(plans.confirm(13L, 2L, base.continuation())).thenReturn(1);
         when(runs.transition(RUN_ID, 4L, "PAUSED", "PLAN_CHANGE", null)).thenReturn(1);
         when(runService.create(eq(8L), any())).thenReturn(successor());
+        when(dialogue.mergeUndelivered(RUN_ID, "同意")).thenReturn("同意");
         when(proposals.resolve(pending.id(), 1L, "ACCEPTED", null, 13L, 32L, "同意")).thenReturn(1);
         when(proposals.findByProposalId(PROPOSAL_ID)).thenReturn(row("ACCEPTED", 2, "{}", 13L, 32L));
 
@@ -98,6 +103,84 @@ class PlanProposalServiceTest {
         verify(plans).insertCard(eq(13L), anyString(), eq(1), eq(1800), anyString());
         verify(runService).create(eq(8L), any());
         verify(dialogue).writeDeliveredAuthorMessage(RUN_ID, "同意", null);
+    }
+
+    /** 用真实 DialogueService（mock 消息表）验证：裁定备注与未投递对话消息合并落库。 */
+    private PlanProposalService serviceWithRealDialogue(DialogueMessageMapper messages) {
+        var real = new DialogueService(runs, mock(AuthorRequestMapper.class), proposals, messages);
+        return new PlanProposalService(proposals, runs, plans, runService, wakeup, real);
+    }
+
+    private static DialogueMessageMapper.Row msg(long id, String content) {
+        return new DialogueMessageMapper.Row(id, UUID.randomUUID().toString(), RUN_ID, "AUTHOR", content,
+                UUID.randomUUID().toString(), 9L, null, Instant.now());
+    }
+
+    @Test
+    void rejectionMergesUndeliveredDialogueMessagesIntoResolutionNote() {
+        DialogueMessageMapper messages = mock(DialogueMessageMapper.class);
+        when(messages.findUndeliveredByRun(RUN_ID)).thenReturn(List.of(msg(11, "先别改第3章")));
+        when(messages.markDeliveredByRun(RUN_ID)).thenReturn(1);
+        Run run = run("WAITING_CONFIRMATION", "PLAN_CHANGE", 4);
+        Row pending = row("PENDING", 1, "{}", null, null);
+        when(plans.lockBook(8L)).thenReturn(8L);
+        when(runs.lockOwned(8L, RUN_ID)).thenReturn(run);
+        when(proposals.lockPending(8L, RUN_ID, PROPOSAL_ID)).thenReturn(pending);
+        when(proposals.resolve(pending.id(), 1L, "REJECTED", null, null, null,
+                "不改\n对话补充：先别改第3章")).thenReturn(1);
+        when(runs.transition(RUN_ID, 4L, "QUEUED", null, null)).thenReturn(1);
+        when(proposals.findByProposalId(PROPOSAL_ID)).thenReturn(row("REJECTED", 2, "{}", null, null));
+
+        var result = serviceWithRealDialogue(messages).resolve(8L, RUN_ID, UUID.fromString(PROPOSAL_ID),
+                new BookCreationProposalResolveRequest(1, false, "不改"));
+
+        assertEquals("REJECTED", result.status());
+        verify(messages).markDeliveredByRun(RUN_ID);
+        // 时间线只写直接备注原文，不重复写入合并文本
+        var captor = org.mockito.ArgumentCaptor.forClass(DialogueMessageMapper.NewMessage.class);
+        verify(messages).insert(captor.capture());
+        assertEquals("不改", captor.getValue().content());
+    }
+
+    @Test
+    void rejectionWithOnlyUndeliveredMessagesUsesThemAsResolutionNote() {
+        DialogueMessageMapper messages = mock(DialogueMessageMapper.class);
+        when(messages.findUndeliveredByRun(RUN_ID)).thenReturn(List.of(msg(11, "只有消息")));
+        when(messages.markDeliveredByRun(RUN_ID)).thenReturn(1);
+        Run run = run("WAITING_CONFIRMATION", "PLAN_CHANGE", 4);
+        Row pending = row("PENDING", 1, "{}", null, null);
+        when(plans.lockBook(8L)).thenReturn(8L);
+        when(runs.lockOwned(8L, RUN_ID)).thenReturn(run);
+        when(proposals.lockPending(8L, RUN_ID, PROPOSAL_ID)).thenReturn(pending);
+        when(proposals.resolve(pending.id(), 1L, "REJECTED", null, null, null,
+                "对话补充：只有消息")).thenReturn(1);
+        when(runs.transition(RUN_ID, 4L, "QUEUED", null, null)).thenReturn(1);
+        when(proposals.findByProposalId(PROPOSAL_ID)).thenReturn(row("REJECTED", 2, "{}", null, null));
+
+        var result = serviceWithRealDialogue(messages).resolve(8L, RUN_ID, UUID.fromString(PROPOSAL_ID),
+                new BookCreationProposalResolveRequest(1, false, null));
+
+        assertEquals("REJECTED", result.status());
+        verify(messages).markDeliveredByRun(RUN_ID);
+        verify(messages, never()).insert(any());
+    }
+
+    @Test
+    void mergedResolutionNoteExceedingMaxLengthIsRejectedBeforeAnyWrite() {
+        DialogueMessageMapper messages = mock(DialogueMessageMapper.class);
+        when(messages.findUndeliveredByRun(RUN_ID)).thenReturn(List.of(msg(11, "长".repeat(1200))));
+        when(messages.markDeliveredByRun(RUN_ID)).thenReturn(1);
+        Run run = run("WAITING_CONFIRMATION", "PLAN_CHANGE", 4);
+        Row pending = row("PENDING", 1, "{}", null, null);
+        when(plans.lockBook(8L)).thenReturn(8L);
+        when(runs.lockOwned(8L, RUN_ID)).thenReturn(run);
+        when(proposals.lockPending(8L, RUN_ID, PROPOSAL_ID)).thenReturn(pending);
+
+        var svc = serviceWithRealDialogue(messages);
+        assertThrows(com.linpj.novel.create.exception.BusinessException.class,
+                () -> svc.resolve(8L, RUN_ID, UUID.fromString(PROPOSAL_ID),
+                        new BookCreationProposalResolveRequest(1, false, "长".repeat(1200))));
+        verify(proposals, never()).resolve(anyLong(), anyLong(), anyString(), any(), any(), any(), any());
     }
 
     @Test

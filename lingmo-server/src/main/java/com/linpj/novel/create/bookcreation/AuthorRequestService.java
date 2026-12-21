@@ -53,8 +53,6 @@ public class AuthorRequestService {
     public static final String REJECT = "REJECT";
     private static final int MAX_TEXT = 2000;
     private static final int MAX_OPTION_ID = 32;
-    static final String DIALOGUE_LINE = "对话补充：";
-    static final String DIALOGUE_SEPARATOR = "\n" + DIALOGUE_LINE;
 
     private final AuthorRequestMapper requests;
     private final BookCreationRunMapper runs;
@@ -374,44 +372,26 @@ public class AuthorRequestService {
 
     /**
      * 把待处理卡期间未投递的作者对话消息并入最终答复文本，并在同一事务标记已投递。
-     * 直接补充保持原文，每条对话消息另起一行以 {@code 对话补充：} 为前缀。
+     * 拼接规则与规划提案裁定共用 {@link DialogueService#joinUndelivered}。
      */
     private String mergeUndelivered(long runId, String directText) {
         List<DialogueMessageMapper.Row> pending = messages.findUndeliveredByRun(runId);
-        String direct = directText == null || directText.isBlank() ? null : directText;
-        if (pending.isEmpty()) {
-            return direct;
+        String merged = DialogueService.joinUndelivered(directText, pending);
+        if (pending != null && !pending.isEmpty()) {
+            messages.markDeliveredByRun(runId);
         }
-        StringBuilder merged = new StringBuilder();
-        if (direct != null) {
-            merged.append(direct);
-        }
-        for (DialogueMessageMapper.Row message : pending) {
-            if (merged.length() > 0) {
-                merged.append('\n');
-            }
-            merged.append(DIALOGUE_LINE).append(message.content());
-        }
-        messages.markDeliveredByRun(runId);
-        return merged.toString();
+        return merged;
     }
 
-    /** 幂等比较：去掉提交时并入的对话补充行后，与原始提交文本/选项逐项一致。 */
+    /** 幂等比较：去掉提交时并入的对话补充行后，与原始提交文本/选项逐项一致（空白文本归一为 null）。 */
     private static boolean sameAnswer(Row row, BookCreationAuthorRequestReply reply) {
         return reply.replyType().equals(row.replyType())
                 && Objects.equals(normalize(reply.optionId()), normalize(row.replyOptionId()))
-                && Objects.equals(directText(row.replyText()), reply.text());
+                && Objects.equals(directText(row.replyText()), normalize(reply.text()));
     }
 
     static String directText(String stored) {
-        if (stored == null) {
-            return null;
-        }
-        if (stored.startsWith(DIALOGUE_LINE)) {
-            return null;
-        }
-        int index = stored.indexOf(DIALOGUE_SEPARATOR);
-        return index < 0 ? stored : stored.substring(0, index);
+        return DialogueService.directText(stored);
     }
 
     private static String normalize(String value) {
