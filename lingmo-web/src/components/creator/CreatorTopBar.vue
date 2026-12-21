@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /**
- * 创作台顶栏（纸墨 2.0 §6.3）
- * 只保留：返回、书名/章节标题、保存状态、专注模式、发布（唯一朱砂主按钮）；
- * 其余操作（章节目录、保存草稿、作品信息、正典、整书、人审、流水线）收进「更多」菜单。
+ * 创作台顶栏（纸墨 2.0 §6.3 · 样张 v2 平铺）
+ * 宽屏：返回书名 / 章标题 / 保存状态 / 专注 · 目录 · 正典 · 人审 · 整书 · 发布；
+ * 窄屏（<lg）：平铺组与目录/正典/人审/整书/流水线收进「更多」，发布常驻。
  */
 import {
   BookOpen,
@@ -27,6 +27,8 @@ defineProps<{
   publishing?: boolean
   focusMode?: boolean
   pendingReviewCount?: number
+  /** Wiki 正典页数（右栏「正典 N 页」与顶栏徽标共用） */
+  canonPageCount?: number
 }>()
 
 const chapterTitle = defineModel<string>('chapterTitle', { default: '' })
@@ -48,26 +50,23 @@ const emit = defineEmits<{
 
 <template>
   <div class="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
-    <!-- 返回 -->
+    <!-- 返回：带书名（样张 back-link） -->
     <button
       type="button"
-      class="inline-flex shrink-0 items-center gap-1 rounded-sm px-2 py-1 text-xs text-ink-secondary transition-colors hover:bg-paper hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+      data-topbar-back
+      class="inline-flex max-w-[9rem] shrink-0 items-center gap-1 rounded-sm px-2 py-1 text-xs text-ink-secondary transition-colors hover:bg-paper hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
       aria-label="返回工作台"
       @click="emit('back')"
     >
       <span aria-hidden="true">←</span>
-      <span class="hidden sm:inline">工作台</span>
+      <span class="truncate">{{ bookTitle || '工作台' }}</span>
     </button>
 
-    <!-- 书名 + 章节标题 + 保存状态 -->
+    <!-- 章标题（主输入）+ 保存状态 -->
     <div class="flex min-w-0 flex-1 items-center gap-2">
-      <span
-        class="max-w-24 shrink-0 truncate font-book text-sm font-semibold text-ink sm:max-w-40 lg:max-w-56"
-        :title="bookTitle"
-      >{{ bookTitle || '未命名作品' }}</span>
       <input
         v-model="chapterTitle"
-        class="min-w-0 flex-1 basis-0 rounded-sm border-none bg-transparent text-xs text-ink-secondary outline-none transition-colors placeholder:text-ink-tertiary focus:bg-paper focus:px-1.5 focus:ring-1 focus:ring-ink-indigo/30"
+        class="min-w-0 flex-1 basis-0 rounded-sm border-none bg-transparent px-1 py-0.5 font-book text-[13.5px] font-semibold text-ink outline-none transition-colors placeholder:font-normal placeholder:text-ink-tertiary hover:bg-paper focus:bg-paper focus:ring-1 focus:ring-ink-indigo/30"
         :placeholder="hasChapter ? '章节标题…' : '（尚未选择章节）'"
         aria-label="章节标题"
         @input="emit('mark-dirty')"
@@ -80,8 +79,8 @@ const emit = defineEmits<{
       >{{ saveHint }}</span>
     </div>
 
-    <!-- 专注模式 · 发布 · 更多 -->
-    <div class="flex shrink-0 items-center gap-1">
+    <!-- 宽屏平铺组（<lg 全部进「更多」） -->
+    <div data-topbar-flat class="hidden shrink-0 items-center gap-0.5 lg:flex">
       <Button
         variant="ghost"
         size="sm"
@@ -92,61 +91,81 @@ const emit = defineEmits<{
       >
         <Minimize2 v-if="focusMode" class="size-3.5 text-cinnabar" />
         <Maximize2 v-else class="size-3.5" />
-        <span class="hidden sm:inline">{{ focusMode ? '退出专注' : '专注' }}</span>
       </Button>
-
-      <Button
-        variant="cinnabar"
-        size="sm"
-        class="max-sm:order-first"
-        aria-label="发布"
-        :loading="publishing"
-        :disabled="saving"
-        @click="emit('publish')"
-      >
-        <Send class="size-3.5" />
-        <span class="hidden sm:inline">发布</span>
+      <Button variant="ghost" size="sm" aria-label="章节目录" @click="emit('open-chapters')">
+        <ListTree class="size-3.5" />
       </Button>
-
-      <DropdownMenu align="end">
-        <template #trigger>
-          <Button variant="ghost" size="icon-sm" aria-label="更多操作" title="更多操作">
-            <Ellipsis class="size-4" />
-          </Button>
-        </template>
-        <DropdownItem aria-label="章节目录" @select="emit('open-chapters')">
-          <ListTree class="size-3.5" />
-          章节目录
-        </DropdownItem>
-        <DropdownItem :disabled="saving" aria-label="保存草稿" @select="emit('save')">
-          <Save class="size-3.5" />
-          {{ saving ? '保存中…' : '保存草稿' }}
-        </DropdownItem>
-        <DropdownItem data-edit-book aria-label="编辑作品信息" @select="emit('edit-book')">
-          <PenLine class="size-3.5" />
-          编辑作品信息
-        </DropdownItem>
-        <DropdownItem aria-label="正典设定" @select="emit('open-canon')">
-          <BookOpen class="size-3.5" />
-          正典设定
-        </DropdownItem>
-        <DropdownItem aria-label="整书创作" @select="emit('open-creation')">
-          <BookOpen class="size-3.5" />
-          整书创作
-        </DropdownItem>
-        <DropdownItem aria-label="人审队列" @select="emit('open-review')">
-          <ShieldCheck class="size-3.5" />
-          <span class="flex-1">人审队列</span>
-          <span
-            v-if="pendingReviewCount"
-            class="rounded-full bg-cinnabar-wash px-1.5 text-caption text-cinnabar"
-          >{{ pendingReviewCount }}</span>
-        </DropdownItem>
-        <DropdownItem class="lg:hidden" aria-label="AI 流水线" @select="emit('open-pipeline')">
-          <Sparkles class="size-3.5" />
-          AI 流水线
-        </DropdownItem>
-      </DropdownMenu>
+      <Button variant="ghost" size="sm" data-topbar-canon aria-label="正典设定" @click="emit('open-canon')">
+        <BookOpen class="size-3.5" />
+        正典 {{ canonPageCount ?? 0 }} 页
+      </Button>
+      <Button variant="ghost" size="sm" data-topbar-review aria-label="人审队列" @click="emit('open-review')">
+        <ShieldCheck class="size-3.5" />
+        人审
+        <span
+          v-if="pendingReviewCount"
+          class="rounded-full bg-cinnabar-wash px-1.5 text-caption text-cinnabar"
+        >{{ pendingReviewCount }}</span>
+      </Button>
+      <Button variant="ghost" size="sm" data-topbar-creation aria-label="整书创作" @click="emit('open-creation')">
+        <BookOpen class="size-3.5" />
+        整书
+      </Button>
     </div>
+
+    <!-- 发布（唯一朱砂主按钮，始终可见） -->
+    <Button
+      variant="cinnabar"
+      size="sm"
+      class="max-sm:order-first"
+      aria-label="发布"
+      :loading="publishing"
+      :disabled="saving"
+      @click="emit('publish')"
+    >
+      <Send class="size-3.5" />
+      <span class="hidden sm:inline">发布</span>
+    </Button>
+
+    <!-- 窄屏「更多」 -->
+    <DropdownMenu align="end">
+      <template #trigger>
+        <Button data-topbar-more variant="ghost" size="icon-sm" class="lg:hidden" aria-label="更多操作" title="更多操作">
+          <Ellipsis class="size-4" />
+        </Button>
+      </template>
+      <DropdownItem aria-label="章节目录" @select="emit('open-chapters')">
+        <ListTree class="size-3.5" />
+        章节目录
+      </DropdownItem>
+      <DropdownItem :disabled="saving" aria-label="保存草稿" @select="emit('save')">
+        <Save class="size-3.5" />
+        {{ saving ? '保存中…' : '保存草稿' }}
+      </DropdownItem>
+      <DropdownItem data-edit-book aria-label="编辑作品信息" @select="emit('edit-book')">
+        <PenLine class="size-3.5" />
+        编辑作品信息
+      </DropdownItem>
+      <DropdownItem aria-label="正典设定" @select="emit('open-canon')">
+        <BookOpen class="size-3.5" />
+        正典设定
+      </DropdownItem>
+      <DropdownItem aria-label="整书创作" @select="emit('open-creation')">
+        <BookOpen class="size-3.5" />
+        整书创作
+      </DropdownItem>
+      <DropdownItem aria-label="人审队列" @select="emit('open-review')">
+        <ShieldCheck class="size-3.5" />
+        <span class="flex-1">人审队列</span>
+        <span
+          v-if="pendingReviewCount"
+          class="rounded-full bg-cinnabar-wash px-1.5 text-caption text-cinnabar"
+        >{{ pendingReviewCount }}</span>
+      </DropdownItem>
+      <DropdownItem class="lg:hidden" aria-label="AI 流水线" @select="emit('open-pipeline')">
+        <Sparkles class="size-3.5" />
+        AI 流水线
+      </DropdownItem>
+    </DropdownMenu>
   </div>
 </template>
