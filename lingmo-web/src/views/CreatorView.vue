@@ -9,13 +9,14 @@
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { History, PanelRightClose, PanelRightOpen, Play, Sparkles } from 'lucide-vue-next'
+import { History, PanelRightOpen, Play, Sparkles } from 'lucide-vue-next'
 import CreationShell from '@/layouts/CreationShell.vue'
 import { Button } from '@/components/ui'
 import ChapterTree from '@/components/base/ChapterTree.vue'
 import DraftPaper from '@/components/base/DraftPaper.vue'
 import PipelinePanel from '@/components/base/PipelinePanel.vue'
 import CreatorTopBar from '@/components/creator/CreatorTopBar.vue'
+import CreatorPipelineHeader from '@/components/creator/CreatorPipelineHeader.vue'
 import PublishDialog from '@/components/creator/PublishDialog.vue'
 import CreatorOverlays from '@/components/creator/CreatorOverlays.vue'
 import { useToast } from '@/composables/useToast'
@@ -357,58 +358,16 @@ const replayOpen = ref(false)
 
         <!-- 展开态：流水线面板 -->
         <div v-show="!pipelineCollapsed" class="flex min-h-0 min-w-0 flex-1 flex-col">
-          <header class="flex shrink-0 items-center gap-2 border-b border-mist-line px-4 py-3">
-            <Sparkles class="size-4 shrink-0 text-cinnabar" />
-            <h2 class="shrink-0 font-book text-sm font-semibold text-ink">AI 流水线</h2>
-            <button
-              v-if="canonPageCount > 0"
-              data-canon-badge
-              type="button"
-              class="ml-1 shrink-0 rounded-full bg-cinnabar-wash px-1.5 text-caption text-cinnabar hover:underline"
-              title="查看本书 Wiki 正典设定"
-              @click="canonOpen = true"
-            >
-              正典 {{ canonPageCount }} 页
-            </button>
-            <button
-              v-if="canonPageCount === 0"
-              type="button"
-              class="ml-1 shrink-0 whitespace-nowrap text-caption text-cinnabar hover:underline"
-              title="未加载任何 Wiki 正典设定，AI 可能自由发挥；点击打开正典面板补充"
-              @click="canonOpen = true"
-            >
-              未加载正典设定<span class="hidden min-[1440px]:inline"> · 去补充</span>
-            </button>
-            <div class="ml-auto flex shrink-0 items-center gap-0.5">
-              <Button
-                variant="ghost"
-                size="sm"
-                :aria-pressed="motion.enabled.value"
-                :title="motion.enabled.value ? '关闭动效' : '开启动效'"
-                @click="motion.toggle()"
-              >
-                <Sparkles class="size-3.5" />
-                动效{{ motion.enabled.value ? '开' : '关' }}
-              </Button>
-              <Button v-if="ai.state.taskId" variant="ghost" size="sm" @click="runInspectorOpen = true">
-                <History class="size-3.5" />
-                运行详情
-              </Button>
-              <Button
-                v-if="ai.state.taskId"
-                variant="ghost"
-                size="sm"
-                title="回放：逐步重看本次 AI 运行各阶段的产出"
-                @click="replayOpen = true"
-              >
-                <Play class="size-3.5" />
-                回放
-              </Button>
-              <Button variant="ghost" size="icon-sm" aria-label="收起流水线" title="收起流水线" @click="pipelineCollapsed = true">
-                <PanelRightClose class="size-4" />
-              </Button>
-            </div>
-          </header>
+          <CreatorPipelineHeader
+            :canon-page-count="canonPageCount"
+            :task-id="ai.state.taskId"
+            :motion-enabled="motion.enabled.value"
+            @open-canon="canonOpen = true"
+            @toggle-motion="motion.toggle()"
+            @open-inspector="runInspectorOpen = true"
+            @open-replay="replayOpen = true"
+            @collapse="pipelineCollapsed = true"
+          />
           <PipelinePanel
             v-model:mode="mode"
             v-model:max-rewrite-rounds="maxRewriteRounds"

@@ -59,6 +59,7 @@ function mountCreator() {
       stubs: {
         CreationShell: { template: '<main><slot name="header" /><slot name="title" /><slot name="actions" /><slot name="left" /><slot name="right" /><slot /></main>' },
         CreatorTopBar: false,
+        CreatorPipelineHeader: false,
         PublishDialog: false,
         CreatorOverlays: false,
         DraftPaper: paper,

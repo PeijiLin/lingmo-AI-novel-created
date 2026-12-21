@@ -115,9 +115,9 @@ function onDrop(target: ChapterDraft) {
             )"
             @click="emit('select', chapter)"
           >
-            <span data-chapter-no class="w-3.5 shrink-0 text-right text-[10px] tabular-nums text-ink-tertiary">{{ chapter.number }}</span>
+            <span data-chapter-no class="w-3.5 shrink-0 text-right text-caption tabular-nums text-ink-tertiary">{{ chapter.number }}</span>
             <span class="min-w-0 flex-1 truncate text-[13px]">{{ chapter.title || '未命名章节' }}</span>
-            <span data-chapter-wc class="ml-auto shrink-0 text-[10px] font-normal text-ink-tertiary">{{ formatCompactCount(chapter.wordCount) }}</span>
+            <span data-chapter-wc class="ml-auto shrink-0 text-caption font-normal text-ink-tertiary">{{ formatCompactCount(chapter.wordCount) }}</span>
           </button>
 
           <div class="absolute top-1.5 right-1 opacity-0 transition-opacity duration-150 group-hover/chapter:opacity-100">

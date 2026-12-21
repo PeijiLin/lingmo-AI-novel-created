@@ -1,4 +1,4 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 /**
  * 工作台壳（CreationShell）：沉浸式创作布局
  * 顶栏（返回 / 书名 / 保存状态 / 专注 / 发布）+ 左章节树 + 中稿纸 + 右流水线面板。
@@ -46,7 +46,7 @@ const emit = defineEmits<{
 
     <!-- 三栏主体 -->
     <div class="flex min-h-0 flex-1">
-      <aside v-if="!focusMode" class="hidden w-60 shrink-0 border-r border-mist-line bg-paper-surface md:flex md:flex-col">
+      <aside v-if="!focusMode" class="hidden w-52 shrink-0 border-r border-mist-line bg-paper-surface md:flex md:flex-col">
         <slot name="left" />
       </aside>
       <main class="flex min-w-0 flex-1 flex-col">
@@ -55,7 +55,7 @@ const emit = defineEmits<{
       <aside
         v-if="!focusMode"
         class="hidden shrink-0 border-l border-mist-line bg-paper-surface lg:flex lg:flex-col"
-        :class="rightCollapsed ? 'w-11' : 'w-[21rem]'"
+        :class="rightCollapsed ? 'w-11' : 'w-[23.25rem]'"
         data-creation-right-rail
       >
         <slot name="right" />

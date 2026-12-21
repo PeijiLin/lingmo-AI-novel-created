@@ -490,7 +490,7 @@ const toolbar = computed<ToolButton[]>(() => {
           <p
             v-if="chapterTitle"
             data-paper-byline
-            class="mb-5 text-center text-[10.5px] tracking-[0.08em] text-ink-tertiary"
+            class="mb-5 text-center text-caption tracking-[0.08em] text-ink-tertiary"
           >{{ byline }}</p>
           <EditorContent :editor="editor" class="paper-editor" />
         </article>
