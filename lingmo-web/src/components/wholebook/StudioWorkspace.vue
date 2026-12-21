@@ -1,10 +1,10 @@
 <script setup lang="ts">
 /**
- * 整书创作 · 左右工作台：
- * - 桌面（≥1024px）：左栏卷脊导航 + 右栏任务与当前章工作区，两栏各自滚动；
- * - 窄屏（<1024px）：章目 ↔ 详情 两个视图切换，浏览器返回先回章目；
- * - 旧版规划横幅只在右栏顶部出现，不自动切换当前查看规划；
- * - 选中提示（role=status）与左→右焦点联动（右栏滚回顶部 + 焦点移到章标题）。
+ * 整书创作 · 三栏工作台（方案 A）：
+ * - ≥1120px：左栏卷脊导航 + 中栏任务与当前章工作区 + 右栏卡点/对话/依据，三栏各自滚动；
+ * - 1024–1119px：左右两栏（右栏对话改走底部 Sheet）；窄屏（<1024px）：章目 ↔ 详情切换，返回先回章目；
+ * - 旧版规划横幅只在中栏顶部出现，不自动切换当前查看规划；
+ * - 选中提示（role=status）与左→右焦点联动（中栏滚回顶部 + 焦点移到章标题）。
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { Button } from '@/components/ui'
@@ -12,6 +12,7 @@ import { useWholeBook } from '@/composables/useWholeBookStore'
 import type { PlanSpineChapter } from '@/utils/planProgress'
 import PlanSpine from './PlanSpine.vue'
 import RunBoard from './RunBoard.vue'
+import WorkRail from './WorkRail.vue'
 
 const props = defineProps<{ bookName?: string }>()
 
@@ -89,6 +90,14 @@ function onLocate() {
   void scrollToTopAndFocus()
 }
 
+/* ---------------- 右栏对话入口（宽屏页签 / 窄屏 Sheet 由 WorkRail 自行判断） ---------------- */
+
+const workRailRef = ref<InstanceType<typeof WorkRail> | null>(null)
+
+function onOpenDialogue() {
+  workRailRef.value?.openDialogue()
+}
+
 function backToList() {
   mobileView.value = 'list'
   if (typeof window !== 'undefined' && window.history.state?.lingmoStudioDetail) {
@@ -126,7 +135,7 @@ onBeforeUnmount(() => {
 
 <template>
   <section
-    class="grid h-full min-h-0 w-full grid-cols-1 overflow-hidden lg:grid-cols-[280px_minmax(0,1fr)] xl:grid-cols-[318px_minmax(0,1fr)] 2xl:grid-cols-[340px_minmax(0,1fr)]"
+    class="grid h-full min-h-0 w-full grid-cols-1 overflow-hidden lg:grid-cols-[280px_minmax(0,1fr)] min-[1120px]:grid-cols-[280px_minmax(0,1fr)_360px] xl:grid-cols-[318px_minmax(0,1fr)_360px] 2xl:grid-cols-[340px_minmax(0,1fr)_380px]"
     :data-narrow="isNarrow ? 'true' : undefined"
     :data-mobile-view="mobileView"
     data-studio-workspace
@@ -188,6 +197,17 @@ onBeforeUnmount(() => {
         <Button variant="outline" size="sm" data-old-plan-history @click="emit('history')">查看新版</Button>
       </div>
 
+      <!-- 书级 RAG 警告：Embedding 鉴权失败等确定性故障常驻提示，不打断正文流程 -->
+      <div
+        v-if="run?.ragWarning"
+        class="flex flex-wrap items-start gap-2.5 border-b border-warning/30 bg-warning-wash px-4 py-2.5 text-xs leading-5 text-ink-secondary"
+        role="status"
+        data-rag-warning
+      >
+        <span class="font-semibold text-warning" aria-hidden="true">⚠</span>
+        <p class="min-w-0 flex-1">{{ run.ragWarning.message }}</p>
+      </div>
+
       <!-- 选中章失效兜底提示 -->
       <p
         v-if="selectionNotice"
@@ -198,7 +218,15 @@ onBeforeUnmount(() => {
         {{ selectionNotice }}
       </p>
 
-      <RunBoard @locate="onLocate" />
+      <RunBoard @locate="onLocate" @open-dialogue="onOpenDialogue" />
+    </div>
+
+    <!-- 右栏：卡点 / 对话 / 依据（≥1120px 常驻；窄屏由 WorkRail 底部 Sheet 承接对话） -->
+    <div
+      class="hidden min-h-0 min-w-0 overflow-hidden bg-paper-surface min-[1120px]:block"
+      data-work-rail-pane
+    >
+      <WorkRail ref="workRailRef" />
     </div>
   </section>
 </template>

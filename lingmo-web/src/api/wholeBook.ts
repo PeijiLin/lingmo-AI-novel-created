@@ -428,6 +428,8 @@ export interface BookRunDetail {
   totalTokens: number
   usage: { usedTokens: number; reservedTokens: number; uncertainTokens: number }
   pending?: RunPending | null
+  /** 书级 RAG 警告（Embedding 鉴权失败等确定性故障；无警告为 null/缺省） */
+  ragWarning?: { code: string; message: string; at?: string | null } | null
 }
 
 /** 任务活动：当前在做什么 + 进度 + 过程事件（阶段/工具/决策/正典/结算） */

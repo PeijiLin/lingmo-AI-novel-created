@@ -218,8 +218,10 @@ describe('StudioWorkspace · 整书创作左右工作台', () => {
 
     const root = wrapper.find('[data-studio-workspace]')
     expect(root.classes()).toContain('lg:grid-cols-[280px_minmax(0,1fr)]')
-    expect(root.classes()).toContain('xl:grid-cols-[318px_minmax(0,1fr)]')
-    expect(root.classes()).toContain('2xl:grid-cols-[340px_minmax(0,1fr)]')
+    expect(root.classes()).toContain('min-[1120px]:grid-cols-[280px_minmax(0,1fr)_360px]')
+    expect(root.classes()).toContain('xl:grid-cols-[318px_minmax(0,1fr)_360px]')
+    expect(root.classes()).toContain('2xl:grid-cols-[340px_minmax(0,1fr)_380px]')
+    expect(wrapper.find('[data-work-rail-pane]').exists()).toBe(true)
     const spinePane = wrapper.find('[data-spine-pane]')
     const runPane = wrapper.find('[data-run-pane]')
     expect(spinePane.classes()).toContain('overflow-y-auto')
@@ -250,6 +252,27 @@ describe('StudioWorkspace · 整书创作左右工作台', () => {
     expect(historyEvents.count).toBe(1)
     expect(store.plan.value?.id).toBe(31)
     expect(store.runPlan.value?.id).toBe(30)
+    wrapper.unmount()
+  })
+
+  it('嵌入鉴权失败：中栏顶部常驻警告横幅（服务端 ragWarning 下发）', async () => {
+    localStorage.setItem('guest:lingmo:book-plan:8', '31')
+    api.getBookPlan.mockResolvedValue(plan())
+    api.listBookRuns.mockResolvedValue([{ id: 7, status: 'PAUSED' }])
+    const detail = runDetail([chapter(1, 'READY'), chapter(2, 'PENDING')])
+    ;(detail as unknown as Record<string, unknown>).ragWarning = {
+      code: 'EMBEDDING_AUTH',
+      message: '知识库嵌入服务鉴权失败（401），RAG 检索与回灌已暂停；正文生成不受影响，请联系管理员更新 Embedding API Key。',
+      at: '2026-12-20T10:00:00',
+    }
+    api.getBookRun.mockResolvedValue(detail)
+
+    const { wrapper } = await mountWorkspace()
+    const runPane = wrapper.find('[data-run-pane]')
+    const banner = runPane.find('[data-rag-warning]')
+    expect(banner.exists()).toBe(true)
+    expect(banner.attributes('role')).toBe('status')
+    expect(banner.text()).toContain('RAG 检索与回灌已暂停')
     wrapper.unmount()
   })
 

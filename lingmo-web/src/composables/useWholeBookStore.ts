@@ -1136,6 +1136,16 @@ function createStore(bookId: number) {
 
   /* ---- 卡点答复与导演 ---- */
 
+  /** 提交失败（含版本冲突）后立即对齐服务端状态，不只等 3 秒轮询；刷新失败不覆盖原始失败提示。 */
+  async function refreshAfterSubmitFailure(): Promise<void> {
+    try {
+      await refreshRun()
+      if (directorActive.value) await loadDirector().catch(() => {})
+    } catch {
+      /* 已提示提交失败，轮询会再次对齐 */
+    }
+  }
+
   async function answerRequest(text: string | null, optionId?: string | null): Promise<boolean> {
     const current = run.value
     const request = pendingRequest.value
@@ -1155,6 +1165,7 @@ function createStore(bookId: number) {
       return true
     } catch (err) {
       notifyError(err, '答复提交失败')
+      await refreshAfterSubmitFailure()
       return false
     } finally {
       runBusy.value = null
@@ -1179,6 +1190,7 @@ function createStore(bookId: number) {
       return true
     } catch (err) {
       notifyError(err, '处理失败')
+      await refreshAfterSubmitFailure()
       return false
     } finally {
       runBusy.value = null
@@ -1202,6 +1214,7 @@ function createStore(bookId: number) {
       return true
     } catch (err) {
       notifyError(err, '提案裁定失败')
+      await refreshAfterSubmitFailure()
       return false
     } finally {
       runBusy.value = null

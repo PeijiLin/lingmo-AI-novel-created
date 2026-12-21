@@ -190,7 +190,7 @@ describe('RunBoard · 右栏任务看板', () => {
     wrapper.unmount()
   })
 
-  it('待处理作者问询：提交答复携带期望版本', async () => {
+  it('待处理作者问询：主栏只展示提示条，点击发出打开对话事件（决策卡在右栏对话承接）', async () => {
     primePlan()
     const detail = runDetail('WAITING_CONFIRMATION', { waitingReason: 'AUTHOR_QUESTION' })
     detail.pending = {
@@ -202,19 +202,83 @@ describe('RunBoard · 右栏任务看板', () => {
     } as never
     const wrapper = await mountBoard(detail)
 
-    expect(wrapper.find('[data-pending-request]').text()).toContain('主角的名字用哪个？')
-    await wrapper.find('[data-author-answer]').setValue('用林川')
-    api.respondAuthorRequest.mockResolvedValue({})
-    await wrapper.find('[data-author-answer-submit]').trigger('click')
-    await flushPromises()
+    expect(wrapper.find('[data-run-pending]').text()).toContain('主角的名字用哪个？')
+    expect(wrapper.find('[data-author-answer]').exists()).toBe(false)
+    expect(api.respondAuthorRequest).not.toHaveBeenCalled()
 
-    expect(api.respondAuthorRequest).toHaveBeenCalledWith(8, 7, 'req-1', {
-      expectedVersion: 2,
-      replyType: 'ANSWER',
-      text: '用林川',
-      candidateId: null,
-      optionId: null,
-    })
+    await wrapper.find('[data-open-dialogue]').trigger('click')
+    expect(wrapper.findComponent(RunBoard).emitted('open-dialogue')).toBeTruthy()
+    wrapper.unmount()
+  })
+
+  it('待处理问询带选项：提示条展示问题与开场白，完整决策在对话中完成', async () => {
+    primePlan()
+    const detail = runDetail('WAITING_CONFIRMATION', { waitingReason: 'AUTHOR_QUESTION' })
+    detail.pending = {
+      authorRequest: {
+        id: 1, requestId: 'req-opt', runId: 7, originRole: 'DIRECTOR', requestType: 'QUESTION',
+        question: '主角进门的方式用哪个？', intro: '这一句影响后续两章。',
+        options: [
+          { id: 'window', label: '改细节：从窗翻入', description: '保留悬念，只调整这句动作。', recommended: true },
+          { id: 'unlock', label: '改前章设定：门未上锁', description: '第 2 章改为虚掩。' },
+        ],
+        allowOther: true,
+        status: 'PENDING', version: 2, createdAt: '2026-12-17T00:00:00',
+      },
+      planProposal: null,
+    } as never
+    const wrapper = await mountBoard(detail)
+
+    expect(wrapper.find('[data-run-pending]').text()).toContain('主角进门的方式用哪个？')
+    expect(wrapper.find('[data-run-pending]').text()).toContain('这一句影响后续两章。')
+    expect(wrapper.find('[data-option-id="window"]').exists()).toBe(false)
+    expect(wrapper.find('[data-open-dialogue]').exists()).toBe(true)
+
+    await wrapper.find('[data-open-dialogue]').trigger('click')
+    const board = wrapper.findComponent(RunBoard)
+    expect(board.emitted('open-dialogue')).toBeTruthy()
+    wrapper.unmount()
+  })
+
+  it('待处理重写授权：提示条展示授权问题并可去对话处理', async () => {
+    primePlan()
+    const detail = runDetail('WAITING_CONFIRMATION', { waitingReason: 'REWRITE_AUTHORIZATION' })
+    detail.pending = {
+      authorRequest: {
+        id: 1, requestId: 'req-rewrite', runId: 7, originRole: 'DIRECTOR', requestType: 'REWRITE_AUTHORIZATION',
+        question: '是否授权重写第 1 章（候选 11）？反馈：结尾拖沓',
+        candidateId: 11,
+        status: 'PENDING', version: 2, createdAt: '2026-12-17T00:00:00',
+      },
+      planProposal: null,
+    } as never
+    const wrapper = await mountBoard(detail)
+
+    expect(wrapper.find('[data-run-pending]').text()).toContain('是否授权重写第 1 章')
+    expect(wrapper.find('[data-author-approve]').exists()).toBe(false)
+    await wrapper.find('[data-open-dialogue]').trigger('click')
+    expect(wrapper.findComponent(RunBoard).emitted('open-dialogue')).toBeTruthy()
+    wrapper.unmount()
+  })
+
+  it('待处理规划提案：提示条展示理由，点击去对话裁定（备注在对话中填写）', async () => {
+    primePlan()
+    const detail = runDetail('WAITING_CONFIRMATION', { waitingReason: 'PLAN_CHANGE' })
+    detail.pending = {
+      authorRequest: null,
+      planProposal: {
+        id: 5, proposalId: 'prop-1', runId: 7, decisionId: null,
+        basePlanId: 31, basePlanVersion: 3, diff: '{}', reason: '调整第三章走向',
+        status: 'PENDING', version: 2, createdAt: '2026-12-17T00:00:00',
+      },
+    } as never
+    const wrapper = await mountBoard(detail)
+
+    expect(wrapper.find('[data-run-pending]').text()).toContain('调整第三章走向')
+    expect(wrapper.find('[data-proposal-note]').exists()).toBe(false)
+    expect(api.resolvePlanProposal).not.toHaveBeenCalled()
+    await wrapper.find('[data-open-dialogue]').trigger('click')
+    expect(wrapper.findComponent(RunBoard).emitted('open-dialogue')).toBeTruthy()
     wrapper.unmount()
   })
 

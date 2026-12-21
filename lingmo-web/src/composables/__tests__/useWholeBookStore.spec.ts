@@ -348,6 +348,34 @@ describe('useWholeBookStore · 整书统一状态机', () => {
     )
   })
 
+  it('卡点提交版本冲突：立即刷新运行详情而不是等轮询，并保留失败返回', async () => {
+    const detail = runDetail('WAITING_CONFIRMATION')
+    detail.pending = {
+      authorRequest: {
+        id: 1,
+        runId: 7,
+        requestId: 'req-conflict-1',
+        requestType: 'QUESTION',
+        originRole: 'DIRECTOR',
+        question: '主角的名字用哪个？',
+        status: 'PENDING',
+        version: 3,
+        createdAt: '2026-12-19T10:00:00',
+      },
+    }
+    api.listBookRuns.mockResolvedValue([{ id: 7, status: 'WAITING_CONFIRMATION' }])
+    api.getBookRun.mockResolvedValue(detail)
+    api.respondAuthorRequest.mockRejectedValue(new Error('作者请求版本已变化，请刷新后重试'))
+
+    const store = createWholeBookStore(8)
+    await store.init()
+    const before = api.getBookRun.mock.calls.length
+    const ok = await store.answerRequest('用林川')
+
+    expect(ok).toBe(false)
+    expect(api.getBookRun.mock.calls.length).toBeGreaterThan(before)
+  })
+
   it('待裁定扫描：并行拉取各章候选并汇总非通过项', async () => {
     api.listBookRuns.mockResolvedValue([{ id: 7, status: 'WAITING_CONFIRMATION' }])
     api.getBookRun.mockResolvedValue(runDetail('WAITING_CONFIRMATION'))

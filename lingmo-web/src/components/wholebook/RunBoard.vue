@@ -14,12 +14,11 @@ import type { BookExecutionMode } from '@/api/wholeBook'
 import RunStartForm from './RunStartForm.vue'
 import RunTaskStrip from './RunTaskStrip.vue'
 import ChapterWorkbench from './ChapterWorkbench.vue'
-import PendingGate from './PendingGate.vue'
 import PendingChecksCard from './PendingChecksCard.vue'
 import RunVolumeReview from './RunVolumeReview.vue'
 import RewriteDialog from './RewriteDialog.vue'
 
-const emit = defineEmits<{ (e: 'locate'): void }>()
+const emit = defineEmits<{ (e: 'locate'): void; (e: 'open-dialogue'): void }>()
 
 const store = useWholeBook()
 const {
@@ -112,15 +111,28 @@ const blockingReason = computed(() => {
           tabindex="-1"
           data-run-pending
         >
-          <h4 class="text-xs font-semibold text-ink">待处理卡点</h4>
-          <PendingGate
-            :request="pendingRequest"
-            :proposal="pendingProposal"
-            :busy="busy('pending')"
-            :answer="store.answerRequest"
-            :decision="store.decideRequest"
-            :resolve-proposal="store.resolveProposal"
-          />
+          <div class="flex items-center justify-between gap-2">
+            <h4 class="text-xs font-semibold text-ink">待处理卡点</h4>
+            <Button variant="ghost" size="sm" data-open-dialogue @click="emit('open-dialogue')">
+              查看完整对话
+            </Button>
+          </div>
+          <!-- 决策卡唯一入口在右栏「对话」页签（窄屏为底部 Sheet），主栏只做紧凑提示 -->
+          <div class="rounded-md border border-cinnabar-line/70 bg-paper-surface p-3.5">
+            <p v-if="pendingRequest?.intro" class="text-caption leading-5 text-ink-secondary">
+              {{ pendingRequest.intro }}
+            </p>
+            <p v-if="pendingRequest" class="text-sm font-medium leading-6 text-ink">
+              {{ pendingRequest.question }}
+            </p>
+            <template v-else-if="pendingProposal">
+              <p class="text-sm font-medium leading-6 text-ink">规划变更提案</p>
+              <p class="mt-0.5 text-caption leading-5 text-ink-secondary">理由：{{ pendingProposal.reason }}</p>
+            </template>
+            <Button class="mt-2.5" size="sm" data-open-dialogue-card @click="emit('open-dialogue')">
+              去对话里选择
+            </Button>
+          </div>
         </section>
 
         <!-- 试写确认 -->
