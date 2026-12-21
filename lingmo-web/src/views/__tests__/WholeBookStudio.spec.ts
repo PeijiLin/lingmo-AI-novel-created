@@ -143,7 +143,8 @@ describe('WholeBookStudio · 整书规划工作室（重构版）', () => {
     const wrapper = await mountStudio()
 
     expect(wrapper.find('[data-plan-draft]').exists()).toBe(true)
-    expect(wrapper.findAll('[data-chapter-card]')).toHaveLength(2)
+    expect(wrapper.findAll('[data-draft-spine-chapter]')).toHaveLength(2)
+    expect(wrapper.findAll('[data-chapter-card]')).toHaveLength(1)
 
     await wrapper.find('[data-confirm-plan]').trigger('click')
     await flushPromises()
@@ -161,13 +162,24 @@ describe('WholeBookStudio · 整书规划工作室（重构版）', () => {
     const wrapper = await mountStudio()
 
     await wrapper.find('[data-append-card]').trigger('click')
-    expect(wrapper.findAll('[data-chapter-card]')).toHaveLength(3)
-    await wrapper.find('[data-chapter-card="1"]').find('button[aria-label="上移第 2 章"]').trigger('click')
-    const titles = wrapper.findAll('[data-chapter-card]').map((card) => card.find('input').element.value)
-    expect(titles[0]).toBe('启程')
-    await wrapper.find('[data-chapter-card="2"]').find('button[aria-label="删除第 3 章"]').trigger('click')
-    expect(wrapper.findAll('[data-chapter-card]')).toHaveLength(2)
+    await flushPromises()
+    expect(wrapper.findAll('[data-draft-spine-chapter]')).toHaveLength(3)
+    expect(wrapper.find('[data-chapter-card="2"]').exists()).toBe(true)
 
+    await wrapper.find('[data-draft-spine-chapter="2"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-chapter-card="1"]').find('button[aria-label="上移第 2 章"]').trigger('click')
+    await flushPromises()
+    expect((wrapper.find('[data-chapter-card="0"]').find('input').element as HTMLInputElement).value).toBe('启程')
+
+    await wrapper.find('[data-draft-spine-chapter="3"]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-chapter-card="2"]').find('button[aria-label="删除第 3 章"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('[data-draft-spine-chapter]')).toHaveLength(2)
+
+    await wrapper.find('[data-draft-spine-chapter="1"]').trigger('click')
+    await flushPromises()
     await wrapper.find('[data-card-quality="0"]').setValue('PRECISE')
     await wrapper.find('[data-save-draft]').trigger('click')
     await flushPromises()
