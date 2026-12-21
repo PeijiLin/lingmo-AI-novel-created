@@ -111,6 +111,19 @@ describe('DecisionCard · 通用决策卡', () => {
     })
   })
 
+  it('同一 requestId 的新审校问题出现时重置已选与补充说明', async () => {
+    const wrapper = mount(DecisionCard, { props: { request: optionRequest() } })
+    await wrapper.find('[data-option-id="window"]').trigger('click')
+    await wrapper.find('[data-decision-supplement]').setValue('上一轮卡片的补充')
+
+    await wrapper.setProps({
+      request: optionRequest({ question: '新的审校问题：黄铜钥匙去向？' }),
+    })
+
+    expect(wrapper.find('[data-option-id="window"]').attributes('aria-checked')).toBe('false')
+    expect((wrapper.find('[data-decision-supplement]').element as HTMLTextAreaElement).value).toBe('')
+  })
+
   it('选择「其他…」时需填写说明并以 optionId=null 提交', async () => {
     const wrapper = mount(DecisionCard, { props: { request: optionRequest() } })
     await wrapper.find('[data-option-id="other"]').trigger('click')

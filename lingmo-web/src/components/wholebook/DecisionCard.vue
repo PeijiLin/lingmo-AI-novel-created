@@ -34,8 +34,10 @@ const rewriteNote = ref('')
 const proposalNote = ref('')
 const supplementField = ref<{ $el?: HTMLElement } | null>(null)
 
+// 同一 requestId 可能刷新出新的审校问题（章节审校 HITL）：问题变化同样视为一张新卡，
+// 清空上一轮的选项与补充，避免旧文本被误带进新决定；提交失败时卡不变，草稿仍保留。
 watch(
-  () => props.request?.requestId,
+  () => [props.request?.requestId, props.request?.question] as const,
   () => {
     selectedOptionId.value = null
     supplement.value = ''
