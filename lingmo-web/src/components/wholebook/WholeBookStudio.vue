@@ -121,7 +121,10 @@ function confirmDraft(content: BookPlanContent) {
 </script>
 
 <template>
-  <div :class="confirmedPlan ? 'h-full min-h-0' : 'h-full min-h-0 space-y-4 overflow-y-auto'" data-whole-book-panel>
+  <div
+    :class="confirmedPlan || draftPlan ? 'h-full min-h-0 overflow-hidden' : 'h-full min-h-0 space-y-4 overflow-y-auto'"
+    data-whole-book-panel
+  >
     <InkError
       v-if="planError"
       title="整书规划加载失败"
@@ -129,8 +132,8 @@ function confirmDraft(content: BookPlanContent) {
     />
 
     <template v-else>
-      <!-- 当前规划范围 + 版本历史入口（确认版由左栏卷脊头承载） -->
-      <div v-if="!confirmedPlan" class="flex flex-wrap items-center justify-between gap-2" data-plan-bar>
+      <!-- 当前规划范围 + 版本历史入口（确认版由左栏卷脊头承载；草稿版由草稿编辑器卷脊/窄屏头承载） -->
+      <div v-if="!confirmedPlan && !draftPlan" class="flex flex-wrap items-center justify-between gap-2" data-plan-bar>
         <div class="text-xs text-ink-secondary">
           <template v-if="plan">规划第 {{ planStart }}–{{ planEnd }} 章 · 第 {{ plan.revision }} 版</template>
           <template v-else-if="planLoading">规划加载中…</template>
@@ -201,12 +204,14 @@ function confirmDraft(content: BookPlanContent) {
       <PlanDraftEditor
         v-else-if="draftPlan"
         :draft-plan="draftPlan"
+        :book-name="props.bookName"
         :saving-draft="planBusy === 'saving'"
         :confirming="planBusy === 'confirming'"
         :refining="planBusy === 'refining'"
         @save="saveDraft"
         @confirm="confirmDraft"
         @refine-volume="(key) => key && store.refineVolume(key)"
+        @history="openHistory"
       />
 
       <!-- 确认版：左右工作台（左栏卷章导航 + 右栏任务与当前章工作区） -->

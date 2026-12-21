@@ -1,16 +1,18 @@
 <script setup lang="ts">
 /**
  * 整书规划草稿编辑器（M12 DRAFT）：
- * 章节卡编辑 + 锁定约束 + 分卷概要 + 细化本卷 + 保存/确认。
- * 仅负责表单与内容装配；保存/确认由父级调用 useBookPlan。
+ * 左栏卷脊导航 + 中栏故事骨架/分卷章卡（限宽）+ 右栏校验与约束 + 底部粘性操作条。
+ * 与确认态三栏工作台共用栏宽节奏和纸卡语言；仅负责表单与内容装配，保存/确认由父级调用 useBookPlan。
  */
-import { computed, reactive, watch } from 'vue'
-import { ArrowDown, ArrowUp, Check, Lock, Plus, Trash2 } from 'lucide-vue-next'
+import { computed, reactive, ref, watch } from 'vue'
+import { ArrowDown, ArrowUp, Check, CheckCircle2, History, Lock, Plus, Trash2 } from 'lucide-vue-next'
 import { Badge, Button, Input, Textarea } from '@/components/ui'
 import type { BookChapterCard, BookPlanContent, BookPlanVo, BookVolumeSummary } from '@/api/wholeBook'
+import { groupDraftChapters, type DraftChapterGroup } from '@/utils/planDraft'
 
 const props = defineProps<{
   draftPlan: BookPlanVo
+  bookName?: string
   savingDraft?: boolean
   confirming?: boolean
   refining?: boolean
@@ -20,6 +22,7 @@ const emit = defineEmits<{
   save: [content: BookPlanContent]
   confirm: [content: BookPlanContent]
   'refine-volume': [volumeKey?: string | null]
+  history: []
 }>()
 
 const draftForm = reactive({
@@ -55,8 +58,19 @@ const totalPlannedWords = computed(() =>
 )
 
 const issues = computed(() => props.draftPlan.validationIssues ?? [])
+/** 续写规划从 continuation.startOrdinal 起算绝对章序 */
 const nextOrdinal = computed(() => props.draftPlan.continuation?.startOrdinal ?? 1)
+const lastOrdinal = computed(() => nextOrdinal.value + Math.max(0, draftForm.chapters.length - 1))
 const volumes = computed(() => props.draftPlan.content?.volumes ?? [])
+const groups = computed(() => groupDraftChapters(volumes.value, draftForm.chapters.length, nextOrdinal.value))
+
+const rootRef = ref<HTMLElement | null>(null)
+
+function scrollToCard(index: number) {
+  rootRef.value
+    ?.querySelector<HTMLElement>(`[data-chapter-card="${index}"]`)
+    ?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
+}
 
 function moveCard(index: number, delta: -1 | 1) {
   const target = index + delta
@@ -84,19 +98,25 @@ function appendCard() {
 }
 
 /** 当前卷 = 包含下一待写章序的卷（服务端同样校验） */
-function isCurrentVolume(volume: BookVolumeSummary): boolean {
-  return volume.startOrdinal != null && volume.endOrdinal != null
-    && nextOrdinal.value >= volume.startOrdinal && nextOrdinal.value <= volume.endOrdinal
+function isCurrentVolume(volume: BookVolumeSummary | null): boolean {
+  if (!volume || volume.startOrdinal == null || volume.endOrdinal == null) return false
+  return nextOrdinal.value >= volume.startOrdinal && nextOrdinal.value <= volume.endOrdinal
 }
 
-/** L7 卷定位：滚动到该卷首章的章节卡（卡序自续写起点起） */
-function jumpToVolumeCards(volume: BookVolumeSummary) {
-  if (volume.startOrdinal == null) return
-  const start = props.draftPlan.continuation?.startOrdinal ?? 1
-  const index = volume.startOrdinal - start
-  if (index < 0) return
-  document.querySelector(`[data-chapter-card="${index}"]`)
-    ?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
+function groupTitle(group: DraftChapterGroup): string {
+  if (group.volumeNo != null) return `第 ${group.volumeNo} 卷`
+  return volumes.value.length ? '未归属卷' : '未分卷'
+}
+
+function groupWords(group: DraftChapterGroup): number {
+  return group.indices.reduce((sum, index) => sum + (Number(draftForm.chapters[index]?.targetWords) || 0), 0)
+}
+
+const VOLUME_STATUS_LABEL: Record<string, string> = { SUMMARY: '概要', REFINED: '已细化' }
+
+function volumeStatusLabel(status?: string | null): string {
+  const key = status ?? 'SUMMARY'
+  return VOLUME_STATUS_LABEL[key] ?? key
 }
 
 function lines(text: string): string[] {
@@ -137,152 +157,290 @@ function handleRefineVolume(volumeKey?: string | null) {
 </script>
 
 <template>
-  <div data-plan-draft>
-    <header class="flex items-center gap-2">
-      <h3 class="font-book text-sm font-semibold text-ink">规划草稿（第 {{ draftPlan.revision }} 版）</h3>
-      <Badge variant="outline" class="ml-auto">{{ draftForm.chapters.length }} 章 / {{ totalPlannedWords }} 字</Badge>
+  <div ref="rootRef" data-plan-draft class="flex h-full min-h-0 flex-col bg-paper">
+    <!-- 窄屏头（<lg）：版本与版本历史；宽屏由左栏卷脊头承载 -->
+    <header class="flex shrink-0 items-center gap-2 border-b border-mist-line bg-paper-surface px-4 py-2 lg:hidden" data-draft-mobile-head>
+      <span class="text-xs text-ink-secondary">规划第 {{ nextOrdinal }}–{{ lastOrdinal }} 章 · 第 {{ draftPlan.revision }} 版</span>
+      <Button variant="ghost" size="sm" class="ml-auto" data-plan-history-mobile @click="emit('history')">
+        <History class="size-3.5" />
+        版本历史
+      </Button>
     </header>
 
-    <section class="mt-3 space-y-3">
-      <label class="block">
-        <span class="mb-1 block text-xs font-medium text-ink-secondary">故事主线</span>
-        <Textarea v-model="draftForm.mainPlot" :rows="2" data-draft-main-plot />
-      </label>
-      <label class="block">
-        <span class="mb-1 block text-xs font-medium text-ink-secondary">人物弧光（每行一条）</span>
-        <Textarea v-model="draftForm.characterArcs" :rows="2" data-draft-arcs />
-      </label>
-      <label class="block">
-        <span class="mb-1 block text-xs font-medium text-ink-secondary">结局方向</span>
-        <Textarea v-model="draftForm.endingDirection" :rows="2" data-draft-ending />
-      </label>
-    </section>
+    <!-- <lg 单列整体滚动；lg+ 三栏各自滚动 -->
+    <div class="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-[240px_minmax(0,1fr)_300px] lg:overflow-hidden min-[1120px]:grid-cols-[280px_minmax(0,1fr)_360px] xl:grid-cols-[318px_minmax(0,1fr)_360px] 2xl:grid-cols-[340px_minmax(0,1fr)_380px]">
+      <!-- 左栏：卷脊导航 -->
+      <aside class="hidden min-h-0 flex-col overflow-hidden border-r border-mist-line bg-paper lg:flex" aria-label="规划卷目" data-draft-spine>
+        <header class="shrink-0 border-b border-mist-line px-4 pb-3 pt-4">
+          <p class="text-caption font-medium tracking-wide text-ink-tertiary">整书规划 · 草稿</p>
+          <div class="mt-1 flex items-center gap-2">
+            <span class="min-w-0 truncate font-book text-base font-semibold text-ink">{{ bookName || '整书规划' }}</span>
+          </div>
+          <div class="mt-2 flex flex-wrap items-center gap-2">
+            <span class="rounded-sm bg-cinnabar-wash px-1.5 py-0.5 text-caption font-medium text-cinnabar">第 {{ draftPlan.revision }} 版 · 草稿</span>
+            <span class="text-caption text-ink-tertiary">第 {{ nextOrdinal }}–{{ lastOrdinal }} 章</span>
+          </div>
+          <div class="mt-3 flex flex-wrap items-center gap-1.5">
+            <Button variant="outline" size="sm" data-plan-history @click="emit('history')">
+              <History class="size-3.5" />
+              版本历史
+            </Button>
+          </div>
+        </header>
 
-    <!-- 锁定约束：意图的一部分，确认后不可修改（修改需要重新规划） -->
-    <section v-if="draftPlan.intent.lockedConstraints?.length" class="mt-4" aria-label="锁定约束">
-      <h4 class="flex items-center gap-1 text-xs font-semibold text-ink-secondary">
-        <Lock class="size-3" />锁定约束（确认后不可修改）
-      </h4>
-      <ul class="mt-2 space-y-1">
-        <li
-          v-for="(constraint, index) in draftPlan.intent.lockedConstraints"
-          :key="index"
-          class="rounded border border-mist-line bg-paper px-3 py-1.5 text-xs leading-5 text-ink"
-          :data-locked-constraint="index"
-        >
-          {{ constraint }}
-        </li>
-      </ul>
-    </section>
+        <nav class="min-h-0 flex-1 overflow-y-auto px-2 py-1.5" aria-label="草稿章目">
+          <p v-if="!groups.length" class="px-2 py-4 text-xs leading-5 text-ink-tertiary">暂无章节卡，可在右侧追加。</p>
+          <section v-for="group in groups" :key="group.key" class="mb-2 last:mb-0">
+            <div class="flex items-baseline gap-2 px-2 pb-1 pt-2">
+              <span class="size-1.5 shrink-0 self-center rounded-full bg-mist-line" aria-hidden="true" />
+              <span class="min-w-0 truncate font-book text-xs font-semibold text-ink-secondary">{{ groupTitle(group) }}</span>
+              <span class="ml-auto shrink-0 text-caption text-ink-tertiary">第 {{ group.startOrdinal }}–{{ group.endOrdinal }} 章</span>
+            </div>
+            <div class="space-y-0.5">
+              <button
+                v-for="index in group.indices"
+                :key="draftForm.chapters[index]?.chapterKey ?? `spine-${index}`"
+                type="button"
+                class="flex w-full items-center gap-2 rounded-md border border-transparent px-2 py-1.5 text-left text-ink-secondary transition-colors duration-150 ease-[var(--ease-paper)] hover:bg-paper-surface/60 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+                :aria-label="`定位到第 ${nextOrdinal + index} 章`"
+                :data-draft-spine-chapter="nextOrdinal + index"
+                @click="scrollToCard(index)"
+              >
+                <span class="w-5 shrink-0 text-right font-mono text-caption tabular-nums text-ink-tertiary" aria-hidden="true">
+                  {{ String(nextOrdinal + index).padStart(2, '0') }}
+                </span>
+                <span class="min-w-0 flex-1 truncate font-book text-body-sm font-medium">
+                  {{ draftForm.chapters[index]?.title?.trim() || `第 ${nextOrdinal + index} 章` }}
+                </span>
+              </button>
+            </div>
+          </section>
+        </nav>
 
-    <!-- 分卷概要（L1）：卷键稳定，区间连续覆盖章节 -->
-    <section v-if="volumes.length" class="mt-4" aria-label="分卷概要" data-plan-volumes>
-      <h4 class="text-xs font-semibold text-ink-secondary">分卷（{{ volumes.length }} 卷）</h4>
-      <ol class="mt-2 space-y-1">
-        <li
-          v-for="volume in volumes"
-          :key="volume.volumeKey ?? String(volume.volumeNo ?? volume.startOrdinal)"
-          class="flex items-center gap-2 rounded border border-mist-line bg-paper px-3 py-1.5 text-xs text-ink"
-        >
-          <span class="font-book font-semibold text-cinnabar">第 {{ volume.volumeNo }} 卷</span>
-          <span class="text-ink-secondary">第 {{ volume.startOrdinal }}–{{ volume.endOrdinal }} 章</span>
-          <Button variant="ghost" size="sm" :data-volume-locate="volume.volumeNo" @click="jumpToVolumeCards(volume)">
-            定位
-          </Button>
-          <Badge variant="outline" :class="isCurrentVolume(volume) ? '' : 'ml-auto'">{{ volume.status ?? 'SUMMARY' }}</Badge>
-          <Button
-            v-if="isCurrentVolume(volume)"
-            variant="outline"
-            size="sm"
-            class="ml-auto"
-            :loading="refining"
-            data-refine-volume
-            @click="handleRefineVolume(volume.volumeKey)"
+        <footer class="flex shrink-0 items-center justify-between gap-2 border-t border-mist-line px-4 py-2 text-caption text-ink-tertiary">
+          <span>{{ volumes.length }} 卷 · {{ draftForm.chapters.length }} 章</span>
+          <span>确认后锁定</span>
+        </footer>
+      </aside>
+
+      <!-- 中栏：故事骨架 + 分卷章节卡（限宽居中） -->
+      <main class="min-h-0 min-w-0 lg:overflow-y-auto" data-draft-main>
+        <div class="mx-auto w-full max-w-3xl space-y-4 px-4 py-4 lg:px-6 lg:py-5">
+          <section class="rounded-lg border border-mist-line bg-paper-surface p-4 shadow-card" aria-label="故事骨架" data-draft-skeleton>
+            <header class="flex flex-wrap items-baseline gap-2">
+              <h3 class="font-book text-sm font-semibold text-ink">故事骨架</h3>
+              <span class="text-caption text-ink-tertiary">故事主线、人物弧光与结局方向</span>
+            </header>
+            <div class="mt-3 space-y-3">
+              <label class="block">
+                <span class="mb-1 block text-xs font-medium text-ink-secondary">故事主线</span>
+                <Textarea v-model="draftForm.mainPlot" :rows="2" data-draft-main-plot />
+              </label>
+              <label class="block">
+                <span class="mb-1 block text-xs font-medium text-ink-secondary">人物弧光（每行一条）</span>
+                <Textarea v-model="draftForm.characterArcs" :rows="2" data-draft-arcs />
+              </label>
+              <label class="block">
+                <span class="mb-1 block text-xs font-medium text-ink-secondary">结局方向</span>
+                <Textarea v-model="draftForm.endingDirection" :rows="2" data-draft-ending />
+              </label>
+            </div>
+          </section>
+
+          <p
+            v-if="draftPlan.sourcePlanId"
+            class="rounded-md border border-mist-line bg-paper px-3 py-2 text-xs leading-5 text-ink-secondary"
+            role="status"
+            data-refined-hint
           >
-            细化本卷
-          </Button>
-        </li>
-      </ol>
-      <p v-if="draftPlan.sourcePlanId" class="mt-2 text-caption text-ink-tertiary" data-refined-hint>
-        细化草稿：下方章节卡已更新，保存并确认规划后生效。
-      </p>
-    </section>
+            细化草稿：下方章节卡已更新，保存并确认规划后生效。
+          </p>
 
-    <!-- 章节卡：顺序即章序 -->
-    <section class="mt-4" aria-label="章节卡">
-      <div class="flex items-center gap-2">
-        <h4 class="text-xs font-semibold text-ink-secondary">章节卡（{{ draftForm.chapters.length }}）</h4>
-        <Button variant="ghost" size="sm" class="ml-auto" data-append-card @click="appendCard">
-          <Plus class="size-3.5" />
-          追加
+          <!-- 章节卡：按分卷分组，顺序即章序 -->
+          <section aria-label="章节卡" data-draft-chapters>
+            <header class="flex items-center gap-2">
+              <h3 class="font-book text-sm font-semibold text-ink">章节卡（{{ draftForm.chapters.length }}）</h3>
+              <Button variant="ghost" size="sm" class="ml-auto" data-append-card @click="appendCard">
+                <Plus class="size-3.5" />
+                追加
+              </Button>
+            </header>
+
+            <div class="mt-2 space-y-4">
+              <section
+                v-for="group in groups"
+                :key="group.key"
+                :aria-label="groupTitle(group)"
+                :data-draft-volume="group.volumeNo ?? group.key"
+              >
+                <header class="flex flex-wrap items-center gap-2 px-0.5">
+                  <h4 class="font-book text-xs font-semibold text-ink-secondary">{{ groupTitle(group) }}</h4>
+                  <span class="text-caption text-ink-tertiary">
+                    第 {{ group.startOrdinal }}–{{ group.endOrdinal }} 章 · {{ group.indices.length }} 章 / 约 {{ groupWords(group).toLocaleString() }} 字
+                  </span>
+                  <Badge v-if="group.volume" variant="outline">{{ volumeStatusLabel(group.volume.status) }}</Badge>
+                  <Button
+                    v-if="isCurrentVolume(group.volume)"
+                    variant="outline"
+                    size="sm"
+                    class="ml-auto"
+                    :loading="refining"
+                    data-refine-volume
+                    @click="handleRefineVolume(group.volume?.volumeKey)"
+                  >
+                    细化本卷
+                  </Button>
+                </header>
+
+                <div class="mt-2 space-y-3">
+                  <article
+                    v-for="index in group.indices"
+                    :key="draftForm.chapters[index]?.chapterKey ?? `new-${index}`"
+                    class="rounded-lg border border-mist-line bg-paper-surface p-3 shadow-card"
+                    :data-chapter-card="index"
+                  >
+                    <div class="flex items-center gap-2">
+                      <span class="shrink-0 font-book text-xs font-semibold text-cinnabar" :data-card-ordinal="nextOrdinal + index">
+                        第 {{ nextOrdinal + index }} 章
+                      </span>
+                      <Input v-model="draftForm.chapters[index].title" class="h-8 flex-1" placeholder="章名" />
+                      <div class="flex shrink-0 items-center gap-0.5">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          :disabled="index === 0"
+                          :aria-label="`上移第 ${nextOrdinal + index} 章`"
+                          @click="moveCard(index, -1)"
+                        >
+                          <ArrowUp class="size-3.5" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          :disabled="index === draftForm.chapters.length - 1"
+                          :aria-label="`下移第 ${nextOrdinal + index} 章`"
+                          @click="moveCard(index, 1)"
+                        >
+                          <ArrowDown class="size-3.5" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          :aria-label="`删除第 ${nextOrdinal + index} 章`"
+                          @click="removeCard(index)"
+                        >
+                          <Trash2 class="size-3.5" />
+                        </Button>
+                      </div>
+                    </div>
+
+                    <div class="mt-2 grid gap-2 sm:grid-cols-2">
+                      <label class="block">
+                        <span class="mb-1 block text-caption text-ink-secondary">本章目标</span>
+                        <Textarea v-model="draftForm.chapters[index].objective" :rows="2" placeholder="本章目标" />
+                      </label>
+                      <label class="block">
+                        <span class="mb-1 block text-caption text-ink-secondary">本章转折</span>
+                        <Textarea v-model="draftForm.chapters[index].plotTurn" :rows="2" placeholder="本章转折" />
+                      </label>
+                    </div>
+
+                    <div class="mt-2 grid grid-cols-3 gap-2">
+                      <label class="block">
+                        <span class="mb-1 block text-caption text-ink-secondary">目标字数</span>
+                        <Input v-model="draftForm.chapters[index].targetWords" inputmode="numeric" class="h-8" placeholder="2500" />
+                      </label>
+                      <label class="block">
+                        <span class="mb-1 block text-caption text-ink-secondary">故事时间</span>
+                        <Input v-model="draftForm.chapters[index].storyTime" class="h-8" placeholder="例：第三天夜里" />
+                      </label>
+                      <label class="block">
+                        <span class="mb-1 block text-caption text-ink-secondary">质量档（重点章提档）</span>
+                        <select
+                          v-model="draftForm.chapters[index].qualityMode"
+                          class="h-8 w-full rounded-md border border-mist-line bg-paper-surface px-2 text-xs text-ink focus:border-ink-indigo/50 focus:outline-none focus:ring-2 focus:ring-ink-indigo/20"
+                          :data-card-quality="index"
+                        >
+                          <option :value="null">标准</option>
+                          <option value="REFINED">精修（规划+润色）</option>
+                          <option value="PRECISE">精确（双稿择优）</option>
+                        </select>
+                      </label>
+                    </div>
+                  </article>
+                </div>
+              </section>
+            </div>
+          </section>
+        </div>
+      </main>
+
+      <!-- 右栏：校验与锁定约束 -->
+      <aside
+        class="min-w-0 border-t border-mist-line bg-paper-surface lg:flex lg:min-h-0 lg:flex-col lg:overflow-y-auto lg:border-l lg:border-t-0"
+        aria-label="校验与约束"
+        data-draft-rail
+      >
+        <div class="space-y-3 p-3 lg:p-4">
+          <section
+            v-if="issues.length"
+            class="rounded-lg border border-cinnabar-line bg-cinnabar-wash/50 p-3"
+            aria-label="校验提示"
+            data-plan-issues
+          >
+            <h4 class="text-xs font-semibold text-cinnabar">以下问题需要解决后才能确认：</h4>
+            <ul class="mt-1 list-disc space-y-0.5 pl-4 text-xs leading-5 text-cinnabar">
+              <li v-for="(issue, index) in issues" :key="index">{{ issue }}</li>
+            </ul>
+          </section>
+          <section v-else class="rounded-lg border border-mist-line bg-paper p-3" aria-label="校验通过" data-plan-ok>
+            <h4 class="text-xs font-semibold text-ink">校验</h4>
+            <p class="mt-1 flex items-center gap-1 text-xs leading-5 text-ink-secondary">
+              <CheckCircle2 class="size-3.5 shrink-0 text-success" aria-hidden="true" />
+              校验通过，可确认规划
+            </p>
+          </section>
+
+          <section v-if="draftPlan.intent.lockedConstraints?.length" aria-label="锁定约束">
+            <h4 class="flex items-center gap-1 text-xs font-semibold text-ink-secondary">
+              <Lock class="size-3" />锁定约束（确认后不可修改）
+            </h4>
+            <ul class="mt-2 space-y-1">
+              <li
+                v-for="(constraint, index) in draftPlan.intent.lockedConstraints"
+                :key="index"
+                class="rounded border border-mist-line bg-paper px-2.5 py-1.5 text-xs leading-5 text-ink"
+                :data-locked-constraint="index"
+              >
+                {{ constraint }}
+              </li>
+            </ul>
+          </section>
+        </div>
+      </aside>
+    </div>
+
+    <!-- 底部操作条：所有断点始终可见 -->
+    <footer
+      class="flex shrink-0 flex-wrap items-center gap-2 border-t border-mist-line bg-paper-surface px-4 py-2.5"
+      data-draft-actions
+    >
+      <p class="min-w-0 text-xs leading-5 text-ink-secondary">
+        共 <strong class="font-semibold text-ink">{{ draftForm.chapters.length }}</strong> 章 ·
+        约 <strong class="font-semibold text-ink">{{ totalPlannedWords.toLocaleString() }}</strong> 字
+        <span v-if="issues.length" class="ml-2 text-cinnabar" data-draft-issues-summary>
+          还有 {{ issues.length }} 项校验问题
+        </span>
+      </p>
+      <div class="ml-auto flex shrink-0 items-center gap-2">
+        <Button variant="outline" :loading="savingDraft" data-save-draft @click="handleSaveDraft">
+          保存修改
+        </Button>
+        <Button variant="cinnabar" :disabled="issues.length > 0" :loading="confirming" data-confirm-plan @click="handleConfirm">
+          <Check class="size-4" />
+          确认规划
         </Button>
       </div>
-      <div class="mt-2 space-y-3">
-        <article
-          v-for="(card, index) in draftForm.chapters"
-          :key="card.chapterKey ?? `new-${index}`"
-          class="rounded border border-mist-line bg-paper/60 p-3"
-          :data-chapter-card="index"
-        >
-          <div class="flex items-center gap-2">
-            <span class="font-book text-xs font-semibold text-cinnabar">第 {{ index + 1 }} 章</span>
-            <Input v-model="card.title" class="h-7 flex-1" placeholder="章名" />
-            <div class="flex items-center gap-0.5">
-              <Button variant="ghost" size="sm" :disabled="index === 0" :aria-label="`上移第 ${index + 1} 章`" @click="moveCard(index, -1)">
-                <ArrowUp class="size-3.5" />
-              </Button>
-              <Button variant="ghost" size="sm" :disabled="index === draftForm.chapters.length - 1" :aria-label="`下移第 ${index + 1} 章`" @click="moveCard(index, 1)">
-                <ArrowDown class="size-3.5" />
-              </Button>
-              <Button variant="ghost" size="sm" :aria-label="`删除第 ${index + 1} 章`" @click="removeCard(index)">
-                <Trash2 class="size-3.5" />
-              </Button>
-            </div>
-          </div>
-          <Textarea v-model="card.objective" class="mt-2" :rows="2" placeholder="本章目标" />
-          <Textarea v-model="card.plotTurn" class="mt-2" :rows="2" placeholder="本章转折" />
-          <div class="mt-2 grid grid-cols-3 gap-2">
-            <label class="block">
-              <span class="mb-1 block text-caption text-ink-secondary">目标字数</span>
-              <Input v-model="card.targetWords" inputmode="numeric" class="h-7" placeholder="2500" />
-            </label>
-            <label class="block">
-              <span class="mb-1 block text-caption text-ink-secondary">故事时间</span>
-              <Input v-model="card.storyTime" class="h-7" placeholder="例：第三天夜里" />
-            </label>
-            <label class="block">
-              <span class="mb-1 block text-caption text-ink-secondary">质量档（重点章提档）</span>
-              <select
-                v-model="card.qualityMode"
-                class="h-8 w-full rounded-sm border border-mist-line bg-paper-surface px-2 text-xs text-ink"
-                :data-card-quality="index"
-              >
-                <option :value="null">标准</option>
-                <option value="REFINED">精修（规划+润色）</option>
-                <option value="PRECISE">精确（双稿择优）</option>
-              </select>
-            </label>
-          </div>
-        </article>
-      </div>
-    </section>
-
-    <!-- 校验提示：确认前必须清空 -->
-    <section v-if="issues.length" class="mt-4" aria-label="校验提示" data-plan-issues>
-      <h4 class="text-xs font-semibold text-cinnabar">以下问题需要解决后才能确认：</h4>
-      <ul class="mt-1 list-disc space-y-0.5 pl-4 text-xs leading-5 text-cinnabar">
-        <li v-for="(issue, index) in issues" :key="index">{{ issue }}</li>
-      </ul>
-    </section>
-
-    <div class="mt-4 flex gap-2">
-      <Button variant="outline" class="flex-1" :loading="savingDraft" data-save-draft @click="handleSaveDraft">
-        保存修改
-      </Button>
-      <Button variant="cinnabar" class="flex-1" :disabled="issues.length > 0" :loading="confirming" data-confirm-plan @click="handleConfirm">
-        <Check class="size-4" />
-        确认规划
-      </Button>
-    </div>
+    </footer>
   </div>
 </template>

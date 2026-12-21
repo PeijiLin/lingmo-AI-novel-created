@@ -249,6 +249,24 @@ describe('WholeBookStudio · 整书规划工作室（重构版）', () => {
     wrapper.unmount()
   })
 
+  it('DRAFT 草稿编辑器自带版本头：不渲染顶条，版本历史走卷脊按钮', async () => {
+    localStorage.setItem('guest:lingmo:book-plan:8', '31')
+    api.getBookPlan.mockResolvedValue(vo('DRAFT', { validationIssues: [] }))
+    api.listBookPlans.mockResolvedValue([
+      { id: 31, revision: 2, status: 'DRAFT', startOrdinal: 1, chapterCount: 2, endOrdinal: 2, version: 4 },
+    ])
+    const wrapper = await mountStudio({ bookName: '海底之谜' })
+
+    expect(wrapper.find('[data-plan-bar]').exists()).toBe(false)
+    expect(wrapper.find('[data-draft-spine]').text()).toContain('海底之谜')
+
+    await wrapper.find('[data-plan-history]').trigger('click')
+    await flushPromises()
+    expect(api.listBookPlans).toHaveBeenCalled()
+    expect(document.body.querySelector('[data-plan-version="31"]')).not.toBeNull()
+    wrapper.unmount()
+  })
+
   it('版本历史列出服务端版本并可切换', async () => {
     const { writeStoredPlanId } = await import('../../composables/useWholeBookStore')
     writeStoredPlanId(8, 31)
