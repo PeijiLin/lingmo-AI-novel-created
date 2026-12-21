@@ -357,10 +357,20 @@ const modelSourceHint = computed(() => {
           @click="traceOpen = !traceOpen"
         >
           <ListTree class="size-3.5" />
-          查看步骤（{{ traceEntries.length }}）
+          查看笔路 · {{ traceEntries.length }} 步
         </Button>
+        <!-- 未展开：最近 3 条紧凑笔路（样张 mini-trace），展开后看全部 -->
         <InkTrace
-          v-if="traceOpen"
+          v-if="!traceOpen"
+          data-trace-preview
+          class="mt-1.5"
+          :entries="traceEntries.slice(-3)"
+          :running="state.running"
+          source="live"
+          embedded
+        />
+        <InkTrace
+          v-else
           class="mt-1.5"
           :entries="traceEntries"
           :running="state.running"

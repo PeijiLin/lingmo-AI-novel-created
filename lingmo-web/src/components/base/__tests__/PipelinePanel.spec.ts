@@ -63,19 +63,25 @@ describe('PipelinePanel 步骤轨迹入口', () => {
     wrapper.unmount()
   })
 
-  it('有 agent 事件时可下钻步骤轨迹，失败项可见', async () => {
+  it('有 agent 事件时先显示最近 3 条紧凑笔路，展开后显示全部', async () => {
     const trace = [
-      { key: 'STEP:CRITIC:1:1', kind: 'STEP' as const, status: 'failed' as const, nodeId: 'CRITIC:1', step: 1, detail: '本步失败' },
+      { key: 'STEP:PLAN:1', kind: 'STEP' as const, status: 'done' as const, nodeId: 'PLAN:1', step: 1 },
+      { key: 'STAGE:WRITE:2', kind: 'STAGE' as const, status: 'done' as const, nodeId: 'WRITE', step: 2 },
+      { key: 'TOOL:wiki.get:3', kind: 'TOOL' as const, status: 'done' as const, tool: 'wiki.get', step: 3 },
+      { key: 'STEP:CRITIC:4', kind: 'STEP' as const, status: 'failed' as const, nodeId: 'CRITIC:1', step: 4, detail: '本步失败' },
     ]
     const wrapper = mountPanel({ stages: [{ code: 'CRITIC', status: 'STARTED', index: 2, total: 4 }], trace })
     const open = wrapper.find('[data-trace-open]')
     expect(open.exists()).toBe(true)
     expect(open.attributes('aria-expanded')).toBe('false')
-    expect(wrapper.find('[data-ink-trace]').exists()).toBe(false)
+    expect(open.text()).toContain('查看笔路 · 4 步')
+    // 未展开时先给最近 3 条，避免长轨迹拥挤
+    expect(wrapper.findAll('[data-trace-preview] [data-trace-entry]')).toHaveLength(3)
 
     await open.trigger('click')
     expect(open.attributes('aria-expanded')).toBe('true')
-    expect(wrapper.find('[data-ink-trace]').exists()).toBe(true)
+    expect(wrapper.find('[data-trace-preview]').exists()).toBe(false)
+    expect(wrapper.findAll('[data-ink-trace] [data-trace-entry]')).toHaveLength(4)
     expect(wrapper.find('[data-ink-trace] [role="alert"]').exists()).toBe(true)
     wrapper.unmount()
   })
