@@ -92,6 +92,26 @@ describe('ChapterTree 章节删除与拖拽排序', () => {
     expect(wrapper.emitted('create-ai')).toBeUndefined()
   })
 
+  it('头部显示「目录 · N 章」，条目带章号与紧凑字数', () => {
+    const wrapper = mountTree([
+      { id: 1, number: 1, title: '第一章', wordCount: 2100 },
+      { id: 2, number: 2, title: '第二章', wordCount: 0 },
+    ])
+
+    expect(wrapper.find('[data-chapter-count]').text()).toBe('目录 · 2 章')
+    expect(wrapper.findAll('[data-chapter-no]')[0]!.text()).toBe('1')
+    expect(wrapper.findAll('[data-chapter-wc]')[0]!.text()).toBe('2.1k')
+    expect(wrapper.findAll('[data-chapter-wc]')[1]!.text()).toBe('')
+  })
+
+  it('当前章用白底与朱砂左竖线标记，而非整块底色', () => {
+    const wrapper = mountTree(chapters)
+    const active = wrapper.findAll('button').find((b) => b.text().includes('第一章'))!
+
+    expect(active.classes()).toContain('shadow-[inset_2px_0_0_var(--cinnabar)]')
+    expect(active.classes()).toContain('bg-paper-surface')
+  })
+
   it('下拉「AI 生成新章」保留并发出 create-ai', async () => {
     const wrapper = mountTree(chapters)
     const aiEntry = wrapper.findAll('button').find((b) => b.text().trim() === 'AI 生成新章')

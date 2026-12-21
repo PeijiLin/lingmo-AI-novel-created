@@ -1,12 +1,13 @@
 <script setup lang="ts">
 /**
- * 章节树（创作台左栏）：章节列表 / 当前章高亮 / 选章 / 新建 / 章节信息
+ * 章节树（创作台左栏）：目录计数 / 章号 + 紧凑字数 / 当前章朱砂竖线 / 选章 / 新建 / 章节信息
  * 对话框由父级承载，本组件只发事件。
  */
 import { computed, ref } from 'vue'
-import { ChevronDown, FileText, MoreHorizontal, Plus } from 'lucide-vue-next'
+import { ChevronDown, MoreHorizontal, PenLine, Plus } from 'lucide-vue-next'
 import { Button, DropdownMenu, DropdownItem } from '@/components/ui'
 import { cn } from '@/utils/cn'
+import { formatCompactCount } from '@/utils/format'
 import type { ChapterDraft } from '@/api/types'
 
 const props = defineProps<{
@@ -63,7 +64,7 @@ function onDrop(target: ChapterDraft) {
 <template>
   <div class="flex h-full min-h-0 flex-col">
     <header class="flex items-center justify-between gap-2 px-4 pt-4 pb-2">
-      <h2 class="font-book text-sm font-semibold text-ink">章节</h2>
+      <h2 data-chapter-count class="font-book text-sm font-semibold text-ink">目录 · {{ sorted.length }} 章</h2>
       <div class="flex items-center gap-0.5">
         <Button
           variant="ghost"
@@ -73,7 +74,7 @@ function onDrop(target: ChapterDraft) {
           :loading="loading"
           @click="emit('create')"
         >
-          <Plus class="size-4" />
+          <PenLine class="size-4" />
         </Button>
         <DropdownMenu>
           <template #trigger>
@@ -107,14 +108,16 @@ function onDrop(target: ChapterDraft) {
             type="button"
             :class="cn(
               'flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left transition-colors duration-150 ease-[var(--ease-paper)]',
-              'hover:bg-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40',
-              currentId === chapter.id ? 'bg-ink-indigo/8 text-ink-indigo' : 'text-ink-secondary',
+              'hover:bg-ink-indigo/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40',
+              currentId === chapter.id
+                ? 'bg-paper-surface font-semibold text-ink shadow-[inset_2px_0_0_var(--cinnabar)]'
+                : 'text-ink-secondary',
             )"
             @click="emit('select', chapter)"
           >
-            <FileText class="size-3.5 shrink-0 opacity-70" />
+            <span data-chapter-no class="w-3.5 shrink-0 text-right text-[10px] tabular-nums text-ink-tertiary">{{ chapter.number }}</span>
             <span class="min-w-0 flex-1 truncate text-[13px]">{{ chapter.title || '未命名章节' }}</span>
-            <span v-if="chapter.wordCount" class="shrink-0 text-caption text-ink-tertiary">{{ chapter.wordCount }}字</span>
+            <span data-chapter-wc class="ml-auto shrink-0 text-[10px] font-normal text-ink-tertiary">{{ formatCompactCount(chapter.wordCount) }}</span>
           </button>
 
           <div class="absolute top-1.5 right-1 opacity-0 transition-opacity duration-150 group-hover/chapter:opacity-100">
