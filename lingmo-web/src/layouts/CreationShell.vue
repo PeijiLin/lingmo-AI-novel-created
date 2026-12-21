@@ -1,4 +1,4 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
 /**
  * 工作台壳（CreationShell）：沉浸式创作布局
  * 顶栏（返回 / 书名 / 保存状态 / 专注 / 发布）+ 左章节树 + 中稿纸 + 右流水线面板。

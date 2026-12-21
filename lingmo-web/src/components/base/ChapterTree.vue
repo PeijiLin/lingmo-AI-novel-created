@@ -4,7 +4,7 @@
  * 对话框由父级承载，本组件只发事件。
  */
 import { computed, ref } from 'vue'
-import { ChevronDown, MoreHorizontal, PenLine, Plus } from 'lucide-vue-next'
+import { ChevronDown, MoreHorizontal, PenLine } from 'lucide-vue-next'
 import { Button, DropdownMenu, DropdownItem } from '@/components/ui'
 import { cn } from '@/utils/cn'
 import { formatCompactCount } from '@/utils/format'
@@ -90,7 +90,7 @@ function onDrop(target: ChapterDraft) {
     <nav class="min-h-0 flex-1 overflow-y-auto px-2 pb-4" aria-label="章节列表">
       <p v-if="loading" class="px-2 py-3 text-xs text-ink-tertiary">章节装载中…</p>
       <p v-else-if="sorted.length === 0" class="px-3 py-4 text-xs leading-relaxed text-ink-tertiary">
-        尚无章节。点击右上「+」落下第一笔。
+        尚无章节。点击右上笔形按钮落下第一笔。
       </p>
       <ul v-else class="space-y-0.5">
         <li

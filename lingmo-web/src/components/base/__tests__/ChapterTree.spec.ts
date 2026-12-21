@@ -112,6 +112,14 @@ describe('ChapterTree 章节删除与拖拽排序', () => {
     expect(active.classes()).toContain('bg-paper-surface')
   })
 
+  it('空目录提示指向现有的新建按钮（笔形，不再写「+」）', () => {
+    const wrapper = mountTree([])
+    const hint = wrapper.find('nav p').text()
+
+    expect(hint).toContain('笔')
+    expect(hint).not.toContain('「+」')
+  })
+
   it('下拉「AI 生成新章」保留并发出 create-ai', async () => {
     const wrapper = mountTree(chapters)
     const aiEntry = wrapper.findAll('button').find((b) => b.text().trim() === 'AI 生成新章')
