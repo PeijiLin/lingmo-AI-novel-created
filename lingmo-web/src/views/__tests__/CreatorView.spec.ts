@@ -3,15 +3,17 @@ import { defineComponent, h, nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ChapterDraft } from '@/api/types'
 import ChapterTree from '@/components/base/ChapterTree.vue'
+import CreatorTopBar from '@/components/creator/CreatorTopBar.vue'
 
 const api = vi.hoisted(() => ({
   getBookInfo: vi.fn(), publishBook: vi.fn(), pageChapterDrafts: vi.fn(), updateChapter: vi.fn(), updateBook: vi.fn(),
   deleteChapter: vi.fn(), reorderChapters: vi.fn(),
 }))
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), warning: vi.fn() }))
+const wiki = vi.hoisted(() => ({ listWikiPages: vi.fn() }))
 vi.mock('@/api/books', async (original) => ({ ...await original<object>(), getBookInfo: api.getBookInfo, publishBook: api.publishBook, updateBook: api.updateBook }))
 vi.mock('@/api/chapters', async (original) => ({ ...await original<object>(), pageChapterDrafts: api.pageChapterDrafts, updateChapter: api.updateChapter, deleteChapter: api.deleteChapter, reorderChapters: api.reorderChapters }))
-vi.mock('@/api/wiki', () => ({ listWikiPages: vi.fn().mockResolvedValue([]) }))
+vi.mock('@/api/wiki', () => ({ listWikiPages: wiki.listWikiPages }))
 vi.mock('@/api/governance', () => ({ getReviewOverview: vi.fn().mockResolvedValue({ counts: {} }) }))
 vi.mock('vue-router', () => ({
   useRoute: () => ({ params: { id: '1' }, query: {} }),
@@ -82,6 +84,7 @@ describe('CreatorView · 未加载正典提示', () => {
     vi.clearAllMocks()
     api.getBookInfo.mockResolvedValue({ id: 1, bookName: '测试作品' })
     api.pageChapterDrafts.mockResolvedValue({ records: [chapter], total: 1 })
+    wiki.listWikiPages.mockResolvedValue([])
   })
 
   it('提示按钮不换行挤压（whitespace-nowrap + shrink-0），点击可打开正典面板', async () => {
@@ -430,5 +433,25 @@ describe('CreatorView · A4 删除与重排章节', () => {
 
     expect(api.reorderChapters).toHaveBeenCalledExactlyOnceWith({ bookId: 1, chapterIds: [12, 11] })
     expect(toast.success).toHaveBeenCalledWith('章节顺序已更新')
+  })
+})
+
+describe('CreatorView · 正典徽标与纸卡署名接线', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    api.getBookInfo.mockResolvedValue({ id: 1, bookName: '测试作品', authorName: '雪中行' })
+    api.pageChapterDrafts.mockResolvedValue({ records: [chapter], total: 1 })
+    wiki.listWikiPages.mockResolvedValue([{ id: 1 }, { id: 2 }, { id: 3 }])
+  })
+
+  it('正典页数大于 0 时右栏显示「正典 N 页」徽标，并把页数传给顶栏', async () => {
+    const wrapper = mountCreator()
+    await flushPromises()
+
+    const badge = wrapper.find('[data-canon-badge]')
+    expect(badge.exists()).toBe(true)
+    expect(badge.text()).toBe('正典 3 页')
+    expect(wrapper.findComponent(CreatorTopBar).props('canonPageCount')).toBe(3)
+    wrapper.unmount()
   })
 })

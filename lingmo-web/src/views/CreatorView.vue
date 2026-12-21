@@ -286,6 +286,7 @@ const replayOpen = ref(false)
       <CreatorTopBar
         v-model:chapter-title="chapterTitle"
         :book-title="book?.bookName"
+        :canon-page-count="canonPageCount"
         :has-chapter="!!currentChapter"
         :save-hint="saveHint"
         :save-state="saveState"
@@ -325,6 +326,8 @@ const replayOpen = ref(false)
     <DraftPaper
       ref="paperRef"
       :notes="ai.notes"
+      :chapter-title="chapterTitle"
+      :author-name="book?.authorName"
       margin-notes
       @change="markDirty"
       @word-count-change="onWordCountChange"
@@ -357,6 +360,16 @@ const replayOpen = ref(false)
           <header class="flex shrink-0 items-center gap-2 border-b border-mist-line px-4 py-3">
             <Sparkles class="size-4 shrink-0 text-cinnabar" />
             <h2 class="shrink-0 font-book text-sm font-semibold text-ink">AI 流水线</h2>
+            <button
+              v-if="canonPageCount > 0"
+              data-canon-badge
+              type="button"
+              class="ml-1 shrink-0 rounded-full bg-cinnabar-wash px-1.5 text-caption text-cinnabar hover:underline"
+              title="查看本书 Wiki 正典设定"
+              @click="canonOpen = true"
+            >
+              正典 {{ canonPageCount }} 页
+            </button>
             <button
               v-if="canonPageCount === 0"
               type="button"
