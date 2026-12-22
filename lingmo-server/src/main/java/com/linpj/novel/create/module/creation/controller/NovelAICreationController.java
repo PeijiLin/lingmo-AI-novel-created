@@ -4,7 +4,7 @@ import com.linpj.novel.create.common.constant.BaseResponse;
 import com.linpj.novel.create.common.constant.ResultUtils;
 import com.linpj.novel.create.common.exception.ErrorCode;
 import com.linpj.novel.create.common.exception.ThrowsUtils;
-import com.linpj.novel.create.module.creation.dto.AiChatRequest;
+import com.linpj.novel.create.module.creation.pojo.AiChatRequest;
 import com.linpj.novel.create.module.book.service.BookOwnershipService;
 import com.linpj.novel.create.module.creation.service.impl.NovelAICreationService;
 import org.apache.commons.lang3.StringUtils;

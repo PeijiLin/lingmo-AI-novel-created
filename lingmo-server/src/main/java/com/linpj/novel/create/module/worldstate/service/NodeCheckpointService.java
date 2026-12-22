@@ -3,7 +3,7 @@ package com.linpj.novel.create.module.worldstate.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.linpj.novel.create.module.worldstate.mapper.NovelNodeCheckpointMapper;
-import com.linpj.novel.create.module.worldstate.entity.NovelNodeCheckpoint;
+import com.linpj.novel.create.module.worldstate.pojo.NovelNodeCheckpoint;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;

@@ -3,15 +3,15 @@ package com.linpj.novel.create.module.creation.bookcreation.chapter;
 import com.linpj.novel.create.common.exception.BusinessException;
 import com.linpj.novel.create.module.book.mapper.BookInfoMapper;
 import com.linpj.novel.create.module.creation.mapper.BookStoryBibleMapper;
-import com.linpj.novel.create.module.book.entity.BookInfo;
-import com.linpj.novel.create.module.book.entity.CharacterCards;
-import com.linpj.novel.create.module.kb.entity.NovelWikiPage;
+import com.linpj.novel.create.module.book.pojo.BookInfo;
+import com.linpj.novel.create.module.book.pojo.CharacterCards;
+import com.linpj.novel.create.module.kb.pojo.NovelWikiPage;
 import com.linpj.novel.create.module.creation.bookcreation.model.BookBibleContent;
 import com.linpj.novel.create.module.creation.bookcreation.model.BookBibleContent.BibleCharacter;
 import com.linpj.novel.create.module.creation.bookcreation.model.BookBibleContent.BibleRelationship;
 import com.linpj.novel.create.module.creation.bookcreation.model.BookBibleContent.BibleSetting;
 import com.linpj.novel.create.module.creation.bookcreation.model.BookExecutionClaim;
-import com.linpj.novel.create.module.creation.vo.BookBibleVo;
+import com.linpj.novel.create.module.creation.pojo.BookBibleVo;
 import com.linpj.novel.create.module.creation.security.InputGuard;
 import com.linpj.novel.create.module.creation.security.SafetyAuditService;
 import com.linpj.novel.create.module.book.service.CharacterCardsService;
@@ -132,7 +132,7 @@ class BookBibleServiceTest {
 
     @Test
     void 同名人物只补空字段不覆盖用户内容() {
-        var existingVo = new com.linpj.novel.create.module.book.vo.CharacterCardsVo();
+        var existingVo = new com.linpj.novel.create.module.book.pojo.CharacterCardsVo();
         existingVo.setId(90L);
         existingVo.setName("沈砚");
         existingVo.setPersonality("用户手改的性格");

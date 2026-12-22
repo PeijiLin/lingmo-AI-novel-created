@@ -1,7 +1,7 @@
 package com.linpj.novel.create.common.gateway;
 
 import com.linpj.novel.create.module.creation.config.BookChatModel;
-import com.linpj.novel.create.module.user.entity.UserModelConfig;
+import com.linpj.novel.create.module.user.pojo.UserModelConfig;
 import com.linpj.novel.create.module.creation.pipeline.model.CreationMode;
 import com.linpj.novel.create.module.creation.pipeline.model.ModelRef;
 import com.linpj.novel.create.module.user.service.UserModelConfigService;

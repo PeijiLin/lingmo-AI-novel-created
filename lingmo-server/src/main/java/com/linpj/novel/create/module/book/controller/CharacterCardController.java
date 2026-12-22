@@ -2,9 +2,9 @@ package com.linpj.novel.create.module.book.controller;
 
 import com.linpj.novel.create.common.constant.BaseResponse;
 import com.linpj.novel.create.common.constant.ResultUtils;
-import com.linpj.novel.create.module.book.dto.CharacterCardsAddRequest;
-import com.linpj.novel.create.module.book.entity.CharacterCards;
-import com.linpj.novel.create.module.book.vo.CharacterCardsVo;
+import com.linpj.novel.create.module.book.pojo.CharacterCardsAddRequest;
+import com.linpj.novel.create.module.book.pojo.CharacterCards;
+import com.linpj.novel.create.module.book.pojo.CharacterCardsVo;
 import com.linpj.novel.create.module.book.service.BookOwnershipService;
 import com.linpj.novel.create.module.book.service.CharacterCardsService;
 import org.springframework.web.bind.annotation.*;

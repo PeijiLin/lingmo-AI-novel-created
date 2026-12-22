@@ -1,7 +1,7 @@
 package com.linpj.novel.create.module.kb.wiki;
 
-import com.linpj.novel.create.module.kb.entity.NovelWikiAnchor;
-import com.linpj.novel.create.module.kb.entity.NovelWikiPage;
+import com.linpj.novel.create.module.kb.pojo.NovelWikiAnchor;
+import com.linpj.novel.create.module.kb.pojo.NovelWikiPage;
 
 import java.util.Collection;
 import java.util.List;

@@ -1,7 +1,7 @@
 package com.linpj.novel.create.module.kb.ingest;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.linpj.novel.create.module.kb.entity.NovelRagChunk;
+import com.linpj.novel.create.module.kb.pojo.NovelRagChunk;
 import com.linpj.novel.create.module.kb.mapper.NovelRagChunkMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

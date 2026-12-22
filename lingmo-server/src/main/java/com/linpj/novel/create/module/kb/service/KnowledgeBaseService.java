@@ -2,12 +2,12 @@ package com.linpj.novel.create.module.kb.service;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.linpj.novel.create.common.dto.PageRequest;
-import com.linpj.novel.create.module.kb.dto.KnowledgeBaseDto;
-import com.linpj.novel.create.module.kb.dto.KnowledgeBasePageRequest;
-import com.linpj.novel.create.module.kb.entity.KnowledgeBase;
-import com.linpj.novel.create.module.kb.entity.NovelKbSource;
+import com.linpj.novel.create.module.kb.pojo.KnowledgeBaseDto;
+import com.linpj.novel.create.module.kb.pojo.KnowledgeBasePageRequest;
+import com.linpj.novel.create.module.kb.pojo.KnowledgeBase;
+import com.linpj.novel.create.module.kb.pojo.NovelKbSource;
 import com.baomidou.mybatisplus.extension.service.IService;
-import com.linpj.novel.create.module.kb.vo.KnowledgeBaseVo;
+import com.linpj.novel.create.module.kb.pojo.KnowledgeBaseVo;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;

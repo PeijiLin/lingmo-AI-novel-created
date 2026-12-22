@@ -2,8 +2,8 @@ package com.linpj.novel.create.module.book.service;
 
 
 import com.baomidou.mybatisplus.extension.service.IService;
-import com.linpj.novel.create.module.book.entity.BookContent;
-import com.linpj.novel.create.module.book.vo.BookContentVo;
+import com.linpj.novel.create.module.book.pojo.BookContent;
+import com.linpj.novel.create.module.book.pojo.BookContentVo;
 
 /**
 * @author HL

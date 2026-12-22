@@ -1,7 +1,7 @@
 package com.linpj.novel.create.module.creation.service.impl;
 
-import com.linpj.novel.create.module.creation.dto.AiChatRequest;
-import com.linpj.novel.create.module.book.vo.CharacterCardsVo;
+import com.linpj.novel.create.module.creation.pojo.AiChatRequest;
+import com.linpj.novel.create.module.book.pojo.CharacterCardsVo;
 import com.linpj.novel.create.module.book.service.BookInfoService;
 import com.linpj.novel.create.module.book.service.CharacterCardsService;
 import com.linpj.novel.create.module.book.service.CreateBookService;

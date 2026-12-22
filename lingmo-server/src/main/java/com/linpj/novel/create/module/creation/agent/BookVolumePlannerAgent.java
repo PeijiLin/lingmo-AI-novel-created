@@ -2,12 +2,12 @@ package com.linpj.novel.create.module.creation.agent;
 
 import com.linpj.novel.create.common.gateway.LlmGateway;
 import com.linpj.novel.create.common.gateway.ModelTask;
-import com.linpj.novel.create.module.book.entity.BookInfo;
+import com.linpj.novel.create.module.book.pojo.BookInfo;
 import com.linpj.novel.create.module.creation.bookcreation.model.BookPlanContent;
 import com.linpj.novel.create.module.creation.bookcreation.model.BookPlanContent.VolumeSummary;
 import com.linpj.novel.create.module.creation.pipeline.model.ModelRef;
 import com.linpj.novel.create.module.creation.bookcreation.model.VolumePlanContent;
-import com.linpj.novel.create.module.creation.vo.BookPlanVo;
+import com.linpj.novel.create.module.creation.pojo.BookPlanVo;
 import com.linpj.novel.create.common.utils.JsonUtil;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.converter.BeanOutputConverter;

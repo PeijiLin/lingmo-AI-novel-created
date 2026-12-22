@@ -1,7 +1,7 @@
 package com.linpj.novel.create.module.user.controller;
 
 import com.linpj.novel.create.common.exception.BusinessException;
-import com.linpj.novel.create.module.user.dto.UserChangePasswordRequest;
+import com.linpj.novel.create.module.user.pojo.UserChangePasswordRequest;
 import com.linpj.novel.create.module.user.service.UserInfoService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -58,7 +58,7 @@ class UserControllerChangePasswordTest {
     void 头像上传委托服务层() {
         org.springframework.web.multipart.MultipartFile file =
                 new org.springframework.mock.web.MockMultipartFile("file", "me.jpg", "image/jpeg", new byte[10]);
-        when(userInfoService.uploadAvatar(file)).thenReturn(new com.linpj.novel.create.module.user.vo.UserProfileVo());
+        when(userInfoService.uploadAvatar(file)).thenReturn(new com.linpj.novel.create.module.user.pojo.UserProfileVo());
 
         controller.uploadAvatar(file);
 
@@ -67,8 +67,8 @@ class UserControllerChangePasswordTest {
 
     @Test
     void 注销委托服务层并在空体时拒绝() {
-        com.linpj.novel.create.module.user.dto.UserDeleteAccountRequest request =
-                new com.linpj.novel.create.module.user.dto.UserDeleteAccountRequest();
+        com.linpj.novel.create.module.user.pojo.UserDeleteAccountRequest request =
+                new com.linpj.novel.create.module.user.pojo.UserDeleteAccountRequest();
         request.setPassword("OldPass123!");
 
         controller.deleteAccount(request, "Bearer current-token");

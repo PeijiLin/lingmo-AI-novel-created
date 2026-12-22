@@ -1,8 +1,8 @@
 package com.linpj.novel.create.module.book.service;
 
-import com.linpj.novel.create.module.book.entity.CharacterCards;
-import com.linpj.novel.create.module.book.dto.CharacterCardsAddRequest;
-import com.linpj.novel.create.module.book.vo.CharacterCardsVo;
+import com.linpj.novel.create.module.book.pojo.CharacterCards;
+import com.linpj.novel.create.module.book.pojo.CharacterCardsAddRequest;
+import com.linpj.novel.create.module.book.pojo.CharacterCardsVo;
 import com.baomidou.mybatisplus.extension.service.IService;
 
 import java.util.List;

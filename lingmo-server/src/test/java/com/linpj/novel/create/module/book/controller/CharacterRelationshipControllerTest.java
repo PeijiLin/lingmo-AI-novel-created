@@ -2,8 +2,8 @@ package com.linpj.novel.create.module.book.controller;
 
 import com.linpj.novel.create.common.exception.BusinessException;
 import com.linpj.novel.create.common.exception.ErrorCode;
-import com.linpj.novel.create.module.book.entity.CharacterRelationships;
-import com.linpj.novel.create.module.book.vo.CharacterCardsVo;
+import com.linpj.novel.create.module.book.pojo.CharacterRelationships;
+import com.linpj.novel.create.module.book.pojo.CharacterCardsVo;
 import com.linpj.novel.create.module.book.service.BookOwnershipService;
 import com.linpj.novel.create.module.book.service.CharacterCardsService;
 import com.linpj.novel.create.module.book.service.CharacterRelationshipsService;

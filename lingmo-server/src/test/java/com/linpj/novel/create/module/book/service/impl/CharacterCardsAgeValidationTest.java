@@ -2,8 +2,8 @@ package com.linpj.novel.create.module.book.service.impl;
 
 import com.linpj.novel.create.common.exception.BusinessException;
 import com.linpj.novel.create.module.book.mapper.CharacterCardsMapper;
-import com.linpj.novel.create.module.book.dto.CharacterCardsAddRequest;
-import com.linpj.novel.create.module.book.entity.CharacterCards;
+import com.linpj.novel.create.module.book.pojo.CharacterCardsAddRequest;
+import com.linpj.novel.create.module.book.pojo.CharacterCards;
 import com.linpj.novel.create.module.book.service.CharacterRelationshipsService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

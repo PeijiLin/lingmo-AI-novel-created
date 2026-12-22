@@ -2,8 +2,8 @@ package com.linpj.novel.create.module.kb.service.impl;
 
 import com.linpj.novel.create.common.exception.BusinessException;
 import com.linpj.novel.create.common.exception.ErrorCode;
-import com.linpj.novel.create.module.kb.entity.KnowledgeBase;
-import com.linpj.novel.create.module.kb.entity.NovelKbSource;
+import com.linpj.novel.create.module.kb.pojo.KnowledgeBase;
+import com.linpj.novel.create.module.kb.pojo.NovelKbSource;
 import com.linpj.novel.create.module.book.service.BookOwnershipService;
 import com.linpj.novel.create.module.kb.service.KnowledgeBaseService;
 import com.linpj.novel.create.module.kb.ingest.EmbeddingIndexService;
@@ -79,7 +79,7 @@ class CustomizeKnowledgeBaseUploadTest {
 
     @Test
     void uploadFileUsesBasenameOfOriginalFilename() throws Exception {
-        when(ownership.requireOwnedBook(BOOK_ID)).thenReturn(new com.linpj.novel.create.module.book.entity.BookInfo());
+        when(ownership.requireOwnedBook(BOOK_ID)).thenReturn(new com.linpj.novel.create.module.book.pojo.BookInfo());
         MultipartFile file = mock(MultipartFile.class);
         when(file.getOriginalFilename()).thenReturn("../../evil.txt");
         // DEF-10：守卫与 Tika 各读一次流，mock 需返回两个独立实例
@@ -97,7 +97,7 @@ class CustomizeKnowledgeBaseUploadTest {
 
     @Test
     void uploadContentDeletesSourceWhenEmbeddingThrows() {
-        when(ownership.requireOwnedBook(BOOK_ID)).thenReturn(new com.linpj.novel.create.module.book.entity.BookInfo());
+        when(ownership.requireOwnedBook(BOOK_ID)).thenReturn(new com.linpj.novel.create.module.book.pojo.BookInfo());
         NovelKbSource source = new NovelKbSource();
         source.setId(9L);
         when(sources.createManual(eq(BOOK_ID), eq(OWNER), anyString())).thenReturn(source);
@@ -115,7 +115,7 @@ class CustomizeKnowledgeBaseUploadTest {
     @Test
     void uploadContentRejectsWhenEmbeddingNotConfigured() {
         ReflectionTestUtils.setField(service, "embeddingApiKey", "sk-xxxx");
-        when(ownership.requireOwnedBook(BOOK_ID)).thenReturn(new com.linpj.novel.create.module.book.entity.BookInfo());
+        when(ownership.requireOwnedBook(BOOK_ID)).thenReturn(new com.linpj.novel.create.module.book.pojo.BookInfo());
 
         assertThrows(BusinessException.class, () -> service.uploadContent("hello", KB_ID));
         verify(sources, never()).createManual(anyLong(), anyLong(), anyString());
@@ -123,7 +123,7 @@ class CustomizeKnowledgeBaseUploadTest {
 
     @Test
     void uploadFileRejectsEmptyFileWithoutCreatingSource() throws Exception {
-        when(ownership.requireOwnedBook(BOOK_ID)).thenReturn(new com.linpj.novel.create.module.book.entity.BookInfo());
+        when(ownership.requireOwnedBook(BOOK_ID)).thenReturn(new com.linpj.novel.create.module.book.pojo.BookInfo());
         MultipartFile file = mock(MultipartFile.class);
         when(file.isEmpty()).thenReturn(true);
         when(file.getOriginalFilename()).thenReturn("empty.txt");
@@ -134,7 +134,7 @@ class CustomizeKnowledgeBaseUploadTest {
 
     @Test
     void uploadFileDeletesNewSourceWhenEmbeddingThrows() throws Exception {
-        when(ownership.requireOwnedBook(BOOK_ID)).thenReturn(new com.linpj.novel.create.module.book.entity.BookInfo());
+        when(ownership.requireOwnedBook(BOOK_ID)).thenReturn(new com.linpj.novel.create.module.book.pojo.BookInfo());
         MultipartFile file = mock(MultipartFile.class);
         when(file.getOriginalFilename()).thenReturn("ok.txt");
         // DEF-10：守卫与 Tika 各读一次流，mock 需返回两个独立实例

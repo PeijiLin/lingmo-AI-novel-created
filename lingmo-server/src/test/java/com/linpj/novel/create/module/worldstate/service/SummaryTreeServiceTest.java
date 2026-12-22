@@ -2,8 +2,8 @@ package com.linpj.novel.create.module.worldstate.service;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
-import com.linpj.novel.create.module.book.entity.CreateBook;
-import com.linpj.novel.create.module.worldstate.entity.NovelSummaryTree;
+import com.linpj.novel.create.module.book.pojo.CreateBook;
+import com.linpj.novel.create.module.worldstate.pojo.NovelSummaryTree;
 import com.linpj.novel.create.module.book.service.CreateBookService;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;

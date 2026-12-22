@@ -2,11 +2,11 @@ package com.linpj.novel.create.module.book.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.linpj.novel.create.common.exception.BusinessException;
-import com.linpj.novel.create.module.book.dto.CreateBookAddRequest;
-import com.linpj.novel.create.module.book.entity.BookInfo;
-import com.linpj.novel.create.module.book.entity.CreateBook;
-import com.linpj.novel.create.module.book.vo.CreateBookVo;
-import com.linpj.novel.create.module.book.entity.BookChapter;
+import com.linpj.novel.create.module.book.pojo.CreateBookAddRequest;
+import com.linpj.novel.create.module.book.pojo.BookInfo;
+import com.linpj.novel.create.module.book.pojo.CreateBook;
+import com.linpj.novel.create.module.book.pojo.CreateBookVo;
+import com.linpj.novel.create.module.book.pojo.BookChapter;
 import com.linpj.novel.create.module.creation.messaging.producer.CreationEventProducer;
 import com.linpj.novel.create.module.book.service.BookChapterService;
 import com.linpj.novel.create.module.book.service.BookInfoService;

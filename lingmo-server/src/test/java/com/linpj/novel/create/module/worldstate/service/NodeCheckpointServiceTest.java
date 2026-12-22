@@ -2,7 +2,7 @@ package com.linpj.novel.create.module.worldstate.service;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
-import com.linpj.novel.create.module.worldstate.entity.NovelNodeCheckpoint;
+import com.linpj.novel.create.module.worldstate.pojo.NovelNodeCheckpoint;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;

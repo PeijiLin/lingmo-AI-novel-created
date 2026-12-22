@@ -20,18 +20,18 @@ import com.linpj.novel.create.common.exception.ThrowsUtils;
 import com.linpj.novel.create.module.book.mapper.BookInfoMapper;
 import com.linpj.novel.create.module.book.mapper.BookVisitDailyMapper;
 import com.linpj.novel.create.module.book.mapper.CreateBookMapper;
-import com.linpj.novel.create.module.book.dto.BookCreateRequest;
-import com.linpj.novel.create.module.book.dto.BookInfoUpdateRequest;
-import com.linpj.novel.create.module.book.dto.BookPageRequest;
-import com.linpj.novel.create.module.book.dto.BookPublishRequest;
-import com.linpj.novel.create.module.user.entity.AuthorInfo;
-import com.linpj.novel.create.module.book.entity.BookCategory;
-import com.linpj.novel.create.module.book.entity.BookChapter;
-import com.linpj.novel.create.module.book.entity.BookContent;
-import com.linpj.novel.create.module.book.entity.BookInfo;
-import com.linpj.novel.create.module.book.entity.BookVisitDaily;
-import com.linpj.novel.create.module.book.entity.CreateBook;
-import com.linpj.novel.create.module.book.vo.BookInfoListVo;
+import com.linpj.novel.create.module.book.pojo.BookCreateRequest;
+import com.linpj.novel.create.module.book.pojo.BookInfoUpdateRequest;
+import com.linpj.novel.create.module.book.pojo.BookPageRequest;
+import com.linpj.novel.create.module.book.pojo.BookPublishRequest;
+import com.linpj.novel.create.module.user.pojo.AuthorInfo;
+import com.linpj.novel.create.module.book.pojo.BookCategory;
+import com.linpj.novel.create.module.book.pojo.BookChapter;
+import com.linpj.novel.create.module.book.pojo.BookContent;
+import com.linpj.novel.create.module.book.pojo.BookInfo;
+import com.linpj.novel.create.module.book.pojo.BookVisitDaily;
+import com.linpj.novel.create.module.book.pojo.CreateBook;
+import com.linpj.novel.create.module.book.pojo.BookInfoListVo;
 import com.linpj.novel.create.module.user.service.AuthorInfoService;
 import com.linpj.novel.create.module.book.service.BookCategoryService;
 import com.linpj.novel.create.module.book.service.BookChapterService;
@@ -853,7 +853,7 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo>
     }
 
     @Override
-    public com.linpj.novel.create.module.user.vo.AuthorPublicVo getAuthorPublicProfile(Long authorId) {
+    public com.linpj.novel.create.module.user.pojo.AuthorPublicVo getAuthorPublicProfile(Long authorId) {
         ThrowsUtils.throwIf(authorId == null || authorId <= 0, ErrorCode.PARAMS_ERROR, "无效的作者ID");
         AuthorInfo author = authorInfoService.getById(authorId);
         ThrowsUtils.throwIf(author == null, ErrorCode.NOT_FOUND_ERROR, "作者不存在");
@@ -870,7 +870,7 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo>
                 })
                 .map(this::convertToVo)
                 .toList();
-        com.linpj.novel.create.module.user.vo.AuthorPublicVo vo = new com.linpj.novel.create.module.user.vo.AuthorPublicVo();
+        com.linpj.novel.create.module.user.pojo.AuthorPublicVo vo = new com.linpj.novel.create.module.user.pojo.AuthorPublicVo();
         vo.setAuthorId(author.getId());
         vo.setUserId(author.getUserId());
         vo.setPenName(author.getPenName());
@@ -881,8 +881,8 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo>
         vo.setTotalVisits(published.stream().mapToLong(b -> b.getVisitCount() == null ? 0L : b.getVisitCount()).sum());
         long followers = 0L;
         if (authorFollowMapper != null) {
-            Long count = authorFollowMapper.selectCount(new LambdaQueryWrapper<com.linpj.novel.create.module.user.entity.AuthorFollow>()
-                    .eq(com.linpj.novel.create.module.user.entity.AuthorFollow::getAuthorId, authorId));
+            Long count = authorFollowMapper.selectCount(new LambdaQueryWrapper<com.linpj.novel.create.module.user.pojo.AuthorFollow>()
+                    .eq(com.linpj.novel.create.module.user.pojo.AuthorFollow::getAuthorId, authorId));
             followers = count == null ? 0L : count;
         }
         vo.setFollowerCount(followers);

@@ -1,7 +1,7 @@
 package com.linpj.novel.create.module.book.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
-import com.linpj.novel.create.module.book.entity.BookContent;
+import com.linpj.novel.create.module.book.pojo.BookContent;
 
 /**
 * @author HL

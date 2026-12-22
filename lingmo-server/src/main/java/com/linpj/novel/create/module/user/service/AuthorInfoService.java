@@ -1,9 +1,9 @@
 package com.linpj.novel.create.module.user.service;
 
 import com.baomidou.mybatisplus.extension.service.IService;
-import com.linpj.novel.create.module.user.dto.AuthorInfoUpdateRequest;
-import com.linpj.novel.create.module.user.entity.AuthorInfo;
-import com.linpj.novel.create.module.user.vo.AuthorProfileVo;
+import com.linpj.novel.create.module.user.pojo.AuthorInfoUpdateRequest;
+import com.linpj.novel.create.module.user.pojo.AuthorInfo;
+import com.linpj.novel.create.module.user.pojo.AuthorProfileVo;
 
 /**
 * @author HL

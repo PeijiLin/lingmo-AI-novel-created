@@ -1,7 +1,7 @@
 package com.linpj.novel.create.module.creation.bookcreation.plan;
 
 import com.linpj.novel.create.common.exception.BusinessException;
-import com.linpj.novel.create.module.creation.dto.BookPlanRequest;
+import com.linpj.novel.create.module.creation.pojo.BookPlanRequest;
 import com.linpj.novel.create.module.creation.bookcreation.model.BookPlanContent;
 import org.junit.jupiter.api.Test;
 

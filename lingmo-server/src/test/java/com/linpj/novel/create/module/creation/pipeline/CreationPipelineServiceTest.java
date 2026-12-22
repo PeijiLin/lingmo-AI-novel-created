@@ -6,7 +6,7 @@ import com.linpj.novel.create.module.creation.agent.PolisherAgent;
 import com.linpj.novel.create.module.creation.agent.WriterAgent;
 import com.linpj.novel.create.module.creation.bookcreation.run.BookCreationSnapshot;
 import com.linpj.novel.create.module.creation.mapper.CreationStageArtifactMapper;
-import com.linpj.novel.create.module.creation.entity.CreationStageArtifact;
+import com.linpj.novel.create.module.creation.pojo.CreationStageArtifact;
 import com.linpj.novel.create.module.creation.pipeline.model.ChapterOutline;
 import com.linpj.novel.create.module.creation.bookcreation.model.BookPlanContent.ChapterCard;
 import com.linpj.novel.create.module.creation.pipeline.model.CreationMode;
@@ -1454,9 +1454,9 @@ class CreationPipelineServiceTest {
     }
 
     /** 构造 {"text":"..."} 形态的 artifact 行（Writer 成稿恢复的数据源） */
-    private static com.linpj.novel.create.module.creation.entity.CreationStageArtifact javaArtifactOf(String text) {
-        com.linpj.novel.create.module.creation.entity.CreationStageArtifact artifact =
-                new com.linpj.novel.create.module.creation.entity.CreationStageArtifact();
+    private static com.linpj.novel.create.module.creation.pojo.CreationStageArtifact javaArtifactOf(String text) {
+        com.linpj.novel.create.module.creation.pojo.CreationStageArtifact artifact =
+                new com.linpj.novel.create.module.creation.pojo.CreationStageArtifact();
         artifact.setTaskId(74L);
         artifact.setStage("WRITING");
         artifact.setRound(1);

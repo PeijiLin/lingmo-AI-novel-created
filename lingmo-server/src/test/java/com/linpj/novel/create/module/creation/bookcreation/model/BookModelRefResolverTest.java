@@ -2,8 +2,8 @@ package com.linpj.novel.create.module.creation.bookcreation.model;
 
 import com.linpj.novel.create.module.user.mapper.AuthorInfoMapper;
 import com.linpj.novel.create.module.book.mapper.BookInfoMapper;
-import com.linpj.novel.create.module.user.entity.AuthorInfo;
-import com.linpj.novel.create.module.book.entity.BookInfo;
+import com.linpj.novel.create.module.user.pojo.AuthorInfo;
+import com.linpj.novel.create.module.book.pojo.BookInfo;
 import com.linpj.novel.create.module.creation.pipeline.model.CreationMode;
 import com.linpj.novel.create.module.creation.pipeline.model.ModelRef;
 import com.linpj.novel.create.module.user.service.UserModelConfigService;

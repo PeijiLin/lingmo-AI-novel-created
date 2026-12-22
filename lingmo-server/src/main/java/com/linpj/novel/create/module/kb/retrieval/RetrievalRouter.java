@@ -1,8 +1,8 @@
 package com.linpj.novel.create.module.kb.retrieval;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.linpj.novel.create.module.kb.entity.NovelRagChunk;
-import com.linpj.novel.create.module.kb.entity.NovelWikiPage;
+import com.linpj.novel.create.module.kb.pojo.NovelRagChunk;
+import com.linpj.novel.create.module.kb.pojo.NovelWikiPage;
 import com.linpj.novel.create.module.creation.mapper.BookSettlementMapper;
 import com.linpj.novel.create.module.kb.mapper.NovelRagChunkMapper;
 import com.linpj.novel.create.module.kb.ingest.EmbeddingAuthFailures;

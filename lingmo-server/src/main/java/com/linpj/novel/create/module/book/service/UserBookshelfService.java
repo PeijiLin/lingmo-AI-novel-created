@@ -1,9 +1,9 @@
 package com.linpj.novel.create.module.book.service;
 
 import com.linpj.novel.create.common.constant.BaseResponse;
-import com.linpj.novel.create.module.book.dto.BookShelfAddRequest;
-import com.linpj.novel.create.module.book.entity.UserBookshelf;
-import com.linpj.novel.create.module.book.vo.BookInfoListVo;
+import com.linpj.novel.create.module.book.pojo.BookShelfAddRequest;
+import com.linpj.novel.create.module.book.pojo.UserBookshelf;
+import com.linpj.novel.create.module.book.pojo.BookInfoListVo;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.IService;
 

@@ -7,7 +7,7 @@ import com.linpj.novel.create.module.creation.pipeline.CreationPipelineService.C
 import com.linpj.novel.create.module.creation.pipeline.CreationPipelineService.CandidateCheckpoint;
 import com.linpj.novel.create.module.creation.pipeline.CreationPipelineService.CandidateOutcome;
 import com.linpj.novel.create.module.creation.pipeline.CreationPipelineService.CandidateRejected;
-import com.linpj.novel.create.module.creation.dto.AiChatRequest;
+import com.linpj.novel.create.module.creation.pojo.AiChatRequest;
 import com.linpj.novel.create.module.creation.pipeline.model.StageCode;
 import com.linpj.novel.create.module.creation.security.InputGuard;
 import com.linpj.novel.create.module.creation.security.SafetyAuditService;

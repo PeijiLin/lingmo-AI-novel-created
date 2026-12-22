@@ -2,8 +2,8 @@ package com.linpj.novel.create.module.worldstate.service;
 
 import com.linpj.novel.create.module.creation.agent.WikiCuratorAgent;
 import com.linpj.novel.create.module.kb.mapper.NovelWikiEdgeMapper;
-import com.linpj.novel.create.module.kb.entity.NovelWikiEdge;
-import com.linpj.novel.create.module.kb.entity.NovelWikiPage;
+import com.linpj.novel.create.module.kb.pojo.NovelWikiEdge;
+import com.linpj.novel.create.module.kb.pojo.NovelWikiPage;
 import com.linpj.novel.create.module.creation.pipeline.model.WikiDelta;
 import com.linpj.novel.create.module.kb.ingest.EmbeddingIndexService;
 import com.linpj.novel.create.module.kb.wiki.WikiPageService;

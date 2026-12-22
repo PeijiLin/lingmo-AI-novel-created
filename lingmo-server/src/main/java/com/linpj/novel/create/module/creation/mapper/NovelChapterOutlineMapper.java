@@ -1,7 +1,7 @@
 package com.linpj.novel.create.module.creation.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
-import com.linpj.novel.create.module.creation.entity.NovelChapterOutline;
+import com.linpj.novel.create.module.creation.pojo.NovelChapterOutline;
 import org.apache.ibatis.annotations.Mapper;
 
 /**

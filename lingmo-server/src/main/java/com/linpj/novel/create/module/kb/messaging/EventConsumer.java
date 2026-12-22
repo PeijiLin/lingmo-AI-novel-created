@@ -1,8 +1,8 @@
 package com.linpj.novel.create.module.kb.messaging;
 
 import com.google.gson.reflect.TypeToken;
-import com.linpj.novel.create.module.kb.entity.KnowledgeBase;
-import com.linpj.novel.create.module.kb.entity.NovelKbSource;
+import com.linpj.novel.create.module.kb.pojo.KnowledgeBase;
+import com.linpj.novel.create.module.kb.pojo.NovelKbSource;
 import com.linpj.novel.create.module.kb.service.KnowledgeBaseService;
 import com.linpj.novel.create.module.kb.ingest.EmbeddingIndexService;
 import com.linpj.novel.create.module.kb.ingest.KbSourceService;

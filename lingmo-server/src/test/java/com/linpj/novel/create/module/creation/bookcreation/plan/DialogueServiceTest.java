@@ -6,7 +6,7 @@ import com.linpj.novel.create.module.creation.mapper.AuthorRequestMapper;
 import com.linpj.novel.create.module.creation.mapper.BookCreationRunMapper;
 import com.linpj.novel.create.module.creation.mapper.DialogueMessageMapper;
 import com.linpj.novel.create.module.creation.mapper.PlanProposalMapper;
-import com.linpj.novel.create.module.creation.dto.BookCreationDialogueMessageRequest;
+import com.linpj.novel.create.module.creation.pojo.BookCreationDialogueMessageRequest;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;

@@ -1,6 +1,6 @@
 package com.linpj.novel.create.module.creation.security;
 
-import com.linpj.novel.create.module.creation.dto.AiChatRequest;
+import com.linpj.novel.create.module.creation.pojo.AiChatRequest;
 import org.springframework.stereotype.Component;
 
 import java.util.regex.Pattern;

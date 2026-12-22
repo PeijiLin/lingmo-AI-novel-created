@@ -4,9 +4,9 @@ import com.linpj.novel.create.common.exception.BusinessException;
 import com.linpj.novel.create.module.creation.mapper.BookCreationRunMapper;
 import com.linpj.novel.create.module.creation.mapper.BookPlanMapper;
 import com.linpj.novel.create.module.book.mapper.CreateBookMapper;
-import com.linpj.novel.create.module.creation.dto.BookPlanRequest.Extend;
-import com.linpj.novel.create.module.creation.dto.BookPlanRequest.Intent;
-import com.linpj.novel.create.module.book.entity.CreateBook;
+import com.linpj.novel.create.module.creation.pojo.BookPlanRequest.Extend;
+import com.linpj.novel.create.module.creation.pojo.BookPlanRequest.Intent;
+import com.linpj.novel.create.module.book.pojo.CreateBook;
 import com.linpj.novel.create.module.creation.bookcreation.model.BookContinuationBaseline;
 import com.linpj.novel.create.module.creation.bookcreation.model.BookContinuationBaseline.DraftRef;
 import com.linpj.novel.create.module.creation.bookcreation.model.BookExecutionClaim;
@@ -215,7 +215,7 @@ class BookPlanServiceTest {
 
         ArgumentCaptor<String> intent = ArgumentCaptor.forClass(String.class);
         verify(mapper).updateIntent(eq(32L), eq(2L), intent.capture());
-        var parsed = JsonUtil.fromJson(intent.getValue(), com.linpj.novel.create.module.creation.dto.BookPlanRequest.Intent.class);
+        var parsed = JsonUtil.fromJson(intent.getValue(), com.linpj.novel.create.module.creation.pojo.BookPlanRequest.Intent.class);
         assertEquals(3, parsed.chapterCount());
         assertEquals(7500, parsed.targetTotalWords());
     }
@@ -234,7 +234,7 @@ class BookPlanServiceTest {
         assertEquals("GENERATING", plan.status());
         ArgumentCaptor<String> intent = ArgumentCaptor.forClass(String.class);
         verify(mapper).insert(eq(8L), eq(32L), intent.capture(), anyString());
-        var parsed = JsonUtil.fromJson(intent.getValue(), com.linpj.novel.create.module.creation.dto.BookPlanRequest.Intent.class);
+        var parsed = JsonUtil.fromJson(intent.getValue(), com.linpj.novel.create.module.creation.pojo.BookPlanRequest.Intent.class);
         assertEquals(4, parsed.chapterCount());
         assertEquals(10000, parsed.targetTotalWords());
         assertEquals(List.of(2, 2), parsed.volumeChapterCounts());

@@ -3,9 +3,9 @@ package com.linpj.novel.create.module.book.service;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.IService;
-import com.linpj.novel.create.module.book.dto.ChapterPageRequest;
-import com.linpj.novel.create.module.book.entity.BookChapter;
-import com.linpj.novel.create.module.book.vo.BookChapterVo;
+import com.linpj.novel.create.module.book.pojo.ChapterPageRequest;
+import com.linpj.novel.create.module.book.pojo.BookChapter;
+import com.linpj.novel.create.module.book.pojo.BookChapterVo;
 
 import java.util.List;
 

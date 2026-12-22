@@ -9,7 +9,7 @@ import com.linpj.novel.create.module.creation.mapper.AuthorRequestMapper.Row;
 import com.linpj.novel.create.module.creation.mapper.BookCreationRunMapper;
 import com.linpj.novel.create.module.creation.mapper.BookCreationRunMapper.Run;
 import com.linpj.novel.create.module.creation.mapper.DialogueMessageMapper;
-import com.linpj.novel.create.module.creation.dto.BookCreationAuthorRequestReply;
+import com.linpj.novel.create.module.creation.pojo.BookCreationAuthorRequestReply;
 import com.linpj.novel.create.module.creation.bookcreation.model.BookCreationDecisionContext.ReplyType;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;

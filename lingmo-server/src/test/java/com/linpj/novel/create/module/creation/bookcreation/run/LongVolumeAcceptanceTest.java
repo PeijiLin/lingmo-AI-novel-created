@@ -13,7 +13,7 @@ import com.linpj.novel.create.module.creation.bookcreation.model.BookContinuatio
 import com.linpj.novel.create.module.creation.bookcreation.model.BookCreationAction;
 import com.linpj.novel.create.module.creation.bookcreation.model.BookPlanContent.ChapterCard;
 import com.linpj.novel.create.module.creation.pipeline.model.CreationMode;
-import com.linpj.novel.create.module.creation.vo.BookVolumeReviewVo;
+import com.linpj.novel.create.module.creation.pojo.BookVolumeReviewVo;
 import com.linpj.novel.create.common.utils.JsonUtil;
 import org.junit.jupiter.api.Test;
 

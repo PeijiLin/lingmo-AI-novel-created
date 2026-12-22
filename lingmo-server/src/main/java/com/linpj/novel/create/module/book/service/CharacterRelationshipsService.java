@@ -1,6 +1,6 @@
 package com.linpj.novel.create.module.book.service;
 
-import com.linpj.novel.create.module.book.entity.CharacterRelationships;
+import com.linpj.novel.create.module.book.pojo.CharacterRelationships;
 import com.baomidou.mybatisplus.extension.service.IService;
 
 import java.util.List;

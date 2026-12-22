@@ -151,8 +151,8 @@ class CriticL2GatewayTest {
     @Test
     void 引文硬校验HIGH问题必绑且可回验() {
         // 回执：receipt 55 存一条一致证据
-        com.linpj.novel.create.module.worldstate.entity.NovelToolReceipt receipt =
-                new com.linpj.novel.create.module.worldstate.entity.NovelToolReceipt();
+        com.linpj.novel.create.module.worldstate.pojo.NovelToolReceipt receipt =
+                new com.linpj.novel.create.module.worldstate.pojo.NovelToolReceipt();
         receipt.setId(55L);
         receipt.setResult(com.linpj.novel.create.common.utils.JsonUtil.toJson(
                 java.util.List.of(java.util.Map.of("text", "角色左臂在第12章受伤"))));

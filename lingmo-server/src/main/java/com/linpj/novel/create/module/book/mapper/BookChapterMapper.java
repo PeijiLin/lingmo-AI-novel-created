@@ -2,7 +2,7 @@ package com.linpj.novel.create.module.book.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.linpj.novel.create.module.book.entity.BookChapter;
+import com.linpj.novel.create.module.book.pojo.BookChapter;
 import org.apache.ibatis.annotations.Param;
 
 import java.util.List;

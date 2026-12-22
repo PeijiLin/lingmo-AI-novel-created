@@ -2,13 +2,13 @@ package com.linpj.novel.create.module.book.controller;
 
 import com.linpj.novel.create.common.exception.BusinessException;
 import com.linpj.novel.create.common.exception.ErrorCode;
-import com.linpj.novel.create.module.book.dto.CreateBookAddRequest;
-import com.linpj.novel.create.module.book.dto.CreateBookPageRequest;
-import com.linpj.novel.create.module.book.dto.CreateBookUpdateRequest;
-import com.linpj.novel.create.module.book.entity.BookChapter;
-import com.linpj.novel.create.module.book.entity.BookInfo;
-import com.linpj.novel.create.module.book.entity.CreateBook;
-import com.linpj.novel.create.module.book.vo.BookInfoListVo;
+import com.linpj.novel.create.module.book.pojo.CreateBookAddRequest;
+import com.linpj.novel.create.module.book.pojo.CreateBookPageRequest;
+import com.linpj.novel.create.module.book.pojo.CreateBookUpdateRequest;
+import com.linpj.novel.create.module.book.pojo.BookChapter;
+import com.linpj.novel.create.module.book.pojo.BookInfo;
+import com.linpj.novel.create.module.book.pojo.CreateBook;
+import com.linpj.novel.create.module.book.pojo.BookInfoListVo;
 import com.linpj.novel.create.module.book.service.BookChapterService;
 import com.linpj.novel.create.module.book.service.BookInfoService;
 import com.linpj.novel.create.module.book.service.BookOwnershipService;
@@ -43,7 +43,7 @@ class ChapterOwnershipControllerTest {
                 () -> controller.updateCreateBook(new CreateBookUpdateRequest(3L, "正文", null, null, null, 1L)));
         assertThrows(BusinessException.class, () -> controller.createBookPageByBookId(page));
         assertThrows(BusinessException.class, () -> reading.publishBook(
-                new com.linpj.novel.create.module.book.dto.BookPublishRequest(5L, null)));
+                new com.linpj.novel.create.module.book.pojo.BookPublishRequest(5L, null)));
         verifyNoInteractions(chapters, books);
     }
 

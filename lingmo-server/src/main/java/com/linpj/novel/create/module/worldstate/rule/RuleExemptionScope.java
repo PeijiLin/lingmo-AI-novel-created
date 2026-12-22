@@ -1,6 +1,6 @@
 package com.linpj.novel.create.module.worldstate.rule;
 
-import com.linpj.novel.create.module.worldstate.entity.NovelRuleExemption;
+import com.linpj.novel.create.module.worldstate.pojo.NovelRuleExemption;
 
 import java.util.Date;
 

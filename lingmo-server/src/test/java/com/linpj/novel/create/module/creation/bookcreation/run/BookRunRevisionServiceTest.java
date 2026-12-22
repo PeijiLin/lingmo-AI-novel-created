@@ -4,7 +4,7 @@ import com.linpj.novel.create.common.exception.BusinessException;
 import com.linpj.novel.create.module.creation.mapper.BookCreationRunMapper;
 import com.linpj.novel.create.module.creation.mapper.BookRunRevisionMapper;
 import com.linpj.novel.create.module.book.mapper.CreateBookMapper;
-import com.linpj.novel.create.module.kb.entity.NovelWikiPage;
+import com.linpj.novel.create.module.kb.pojo.NovelWikiPage;
 import com.linpj.novel.create.module.kb.wiki.WikiPageService;
 import org.junit.jupiter.api.Test;
 

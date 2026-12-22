@@ -5,7 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
-import com.linpj.novel.create.module.worldstate.entity.NovelPlotThread;
+import com.linpj.novel.create.module.worldstate.pojo.NovelPlotThread;
 import com.linpj.novel.create.module.creation.bookcreation.model.BookPlanContent.ChapterCard;
 import com.linpj.novel.create.module.creation.pipeline.model.ChapterOutline;
 import com.linpj.novel.create.module.creation.pipeline.model.CreationMode;

@@ -1,14 +1,14 @@
 package com.linpj.novel.create.module.worldstate.service;
 
-import com.linpj.novel.create.module.book.entity.BookChapter;
-import com.linpj.novel.create.module.book.entity.BookInfo;
-import com.linpj.novel.create.module.book.entity.CharacterRelationships;
+import com.linpj.novel.create.module.book.pojo.BookChapter;
+import com.linpj.novel.create.module.book.pojo.BookInfo;
+import com.linpj.novel.create.module.book.pojo.CharacterRelationships;
 import com.linpj.novel.create.module.creation.pipeline.model.ChapterOutline;
 import com.linpj.novel.create.module.creation.pipeline.model.CriticContext;
 import com.linpj.novel.create.module.creation.pipeline.model.PipelineRequest;
 import com.linpj.novel.create.module.creation.pipeline.model.PlannerContext;
 import com.linpj.novel.create.module.creation.pipeline.model.WriterContext;
-import com.linpj.novel.create.module.book.vo.CharacterCardsVo;
+import com.linpj.novel.create.module.book.pojo.CharacterCardsVo;
 import com.linpj.novel.create.module.book.service.BookChapterService;
 import com.linpj.novel.create.module.book.service.BookInfoService;
 import com.linpj.novel.create.module.book.service.CharacterCardsService;
@@ -221,8 +221,8 @@ class ContextAssemblyServiceTest {
         when(bookInfoService.getById(1L)).thenReturn(null);
         when(characterCardsService.getCharacterCardsByProjectId(1L)).thenReturn(List.of());
         when(characterStateService.renderStates(eq(1L), any())).thenReturn(null);
-        com.linpj.novel.create.module.kb.entity.NovelWikiPage page =
-                new com.linpj.novel.create.module.kb.entity.NovelWikiPage();
+        com.linpj.novel.create.module.kb.pojo.NovelWikiPage page =
+                new com.linpj.novel.create.module.kb.pojo.NovelWikiPage();
         page.setId(33L);
         page.setBookId(1L);
         page.setEntityType("WORLD_RULE");
@@ -256,7 +256,7 @@ class ContextAssemblyServiceTest {
 
     @Test
     void wikiCatalogModeRendersDirectoryInsteadOfFullPages() {
-        var page = new com.linpj.novel.create.module.kb.entity.NovelWikiPage();
+        var page = new com.linpj.novel.create.module.kb.pojo.NovelWikiPage();
         page.setId(33L);
         page.setBookId(1L);
         page.setEntityType("WORLD_RULE");

@@ -4,7 +4,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.linpj.novel.create.common.exception.BusinessException;
 import com.linpj.novel.create.common.exception.ErrorCode;
 import com.linpj.novel.create.module.book.mapper.BookChapterMapper;
-import com.linpj.novel.create.module.book.dto.ChapterPageRequest;
+import com.linpj.novel.create.module.book.pojo.ChapterPageRequest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;

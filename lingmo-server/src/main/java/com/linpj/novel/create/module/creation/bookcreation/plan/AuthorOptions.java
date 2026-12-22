@@ -6,7 +6,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.reflect.TypeToken;
 import com.linpj.novel.create.common.exception.BusinessException;
 import com.linpj.novel.create.common.exception.ErrorCode;
-import com.linpj.novel.create.module.user.vo.AuthorOption;
+import com.linpj.novel.create.module.user.pojo.AuthorOption;
 import com.linpj.novel.create.common.utils.JsonUtil;
 
 import java.lang.reflect.Type;

@@ -3,7 +3,7 @@ package com.linpj.novel.create.module.kb.ingest;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.linpj.novel.create.common.exception.BusinessException;
 import com.linpj.novel.create.common.exception.ErrorCode;
-import com.linpj.novel.create.module.kb.entity.NovelKbSource;
+import com.linpj.novel.create.module.kb.pojo.NovelKbSource;
 import com.linpj.novel.create.module.kb.mapper.NovelKbSourceMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;

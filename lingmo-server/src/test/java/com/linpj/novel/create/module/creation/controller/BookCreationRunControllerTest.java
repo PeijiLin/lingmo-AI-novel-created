@@ -4,8 +4,8 @@ import com.linpj.novel.create.module.creation.bookcreation.run.BookCreationRunSe
 import com.linpj.novel.create.module.creation.bookcreation.run.BookCreationRunService.Operation;
 import com.linpj.novel.create.common.exception.BusinessException;
 import com.linpj.novel.create.common.exception.ErrorCode;
-import com.linpj.novel.create.module.creation.dto.BookCreationRunRequest.Transition;
-import com.linpj.novel.create.module.creation.vo.BookCreationRunVo;
+import com.linpj.novel.create.module.creation.pojo.BookCreationRunRequest.Transition;
+import com.linpj.novel.create.module.creation.pojo.BookCreationRunVo;
 import com.linpj.novel.create.module.book.service.BookOwnershipService;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.CannotSerializeTransactionException;

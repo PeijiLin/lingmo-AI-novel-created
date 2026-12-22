@@ -2,21 +2,21 @@ package com.linpj.novel.create.module.book.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.linpj.novel.create.module.book.dto.BookCreateRequest;
-import com.linpj.novel.create.module.book.dto.BookInfoUpdateRequest;
-import com.linpj.novel.create.module.book.dto.BookPageRequest;
+import com.linpj.novel.create.module.book.pojo.BookCreateRequest;
+import com.linpj.novel.create.module.book.pojo.BookInfoUpdateRequest;
+import com.linpj.novel.create.module.book.pojo.BookPageRequest;
 import com.linpj.novel.create.common.context.UserStatusContext;
 import com.linpj.novel.create.common.exception.BusinessException;
 import com.linpj.novel.create.common.exception.ErrorCode;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.conditions.Wrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
-import com.linpj.novel.create.module.user.entity.AuthorInfo;
-import com.linpj.novel.create.module.book.entity.BookCategory;
-import com.linpj.novel.create.module.book.entity.BookContent;
-import com.linpj.novel.create.module.book.entity.BookInfo;
-import com.linpj.novel.create.module.book.entity.CreateBook;
-import com.linpj.novel.create.module.book.vo.BookInfoListVo;
+import com.linpj.novel.create.module.user.pojo.AuthorInfo;
+import com.linpj.novel.create.module.book.pojo.BookCategory;
+import com.linpj.novel.create.module.book.pojo.BookContent;
+import com.linpj.novel.create.module.book.pojo.BookInfo;
+import com.linpj.novel.create.module.book.pojo.CreateBook;
+import com.linpj.novel.create.module.book.pojo.BookInfoListVo;
 import com.linpj.novel.create.module.user.service.AuthorInfoService;
 import com.linpj.novel.create.module.book.service.BookChapterService;
 import com.linpj.novel.create.module.book.service.BookCategoryService;
@@ -237,10 +237,10 @@ class BookInfoServiceImplTest {
         com.linpj.novel.create.module.book.mapper.BookVisitDailyMapper dailyMapper =
                 org.mockito.Mockito.mock(com.linpj.novel.create.module.book.mapper.BookVisitDailyMapper.class);
         ReflectionTestUtils.setField(service, "bookVisitDailyMapper", dailyMapper);
-        com.linpj.novel.create.module.book.entity.BookVisitDaily agg7 = new com.linpj.novel.create.module.book.entity.BookVisitDaily();
+        com.linpj.novel.create.module.book.pojo.BookVisitDaily agg7 = new com.linpj.novel.create.module.book.pojo.BookVisitDaily();
         agg7.setBookId(7L);
         agg7.setVisitCount(9);
-        com.linpj.novel.create.module.book.entity.BookVisitDaily agg6 = new com.linpj.novel.create.module.book.entity.BookVisitDaily();
+        com.linpj.novel.create.module.book.pojo.BookVisitDaily agg6 = new com.linpj.novel.create.module.book.pojo.BookVisitDaily();
         agg6.setBookId(6L);
         agg6.setVisitCount(5);
         when(dailyMapper.selectList(any())).thenReturn(java.util.List.of(agg7, agg6));
@@ -490,11 +490,11 @@ class BookInfoServiceImplTest {
     @Test
     void 导出发布版按章号拼接书头与章节正文() {
         exportBookFixture();
-        com.linpj.novel.create.module.book.entity.BookChapter ch1 = new com.linpj.novel.create.module.book.entity.BookChapter();
+        com.linpj.novel.create.module.book.pojo.BookChapter ch1 = new com.linpj.novel.create.module.book.pojo.BookChapter();
         ch1.setId(101L);
         ch1.setChapterNum(2);
         ch1.setChapterName("雾起");
-        com.linpj.novel.create.module.book.entity.BookChapter ch2 = new com.linpj.novel.create.module.book.entity.BookChapter();
+        com.linpj.novel.create.module.book.pojo.BookChapter ch2 = new com.linpj.novel.create.module.book.pojo.BookChapter();
         ch2.setId(102L);
         ch2.setChapterNum(1);
         ch2.setChapterName("夜行");
@@ -820,12 +820,12 @@ class BookInfoServiceImplTest {
         draftOnly.setAuthorId(5L);
         draftOnly.setBookName("未发布草稿书");
         doReturn(java.util.List.of(published, draftOnly)).when(service).list(any(LambdaQueryWrapper.class));
-        com.linpj.novel.create.module.book.entity.BookChapter chapter = new com.linpj.novel.create.module.book.entity.BookChapter();
+        com.linpj.novel.create.module.book.pojo.BookChapter chapter = new com.linpj.novel.create.module.book.pojo.BookChapter();
         chapter.setId(1L);
         when(bookChapterService.listReadable(6L)).thenReturn(java.util.List.of(chapter));
         when(bookChapterService.listReadable(7L)).thenReturn(java.util.List.of());
 
-        com.linpj.novel.create.module.user.vo.AuthorPublicVo vo = service.getAuthorPublicProfile(5L);
+        com.linpj.novel.create.module.user.pojo.AuthorPublicVo vo = service.getAuthorPublicProfile(5L);
 
         assertEquals("执墨君", vo.getPenName());
         assertEquals("男频", vo.getWorkDirection());

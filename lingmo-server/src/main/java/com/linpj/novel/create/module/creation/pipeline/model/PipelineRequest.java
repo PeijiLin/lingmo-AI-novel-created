@@ -1,6 +1,6 @@
 package com.linpj.novel.create.module.creation.pipeline.model;
 
-import com.linpj.novel.create.module.creation.dto.AiChatRequest;
+import com.linpj.novel.create.module.creation.pojo.AiChatRequest;
 import lombok.Data;
 
 import java.io.Serializable;

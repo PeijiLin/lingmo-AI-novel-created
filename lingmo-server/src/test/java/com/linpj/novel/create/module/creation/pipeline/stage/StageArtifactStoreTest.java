@@ -1,7 +1,7 @@
 package com.linpj.novel.create.module.creation.pipeline.stage;
 
 import com.linpj.novel.create.module.creation.mapper.CreationStageArtifactMapper;
-import com.linpj.novel.create.module.creation.entity.CreationStageArtifact;
+import com.linpj.novel.create.module.creation.pojo.CreationStageArtifact;
 import com.linpj.novel.create.module.creation.pipeline.model.ReviewReport;
 import com.linpj.novel.create.module.creation.pipeline.model.StageCode;
 import org.junit.jupiter.api.Test;

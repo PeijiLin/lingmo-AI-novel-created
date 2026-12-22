@@ -1,12 +1,12 @@
 package com.linpj.novel.create.module.user.service;
 
 import com.baomidou.mybatisplus.extension.service.IService;
-import com.linpj.novel.create.module.user.dto.UserChangePasswordRequest;
-import com.linpj.novel.create.module.user.dto.UserLoginRequest;
-import com.linpj.novel.create.module.user.dto.UserProfileUpdateRequest;
-import com.linpj.novel.create.module.user.dto.UserRegisterRequest;
-import com.linpj.novel.create.module.user.entity.UserInfo;
-import com.linpj.novel.create.module.user.vo.UserProfileVo;
+import com.linpj.novel.create.module.user.pojo.UserChangePasswordRequest;
+import com.linpj.novel.create.module.user.pojo.UserLoginRequest;
+import com.linpj.novel.create.module.user.pojo.UserProfileUpdateRequest;
+import com.linpj.novel.create.module.user.pojo.UserRegisterRequest;
+import com.linpj.novel.create.module.user.pojo.UserInfo;
+import com.linpj.novel.create.module.user.pojo.UserProfileVo;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.Map;

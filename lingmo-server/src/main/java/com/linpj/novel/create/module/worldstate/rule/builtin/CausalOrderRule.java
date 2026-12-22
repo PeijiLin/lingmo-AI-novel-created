@@ -1,6 +1,6 @@
 package com.linpj.novel.create.module.worldstate.rule.builtin;
 
-import com.linpj.novel.create.module.worldstate.entity.NovelEventTimeline;
+import com.linpj.novel.create.module.worldstate.pojo.NovelEventTimeline;
 import com.linpj.novel.create.module.worldstate.service.EventTimelineService;
 import org.springframework.stereotype.Component;
 

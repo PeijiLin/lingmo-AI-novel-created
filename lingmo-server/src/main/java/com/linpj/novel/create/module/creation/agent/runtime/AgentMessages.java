@@ -1,7 +1,7 @@
 package com.linpj.novel.create.module.creation.agent.runtime;
 
-import com.linpj.novel.create.module.worldstate.entity.NovelAgentStep;
-import com.linpj.novel.create.module.worldstate.entity.NovelToolReceipt;
+import com.linpj.novel.create.module.worldstate.pojo.NovelAgentStep;
+import com.linpj.novel.create.module.worldstate.pojo.NovelToolReceipt;
 import com.linpj.novel.create.common.utils.JsonUtil;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;

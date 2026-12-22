@@ -4,7 +4,7 @@ import com.linpj.novel.create.module.creation.mapper.BookCreationRunMapper;
 import com.linpj.novel.create.module.creation.mapper.BookCreationRunMapper.Chapter;
 import com.linpj.novel.create.module.creation.mapper.BookCreationRunMapper.Run;
 import com.linpj.novel.create.module.creation.mapper.BookPlanMapper;
-import com.linpj.novel.create.module.creation.entity.BookCreationPlanChapter;
+import com.linpj.novel.create.module.creation.pojo.BookCreationPlanChapter;
 import com.linpj.novel.create.module.creation.bookcreation.model.BookPlanContent.ChapterCard;
 import com.linpj.novel.create.common.utils.ChapterText;
 import com.linpj.novel.create.common.utils.JsonUtil;

@@ -1,7 +1,7 @@
 package com.linpj.novel.create.module.creation.messaging.consumer;
 
 import com.linpj.novel.create.common.constant.CreationTopics;
-import com.linpj.novel.create.module.book.entity.CreateBook;
+import com.linpj.novel.create.module.book.pojo.CreateBook;
 import com.linpj.novel.create.module.creation.pipeline.model.ChapterFinalizedMessage;
 import com.linpj.novel.create.module.book.service.CreateBookService;
 import com.linpj.novel.create.module.kb.ingest.EmbeddingIndexService;

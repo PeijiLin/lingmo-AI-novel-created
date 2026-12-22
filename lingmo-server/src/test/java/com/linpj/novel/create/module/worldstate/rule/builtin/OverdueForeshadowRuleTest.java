@@ -1,7 +1,7 @@
 package com.linpj.novel.create.module.worldstate.rule.builtin;
 
-import com.linpj.novel.create.module.book.entity.BookChapter;
-import com.linpj.novel.create.module.worldstate.entity.NovelPlotThread;
+import com.linpj.novel.create.module.book.pojo.BookChapter;
+import com.linpj.novel.create.module.worldstate.pojo.NovelPlotThread;
 import com.linpj.novel.create.module.creation.pipeline.model.ChapterOutline;
 import com.linpj.novel.create.module.creation.pipeline.model.PlotOperation;
 import com.linpj.novel.create.module.book.service.BookChapterService;

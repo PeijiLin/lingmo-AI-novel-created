@@ -1,7 +1,7 @@
 package com.linpj.novel.create.module.kb.service.impl;
 
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
-import com.linpj.novel.create.module.kb.entity.VectorStore;
+import com.linpj.novel.create.module.kb.pojo.VectorStore;
 import com.linpj.novel.create.module.kb.service.VectorStoreService;
 import com.linpj.novel.create.module.kb.mapper.VectorStoreMapper;
 import org.springframework.stereotype.Service;

@@ -16,11 +16,11 @@ import com.linpj.novel.create.module.creation.mapper.BookRunActivityMapper.Progr
 import com.linpj.novel.create.module.creation.mapper.BookRunActivityMapper.SettlementRow;
 import com.linpj.novel.create.module.creation.mapper.BookRunActivityMapper.StageRow;
 import com.linpj.novel.create.module.creation.mapper.BookRunActivityMapper.ToolRow;
-import com.linpj.novel.create.module.creation.vo.BookRunActivityVo;
-import com.linpj.novel.create.module.creation.vo.BookRunActivityVo.ActiveModelCall;
-import com.linpj.novel.create.module.creation.vo.BookRunActivityVo.Current;
-import com.linpj.novel.create.module.creation.vo.BookRunActivityVo.Event;
-import com.linpj.novel.create.module.creation.vo.BookRunActivityVo.Progress;
+import com.linpj.novel.create.module.creation.pojo.BookRunActivityVo;
+import com.linpj.novel.create.module.creation.pojo.BookRunActivityVo.ActiveModelCall;
+import com.linpj.novel.create.module.creation.pojo.BookRunActivityVo.Current;
+import com.linpj.novel.create.module.creation.pojo.BookRunActivityVo.Event;
+import com.linpj.novel.create.module.creation.pojo.BookRunActivityVo.Progress;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 

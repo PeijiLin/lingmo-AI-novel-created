@@ -5,7 +5,7 @@ import com.linpj.novel.create.common.constant.ResultUtils;
 import com.linpj.novel.create.common.context.UserStatusContext;
 import com.linpj.novel.create.common.exception.ErrorCode;
 import com.linpj.novel.create.common.exception.ThrowsUtils;
-import com.linpj.novel.create.module.book.vo.MyProgressVo;
+import com.linpj.novel.create.module.book.pojo.MyProgressVo;
 import com.linpj.novel.create.module.book.service.ReadingSyncService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;

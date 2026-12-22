@@ -7,9 +7,9 @@ import com.linpj.novel.create.common.exception.ThrowsUtils;
 import com.linpj.novel.create.module.kb.mapper.NovelWikiAliasMapper;
 import com.linpj.novel.create.module.kb.mapper.NovelWikiAnchorMapper;
 import com.linpj.novel.create.module.kb.mapper.NovelWikiPageMapper;
-import com.linpj.novel.create.module.kb.entity.NovelWikiAlias;
-import com.linpj.novel.create.module.kb.entity.NovelWikiAnchor;
-import com.linpj.novel.create.module.kb.entity.NovelWikiPage;
+import com.linpj.novel.create.module.kb.pojo.NovelWikiAlias;
+import com.linpj.novel.create.module.kb.pojo.NovelWikiAnchor;
+import com.linpj.novel.create.module.kb.pojo.NovelWikiPage;
 import com.linpj.novel.create.module.kb.wiki.WikiPageService;
 import com.linpj.novel.create.common.utils.JsonUtil;
 import org.springframework.stereotype.Service;
@@ -364,10 +364,10 @@ public class WikiPageServiceImpl implements WikiPageService {
         anchorMapper.delete(new LambdaQueryWrapper<NovelWikiAnchor>()
                 .eq(NovelWikiAnchor::getPageId, pageId));
         if (edgeMapper != null) {
-            edgeMapper.delete(new LambdaQueryWrapper<com.linpj.novel.create.module.kb.entity.NovelWikiEdge>()
-                    .eq(com.linpj.novel.create.module.kb.entity.NovelWikiEdge::getFromPageId, pageId)
+            edgeMapper.delete(new LambdaQueryWrapper<com.linpj.novel.create.module.kb.pojo.NovelWikiEdge>()
+                    .eq(com.linpj.novel.create.module.kb.pojo.NovelWikiEdge::getFromPageId, pageId)
                     .or()
-                    .eq(com.linpj.novel.create.module.kb.entity.NovelWikiEdge::getToPageId, pageId));
+                    .eq(com.linpj.novel.create.module.kb.pojo.NovelWikiEdge::getToPageId, pageId));
         }
         pageMapper.deleteById(pageId);
     }

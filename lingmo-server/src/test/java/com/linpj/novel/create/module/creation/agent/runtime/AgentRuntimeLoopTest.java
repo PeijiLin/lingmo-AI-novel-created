@@ -2,7 +2,7 @@ package com.linpj.novel.create.module.creation.agent.runtime;
 
 import com.linpj.novel.create.module.creation.agent.tool.AgentToolContext;
 import com.linpj.novel.create.module.creation.agent.tool.ToolRegistry;
-import com.linpj.novel.create.module.worldstate.entity.NovelAgentStep;
+import com.linpj.novel.create.module.worldstate.pojo.NovelAgentStep;
 import com.linpj.novel.create.module.worldstate.service.AgentStepService;
 import com.linpj.novel.create.module.worldstate.service.ToolReceiptService;
 import org.junit.jupiter.api.BeforeEach;
@@ -95,8 +95,8 @@ class AgentRuntimeLoopTest {
         when(receiptService.latest(anyLong(), anyString(), anyString(), anyString())).thenReturn(null);
         when(receiptService.record(anyLong(), anyString(), anyString(), anyString(), anyInt(),
                 any(), anyBoolean(), anyInt(), anyLong())).thenAnswer(inv -> {
-            com.linpj.novel.create.module.worldstate.entity.NovelToolReceipt receipt =
-                    new com.linpj.novel.create.module.worldstate.entity.NovelToolReceipt();
+            com.linpj.novel.create.module.worldstate.pojo.NovelToolReceipt receipt =
+                    new com.linpj.novel.create.module.worldstate.pojo.NovelToolReceipt();
             receipt.setId(System.nanoTime());
             receipt.setResult(inv.getArgument(5));
             receipt.setOk(inv.getArgument(6));

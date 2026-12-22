@@ -6,12 +6,12 @@ import com.linpj.novel.create.module.book.mapper.BookInfoMapper;
 import com.linpj.novel.create.module.book.mapper.CreateBookMapper;
 import com.linpj.novel.create.module.kb.mapper.NovelKbSourceMapper;
 import com.linpj.novel.create.module.kb.mapper.NovelRagChunkMapper;
-import com.linpj.novel.create.module.creation.dto.BookPlanRequest.Intent;
-import com.linpj.novel.create.module.book.entity.BookInfo;
-import com.linpj.novel.create.module.book.entity.CreateBook;
-import com.linpj.novel.create.module.kb.entity.NovelKbSource;
-import com.linpj.novel.create.module.kb.entity.NovelRagChunk;
-import com.linpj.novel.create.module.kb.entity.NovelWikiPage;
+import com.linpj.novel.create.module.creation.pojo.BookPlanRequest.Intent;
+import com.linpj.novel.create.module.book.pojo.BookInfo;
+import com.linpj.novel.create.module.book.pojo.CreateBook;
+import com.linpj.novel.create.module.kb.pojo.NovelKbSource;
+import com.linpj.novel.create.module.kb.pojo.NovelRagChunk;
+import com.linpj.novel.create.module.kb.pojo.NovelWikiPage;
 import com.linpj.novel.create.module.creation.pipeline.model.ChapterOutline;
 import com.linpj.novel.create.module.creation.bookcreation.model.BookContinuationBaseline;
 import com.linpj.novel.create.module.creation.bookcreation.model.BookContinuationBaseline.DraftRef;
@@ -107,13 +107,13 @@ class BookCreationSnapshotTest {
 
     /** 构造带角色事实的快照（供角色简报断言） */
     private BookCreationSnapshot snapshotWithCharacters() {
-        var lin = new com.linpj.novel.create.module.book.vo.CharacterCardsVo();
+        var lin = new com.linpj.novel.create.module.book.pojo.CharacterCardsVo();
         lin.setId(1L);
         lin.setName("林岸");
         lin.setPersonality("冷静");
         lin.setBackground("前刑警");
         lin.setGoals("查清真相");
-        var gu = new com.linpj.novel.create.module.book.vo.CharacterCardsVo();
+        var gu = new com.linpj.novel.create.module.book.pojo.CharacterCardsVo();
         gu.setId(2L);
         gu.setName("顾昭");
         gu.setPersonality("温和");

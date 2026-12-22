@@ -6,8 +6,8 @@ import com.linpj.novel.create.common.config.properties.PipelineCriticModelProper
 import com.linpj.novel.create.common.config.properties.PipelinePricingProperties;
 import com.linpj.novel.create.module.creation.mapper.CreationStageArtifactMapper;
 import com.linpj.novel.create.module.creation.mapper.NovelCostLedgerMapper;
-import com.linpj.novel.create.module.creation.entity.CreationStageArtifact;
-import com.linpj.novel.create.module.creation.entity.NovelCostLedger;
+import com.linpj.novel.create.module.creation.pojo.CreationStageArtifact;
+import com.linpj.novel.create.module.creation.pojo.NovelCostLedger;
 import com.linpj.novel.create.module.creation.pipeline.model.StageCode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

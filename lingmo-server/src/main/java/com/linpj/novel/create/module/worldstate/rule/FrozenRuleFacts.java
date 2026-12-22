@@ -1,11 +1,11 @@
 package com.linpj.novel.create.module.worldstate.rule;
 
-import com.linpj.novel.create.module.book.entity.CharacterRelationships;
-import com.linpj.novel.create.module.worldstate.entity.NovelEventTimeline;
-import com.linpj.novel.create.module.worldstate.entity.NovelPlotThread;
-import com.linpj.novel.create.module.kb.entity.NovelWikiPage;
+import com.linpj.novel.create.module.book.pojo.CharacterRelationships;
+import com.linpj.novel.create.module.worldstate.pojo.NovelEventTimeline;
+import com.linpj.novel.create.module.worldstate.pojo.NovelPlotThread;
+import com.linpj.novel.create.module.kb.pojo.NovelWikiPage;
 import com.linpj.novel.create.module.creation.pipeline.model.AliveStatus;
-import com.linpj.novel.create.module.book.vo.CharacterCardsVo;
+import com.linpj.novel.create.module.book.pojo.CharacterCardsVo;
 import com.linpj.novel.create.module.worldstate.service.CharacterStateService.LocationFact;
 
 import java.util.List;

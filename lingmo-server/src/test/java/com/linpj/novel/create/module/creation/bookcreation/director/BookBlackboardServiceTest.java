@@ -114,7 +114,7 @@ class BookBlackboardServiceTest {
     void directorBoardExposesPlanChapterCards() {
         // A7 真实复跑缺口：黑板必须向导演暴露执行章卡（标题/目标/转折/故事时间），否则导演反复向作者要设定
         var plans = mock(com.linpj.novel.create.module.creation.mapper.BookPlanMapper.class);
-        var cardRow = new com.linpj.novel.create.module.creation.entity.BookCreationPlanChapter();
+        var cardRow = new com.linpj.novel.create.module.creation.pojo.BookCreationPlanChapter();
         cardRow.setCard("""
                 {"title":"夜班调档","objective":"发现自动调档单","plotTurn":"死亡证明出现","targetWords":1000,"storyTime":"第一天夜"}
                 """);

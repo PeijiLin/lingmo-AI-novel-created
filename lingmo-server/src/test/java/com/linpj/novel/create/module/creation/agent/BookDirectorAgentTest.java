@@ -5,7 +5,7 @@ import com.linpj.novel.create.module.creation.agent.runtime.AgentRuntime;
 import com.linpj.novel.create.module.creation.agent.tool.ToolRegistry;
 import com.linpj.novel.create.module.creation.bookcreation.director.BookAgentStrictOutcomes;
 import com.linpj.novel.create.module.creation.bookcreation.run.BookCreationPolicyResolver;
-import com.linpj.novel.create.module.worldstate.entity.NovelAgentStep;
+import com.linpj.novel.create.module.worldstate.pojo.NovelAgentStep;
 import com.linpj.novel.create.module.creation.bookcreation.model.BookCreationAction;
 import com.linpj.novel.create.module.creation.bookcreation.model.BookCreationDecisionContext;
 import com.linpj.novel.create.module.creation.bookcreation.model.BookCreationDecisionContext.ChapterSlot;

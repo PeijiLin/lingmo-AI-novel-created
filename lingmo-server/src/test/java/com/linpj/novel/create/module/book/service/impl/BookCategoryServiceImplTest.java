@@ -2,8 +2,8 @@ package com.linpj.novel.create.module.book.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.Wrapper;
 import com.linpj.novel.create.common.constant.CacheConsts;
-import com.linpj.novel.create.module.book.entity.BookCategory;
-import com.linpj.novel.create.module.book.vo.BookCategoryVo;
+import com.linpj.novel.create.module.book.pojo.BookCategory;
+import com.linpj.novel.create.module.book.pojo.BookCategoryVo;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;

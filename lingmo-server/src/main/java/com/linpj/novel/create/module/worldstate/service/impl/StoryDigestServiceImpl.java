@@ -2,7 +2,7 @@ package com.linpj.novel.create.module.worldstate.service.impl;
 
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.linpj.novel.create.module.worldstate.mapper.NovelStoryDigestMapper;
-import com.linpj.novel.create.module.worldstate.entity.NovelStoryDigest;
+import com.linpj.novel.create.module.worldstate.pojo.NovelStoryDigest;
 import com.linpj.novel.create.module.worldstate.service.StoryDigestService;
 import org.springframework.stereotype.Service;
 

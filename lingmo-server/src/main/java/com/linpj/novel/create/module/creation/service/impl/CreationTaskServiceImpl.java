@@ -3,7 +3,7 @@ package com.linpj.novel.create.module.creation.service.impl;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.linpj.novel.create.module.creation.mapper.CreationTaskMapper;
-import com.linpj.novel.create.module.creation.entity.CreationTask;
+import com.linpj.novel.create.module.creation.pojo.CreationTask;
 import com.linpj.novel.create.module.creation.pipeline.model.CreationTaskKind;
 import com.linpj.novel.create.module.creation.pipeline.model.PipelineFinalResult;
 import com.linpj.novel.create.module.creation.service.CreationTaskService;

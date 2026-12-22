@@ -2,7 +2,7 @@ package com.linpj.novel.create.module.creation.bookcreation.plan;
 
 import com.linpj.novel.create.common.exception.ErrorCode;
 import com.linpj.novel.create.common.exception.ThrowsUtils;
-import com.linpj.novel.create.module.creation.dto.BookPlanRequest.Intent;
+import com.linpj.novel.create.module.creation.pojo.BookPlanRequest.Intent;
 import com.linpj.novel.create.module.creation.bookcreation.model.BookPlanContent;
 import com.linpj.novel.create.module.creation.pipeline.model.CreationMode;
 import org.apache.commons.lang3.StringUtils;

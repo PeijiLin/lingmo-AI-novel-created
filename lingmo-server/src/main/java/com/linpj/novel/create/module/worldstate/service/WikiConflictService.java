@@ -1,6 +1,6 @@
 package com.linpj.novel.create.module.worldstate.service;
 
-import com.linpj.novel.create.module.kb.entity.NovelWikiConflict;
+import com.linpj.novel.create.module.kb.pojo.NovelWikiConflict;
 
 import java.util.List;
 

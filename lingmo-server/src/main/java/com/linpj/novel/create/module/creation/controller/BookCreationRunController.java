@@ -13,24 +13,24 @@ import com.linpj.novel.create.common.constant.BaseResponse;
 import com.linpj.novel.create.common.constant.ResultUtils;
 import com.linpj.novel.create.common.exception.BusinessException;
 import com.linpj.novel.create.common.exception.ErrorCode;
-import com.linpj.novel.create.module.creation.dto.BookCreationAuthorRequestReply;
-import com.linpj.novel.create.module.creation.dto.BookCreationDialogueMessageRequest;
-import com.linpj.novel.create.module.creation.dto.BookCreationIssueResolveRequest;
-import com.linpj.novel.create.module.creation.dto.BookVolumeReviewRequest;
-import com.linpj.novel.create.module.creation.dto.BookCreationProposalResolveRequest;
-import com.linpj.novel.create.module.creation.dto.BookCreationRunRequest;
-import com.linpj.novel.create.module.creation.dto.BookAdoptionRequest;
-import com.linpj.novel.create.module.creation.dto.BookCreationRunRequest.Transition;
-import com.linpj.novel.create.module.creation.dto.BookCreationRunRequest.ChapterRetry;
-import com.linpj.novel.create.module.creation.vo.BookCreationAuthorRequestVo;
-import com.linpj.novel.create.module.creation.vo.BookCreationDialogueMessageVo;
-import com.linpj.novel.create.module.creation.vo.BookCreationDialogueVo;
-import com.linpj.novel.create.module.creation.vo.BookCreationDirectorDecisionVo;
-import com.linpj.novel.create.module.creation.vo.BookCreationPlanProposalVo;
-import com.linpj.novel.create.module.creation.vo.BookCreationRunVo;
-import com.linpj.novel.create.module.creation.vo.BookRunActivityVo;
-import com.linpj.novel.create.module.creation.vo.BookVolumeReviewVo;
-import com.linpj.novel.create.module.creation.vo.BookAdoptionVo;
+import com.linpj.novel.create.module.creation.pojo.BookCreationAuthorRequestReply;
+import com.linpj.novel.create.module.creation.pojo.BookCreationDialogueMessageRequest;
+import com.linpj.novel.create.module.creation.pojo.BookCreationIssueResolveRequest;
+import com.linpj.novel.create.module.creation.pojo.BookVolumeReviewRequest;
+import com.linpj.novel.create.module.creation.pojo.BookCreationProposalResolveRequest;
+import com.linpj.novel.create.module.creation.pojo.BookCreationRunRequest;
+import com.linpj.novel.create.module.creation.pojo.BookAdoptionRequest;
+import com.linpj.novel.create.module.creation.pojo.BookCreationRunRequest.Transition;
+import com.linpj.novel.create.module.creation.pojo.BookCreationRunRequest.ChapterRetry;
+import com.linpj.novel.create.module.creation.pojo.BookCreationAuthorRequestVo;
+import com.linpj.novel.create.module.creation.pojo.BookCreationDialogueMessageVo;
+import com.linpj.novel.create.module.creation.pojo.BookCreationDialogueVo;
+import com.linpj.novel.create.module.creation.pojo.BookCreationDirectorDecisionVo;
+import com.linpj.novel.create.module.creation.pojo.BookCreationPlanProposalVo;
+import com.linpj.novel.create.module.creation.pojo.BookCreationRunVo;
+import com.linpj.novel.create.module.creation.pojo.BookRunActivityVo;
+import com.linpj.novel.create.module.creation.pojo.BookVolumeReviewVo;
+import com.linpj.novel.create.module.creation.pojo.BookAdoptionVo;
 import com.linpj.novel.create.module.book.service.BookOwnershipService;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.dao.ConcurrencyFailureException;
@@ -234,7 +234,7 @@ public class BookCreationRunController {
 
     @PostMapping("/{runId}/issues/resolve")
     public BaseResponse<Integer> resolveIssues(@PathVariable long bookId, @PathVariable long runId,
-                                               @RequestBody com.linpj.novel.create.module.creation.dto.BookCreationIssueBatchResolveRequest request) {
+                                               @RequestBody com.linpj.novel.create.module.creation.pojo.BookCreationIssueBatchResolveRequest request) {
         ownership.requireOwnedBook(bookId);
         return ResultUtils.success(continuity.adjudicateBatch(bookId, runId, request));
     }

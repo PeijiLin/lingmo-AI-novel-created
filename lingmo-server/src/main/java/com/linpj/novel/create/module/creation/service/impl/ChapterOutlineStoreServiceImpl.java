@@ -3,7 +3,7 @@ package com.linpj.novel.create.module.creation.service.impl;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.linpj.novel.create.module.creation.mapper.NovelChapterOutlineMapper;
-import com.linpj.novel.create.module.creation.entity.NovelChapterOutline;
+import com.linpj.novel.create.module.creation.pojo.NovelChapterOutline;
 import com.linpj.novel.create.module.creation.pipeline.model.ChapterOutline;
 import com.linpj.novel.create.module.creation.service.ChapterOutlineStoreService;
 import com.linpj.novel.create.common.utils.JsonUtil;

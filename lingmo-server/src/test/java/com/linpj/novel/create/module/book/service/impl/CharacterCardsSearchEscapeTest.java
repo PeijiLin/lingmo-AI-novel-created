@@ -7,7 +7,7 @@ import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
 import com.linpj.novel.create.module.book.mapper.CharacterCardsMapper;
-import com.linpj.novel.create.module.book.entity.CharacterCards;
+import com.linpj.novel.create.module.book.pojo.CharacterCards;
 import com.linpj.novel.create.module.book.service.CharacterRelationshipsService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

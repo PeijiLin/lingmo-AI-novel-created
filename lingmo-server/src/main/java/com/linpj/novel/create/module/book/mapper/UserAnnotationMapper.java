@@ -1,12 +1,12 @@
 package com.linpj.novel.create.module.book.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
-import com.linpj.novel.create.module.book.entity.UserAnnotation;
+import com.linpj.novel.create.module.book.pojo.UserAnnotation;
 
 /**
  * @author HL
  * @description 针对表【user_annotation】的数据库操作Mapper
- * @Entity com.linpj.novel.create.module.book.entity.UserAnnotation
+ * @Entity com.linpj.novel.create.module.book.pojo.UserAnnotation
  */
 public interface UserAnnotationMapper extends BaseMapper<UserAnnotation> {
 }

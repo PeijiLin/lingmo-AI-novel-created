@@ -1,6 +1,6 @@
 package com.linpj.novel.create.module.kb.service;
 
-import com.linpj.novel.create.module.kb.entity.VectorStore;
+import com.linpj.novel.create.module.kb.pojo.VectorStore;
 import com.baomidou.mybatisplus.extension.service.IService;
 
 /**

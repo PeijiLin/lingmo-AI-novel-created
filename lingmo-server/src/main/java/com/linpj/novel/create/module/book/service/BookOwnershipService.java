@@ -6,9 +6,9 @@ import com.linpj.novel.create.common.exception.ThrowsUtils;
 import com.linpj.novel.create.module.user.mapper.AuthorInfoMapper;
 import com.linpj.novel.create.module.book.mapper.BookInfoMapper;
 import com.linpj.novel.create.module.book.mapper.CreateBookMapper;
-import com.linpj.novel.create.module.user.entity.AuthorInfo;
-import com.linpj.novel.create.module.book.entity.BookInfo;
-import com.linpj.novel.create.module.book.entity.CreateBook;
+import com.linpj.novel.create.module.user.pojo.AuthorInfo;
+import com.linpj.novel.create.module.book.pojo.BookInfo;
+import com.linpj.novel.create.module.book.pojo.CreateBook;
 import org.springframework.stereotype.Service;
 
 /** Private creation resources are authorized against persisted ownership, never request author IDs. */

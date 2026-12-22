@@ -6,9 +6,9 @@ import com.linpj.novel.create.common.exception.ErrorCode;
 import com.linpj.novel.create.common.exception.ThrowsUtils;
 import com.linpj.novel.create.module.user.mapper.AuthorFollowMapper;
 import com.linpj.novel.create.module.user.mapper.AuthorInfoMapper;
-import com.linpj.novel.create.module.user.entity.AuthorFollow;
-import com.linpj.novel.create.module.user.entity.AuthorInfo;
-import com.linpj.novel.create.module.user.vo.AuthorFollowStatusVo;
+import com.linpj.novel.create.module.user.pojo.AuthorFollow;
+import com.linpj.novel.create.module.user.pojo.AuthorInfo;
+import com.linpj.novel.create.module.user.pojo.AuthorFollowStatusVo;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 

@@ -3,7 +3,7 @@ package com.linpj.novel.create.module.worldstate.rule.builtin;
 import com.linpj.novel.create.module.creation.pipeline.model.AliveStatus;
 import com.linpj.novel.create.module.creation.pipeline.model.ChapterOutline;
 import com.linpj.novel.create.module.creation.pipeline.model.Scene;
-import com.linpj.novel.create.module.book.vo.CharacterCardsVo;
+import com.linpj.novel.create.module.book.pojo.CharacterCardsVo;
 import com.linpj.novel.create.module.book.service.CharacterCardsService;
 import com.linpj.novel.create.module.worldstate.service.CharacterStateService;
 import org.junit.jupiter.api.BeforeEach;

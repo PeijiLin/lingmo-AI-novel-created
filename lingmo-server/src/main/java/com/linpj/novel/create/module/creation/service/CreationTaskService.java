@@ -1,7 +1,7 @@
 package com.linpj.novel.create.module.creation.service;
 
 import com.baomidou.mybatisplus.extension.service.IService;
-import com.linpj.novel.create.module.creation.entity.CreationTask;
+import com.linpj.novel.create.module.creation.pojo.CreationTask;
 import com.linpj.novel.create.module.creation.pipeline.model.PipelineFinalResult;
 
 /**

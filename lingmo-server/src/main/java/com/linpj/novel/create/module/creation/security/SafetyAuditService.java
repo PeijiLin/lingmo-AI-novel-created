@@ -2,7 +2,7 @@ package com.linpj.novel.create.module.creation.security;
 
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.linpj.novel.create.module.creation.mapper.NovelSafetyLogMapper;
-import com.linpj.novel.create.module.creation.entity.NovelSafetyLog;
+import com.linpj.novel.create.module.creation.pojo.NovelSafetyLog;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;

@@ -2,7 +2,7 @@ package com.linpj.novel.create.module.creation.bookcreation.chapter;
 
 import com.linpj.novel.create.common.exception.BusinessException;
 import com.linpj.novel.create.common.exception.ErrorCode;
-import com.linpj.novel.create.module.book.entity.CreateBook;
+import com.linpj.novel.create.module.book.pojo.CreateBook;
 import com.linpj.novel.create.module.creation.bookcreation.model.BookContinuationBaseline;
 import com.linpj.novel.create.module.creation.bookcreation.model.BookContinuationBaseline.DraftRef;
 import com.linpj.novel.create.module.creation.bookcreation.model.BookPlanningContext.Excerpt;

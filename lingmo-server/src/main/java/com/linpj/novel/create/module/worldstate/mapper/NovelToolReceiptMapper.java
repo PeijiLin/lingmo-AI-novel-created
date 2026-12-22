@@ -1,7 +1,7 @@
 package com.linpj.novel.create.module.worldstate.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
-import com.linpj.novel.create.module.worldstate.entity.NovelToolReceipt;
+import com.linpj.novel.create.module.worldstate.pojo.NovelToolReceipt;
 import org.apache.ibatis.annotations.Mapper;
 
 /**

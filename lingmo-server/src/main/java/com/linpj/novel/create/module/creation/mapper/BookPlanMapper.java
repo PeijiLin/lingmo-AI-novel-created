@@ -3,7 +3,7 @@ package com.linpj.novel.create.module.creation.mapper;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.toolkit.SqlHelper;
 import com.linpj.novel.create.module.creation.bookcreation.plan.BookPlanRow;
-import com.linpj.novel.create.module.creation.entity.BookCreationPlanChapter;
+import com.linpj.novel.create.module.creation.pojo.BookCreationPlanChapter;
 import org.apache.ibatis.annotations.Param;
 
 import java.util.List;

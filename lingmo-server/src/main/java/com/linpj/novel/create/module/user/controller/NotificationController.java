@@ -5,7 +5,7 @@ import com.linpj.novel.create.common.constant.ResultUtils;
 import com.linpj.novel.create.common.context.UserStatusContext;
 import com.linpj.novel.create.common.exception.ErrorCode;
 import com.linpj.novel.create.common.exception.ThrowsUtils;
-import com.linpj.novel.create.module.user.entity.UserNotification;
+import com.linpj.novel.create.module.user.pojo.UserNotification;
 import com.linpj.novel.create.module.user.service.NotificationService;
 import lombok.Data;
 import org.springframework.web.bind.annotation.GetMapping;

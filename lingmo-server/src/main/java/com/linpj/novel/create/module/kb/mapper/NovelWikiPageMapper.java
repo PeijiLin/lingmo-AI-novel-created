@@ -1,7 +1,7 @@
 package com.linpj.novel.create.module.kb.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
-import com.linpj.novel.create.module.kb.entity.NovelWikiPage;
+import com.linpj.novel.create.module.kb.pojo.NovelWikiPage;
 
 /**
  * Wiki 正典页 Mapper（novel_wiki_page）

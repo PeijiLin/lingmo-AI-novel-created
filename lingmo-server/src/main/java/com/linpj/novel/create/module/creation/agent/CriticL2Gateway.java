@@ -16,7 +16,7 @@ import com.linpj.novel.create.module.creation.agent.tool.SummaryGetTool;
 import com.linpj.novel.create.module.creation.agent.tool.WikiGetTool;
 import com.linpj.novel.create.common.config.properties.AutonomyProperties;
 import com.linpj.novel.create.common.config.properties.PipelineCriticModelProperties;
-import com.linpj.novel.create.module.worldstate.entity.NovelToolReceipt;
+import com.linpj.novel.create.module.worldstate.pojo.NovelToolReceipt;
 import com.linpj.novel.create.module.creation.pipeline.model.CriticContext;
 import com.linpj.novel.create.module.creation.pipeline.model.PipelineRequest;
 import com.linpj.novel.create.module.creation.pipeline.model.ReviewReport;

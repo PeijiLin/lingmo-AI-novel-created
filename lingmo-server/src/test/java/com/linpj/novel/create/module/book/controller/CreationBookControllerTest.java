@@ -2,8 +2,8 @@ package com.linpj.novel.create.module.book.controller;
 
 import com.linpj.novel.create.common.exception.BusinessException;
 import com.linpj.novel.create.common.exception.ErrorCode;
-import com.linpj.novel.create.module.book.dto.ChapterReorderRequest;
-import com.linpj.novel.create.module.book.entity.CreateBook;
+import com.linpj.novel.create.module.book.pojo.ChapterReorderRequest;
+import com.linpj.novel.create.module.book.pojo.CreateBook;
 import com.linpj.novel.create.module.book.service.BookChapterService;
 import com.linpj.novel.create.module.book.service.BookInfoService;
 import com.linpj.novel.create.module.book.service.BookOwnershipService;
@@ -95,11 +95,11 @@ class CreationBookControllerTest {
 
     @Test
     void 作者本人带令牌查询详情时VO带owned标记() {
-        com.linpj.novel.create.module.book.vo.BookInfoListVo vo = new com.linpj.novel.create.module.book.vo.BookInfoListVo();
+        com.linpj.novel.create.module.book.pojo.BookInfoListVo vo = new com.linpj.novel.create.module.book.pojo.BookInfoListVo();
         vo.setId(6L);
         when(bookInfoService.queryBookInfoById(6L)).thenReturn(vo);
         when(bookChapterService.listReadable(6L))
-                .thenReturn(List.of(new com.linpj.novel.create.module.book.entity.BookChapter()));
+                .thenReturn(List.of(new com.linpj.novel.create.module.book.pojo.BookChapter()));
         // 公开读端点不设线程上下文：作者身份必须从 Bearer 解析
         com.linpj.novel.create.common.utils.JwtUtils jwtUtils = org.mockito.Mockito.mock(com.linpj.novel.create.common.utils.JwtUtils.class);
         when(jwtUtils.getOptionalUserId("Bearer token")).thenReturn(26L);
@@ -108,22 +108,22 @@ class CreationBookControllerTest {
         org.springframework.mock.web.MockHttpServletRequest request = new org.springframework.mock.web.MockHttpServletRequest();
         request.addHeader("Authorization", "Bearer token");
 
-        com.linpj.novel.create.module.book.vo.BookInfoListVo result = controller.queryBookInfoById(6L, request).getData();
+        com.linpj.novel.create.module.book.pojo.BookInfoListVo result = controller.queryBookInfoById(6L, request).getData();
 
         assertEquals(Boolean.TRUE, result.getOwned());
     }
 
     @Test
     void 非作者或游客查询已发布详情时owned为false() {
-        com.linpj.novel.create.module.book.vo.BookInfoListVo vo = new com.linpj.novel.create.module.book.vo.BookInfoListVo();
+        com.linpj.novel.create.module.book.pojo.BookInfoListVo vo = new com.linpj.novel.create.module.book.pojo.BookInfoListVo();
         vo.setId(6L);
         when(bookInfoService.queryBookInfoById(6L)).thenReturn(vo);
         when(bookChapterService.listReadable(6L))
-                .thenReturn(List.of(new com.linpj.novel.create.module.book.entity.BookChapter()));
+                .thenReturn(List.of(new com.linpj.novel.create.module.book.pojo.BookChapter()));
         when(ownership.isOwnedBook(org.mockito.ArgumentMatchers.eq(6L), org.mockito.ArgumentMatchers.any()))
                 .thenReturn(false);
 
-        com.linpj.novel.create.module.book.vo.BookInfoListVo result = controller.queryBookInfoById(6L,
+        com.linpj.novel.create.module.book.pojo.BookInfoListVo result = controller.queryBookInfoById(6L,
                 org.mockito.Mockito.mock(jakarta.servlet.http.HttpServletRequest.class)).getData();
 
         assertEquals(Boolean.FALSE, result.getOwned());

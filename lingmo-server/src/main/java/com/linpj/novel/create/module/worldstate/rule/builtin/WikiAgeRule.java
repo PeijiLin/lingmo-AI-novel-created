@@ -1,6 +1,6 @@
 package com.linpj.novel.create.module.worldstate.rule.builtin;
 
-import com.linpj.novel.create.module.kb.entity.NovelWikiPage;
+import com.linpj.novel.create.module.kb.pojo.NovelWikiPage;
 import com.linpj.novel.create.module.kb.wiki.WikiPageService;
 import org.springframework.stereotype.Component;
 

@@ -15,7 +15,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 import com.linpj.novel.create.common.config.properties.PipelineBudgetProperties;
 import com.linpj.novel.create.common.config.properties.PipelineFeatures;
 import com.linpj.novel.create.module.creation.mapper.CreationStageArtifactMapper;
-import com.linpj.novel.create.module.creation.entity.CreationStageArtifact;
+import com.linpj.novel.create.module.creation.pojo.CreationStageArtifact;
 import com.linpj.novel.create.module.creation.pipeline.model.AsyncCreationTaskMessage;
 import com.linpj.novel.create.module.creation.pipeline.model.ChapterOutline;
 import com.linpj.novel.create.module.creation.pipeline.model.CreationMode;

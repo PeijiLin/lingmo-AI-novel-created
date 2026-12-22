@@ -1,6 +1,6 @@
 package com.linpj.novel.create.module.kb.ingest;
 
-import com.linpj.novel.create.module.kb.entity.NovelRagChunk;
+import com.linpj.novel.create.module.kb.pojo.NovelRagChunk;
 import com.linpj.novel.create.module.kb.mapper.NovelRagChunkMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

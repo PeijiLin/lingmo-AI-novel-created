@@ -4,7 +4,7 @@
         "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.linpj.novel.create.module.kb.mapper.KnowledgeBaseMapper">
 
-    <resultMap id="BaseResultMap" type="com.linpj.novel.create.module.kb.entity.KnowledgeBase">
+    <resultMap id="BaseResultMap" type="com.linpj.novel.create.module.kb.pojo.KnowledgeBase">
             <id property="id" column="id" jdbcType="BIGINT"/>
             <result property="bookId" column="book_id" jdbcType="BIGINT"/>
             <result property="userId" column="user_id" jdbcType="BIGINT"/>

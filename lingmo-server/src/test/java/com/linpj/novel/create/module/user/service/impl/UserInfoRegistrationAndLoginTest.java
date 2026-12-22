@@ -1,9 +1,9 @@
 package com.linpj.novel.create.module.user.service.impl;
 
 import com.linpj.novel.create.common.exception.BusinessException;
-import com.linpj.novel.create.module.user.dto.UserLoginRequest;
-import com.linpj.novel.create.module.user.dto.UserRegisterRequest;
-import com.linpj.novel.create.module.user.entity.UserInfo;
+import com.linpj.novel.create.module.user.pojo.UserLoginRequest;
+import com.linpj.novel.create.module.user.pojo.UserRegisterRequest;
+import com.linpj.novel.create.module.user.pojo.UserInfo;
 import com.linpj.novel.create.common.utils.JwtUtils;
 import com.linpj.novel.create.common.utils.PasswordUtil;
 import org.junit.jupiter.api.BeforeEach;

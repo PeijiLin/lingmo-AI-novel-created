@@ -1,7 +1,7 @@
 package com.linpj.novel.create.module.creation.pipeline.model;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.linpj.novel.create.module.creation.dto.AiChatRequest;
+import com.linpj.novel.create.module.creation.pojo.AiChatRequest;
 import com.linpj.novel.create.common.utils.JsonUtil;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;

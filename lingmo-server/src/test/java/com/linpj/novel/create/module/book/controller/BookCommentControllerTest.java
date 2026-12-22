@@ -3,7 +3,7 @@ package com.linpj.novel.create.module.book.controller;
 import com.linpj.novel.create.common.context.UserStatusContext;
 import com.linpj.novel.create.common.exception.BusinessException;
 import com.linpj.novel.create.common.exception.ErrorCode;
-import com.linpj.novel.create.module.book.dto.BookCommentAddRequest;
+import com.linpj.novel.create.module.book.pojo.BookCommentAddRequest;
 import com.linpj.novel.create.module.book.service.BookCommentService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -61,7 +61,7 @@ class BookCommentControllerTest {
         BookCommentAddRequest request = new BookCommentAddRequest();
         request.setContent("内容");
         when(bookCommentService.addComment(eq(7L), eq(6L), eq(request)))
-                .thenReturn(new com.linpj.novel.create.module.book.vo.BookCommentVo());
+                .thenReturn(new com.linpj.novel.create.module.book.pojo.BookCommentVo());
 
         controller.addComment(6L, request);
 

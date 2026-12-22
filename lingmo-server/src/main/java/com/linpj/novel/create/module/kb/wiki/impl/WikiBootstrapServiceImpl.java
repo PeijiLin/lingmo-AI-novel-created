@@ -1,8 +1,8 @@
 package com.linpj.novel.create.module.kb.wiki.impl;
 
-import com.linpj.novel.create.module.book.entity.BookInfo;
-import com.linpj.novel.create.module.kb.entity.NovelWikiPage;
-import com.linpj.novel.create.module.book.vo.CharacterCardsVo;
+import com.linpj.novel.create.module.book.pojo.BookInfo;
+import com.linpj.novel.create.module.kb.pojo.NovelWikiPage;
+import com.linpj.novel.create.module.book.pojo.CharacterCardsVo;
 import com.linpj.novel.create.module.book.service.BookInfoService;
 import com.linpj.novel.create.module.book.service.CharacterCardsService;
 import com.linpj.novel.create.module.kb.ingest.EmbeddingIndexService;

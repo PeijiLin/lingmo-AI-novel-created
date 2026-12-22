@@ -1,7 +1,7 @@
 package com.linpj.novel.create.module.user.controller;
 
 import com.linpj.novel.create.common.exception.BusinessException;
-import com.linpj.novel.create.module.user.vo.AuthorPublicVo;
+import com.linpj.novel.create.module.user.pojo.AuthorPublicVo;
 import com.linpj.novel.create.module.user.service.AuthorFollowService;
 import com.linpj.novel.create.module.user.service.AuthorInfoService;
 import com.linpj.novel.create.module.book.service.BookInfoService;

@@ -4,7 +4,7 @@ import com.linpj.novel.create.module.creation.agent.context.ContextLayer;
 import com.linpj.novel.create.module.creation.agent.context.PromptAssembler;
 import com.linpj.novel.create.module.creation.agent.context.PromptSection;
 import com.linpj.novel.create.module.creation.mapper.CreationStageArtifactMapper;
-import com.linpj.novel.create.module.creation.entity.CreationStageArtifact;
+import com.linpj.novel.create.module.creation.pojo.CreationStageArtifact;
 import com.linpj.novel.create.module.creation.pipeline.model.StageCode;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;

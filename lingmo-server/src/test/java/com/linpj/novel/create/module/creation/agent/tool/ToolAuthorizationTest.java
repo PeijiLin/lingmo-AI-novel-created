@@ -1,6 +1,6 @@
 package com.linpj.novel.create.module.creation.agent.tool;
 
-import com.linpj.novel.create.module.worldstate.entity.NovelToolReceipt;
+import com.linpj.novel.create.module.worldstate.pojo.NovelToolReceipt;
 import com.linpj.novel.create.module.worldstate.service.ToolReceiptService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

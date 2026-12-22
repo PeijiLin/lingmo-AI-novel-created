@@ -1,7 +1,7 @@
 package com.linpj.novel.create.module.creation.messaging.consumer;
 
 import com.baomidou.mybatisplus.extension.conditions.query.LambdaQueryChainWrapper;
-import com.linpj.novel.create.module.creation.entity.CreationTask;
+import com.linpj.novel.create.module.creation.pojo.CreationTask;
 import com.linpj.novel.create.module.creation.pipeline.model.AsyncCreationTaskMessage;
 import com.linpj.novel.create.module.creation.pipeline.model.CreationMode;
 import com.linpj.novel.create.module.creation.pipeline.model.CreationTaskKind;

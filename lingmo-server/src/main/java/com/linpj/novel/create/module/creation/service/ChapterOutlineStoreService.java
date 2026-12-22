@@ -1,7 +1,7 @@
 package com.linpj.novel.create.module.creation.service;
 
 import com.baomidou.mybatisplus.extension.service.IService;
-import com.linpj.novel.create.module.creation.entity.NovelChapterOutline;
+import com.linpj.novel.create.module.creation.pojo.NovelChapterOutline;
 import com.linpj.novel.create.module.creation.pipeline.model.ChapterOutline;
 
 /**

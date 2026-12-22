@@ -9,10 +9,10 @@ import com.linpj.novel.create.module.creation.mapper.BookPlanMapper;
 import com.linpj.novel.create.module.creation.mapper.BookCreationRunMapper;
 import com.linpj.novel.create.module.creation.mapper.BookModelCallMapper;
 import com.linpj.novel.create.module.book.mapper.CreateBookMapper;
-import com.linpj.novel.create.module.creation.dto.AiChatRequest;
-import com.linpj.novel.create.module.creation.dto.BookPlanRequest.Intent;
-import com.linpj.novel.create.module.book.entity.CreateBook;
-import com.linpj.novel.create.module.kb.entity.NovelWikiPage;
+import com.linpj.novel.create.module.creation.pojo.AiChatRequest;
+import com.linpj.novel.create.module.creation.pojo.BookPlanRequest.Intent;
+import com.linpj.novel.create.module.book.pojo.CreateBook;
+import com.linpj.novel.create.module.kb.pojo.NovelWikiPage;
 import com.linpj.novel.create.module.creation.bookcreation.model.BookContinuationBaseline;
 import com.linpj.novel.create.module.creation.bookcreation.model.BookExecutionClaim;
 import com.linpj.novel.create.module.creation.bookcreation.model.BookPlanContent;
@@ -23,7 +23,7 @@ import com.linpj.novel.create.module.creation.pipeline.model.CreationMode;
 import com.linpj.novel.create.module.creation.pipeline.model.CreationTaskKind;
 import com.linpj.novel.create.module.creation.bookcreation.model.VolumePlanContent;
 import com.linpj.novel.create.module.creation.bookcreation.model.VolumePlanningContext;
-import com.linpj.novel.create.module.creation.vo.BookPlanVo;
+import com.linpj.novel.create.module.creation.pojo.BookPlanVo;
 import com.linpj.novel.create.module.creation.security.InputGuard;
 import com.linpj.novel.create.module.creation.security.SafetyAuditService;
 import com.linpj.novel.create.module.kb.wiki.WikiPageService;
@@ -125,7 +125,7 @@ public class BookPlanService {
      * 以当前正文基线为起点，避免扩展草稿期间采用章节导致确认失败。
      */
     @Transactional
-    public BookPlanVo extend(long bookId, long planId, com.linpj.novel.create.module.creation.dto.BookPlanRequest.Extend request) {
+    public BookPlanVo extend(long bookId, long planId, com.linpj.novel.create.module.creation.pojo.BookPlanRequest.Extend request) {
         ThrowsUtils.throwIf(request == null || request.additionalChapters() == null
                         || request.additionalChapters() < 1 || request.additionalChapters() > 30
                         || request.targetChapterWords() == null || request.targetChapterWords() <= 0,

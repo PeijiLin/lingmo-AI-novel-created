@@ -1,7 +1,7 @@
 package com.linpj.novel.create.module.creation.agent.tool;
 
-import com.linpj.novel.create.module.worldstate.entity.NovelEventTimeline;
-import com.linpj.novel.create.module.worldstate.entity.NovelStateFact;
+import com.linpj.novel.create.module.worldstate.pojo.NovelEventTimeline;
+import com.linpj.novel.create.module.worldstate.pojo.NovelStateFact;
 import com.linpj.novel.create.common.utils.JsonUtil;
 import com.linpj.novel.create.module.worldstate.service.EventTimelineService;
 import com.linpj.novel.create.module.worldstate.service.StateHistoryService;

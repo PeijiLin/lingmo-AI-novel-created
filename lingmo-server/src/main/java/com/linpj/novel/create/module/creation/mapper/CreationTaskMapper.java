@@ -1,7 +1,7 @@
 package com.linpj.novel.create.module.creation.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
-import com.linpj.novel.create.module.creation.entity.CreationTask;
+import com.linpj.novel.create.module.creation.pojo.CreationTask;
 import com.linpj.novel.create.module.creation.bookcreation.model.BookExecutionClaim;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;

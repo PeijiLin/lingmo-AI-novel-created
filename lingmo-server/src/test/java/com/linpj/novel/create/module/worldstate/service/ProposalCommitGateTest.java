@@ -1,7 +1,7 @@
 package com.linpj.novel.create.module.worldstate.service;
 
-import com.linpj.novel.create.module.worldstate.entity.NovelCanonProposal;
-import com.linpj.novel.create.module.worldstate.entity.NovelStateFact;
+import com.linpj.novel.create.module.worldstate.pojo.NovelCanonProposal;
+import com.linpj.novel.create.module.worldstate.pojo.NovelStateFact;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;

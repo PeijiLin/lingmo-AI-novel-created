@@ -1,7 +1,7 @@
 package com.linpj.novel.create.module.worldstate.service;
 
 import com.baomidou.mybatisplus.extension.service.IService;
-import com.linpj.novel.create.module.worldstate.entity.NovelPlotThread;
+import com.linpj.novel.create.module.worldstate.pojo.NovelPlotThread;
 import com.linpj.novel.create.module.creation.pipeline.model.PlotOperation;
 
 import java.util.HashSet;

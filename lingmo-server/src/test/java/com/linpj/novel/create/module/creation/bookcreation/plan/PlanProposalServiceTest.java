@@ -7,11 +7,11 @@ import com.linpj.novel.create.module.creation.mapper.BookPlanMapper;
 import com.linpj.novel.create.module.creation.mapper.DialogueMessageMapper;
 import com.linpj.novel.create.module.creation.mapper.PlanProposalMapper;
 import com.linpj.novel.create.module.creation.mapper.PlanProposalMapper.Row;
-import com.linpj.novel.create.module.creation.dto.BookCreationProposalResolveRequest;
+import com.linpj.novel.create.module.creation.pojo.BookCreationProposalResolveRequest;
 import com.linpj.novel.create.module.creation.bookcreation.model.BookRunPolicy;
 import com.linpj.novel.create.module.creation.bookcreation.model.BookExecutionMode;
 import com.linpj.novel.create.module.creation.pipeline.model.CreationMode;
-import com.linpj.novel.create.module.creation.vo.BookCreationRunVo;
+import com.linpj.novel.create.module.creation.pojo.BookCreationRunVo;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;

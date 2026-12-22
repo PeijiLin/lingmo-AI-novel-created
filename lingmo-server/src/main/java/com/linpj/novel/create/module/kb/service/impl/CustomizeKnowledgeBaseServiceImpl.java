@@ -3,8 +3,8 @@ package com.linpj.novel.create.module.kb.service.impl;
 
 import com.linpj.novel.create.common.exception.BusinessException;
 import com.linpj.novel.create.common.exception.ErrorCode;
-import com.linpj.novel.create.module.kb.entity.KnowledgeBase;
-import com.linpj.novel.create.module.kb.entity.NovelKbSource;
+import com.linpj.novel.create.module.kb.pojo.KnowledgeBase;
+import com.linpj.novel.create.module.kb.pojo.NovelKbSource;
 import com.linpj.novel.create.module.book.service.BookOwnershipService;
 import com.linpj.novel.create.module.kb.service.CustomizeKnowledgeBaseService;
 import com.linpj.novel.create.module.kb.service.KnowledgeBaseService;

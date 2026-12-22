@@ -1,7 +1,7 @@
 package com.linpj.novel.create.module.worldstate.rule;
 
 import com.linpj.novel.create.common.config.properties.PipelineRulesProperties;
-import com.linpj.novel.create.module.worldstate.vo.RuleCatalogVo;
+import com.linpj.novel.create.module.worldstate.pojo.RuleCatalogVo;
 import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

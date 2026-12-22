@@ -3,7 +3,7 @@ package com.linpj.novel.create.module.user.service;
 import com.linpj.novel.create.module.user.config.UserModelCrypto;
 import com.linpj.novel.create.common.exception.BusinessException;
 import com.linpj.novel.create.module.user.mapper.UserModelConfigMapper;
-import com.linpj.novel.create.module.user.entity.UserModelConfig;
+import com.linpj.novel.create.module.user.pojo.UserModelConfig;
 import com.linpj.novel.create.module.creation.pipeline.model.CreationMode;
 import com.linpj.novel.create.module.creation.pipeline.model.ModelRef;
 import org.junit.jupiter.api.BeforeEach;
@@ -70,7 +70,7 @@ class UserModelConfigServiceTest {
     @Test
     void upsertCreatesEncryptedRowWithMaskAndVersion1() {
         when(mapper.selectOne(any())).thenReturn(null);
-        var req = new com.linpj.novel.create.module.user.dto.UserModelConfigUpsertRequest();
+        var req = new com.linpj.novel.create.module.user.pojo.UserModelConfigUpsertRequest();
         req.setBaseUrl("https://8.8.8.8/v1/");
         req.setApiKey("sk-brand-new-key-7777");
         req.setModel("deepseek-v3.2");
@@ -94,7 +94,7 @@ class UserModelConfigServiceTest {
     void upsertBlankApiKeyKeepsCipherAndBumpsVersion() {
         var existing = row(7L, "PRECISE", "old-model");
         when(mapper.selectOne(any())).thenReturn(existing);
-        var req = new com.linpj.novel.create.module.user.dto.UserModelConfigUpsertRequest();
+        var req = new com.linpj.novel.create.module.user.pojo.UserModelConfigUpsertRequest();
         req.setBaseUrl("https://8.8.8.8/v2");
         req.setApiKey("");
         req.setModel("new-model");
@@ -112,7 +112,7 @@ class UserModelConfigServiceTest {
     @Test
     void upsertRejectsInvalidTierAndUnsafeBaseUrl() {
         when(mapper.selectOne(any())).thenReturn(null);
-        var req = new com.linpj.novel.create.module.user.dto.UserModelConfigUpsertRequest();
+        var req = new com.linpj.novel.create.module.user.pojo.UserModelConfigUpsertRequest();
         req.setBaseUrl("http://169.254.169.254/latest");
         req.setApiKey("sk-x");
         req.setModel("m1");
@@ -123,7 +123,7 @@ class UserModelConfigServiceTest {
     @Test
     void upsertWithoutApiKeyAndWithoutExistingRowFails() {
         when(mapper.selectOne(any())).thenReturn(null);
-        var req = new com.linpj.novel.create.module.user.dto.UserModelConfigUpsertRequest();
+        var req = new com.linpj.novel.create.module.user.pojo.UserModelConfigUpsertRequest();
         req.setBaseUrl("https://8.8.8.8/v1");
         req.setModel("m1");
         assertThrows(BusinessException.class, () -> service.upsertForUser(7L, "FAST", req));
@@ -178,7 +178,7 @@ class UserModelConfigServiceTest {
         var saved = row(7L, "FAST", "saved-model");
         saved.setBaseUrl("https://192.168.1.10/v1"); // 存入后管理员收紧策略/DNS 漂移的模拟
         when(mapper.selectOne(any())).thenReturn(saved);
-        var req = new com.linpj.novel.create.module.user.dto.UserModelConfigTestRequest();
+        var req = new com.linpj.novel.create.module.user.pojo.UserModelConfigTestRequest();
         req.setTier("FAST");
         assertThrows(BusinessException.class, () -> service.testConnection(7L, req),
                 "已存地址在测试时必须按当前策略复检，不得原样直连");
@@ -221,7 +221,7 @@ class UserModelConfigServiceTest {
         when(model.call(any(Prompt.class))).thenReturn(mock(ChatResponse.class));
         testable.stub = model;
 
-        var req = new com.linpj.novel.create.module.user.dto.UserModelConfigTestRequest();
+        var req = new com.linpj.novel.create.module.user.pojo.UserModelConfigTestRequest();
         req.setBaseUrl("https://8.8.8.8/v1");
         req.setApiKey("sk-draft-key");
         req.setModel("m-draft");
@@ -243,7 +243,7 @@ class UserModelConfigServiceTest {
         });
         testable.stub = blockingModel;
 
-        var req = new com.linpj.novel.create.module.user.dto.UserModelConfigTestRequest();
+        var req = new com.linpj.novel.create.module.user.pojo.UserModelConfigTestRequest();
         req.setBaseUrl("https://8.8.8.8/v1");
         req.setApiKey("sk-draft");
         req.setModel("m1");
@@ -270,7 +270,7 @@ class UserModelConfigServiceTest {
             return mock(ChatResponse.class);
         });
         testable.stub = slowModel;
-        var req = new com.linpj.novel.create.module.user.dto.UserModelConfigTestRequest();
+        var req = new com.linpj.novel.create.module.user.pojo.UserModelConfigTestRequest();
         req.setBaseUrl("https://8.8.8.8/v1");
         req.setApiKey("sk-draft");
         req.setModel("m1");
@@ -293,7 +293,7 @@ class UserModelConfigServiceTest {
         when(model.call(any(Prompt.class))).thenThrow(new RuntimeException("401 Unauthorized: invalid api key sk-saved-secret-9999"));
         testable.stub = model;
 
-        var req = new com.linpj.novel.create.module.user.dto.UserModelConfigTestRequest();
+        var req = new com.linpj.novel.create.module.user.pojo.UserModelConfigTestRequest();
         req.setTier("FAST");
         var result = testable.testConnection(7L, req);
         assertFalse(result.ok());
@@ -310,7 +310,7 @@ class UserModelConfigServiceTest {
         var noCrypto = new UserModelCrypto((String) null);
         var noCryptoService = new UserModelConfigService(mapper, noCrypto, validator);
         when(mapper.selectOne(any())).thenReturn(null);
-        var req = new com.linpj.novel.create.module.user.dto.UserModelConfigUpsertRequest();
+        var req = new com.linpj.novel.create.module.user.pojo.UserModelConfigUpsertRequest();
         req.setBaseUrl("https://8.8.8.8/v1");
         req.setApiKey("sk-x");
         req.setModel("m1");
@@ -347,7 +347,7 @@ class UserModelConfigServiceTest {
         testable.stub = mock(ChatModel.class);
         when(testable.stub.call(any(Prompt.class))).thenReturn(mock(ChatResponse.class));
 
-        var req = new com.linpj.novel.create.module.user.dto.UserModelConfigTestRequest();
+        var req = new com.linpj.novel.create.module.user.pojo.UserModelConfigTestRequest();
         req.setBaseUrl("https://8.8.8.8/v1");
         req.setApiKey("sk-draft");
         req.setModel("m1");
@@ -368,7 +368,7 @@ class UserModelConfigServiceTest {
                 "I/O error on POST request for \"http://127.0.0.1:9/v1/v1/chat/completions\": Connection refused"));
         testable.stub = model;
 
-        var req = new com.linpj.novel.create.module.user.dto.UserModelConfigTestRequest();
+        var req = new com.linpj.novel.create.module.user.pojo.UserModelConfigTestRequest();
         req.setBaseUrl("https://8.8.8.8/v1");
         req.setApiKey("sk-draft");
         req.setModel("m1");

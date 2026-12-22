@@ -5,10 +5,10 @@ import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.linpj.novel.create.module.book.mapper.CreateBookMapper;
 import com.linpj.novel.create.module.kb.mapper.NovelWikiEdgeMapper;
 import com.linpj.novel.create.module.kb.mapper.NovelWikiPageMapper;
-import com.linpj.novel.create.module.book.entity.CharacterRelationships;
-import com.linpj.novel.create.module.book.entity.CreateBook;
-import com.linpj.novel.create.module.kb.entity.NovelWikiEdge;
-import com.linpj.novel.create.module.kb.entity.NovelWikiPage;
+import com.linpj.novel.create.module.book.pojo.CharacterRelationships;
+import com.linpj.novel.create.module.book.pojo.CreateBook;
+import com.linpj.novel.create.module.kb.pojo.NovelWikiEdge;
+import com.linpj.novel.create.module.kb.pojo.NovelWikiPage;
 import com.linpj.novel.create.module.book.service.CharacterRelationshipsService;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
@@ -73,7 +73,7 @@ class WikiGraphServiceImplTest {
 
     @Test
     void 默认只取CANON节点且按当前章号合并关系边() {
-        List<com.linpj.novel.create.module.kb.entity.NovelWikiPage> canonPages = List.of(
+        List<com.linpj.novel.create.module.kb.pojo.NovelWikiPage> canonPages = List.of(
                 page(1L, "CHARACTER", 10L, "CANON"),
                 page(2L, "CHARACTER", 11L, "CANON"),
                 page(3L, "LOCATION", null, "CANON"));

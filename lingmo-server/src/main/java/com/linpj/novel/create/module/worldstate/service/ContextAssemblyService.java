@@ -1,16 +1,16 @@
 package com.linpj.novel.create.module.worldstate.service;
 
-import com.linpj.novel.create.module.creation.dto.AiChatRequest;
-import com.linpj.novel.create.module.book.entity.BookChapter;
-import com.linpj.novel.create.module.book.entity.BookInfo;
-import com.linpj.novel.create.module.book.entity.CharacterRelationships;
-import com.linpj.novel.create.module.kb.entity.NovelWikiPage;
+import com.linpj.novel.create.module.creation.pojo.AiChatRequest;
+import com.linpj.novel.create.module.book.pojo.BookChapter;
+import com.linpj.novel.create.module.book.pojo.BookInfo;
+import com.linpj.novel.create.module.book.pojo.CharacterRelationships;
+import com.linpj.novel.create.module.kb.pojo.NovelWikiPage;
 import com.linpj.novel.create.module.creation.pipeline.model.ChapterOutline;
 import com.linpj.novel.create.module.creation.pipeline.model.CriticContext;
 import com.linpj.novel.create.module.creation.pipeline.model.PipelineRequest;
 import com.linpj.novel.create.module.creation.pipeline.model.PlannerContext;
 import com.linpj.novel.create.module.creation.pipeline.model.WriterContext;
-import com.linpj.novel.create.module.book.vo.CharacterCardsVo;
+import com.linpj.novel.create.module.book.pojo.CharacterCardsVo;
 import com.linpj.novel.create.module.book.service.BookChapterService;
 import com.linpj.novel.create.module.book.service.BookInfoService;
 import com.linpj.novel.create.module.book.service.CharacterRelationshipsService;

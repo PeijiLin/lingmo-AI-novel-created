@@ -3,7 +3,7 @@ package com.linpj.novel.create.module.worldstate.service.impl;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.linpj.novel.create.module.worldstate.mapper.NovelCharacterStateMapper;
-import com.linpj.novel.create.module.worldstate.entity.NovelCharacterState;
+import com.linpj.novel.create.module.worldstate.pojo.NovelCharacterState;
 import com.linpj.novel.create.module.creation.pipeline.model.AliveStatus;
 import com.linpj.novel.create.module.worldstate.service.CharacterStateService;
 import com.linpj.novel.create.common.utils.JsonUtil;

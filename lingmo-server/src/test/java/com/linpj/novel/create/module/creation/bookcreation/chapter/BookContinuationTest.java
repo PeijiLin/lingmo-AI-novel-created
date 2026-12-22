@@ -1,7 +1,7 @@
 package com.linpj.novel.create.module.creation.bookcreation.chapter;
 
 import com.linpj.novel.create.common.exception.BusinessException;
-import com.linpj.novel.create.module.book.entity.CreateBook;
+import com.linpj.novel.create.module.book.pojo.CreateBook;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;

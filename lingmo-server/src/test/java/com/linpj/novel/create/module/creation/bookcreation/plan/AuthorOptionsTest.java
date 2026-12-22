@@ -14,7 +14,7 @@ class AuthorOptionsTest {
 
     @Test
     void acceptsTwoToFourWellFormedOptionsWithAtMostOneRecommendation() {
-        List<com.linpj.novel.create.module.user.vo.AuthorOption> options = AuthorOptions.validateAndParse(JsonParser.parseString("""
+        List<com.linpj.novel.create.module.user.pojo.AuthorOption> options = AuthorOptions.validateAndParse(JsonParser.parseString("""
                 [{"id":"window","label":"改细节：从窗翻入","description":"保留悬念","recommended":true},
                  {"id":"unlock","label":"改前章设定：门未上锁"}]"""));
         assertEquals(2, options.size());

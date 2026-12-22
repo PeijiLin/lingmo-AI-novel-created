@@ -1,10 +1,10 @@
 package com.linpj.novel.create.module.book.service;
 
-import com.linpj.novel.create.module.book.dto.AnnotationUpsertRequest;
-import com.linpj.novel.create.module.book.dto.ReadProgressPutRequest;
-import com.linpj.novel.create.module.book.vo.AnnotationVo;
-import com.linpj.novel.create.module.book.vo.MyProgressVo;
-import com.linpj.novel.create.module.book.vo.ReadProgressVo;
+import com.linpj.novel.create.module.book.pojo.AnnotationUpsertRequest;
+import com.linpj.novel.create.module.book.pojo.ReadProgressPutRequest;
+import com.linpj.novel.create.module.book.pojo.AnnotationVo;
+import com.linpj.novel.create.module.book.pojo.MyProgressVo;
+import com.linpj.novel.create.module.book.pojo.ReadProgressVo;
 
 import java.util.List;
 

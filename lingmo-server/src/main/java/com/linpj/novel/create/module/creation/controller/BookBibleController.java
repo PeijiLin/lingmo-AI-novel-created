@@ -4,7 +4,7 @@ import com.linpj.novel.create.module.creation.bookcreation.chapter.BookBibleServ
 import com.linpj.novel.create.common.constant.BaseResponse;
 import com.linpj.novel.create.common.constant.ResultUtils;
 import com.linpj.novel.create.module.creation.bookcreation.model.BookBibleContent;
-import com.linpj.novel.create.module.creation.vo.BookBibleVo;
+import com.linpj.novel.create.module.creation.pojo.BookBibleVo;
 import com.linpj.novel.create.module.book.service.BookOwnershipService;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.web.bind.annotation.GetMapping;

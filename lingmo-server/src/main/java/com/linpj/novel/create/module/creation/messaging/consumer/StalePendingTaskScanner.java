@@ -1,6 +1,6 @@
 package com.linpj.novel.create.module.creation.messaging.consumer;
 
-import com.linpj.novel.create.module.creation.entity.CreationTask;
+import com.linpj.novel.create.module.creation.pojo.CreationTask;
 import com.linpj.novel.create.module.creation.pipeline.model.AsyncCreationTaskMessage;
 import com.linpj.novel.create.module.creation.pipeline.model.CreationTaskKind;
 import com.linpj.novel.create.module.creation.messaging.producer.CreationEventProducer;

@@ -2,7 +2,7 @@ package com.linpj.novel.create.module.creation.pipeline.stage;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.linpj.novel.create.module.creation.mapper.CreationStageArtifactMapper;
-import com.linpj.novel.create.module.creation.entity.CreationStageArtifact;
+import com.linpj.novel.create.module.creation.pojo.CreationStageArtifact;
 import com.linpj.novel.create.module.creation.agent.context.PromptManifest;
 import com.linpj.novel.create.module.creation.pipeline.model.StageCode;
 import com.linpj.novel.create.common.utils.DraftTextSanitizer;

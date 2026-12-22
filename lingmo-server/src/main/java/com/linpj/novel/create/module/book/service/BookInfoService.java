@@ -2,12 +2,12 @@ package com.linpj.novel.create.module.book.service;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.IService;
-import com.linpj.novel.create.module.book.dto.BookCreateRequest;
-import com.linpj.novel.create.module.book.dto.BookInfoUpdateRequest;
-import com.linpj.novel.create.module.book.dto.BookPageRequest;
-import com.linpj.novel.create.module.book.dto.BookPublishRequest;
-import com.linpj.novel.create.module.book.entity.BookInfo;
-import com.linpj.novel.create.module.book.vo.BookInfoListVo;
+import com.linpj.novel.create.module.book.pojo.BookCreateRequest;
+import com.linpj.novel.create.module.book.pojo.BookInfoUpdateRequest;
+import com.linpj.novel.create.module.book.pojo.BookPageRequest;
+import com.linpj.novel.create.module.book.pojo.BookPublishRequest;
+import com.linpj.novel.create.module.book.pojo.BookInfo;
+import com.linpj.novel.create.module.book.pojo.BookInfoListVo;
 
 import org.springframework.web.multipart.MultipartFile;
 
@@ -110,7 +110,7 @@ public interface BookInfoService extends IService<BookInfo> {
      * 作者公开资料（C3）：笔名/方向 + 已发布作品（有可读章节的作品，无章节草稿不出现）。
      * 作者档案不存在返回 40400。
      */
-    com.linpj.novel.create.module.user.vo.AuthorPublicVo getAuthorPublicProfile(Long authorId);
+    com.linpj.novel.create.module.user.pojo.AuthorPublicVo getAuthorPublicProfile(Long authorId);
 
     /**
      * 按 id 批量取书籍 VO（供书架等关联查询复用转换逻辑）

@@ -2,14 +2,14 @@ package com.linpj.novel.create.module.creation.agent;
 
 import com.linpj.novel.create.common.gateway.LlmGateway;
 import com.linpj.novel.create.common.gateway.ModelTask;
-import com.linpj.novel.create.module.creation.dto.BookPlanRequest.Intent;
-import com.linpj.novel.create.module.book.entity.BookInfo;
+import com.linpj.novel.create.module.creation.pojo.BookPlanRequest.Intent;
+import com.linpj.novel.create.module.book.pojo.BookInfo;
 import com.linpj.novel.create.module.creation.bookcreation.model.BookPlanningContext;
 import com.linpj.novel.create.module.creation.bookcreation.model.BookPlanContent.VolumeSummary;
 import com.linpj.novel.create.module.creation.pipeline.model.CreationMode;
 import com.linpj.novel.create.module.creation.pipeline.model.ModelRef;
 import com.linpj.novel.create.module.creation.bookcreation.model.VolumeReviewInput;
-import com.linpj.novel.create.module.creation.vo.BookPlanVo;
+import com.linpj.novel.create.module.creation.pojo.BookPlanVo;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.model.ChatModel;

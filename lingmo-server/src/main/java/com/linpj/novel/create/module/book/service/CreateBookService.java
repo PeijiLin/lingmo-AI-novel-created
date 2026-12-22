@@ -1,11 +1,11 @@
 package com.linpj.novel.create.module.book.service;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.linpj.novel.create.module.book.dto.CreateBookAddRequest;
-import com.linpj.novel.create.module.book.dto.CreateBookPageRequest;
-import com.linpj.novel.create.module.book.entity.CreateBook;
+import com.linpj.novel.create.module.book.pojo.CreateBookAddRequest;
+import com.linpj.novel.create.module.book.pojo.CreateBookPageRequest;
+import com.linpj.novel.create.module.book.pojo.CreateBook;
 import com.baomidou.mybatisplus.extension.service.IService;
-import com.linpj.novel.create.module.book.vo.CreateBookVo;
+import com.linpj.novel.create.module.book.pojo.CreateBookVo;
 
 /**
 * @author HL

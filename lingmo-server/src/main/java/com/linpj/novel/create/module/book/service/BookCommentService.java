@@ -2,9 +2,9 @@ package com.linpj.novel.create.module.book.service;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.IService;
-import com.linpj.novel.create.module.book.dto.BookCommentAddRequest;
-import com.linpj.novel.create.module.book.entity.BookComment;
-import com.linpj.novel.create.module.book.vo.BookCommentVo;
+import com.linpj.novel.create.module.book.pojo.BookCommentAddRequest;
+import com.linpj.novel.create.module.book.pojo.BookComment;
+import com.linpj.novel.create.module.book.pojo.BookCommentVo;
 
 /**
  * 书籍评论+评分（C2）：发表/删除评论并联动 book_info 的 score（总分 10 制）与 commentCount。

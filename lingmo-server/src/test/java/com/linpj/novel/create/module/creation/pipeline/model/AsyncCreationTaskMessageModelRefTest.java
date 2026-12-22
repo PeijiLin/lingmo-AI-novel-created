@@ -54,7 +54,7 @@ class AsyncCreationTaskMessageModelRefTest {
 
     @Test
     void pipelineRequestFromDoesNotCopyUserIdentityFromFrontendRequest() {
-        var frontend = new com.linpj.novel.create.module.creation.dto.AiChatRequest();
+        var frontend = new com.linpj.novel.create.module.creation.pojo.AiChatRequest();
         frontend.setBookId(7L);
         var request = PipelineRequest.from(frontend);
         assertNull(request.getUserId(), "前端请求体不得注入用户身份（服务端登录态盖章）");

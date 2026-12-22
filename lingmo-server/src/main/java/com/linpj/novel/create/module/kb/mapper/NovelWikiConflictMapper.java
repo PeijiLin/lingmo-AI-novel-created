@@ -1,7 +1,7 @@
 package com.linpj.novel.create.module.kb.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
-import com.linpj.novel.create.module.kb.entity.NovelWikiConflict;
+import com.linpj.novel.create.module.kb.pojo.NovelWikiConflict;
 import org.apache.ibatis.annotations.Mapper;
 
 /**

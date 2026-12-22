@@ -1,9 +1,9 @@
 package com.linpj.novel.create.module.creation.agent;
 
-import com.linpj.novel.create.module.creation.dto.BookPlanRequest.Intent;
+import com.linpj.novel.create.module.creation.pojo.BookPlanRequest.Intent;
 import com.linpj.novel.create.common.gateway.LlmGateway;
 import com.linpj.novel.create.common.gateway.ModelTask;
-import com.linpj.novel.create.module.book.entity.BookInfo;
+import com.linpj.novel.create.module.book.pojo.BookInfo;
 import com.linpj.novel.create.module.creation.bookcreation.model.BookPlanContent;
 import com.linpj.novel.create.module.creation.bookcreation.model.BookPlanExtensionContext;
 import com.linpj.novel.create.module.creation.bookcreation.model.BookPlanningContext;

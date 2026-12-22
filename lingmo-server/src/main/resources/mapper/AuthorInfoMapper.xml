@@ -4,7 +4,7 @@
         "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.linpj.novel.create.module.user.mapper.AuthorInfoMapper">
 
-    <resultMap id="BaseResultMap" type="com.linpj.novel.create.module.user.entity.AuthorInfo">
+    <resultMap id="BaseResultMap" type="com.linpj.novel.create.module.user.pojo.AuthorInfo">
             <id property="id" column="id" jdbcType="BIGINT"/>
             <result property="userId" column="user_id" jdbcType="BIGINT"/>
             <result property="inviteCode" column="invite_code" jdbcType="VARCHAR"/>

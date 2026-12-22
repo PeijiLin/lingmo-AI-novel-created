@@ -2,7 +2,7 @@ package com.linpj.novel.create.module.creation.bookcreation.director;
 
 import com.linpj.novel.create.module.creation.mapper.AuthorRequestMapper;
 import com.linpj.novel.create.module.creation.mapper.PlanProposalMapper;
-import com.linpj.novel.create.module.creation.vo.BookCreationRunVo;
+import com.linpj.novel.create.module.creation.pojo.BookCreationRunVo;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
