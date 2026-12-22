@@ -55,7 +55,8 @@ const emit = defineEmits<{
       type="button"
       data-topbar-back
       class="inline-flex max-w-[9rem] shrink-0 items-center gap-1 rounded-sm px-2 py-1 text-xs text-ink-secondary transition-colors hover:bg-paper hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
-      aria-label="返回工作台"
+      :aria-label="`返回工作台：${bookTitle || '工作台'}`"
+      :title="`返回工作台：${bookTitle || '工作台'}`"
       @click="emit('back')"
     >
       <span aria-hidden="true">←</span>
@@ -99,7 +100,7 @@ const emit = defineEmits<{
       <Button variant="ghost" size="sm" aria-label="章节目录" @click="emit('open-chapters')">
         <ListTree class="size-3.5" />
       </Button>
-      <Button variant="ghost" size="sm" data-topbar-canon aria-label="正典设定" @click="emit('open-canon')">
+      <Button variant="ghost" size="sm" data-topbar-canon :aria-label="`正典 ${canonPageCount ?? 0} 页`" @click="emit('open-canon')">
         <BookOpen class="size-3.5" />
         正典 {{ canonPageCount ?? 0 }} 页
       </Button>

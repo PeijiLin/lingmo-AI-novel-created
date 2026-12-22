@@ -123,6 +123,8 @@ const props = defineProps<{
   marginNotes?: boolean
   /** 纸内章标题（样张：标题在纸卡顶部居中；空则不渲染） */
   chapterTitle?: string
+  /** 是否已选中章节：标题可空，署名只要在章节里就显示 */
+  hasChapter?: boolean
   /** 署名作者（样张：作者 · 草稿；缺省只显示草稿） */
   authorName?: string
 }>()
@@ -488,7 +490,7 @@ const toolbar = computed<ToolButton[]>(() => {
             class="mb-1 break-words text-center font-book text-lg font-semibold leading-snug text-ink"
           >{{ chapterTitle }}</h2>
           <p
-            v-if="chapterTitle"
+            v-if="chapterTitle || hasChapter"
             data-paper-byline
             class="mb-5 text-center text-caption tracking-[0.08em] text-ink-tertiary"
           >{{ byline }}</p>

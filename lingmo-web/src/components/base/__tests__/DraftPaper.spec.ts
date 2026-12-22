@@ -153,6 +153,17 @@ describe('DraftPaper 稿纸挂载', () => {
     wrapper.unmount()
   })
 
+  it('已选章节但标题为空时仍显示署名（草稿）', () => {
+    const wrapper = mount(DraftPaper, {
+      props: { notes: [], hasChapter: true, authorName: '雪中行' },
+      attachTo: document.body,
+    })
+
+    expect(wrapper.find('[data-paper-title]').exists()).toBe(false)
+    expect(wrapper.find('[data-paper-byline]').text()).toBe('雪中行 · 草稿')
+    wrapper.unmount()
+  })
+
   it('缺作者名时署名只显示「草稿」，超长标题允许换行', () => {
     const wrapper = mount(DraftPaper, {
       props: { notes: [], chapterTitle: '第一章'.repeat(20) },

@@ -328,6 +328,7 @@ const replayOpen = ref(false)
       ref="paperRef"
       :notes="ai.notes"
       :chapter-title="chapterTitle"
+      :has-chapter="!!currentChapter"
       :author-name="book?.authorName"
       margin-notes
       @change="markDirty"

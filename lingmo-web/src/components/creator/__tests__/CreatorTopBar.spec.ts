@@ -57,6 +57,23 @@ describe('CreatorTopBar · 样张平铺', () => {
     expect(labels.some((t) => t.includes('人审队列'))).toBe(true)
   })
 
+  it('菜单入口真实接线：点「章节目录」发出 open-chapters', async () => {
+    const wrapper = mountBar()
+    const entry = wrapper.findAll('button').find((b) => b.text().trim() === '章节目录')!
+
+    await entry.trigger('click')
+
+    expect(wrapper.emitted('open-chapters')).toHaveLength(1)
+  })
+
+  it('可访问名称包含可见文案（WCAG 2.5.3 label in name）', () => {
+    const wrapper = mountBar()
+
+    expect(wrapper.find('[data-topbar-back]').attributes('aria-label')).toContain('雾港夜话')
+    const canon = wrapper.find('[data-topbar-canon]')
+    expect(canon.attributes('aria-label')).toContain('正典 3 页')
+  })
+
   it('超长章标题不撑破布局（输入保持 min-w-0 与 flex-1）', () => {
     const wrapper = mountBar({ chapterTitle: '这是一个非常非常长的章节标题'.repeat(4) })
     const input = wrapper.find('input[aria-label="章节标题"]')
