@@ -2,7 +2,7 @@
 <!DOCTYPE mapper
         PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
-<mapper namespace="com.linpj.novel.create.mapper.novel.BookPlanMapper">
+<mapper namespace="com.linpj.novel.create.module.creation.mapper.BookPlanMapper">
 
     <sql id="PLAN_QUERY">
             SELECT p.id, p.book_id, p.revision, p.version, p.source_plan_id, p.status,
@@ -25,11 +25,11 @@
             RETURNING id
     </select>
 
-    <select id="find" resultType="com.linpj.novel.create.bookcreation.BookPlanRow">
+    <select id="find" resultType="com.linpj.novel.create.module.creation.bookcreation.plan.BookPlanRow">
         <include refid="PLAN_QUERY"/>
     </select>
 
-    <select id="list" resultType="com.linpj.novel.create.mapper.novel.BookPlanMapper$Summary">
+    <select id="list" resultType="com.linpj.novel.create.module.creation.mapper.BookPlanMapper$Summary">
         SELECT id,
                revision,
                status,
@@ -46,7 +46,7 @@
         LIMIT #{limit}
     </select>
 
-    <select id="lock" resultType="com.linpj.novel.create.bookcreation.BookPlanRow">
+    <select id="lock" resultType="com.linpj.novel.create.module.creation.bookcreation.plan.BookPlanRow">
         <include refid="PLAN_QUERY"/> FOR UPDATE OF p
     </select>
 
@@ -94,7 +94,7 @@
                     CAST(#{summary,jdbcType=VARCHAR} AS jsonb), #{status})
     </insert>
 
-    <select id="listVolumes" resultType="com.linpj.novel.create.mapper.novel.BookPlanMapper$Volume">
+    <select id="listVolumes" resultType="com.linpj.novel.create.module.creation.mapper.BookPlanMapper$Volume">
             SELECT id, volume_key::text AS volume_key, volume_no, start_ordinal, end_ordinal, target_words,
                    goal, main_conflict, turn, end_change, next_condition, summary::text AS summary, status, version
             FROM book_creation_plan_volume WHERE plan_id=#{planId} ORDER BY volume_no
@@ -120,7 +120,7 @@
             WHERE plan_id=#{planId} AND volume_key=CAST(#{volumeKey} AS uuid)
     </update>
 
-    <select id="cardSlots" resultType="com.linpj.novel.create.mapper.novel.BookPlanMapper$CardSlot">
+    <select id="cardSlots" resultType="com.linpj.novel.create.module.creation.mapper.BookPlanMapper$CardSlot">
             SELECT ordinal, chapter_key::text AS chapter_key
             FROM book_creation_plan_chapter
             WHERE plan_id=#{planId} AND ordinal BETWEEN #{from} AND #{to}

@@ -2,7 +2,7 @@
 <!DOCTYPE mapper
         PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
-<mapper namespace="com.linpj.novel.create.mapper.novel.BookVolumeReviewMapper">
+<mapper namespace="com.linpj.novel.create.module.creation.mapper.BookVolumeReviewMapper">
 
     <sql id="COLUMNS">
         id, book_id AS bookId, run_id AS runId, plan_id AS planId, volume_key AS volumeKey,
@@ -29,33 +29,33 @@
         WHERE id=#{id} AND status='GENERATING'
     </update>
 
-    <select id="findById" resultType="com.linpj.novel.create.mapper.novel.BookVolumeReviewMapper$Row">
+    <select id="findById" resultType="com.linpj.novel.create.module.creation.mapper.BookVolumeReviewMapper$Row">
         SELECT <include refid="COLUMNS"/> FROM book_creation_volume_review WHERE id=#{id}
     </select>
 
-    <select id="lockById" resultType="com.linpj.novel.create.mapper.novel.BookVolumeReviewMapper$Row">
+    <select id="lockById" resultType="com.linpj.novel.create.module.creation.mapper.BookVolumeReviewMapper$Row">
         SELECT <include refid="COLUMNS"/> FROM book_creation_volume_review WHERE id=#{id} FOR UPDATE
     </select>
 
-    <select id="findLatest" resultType="com.linpj.novel.create.mapper.novel.BookVolumeReviewMapper$Row">
+    <select id="findLatest" resultType="com.linpj.novel.create.module.creation.mapper.BookVolumeReviewMapper$Row">
         SELECT <include refid="COLUMNS"/> FROM book_creation_volume_review
         WHERE run_id=#{runId} AND start_ordinal=#{start} AND end_ordinal=#{end}
         ORDER BY version DESC LIMIT 1
     </select>
 
-    <select id="findDoneByFingerprint" resultType="com.linpj.novel.create.mapper.novel.BookVolumeReviewMapper$Row">
+    <select id="findDoneByFingerprint" resultType="com.linpj.novel.create.module.creation.mapper.BookVolumeReviewMapper$Row">
         SELECT <include refid="COLUMNS"/> FROM book_creation_volume_review
         WHERE run_id=#{runId} AND start_ordinal=#{start} AND end_ordinal=#{end}
           AND input_fingerprint=#{fingerprint} AND status='DONE'
         ORDER BY version DESC LIMIT 1
     </select>
 
-    <select id="findGenerating" resultType="com.linpj.novel.create.mapper.novel.BookVolumeReviewMapper$Row">
+    <select id="findGenerating" resultType="com.linpj.novel.create.module.creation.mapper.BookVolumeReviewMapper$Row">
         SELECT <include refid="COLUMNS"/> FROM book_creation_volume_review
         WHERE run_id=#{runId} AND status='GENERATING' ORDER BY id DESC LIMIT 1
     </select>
 
-    <select id="listByRun" resultType="com.linpj.novel.create.mapper.novel.BookVolumeReviewMapper$Row">
+    <select id="listByRun" resultType="com.linpj.novel.create.module.creation.mapper.BookVolumeReviewMapper$Row">
         SELECT <include refid="COLUMNS"/> FROM book_creation_volume_review
         WHERE run_id=#{runId} ORDER BY id DESC LIMIT #{limit}
     </select>
@@ -82,7 +82,7 @@
         WHERE run_id=#{runId} AND initiator='DIRECTOR' AND status IN ('DONE', 'FAILED')
     </select>
 
-    <select id="continuityOf" resultType="com.linpj.novel.create.mapper.novel.BookVolumeReviewMapper$CandidateContinuity">
+    <select id="continuityOf" resultType="com.linpj.novel.create.module.creation.mapper.BookVolumeReviewMapper$CandidateContinuity">
         SELECT continuity::text AS state, continuity_report::text AS report
         FROM book_creation_candidate WHERE id=#{candidateId}
     </select>

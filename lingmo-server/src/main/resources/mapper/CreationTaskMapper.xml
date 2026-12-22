@@ -1,6 +1,6 @@
 ﻿<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
-<mapper namespace="com.linpj.novel.create.mapper.novel.CreationTaskMapper">
+<mapper namespace="com.linpj.novel.create.module.creation.mapper.CreationTaskMapper">
 
     <sql id="ELIGIBLE_EXTRACTION">EXISTS (
     SELECT 1
@@ -76,7 +76,7 @@ WHERE t.id=#{taskId} AND t.task_kind='BOOK_DIRECTOR' AND r.status='RUNNING' AND 
 FOR UPDATE OF r
 </select>
 
-    <select id="claimBookExecution" resultType="com.linpj.novel.create.pojo.pipeline.BookExecutionClaim" flushCache="true" useCache="false">UPDATE creation_task t
+    <select id="claimBookExecution" resultType="com.linpj.novel.create.module.creation.bookcreation.model.BookExecutionClaim" flushCache="true" useCache="false">UPDATE creation_task t
 SET status='RUNNING', execution_generation=COALESCE(t.execution_generation, 0) + 1,
     book_retry_at=NULL, book_failure_code=NULL, error=NULL,
     heartbeat_at=clock_timestamp(),

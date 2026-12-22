@@ -2,7 +2,7 @@
 <!DOCTYPE mapper
         PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
-<mapper namespace="com.linpj.novel.create.mapper.novel.PlanProposalMapper">
+<mapper namespace="com.linpj.novel.create.module.creation.mapper.PlanProposalMapper">
 
     <sql id="PROPOSAL_COLUMNS">
         id, proposal_id::text AS proposal_id, run_id, decision_id, base_plan_id, base_plan_version,
@@ -20,19 +20,19 @@
         RETURNING id
     </select>
 
-    <select id="findByProposalId" resultType="com.linpj.novel.create.mapper.novel.PlanProposalMapper$Row">
+    <select id="findByProposalId" resultType="com.linpj.novel.create.module.creation.mapper.PlanProposalMapper$Row">
         SELECT <include refid="PROPOSAL_COLUMNS"/>
         FROM book_creation_plan_proposal
         WHERE proposal_id=CAST(#{proposalId} AS uuid)
     </select>
 
-    <select id="findPending" resultType="com.linpj.novel.create.mapper.novel.PlanProposalMapper$Row">
+    <select id="findPending" resultType="com.linpj.novel.create.module.creation.mapper.PlanProposalMapper$Row">
         SELECT <include refid="PROPOSAL_COLUMNS"/>
         FROM book_creation_plan_proposal
         WHERE run_id=#{runId} AND status='PENDING'
     </select>
 
-    <select id="lockPending" resultType="com.linpj.novel.create.mapper.novel.PlanProposalMapper$Row"
+    <select id="lockPending" resultType="com.linpj.novel.create.module.creation.mapper.PlanProposalMapper$Row"
             flushCache="true" useCache="false">
         SELECT p.id, p.proposal_id::text AS proposal_id, p.run_id, p.decision_id, p.base_plan_id,
                p.base_plan_version, p.diff::text AS diff, p.reason, p.impact::text AS impact, p.status,
@@ -59,7 +59,7 @@
         WHERE run_id=#{runId} AND status='PENDING'
     </update>
 
-    <select id="listByRun" resultType="com.linpj.novel.create.mapper.novel.PlanProposalMapper$Row">
+    <select id="listByRun" resultType="com.linpj.novel.create.module.creation.mapper.PlanProposalMapper$Row">
         SELECT <include refid="PROPOSAL_COLUMNS"/>
         FROM book_creation_plan_proposal
         WHERE run_id=#{runId}

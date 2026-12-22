@@ -2,7 +2,7 @@
 <!DOCTYPE mapper
         PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
-<mapper namespace="com.linpj.novel.create.mapper.novel.BookModelCallMapper">
+<mapper namespace="com.linpj.novel.create.module.creation.mapper.BookModelCallMapper">
 
     <select id="lockExecution" resultType="java.lang.Long">
         SELECT t.id FROM creation_task t
@@ -20,7 +20,7 @@
         FROM creation_task WHERE book_id=#{bookId}
     </select>
 
-    <select id="latest" resultType="com.linpj.novel.create.mapper.novel.BookModelCallMapper$Attempt">
+    <select id="latest" resultType="com.linpj.novel.create.module.creation.mapper.BookModelCallMapper$Attempt">
         SELECT m.failure_code, m.retry_at FROM book_creation_model_call m JOIN creation_task t ON t.id=m.task_id
         WHERE m.task_id=#{taskId} AND m.node_key=#{node}
           AND m.execution_generation>=COALESCE(t.book_manual_generation,1)
@@ -57,7 +57,7 @@
         ) AND status='RESERVED'
     </update>
 
-    <select id="runUsage" resultType="com.linpj.novel.create.mapper.novel.BookModelCallMapper$Usage">
+    <select id="runUsage" resultType="com.linpj.novel.create.module.creation.mapper.BookModelCallMapper$Usage">
         SELECT COALESCE(SUM(COALESCE(m.total_tokens,m.input_tokens+m.output_tokens,0)) FILTER (WHERE m.status='USED'),0) +
                COALESCE((SELECT SUM(book_pre_metering_tokens) FROM creation_task WHERE book_run_id=#{runId}),0) AS used,
                COALESCE(SUM(m.reserved_tokens) FILTER (WHERE m.status='RESERVED'),0) AS reserved,
@@ -66,7 +66,7 @@
         WHERE t.book_run_id=#{runId}
     </select>
 
-    <select id="runWaits" resultType="com.linpj.novel.create.mapper.novel.BookModelCallMapper$TaskWait">
+    <select id="runWaits" resultType="com.linpj.novel.create.module.creation.mapper.BookModelCallMapper$TaskWait">
         SELECT id AS task_id, book_failure_code AS failure_code, error AS reason, book_retry_at AS retry_at
         FROM creation_task WHERE book_run_id=#{runId} AND book_failure_code IS NOT NULL
     </select>
@@ -85,7 +85,7 @@
         WHERE m.task_id=#{taskId}
     </select>
 
-    <select id="planningWait" resultType="com.linpj.novel.create.mapper.novel.BookModelCallMapper$TaskWait">
+    <select id="planningWait" resultType="com.linpj.novel.create.module.creation.mapper.BookModelCallMapper$TaskWait">
         SELECT id AS task_id, book_failure_code AS failure_code, error AS reason, book_retry_at AS retry_at
         FROM creation_task WHERE book_id=#{bookId} AND book_plan_id=#{planId}
           AND task_kind='BOOK_PLANNING' AND book_execution_key='book-plan:' || #{planId}

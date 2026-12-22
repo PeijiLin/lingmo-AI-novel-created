@@ -2,7 +2,7 @@
 <!DOCTYPE mapper
         PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
-<mapper namespace="com.linpj.novel.create.mapper.novel.DialogueMessageMapper">
+<mapper namespace="com.linpj.novel.create.module.creation.mapper.DialogueMessageMapper">
 
     <sql id="MESSAGE_COLUMNS">
         id, message_id::text AS message_id, run_id, sender, content,
@@ -19,19 +19,19 @@
         RETURNING id
     </select>
 
-    <select id="findByClientMessageId" resultType="com.linpj.novel.create.mapper.novel.DialogueMessageMapper$Row">
+    <select id="findByClientMessageId" resultType="com.linpj.novel.create.module.creation.mapper.DialogueMessageMapper$Row">
         SELECT <include refid="MESSAGE_COLUMNS"/>
         FROM book_creation_dialogue_message
         WHERE run_id=#{runId} AND client_message_id=CAST(#{clientMessageId} AS uuid)
     </select>
 
-    <select id="findByMessageId" resultType="com.linpj.novel.create.mapper.novel.DialogueMessageMapper$Row">
+    <select id="findByMessageId" resultType="com.linpj.novel.create.module.creation.mapper.DialogueMessageMapper$Row">
         SELECT <include refid="MESSAGE_COLUMNS"/>
         FROM book_creation_dialogue_message
         WHERE message_id=CAST(#{messageId} AS uuid)
     </select>
 
-    <select id="listByRun" resultType="com.linpj.novel.create.mapper.novel.DialogueMessageMapper$Row">
+    <select id="listByRun" resultType="com.linpj.novel.create.module.creation.mapper.DialogueMessageMapper$Row">
         SELECT <include refid="MESSAGE_COLUMNS"/>
         FROM book_creation_dialogue_message
         WHERE run_id=#{runId}
@@ -39,7 +39,7 @@
         LIMIT #{limit}
     </select>
 
-    <select id="findUndeliveredByRun" resultType="com.linpj.novel.create.mapper.novel.DialogueMessageMapper$Row">
+    <select id="findUndeliveredByRun" resultType="com.linpj.novel.create.module.creation.mapper.DialogueMessageMapper$Row">
         SELECT <include refid="MESSAGE_COLUMNS"/>
         FROM book_creation_dialogue_message
         WHERE run_id=#{runId} AND sender='AUTHOR' AND delivered_at IS NULL

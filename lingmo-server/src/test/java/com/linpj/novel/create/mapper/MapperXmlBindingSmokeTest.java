@@ -44,15 +44,20 @@ class MapperXmlBindingSmokeTest {
             });
         }
 
-        URL mapperPackageUrl = getClass().getResource("/com/linpj/novel/create/mapper/novel");
-        assertNotNull(mapperPackageUrl);
-        Path mapperPackage = Paths.get(mapperPackageUrl.toURI());
-        try (Stream<Path> files = Files.list(mapperPackage)) {
+        URL moduleUrl = getClass().getResource("/com/linpj/novel/create/module");
+        assertNotNull(moduleUrl);
+        Path moduleDir = Paths.get(moduleUrl.toURI());
+        try (Stream<Path> files = Files.walk(moduleDir)) {
             files.filter(path -> path.toString().endsWith(".class"))
+                    .filter(path -> !path.getFileName().toString().contains("$"))
+                    .filter(path -> {
+                        String relative = moduleDir.relativize(path).toString().replace('\\', '/');
+                        return relative.contains("/mapper/");
+                    })
                     .forEach(path -> {
-                        String fileName = path.getFileName().toString();
-                        String className = "com.linpj.novel.create.mapper.novel."
-                                + fileName.substring(0, fileName.length() - ".class".length());
+                        String relative = moduleDir.relativize(path).toString().replace('\\', '/');
+                        String className = "com.linpj.novel.create.module."
+                                + relative.substring(0, relative.length() - ".class".length()).replace('/', '.');
                         try {
                             Class<?> type = Class.forName(className);
                             if (!type.isInterface()) {

@@ -2,7 +2,7 @@
 <!DOCTYPE mapper
         PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
-<mapper namespace="com.linpj.novel.create.mapper.novel.BookDirectorDecisionMapper">
+<mapper namespace="com.linpj.novel.create.module.creation.mapper.BookDirectorDecisionMapper">
 
     <sql id="DECISION_COLUMNS">
         id, run_id, round_no, execution_task_id, action_id::text AS action_id, action,
@@ -33,13 +33,13 @@
         RETURNING id
     </select>
 
-    <select id="findByRound" resultType="com.linpj.novel.create.mapper.novel.BookDirectorDecisionMapper$Row">
+    <select id="findByRound" resultType="com.linpj.novel.create.module.creation.mapper.BookDirectorDecisionMapper$Row">
         SELECT <include refid="DECISION_COLUMNS"/>
         FROM book_creation_director_decision
         WHERE run_id=#{runId} AND round_no=#{roundNo}
     </select>
 
-    <select id="findLatest" resultType="com.linpj.novel.create.mapper.novel.BookDirectorDecisionMapper$Row">
+    <select id="findLatest" resultType="com.linpj.novel.create.module.creation.mapper.BookDirectorDecisionMapper$Row">
         SELECT <include refid="DECISION_COLUMNS"/>
         FROM book_creation_director_decision
         WHERE run_id=#{runId}
@@ -56,7 +56,7 @@
         WHERE run_id=#{runId} AND target_chapter_key=CAST(#{chapterKey} AS uuid)
     </select>
 
-    <select id="listByRun" resultType="com.linpj.novel.create.mapper.novel.BookDirectorDecisionMapper$Row">
+    <select id="listByRun" resultType="com.linpj.novel.create.module.creation.mapper.BookDirectorDecisionMapper$Row">
         SELECT <include refid="DECISION_COLUMNS"/>
         FROM book_creation_director_decision
         WHERE run_id=#{runId}
@@ -64,7 +64,7 @@
         LIMIT #{limit}
     </select>
 
-    <select id="usageOfTask" resultType="com.linpj.novel.create.mapper.novel.BookDirectorDecisionMapper$Usage">
+    <select id="usageOfTask" resultType="com.linpj.novel.create.module.creation.mapper.BookDirectorDecisionMapper$Usage">
         SELECT COALESCE(SUM(input_tokens), 0) AS input,
                COALESCE(SUM(output_tokens), 0) AS output,
                COALESCE(SUM(COALESCE(total_tokens, COALESCE(input_tokens, 0) + COALESCE(output_tokens, 0))), 0) AS total

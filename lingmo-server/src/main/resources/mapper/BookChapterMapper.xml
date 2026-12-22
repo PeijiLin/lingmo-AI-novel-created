@@ -2,9 +2,9 @@
 <!DOCTYPE mapper
         PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
-<mapper namespace="com.linpj.novel.create.mapper.novel.BookChapterMapper">
+<mapper namespace="com.linpj.novel.create.module.book.mapper.BookChapterMapper">
 
-    <resultMap id="BaseResultMap" type="com.linpj.novel.create.pojo.entity.BookChapter">
+    <resultMap id="BaseResultMap" type="com.linpj.novel.create.module.book.entity.BookChapter">
             <id property="id" column="id" jdbcType="BIGINT"/>
             <result property="bookId" column="book_id" jdbcType="BIGINT"/>
             <result property="chapterNum" column="chapter_num" jdbcType="SMALLINT"/>

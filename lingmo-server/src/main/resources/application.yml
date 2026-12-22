@@ -135,7 +135,7 @@ springdoc:
   group-configs:
     - group: '默认分组'
       paths-to-match: '/**'
-      packages-to-scan: com.linpj.novel.create.controller
+      packages-to-scan: com.linpj.novel.create
 knife4j:
   enable: true
   setting:

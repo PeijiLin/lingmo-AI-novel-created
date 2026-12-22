@@ -2,7 +2,7 @@
 <!DOCTYPE mapper
         PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
-<mapper namespace="com.linpj.novel.create.mapper.novel.BookContinuityMapper">
+<mapper namespace="com.linpj.novel.create.module.creation.mapper.BookContinuityMapper">
 
     <sql id="CURRENT">
         SELECT ca.id, ca.run_id, r.book_id, r.plan_id, ca.chapter_key::text AS chapter_key, ca.revision,
@@ -26,15 +26,15 @@
         )
     </sql>
 
-    <select id="chapter" resultType="com.linpj.novel.create.mapper.novel.BookContinuityMapper$Current">
+    <select id="chapter" resultType="com.linpj.novel.create.module.creation.mapper.BookContinuityMapper$Current">
         <include refid="CURRENT"/> AND r.id=#{runId} AND i.chapter_key=CAST(#{chapterKey} AS uuid)
     </select>
 
-    <select id="execution" resultType="com.linpj.novel.create.mapper.novel.BookContinuityMapper$Current">
+    <select id="execution" resultType="com.linpj.novel.create.module.creation.mapper.BookContinuityMapper$Current">
         <include refid="CURRENT"/> AND e.id=#{taskId}
     </select>
 
-    <select id="chapters" resultType="com.linpj.novel.create.mapper.novel.BookContinuityMapper$Current">
+    <select id="chapters" resultType="com.linpj.novel.create.module.creation.mapper.BookContinuityMapper$Current">
         <include refid="CURRENT"/> AND r.id=#{runId}
     </select>
 

@@ -2,7 +2,7 @@
 <!DOCTYPE mapper
         PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
-<mapper namespace="com.linpj.novel.create.mapper.novel.BookSettlementMapper">
+<mapper namespace="com.linpj.novel.create.module.creation.mapper.BookSettlementMapper">
 
     <sql id="SETTLEMENT">
         SELECT s.id, s.book_id, s.chapter_id, s.content_revision, s.ordinal, d.title,
@@ -12,12 +12,12 @@
         FROM chapter_settlement s LEFT JOIN create_book d ON d.id=s.chapter_id
     </sql>
 
-    <select id="find" resultType="com.linpj.novel.create.mapper.novel.BookSettlementMapper$Settlement">
+    <select id="find" resultType="com.linpj.novel.create.module.creation.mapper.BookSettlementMapper$Settlement">
         <include refid="SETTLEMENT"/>
         WHERE s.id=#{id}
     </select>
 
-    <select id="lock" resultType="com.linpj.novel.create.mapper.novel.BookSettlementMapper$Settlement" useCache="false" flushCache="true">
+    <select id="lock" resultType="com.linpj.novel.create.module.creation.mapper.BookSettlementMapper$Settlement" useCache="false" flushCache="true">
         <include refid="SETTLEMENT"/>
         WHERE s.id=#{id} FOR UPDATE OF s
     </select>
@@ -26,17 +26,17 @@
         INSERT INTO book_creation_book_state(book_id) VALUES(#{bookId}) ON CONFLICT DO NOTHING
     </insert>
 
-    <select id="lockState" resultType="com.linpj.novel.create.mapper.novel.BookSettlementMapper$BookState" useCache="false" flushCache="true">
+    <select id="lockState" resultType="com.linpj.novel.create.module.creation.mapper.BookSettlementMapper$BookState" useCache="false" flushCache="true">
         SELECT book_id, baseline_revision, settled_through_ordinal, rebuild_from_ordinal
         FROM book_creation_book_state WHERE book_id=#{bookId} FOR UPDATE
     </select>
 
-    <select id="state" resultType="com.linpj.novel.create.mapper.novel.BookSettlementMapper$BookState">
+    <select id="state" resultType="com.linpj.novel.create.module.creation.mapper.BookSettlementMapper$BookState">
         SELECT book_id, baseline_revision, settled_through_ordinal, rebuild_from_ordinal
         FROM book_creation_book_state WHERE book_id=#{bookId}
     </select>
 
-    <select id="waitingRuns" resultType="com.linpj.novel.create.mapper.novel.BookSettlementMapper$WaitingRun">
+    <select id="waitingRuns" resultType="com.linpj.novel.create.module.creation.mapper.BookSettlementMapper$WaitingRun">
         SELECT id, version FROM book_creation_run
         WHERE book_id=#{bookId} AND status='QUEUED' AND waiting_reason='SETTLEMENT'
         ORDER BY id
@@ -73,7 +73,7 @@
         WHERE id=#{id} AND rag_status IN ('PENDING','FAILED')
     </update>
 
-    <select id="ragWarning" resultType="com.linpj.novel.create.mapper.novel.BookSettlementMapper$RagWarning">
+    <select id="ragWarning" resultType="com.linpj.novel.create.module.creation.mapper.BookSettlementMapper$RagWarning">
         SELECT rag_warning_code AS code, rag_warning_message AS message, rag_warning_at AS at
         FROM book_creation_book_state
         WHERE book_id=#{bookId} AND rag_warning_code IS NOT NULL

@@ -2,9 +2,9 @@
 <!DOCTYPE mapper
         PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
-<mapper namespace="com.linpj.novel.create.mapper.novel.BookChapterExecutionMapper">
+<mapper namespace="com.linpj.novel.create.module.creation.mapper.BookChapterExecutionMapper">
 
-    <select id="lockItem" resultType="com.linpj.novel.create.mapper.novel.BookChapterExecutionMapper$Item">
+    <select id="lockItem" resultType="com.linpj.novel.create.module.creation.mapper.BookChapterExecutionMapper$Item">
         SELECT r.id AS run_id, r.book_id, p.id AS plan_id, p.version AS plan_version,
                CAST(i.chapter_key AS text) AS chapter_key, c.ordinal, c.target_words, i.attempt,
                i.execution_task_id, c.bound_draft_id AS placeholder_id,
@@ -20,14 +20,14 @@
         FOR UPDATE OF i
     </select>
 
-    <select id="latestCard" resultType="com.linpj.novel.create.mapper.novel.BookChapterExecutionMapper$Card">
+    <select id="latestCard" resultType="com.linpj.novel.create.module.creation.mapper.BookChapterExecutionMapper$Card">
         SELECT revision, CAST(card AS text) AS card
         FROM book_creation_execution_card
         WHERE run_id=#{runId} AND chapter_key=CAST(#{chapterKey} AS uuid)
         ORDER BY revision DESC LIMIT 1
     </select>
 
-    <select id="cards" resultType="com.linpj.novel.create.mapper.novel.BookChapterExecutionMapper$Card">
+    <select id="cards" resultType="com.linpj.novel.create.module.creation.mapper.BookChapterExecutionMapper$Card">
         SELECT revision, CAST(card AS text) AS card
         FROM book_creation_execution_card
         WHERE run_id=#{runId} AND chapter_key=CAST(#{chapterKey} AS uuid)
@@ -44,7 +44,7 @@
         VALUES(#{runId}, CAST(#{chapterKey} AS uuid), #{revision}, CAST(#{card} AS jsonb))
     </insert>
 
-    <select id="findSnapshot" resultType="com.linpj.novel.create.mapper.novel.BookChapterExecutionMapper$Snapshot">
+    <select id="findSnapshot" resultType="com.linpj.novel.create.module.creation.mapper.BookChapterExecutionMapper$Snapshot">
         SELECT id, run_id, CAST(chapter_key AS text) AS chapter_key, card_revision, fingerprint,
                CAST(snapshot AS text) AS snapshot
         FROM book_creation_context_snapshot WHERE id=#{id}
@@ -56,7 +56,7 @@
         RETURNING id
     </select>
 
-    <select id="priorCandidates" resultType="com.linpj.novel.create.mapper.novel.BookChapterExecutionMapper$Prior">
+    <select id="priorCandidates" resultType="com.linpj.novel.create.module.creation.mapper.BookChapterExecutionMapper$Prior">
         SELECT ca.id, CAST(c.chapter_key AS text) AS chapter_key, c.ordinal, ca.revision,
                ca.snapshot_id, ca.content, CAST(ca.continuity AS text) AS continuity
         FROM book_creation_run_item i
@@ -74,7 +74,7 @@
         ORDER BY c.ordinal
     </select>
 
-    <select id="adoptedDrafts" resultType="com.linpj.novel.create.pojo.pipeline.BookContinuationBaseline$DraftRef">
+    <select id="adoptedDrafts" resultType="com.linpj.novel.create.module.creation.bookcreation.model.BookContinuationBaseline$DraftRef">
         <![CDATA[
         SELECT COALESCE(settlement.chapter_id, -1) AS draft_id, c.ordinal,
                COALESCE(settlement.content_revision, -1) AS content_revision
@@ -136,7 +136,7 @@
             execution_generation=EXCLUDED.execution_generation, resume_input_hash=EXCLUDED.resume_input_hash
     </insert>
 
-    <select id="checkpoint" resultType="com.linpj.novel.create.mapper.novel.BookChapterExecutionMapper$Checkpoint">
+    <select id="checkpoint" resultType="com.linpj.novel.create.module.creation.mapper.BookChapterExecutionMapper$Checkpoint">
         <![CDATA[
         SELECT a.artifact::text AS artifact, p.input_hash AS checked_hash
         FROM novel_node_checkpoint p

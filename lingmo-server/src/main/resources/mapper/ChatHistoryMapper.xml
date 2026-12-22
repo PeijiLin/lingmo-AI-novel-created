@@ -2,12 +2,12 @@
 <!DOCTYPE mapper
         PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
-<mapper namespace="com.linpj.novel.create.mapper.novel.ChatHistoryMapper">
+<mapper namespace="com.linpj.novel.create.module.creation.mapper.ChatHistoryMapper">
 
-    <resultMap id="BaseResultMap" type="com.linpj.novel.create.pojo.entity.ChatHistory">
+    <resultMap id="BaseResultMap" type="com.linpj.novel.create.module.creation.entity.ChatHistory">
             <id property="id" column="id" jdbcType="BIGINT"/>
             <result property="bookId" column="book_id" jdbcType="BIGINT"/>
-            <result property="blockDataJsonb" column="block_data_jsonb" jdbcType="OTHER" typeHandler="com.linpj.novel.create.utils.JsonbTypeHandler"/>
+            <result property="blockDataJsonb" column="block_data_jsonb" jdbcType="OTHER" typeHandler="com.linpj.novel.create.common.utils.JsonbTypeHandler"/>
             <result property="messageCount" column="message_count" jdbcType="INTEGER"/>
             <result property="startTimestamp" column="start_timestamp" jdbcType="TIMESTAMP"/>
             <result property="endTimestamp" column="end_timestamp" jdbcType="TIMESTAMP"/>

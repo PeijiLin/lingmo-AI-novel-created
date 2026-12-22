@@ -2,9 +2,9 @@
 <!DOCTYPE mapper
         PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
-<mapper namespace="com.linpj.novel.create.mapper.novel.BookRunActivityMapper">
+<mapper namespace="com.linpj.novel.create.module.creation.mapper.BookRunActivityMapper">
 
-    <select id="progress" resultType="com.linpj.novel.create.mapper.novel.BookRunActivityMapper$ProgressRow">
+    <select id="progress" resultType="com.linpj.novel.create.module.creation.mapper.BookRunActivityMapper$ProgressRow">
         SELECT CAST(COUNT(*) FILTER (WHERE status = 'ADOPTED') AS int) AS adopted,
                CAST(COUNT(*) FILTER (WHERE status = 'READY') AS int) AS ready,
                CAST(COUNT(*) FILTER (WHERE status = 'RUNNING') AS int) AS running,
@@ -14,7 +14,7 @@
         WHERE run_id = #{runId}
     </select>
 
-    <select id="current" resultType="com.linpj.novel.create.mapper.novel.BookRunActivityMapper$CurrentRow">
+    <select id="current" resultType="com.linpj.novel.create.module.creation.mapper.BookRunActivityMapper$CurrentRow">
         SELECT c.ordinal AS ordinal,
                i.chapter_key::text AS chapter_key,
                i.status AS item_status,
@@ -36,7 +36,7 @@
         LIMIT 1
     </select>
 
-    <select id="activeModelCall" resultType="com.linpj.novel.create.mapper.novel.BookRunActivityMapper$ActiveCallRow">
+    <select id="activeModelCall" resultType="com.linpj.novel.create.module.creation.mapper.BookRunActivityMapper$ActiveCallRow">
         SELECT m.node_key AS node,
                m.reserved_tokens AS reserved_tokens,
                m.created_at AS started_at
@@ -48,7 +48,7 @@
         LIMIT 1
     </select>
 
-    <select id="stageEvents" resultType="com.linpj.novel.create.mapper.novel.BookRunActivityMapper$StageRow">
+    <select id="stageEvents" resultType="com.linpj.novel.create.module.creation.mapper.BookRunActivityMapper$StageRow">
         SELECT a.id AS id,
                a.stage AS stage,
                a.round AS round,
@@ -68,7 +68,7 @@
         LIMIT #{limit}
     </select>
 
-    <select id="toolEvents" resultType="com.linpj.novel.create.mapper.novel.BookRunActivityMapper$ToolRow">
+    <select id="toolEvents" resultType="com.linpj.novel.create.module.creation.mapper.BookRunActivityMapper$ToolRow">
         SELECT r.id AS id,
                r.tool AS tool,
                r.ok AS ok,
@@ -88,7 +88,7 @@
         LIMIT #{limit}
     </select>
 
-    <select id="decisionEvents" resultType="com.linpj.novel.create.mapper.novel.BookRunActivityMapper$DecisionRow">
+    <select id="decisionEvents" resultType="com.linpj.novel.create.module.creation.mapper.BookRunActivityMapper$DecisionRow">
         SELECT d.id AS id,
                d.action AS action,
                d.reason AS reason,
@@ -107,7 +107,7 @@
         LIMIT #{limit}
     </select>
 
-    <select id="settlementEvents" resultType="com.linpj.novel.create.mapper.novel.BookRunActivityMapper$SettlementRow">
+    <select id="settlementEvents" resultType="com.linpj.novel.create.module.creation.mapper.BookRunActivityMapper$SettlementRow">
         SELECT id AS id,
                ordinal AS ordinal,
                core_status AS core,
@@ -120,7 +120,7 @@
         LIMIT #{limit}
     </select>
 
-    <select id="canonEvents" resultType="com.linpj.novel.create.mapper.novel.BookRunActivityMapper$CanonRow">
+    <select id="canonEvents" resultType="com.linpj.novel.create.module.creation.mapper.BookRunActivityMapper$CanonRow">
         SELECT s.id AS id,
                s.chapter_key::text AS chapter_key,
                c.ordinal AS ordinal,
