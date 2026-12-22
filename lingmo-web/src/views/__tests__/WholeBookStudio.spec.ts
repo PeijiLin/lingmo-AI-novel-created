@@ -206,6 +206,8 @@ describe('WholeBookStudio · 整书规划工作室（重构版）', () => {
 
     expect(wrapper.find('[data-plan-confirmed]').exists()).toBe(true)
     expect(wrapper.find('[data-studio-workspace]').exists()).toBe(true)
+    // 续写基线提示收进版本徽标：点击徽标展开
+    await wrapper.find('[data-plan-version-badge]').trigger('click')
     expect(wrapper.text()).toContain('第 3 章开始续写')
     expect(wrapper.text()).toContain('空占位章 1 个')
     expect(wrapper.find('[data-confirmed-card="0"]').exists()).toBe(true)
@@ -234,6 +236,8 @@ describe('WholeBookStudio · 整书规划工作室（重构版）', () => {
     api.extendBookPlan.mockResolvedValue({ ...vo('GENERATING'), id: 33 })
     const wrapper = await mountStudio()
 
+    // 扩展规划收进「规划管理」菜单：先展开菜单再点菜单项
+    await wrapper.find('[data-plan-menu-trigger]').trigger('click')
     await wrapper.find('[data-extend-plan]').trigger('click')
     await flushPromises()
 
@@ -289,6 +293,7 @@ describe('WholeBookStudio · 整书规划工作室（重构版）', () => {
     api.getBookPlan.mockResolvedValueOnce(vo('CONFIRMED')).mockResolvedValue({ ...vo('DRAFT'), id: 30 })
     const wrapper = await mountStudio()
 
+    await wrapper.find('[data-plan-menu-trigger]').trigger('click')
     await wrapper.find('[data-plan-history]').trigger('click')
     await flushPromises()
     const versionBtn = document.body.querySelector('[data-plan-version="30"]') as HTMLButtonElement

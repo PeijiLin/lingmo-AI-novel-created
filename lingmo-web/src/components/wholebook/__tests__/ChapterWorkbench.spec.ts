@@ -90,7 +90,7 @@ function activity(events: unknown[] = [], current: Record<string, unknown> = {})
   }
 }
 
-async function mountWorkbench(options: { routeStub?: boolean } = {}) {
+async function mountWorkbench() {
   let store!: ReturnType<typeof provideWholeBook>
   const Host = defineComponent({
     setup() {

@@ -124,8 +124,13 @@ describe('PlanSpine · 左栏卷章导航', () => {
     expect(head.find('[data-spine-stat="adopted"]').text()).toContain('1')
     expect(head.find('[data-spine-stat="ready"]').text()).toContain('1')
     expect(head.find('[data-spine-stat="blocked"]').text()).toContain('1')
+    // 规划管理菜单：4 个低频操作收进菜单，点击触发器后可见
+    await head.find('[data-plan-menu-trigger]').trigger('click')
     expect(head.find('[data-plan-history]').text()).toContain('版本历史')
     expect(head.find('[data-extend-plan]').text()).toContain('扩展规划')
+    expect(head.find('[data-refine-volume]').text()).toContain('细化当前卷')
+    expect(head.find('[data-derive-plan]').text()).toContain('派生新版')
+    await head.find('[data-plan-menu-trigger]').trigger('click')
 
     const groups = spine.findAll('[data-spine-group]')
     expect(groups).toHaveLength(2)
@@ -151,7 +156,39 @@ describe('PlanSpine · 左栏卷章导航', () => {
 
     const foot = spine.find('[data-spine-foot]')
     expect(foot.text()).toContain('2 卷 · 4 章')
-    expect(foot.text()).toContain('任务基于本版')
+    expect(foot.find('[data-next-pending]').text()).toContain('下一待处理章')
+    wrapper.unmount()
+  })
+
+  it('筛选 chips / 下一待处理章 / 卷组折叠与规划管理菜单', async () => {
+    localStorage.setItem('guest:lingmo:book-plan:8', '31')
+    api.getBookPlan.mockResolvedValue(plan())
+    api.listBookRuns.mockResolvedValue([{ id: 7, status: 'PAUSED' }])
+    api.getBookRun.mockResolvedValue(runDetail([
+      chapter(1, 'ADOPTED'),
+      chapter(2, 'READY'),
+      chapter(3, 'NEEDS_ATTENTION'),
+      chapter(4, 'READY'),
+    ]))
+    const wrapper = await mountSpine({ bookName: '长夜更夫' })
+    const spine = wrapper.findComponent(PlanSpine)
+
+    // 筛选 chips：待采用只剩 ready 章；卡点只剩 blocked 章
+    await spine.find('[data-spine-filter="ready"]').trigger('click')
+    expect(spine.findAll('[data-spine-chapter]').map((node) => node.attributes('data-spine-chapter'))).toEqual(['2', '4'])
+    await spine.find('[data-spine-filter="blocked"]').trigger('click')
+    expect(spine.findAll('[data-spine-chapter]').map((node) => node.attributes('data-spine-chapter'))).toEqual(['3'])
+    await spine.find('[data-spine-filter="all"]').trigger('click')
+
+    // 卷组折叠
+    await spine.find('[data-vol-toggle="vol-v1"]').trigger('click')
+    expect(spine.find('[data-vol-toggle="vol-v1"]').attributes('aria-expanded')).toBe('false')
+    await spine.find('[data-vol-toggle="vol-v1"]').trigger('click')
+    expect(spine.find('[data-vol-toggle="vol-v1"]').attributes('aria-expanded')).toBe('true')
+
+    // 下一待处理章：优先首个卡点章（第 3 章）
+    await spine.find('[data-next-pending]').trigger('click')
+    expect(spine.emitted('select')?.at(-1)?.[0]).toMatchObject({ ordinal: 3 })
     wrapper.unmount()
   })
 

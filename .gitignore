@@ -63,6 +63,7 @@ application-dev.yml
 .cursor/
 .codex/
 .qoder/
+_superpowers
 # Note: .github/ is tracked (workflows) — do not ignore it globally
 
 # Frontend (lingmo-web)

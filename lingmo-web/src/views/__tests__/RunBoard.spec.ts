@@ -157,16 +157,24 @@ describe('RunBoard · 右栏任务看板', () => {
     wrapper.unmount()
   })
 
-  it('运行中：展示 sticky 任务条/进度与当前章工作台，默认落在待采用章', async () => {
+  it('阅读流水线：稿纸独立滚动 + 生成动态细条 + 当前章工作台，默认落在待采用章', async () => {
     primePlan()
     const wrapper = await mountBoard(runDetail('RUNNING'))
 
-    expect(wrapper.find('[data-run-header]').text()).toContain('生成中')
-    expect(wrapper.find('[data-run-progress-count]').text()).toContain('已采用 0 / 2')
-    expect(wrapper.find('[data-run-pause]').exists()).toBe(true)
-    // 左栏卷脊由 StudioWorkspace 承载；RunBoard 只负责右栏：默认优先级落在待采用章（第 1 章）
+    // 任务胶囊条在 StudioWorkspace 顶部；RunBoard 只负责注意力条 + 稿纸 + 生成动态细条
+    expect(wrapper.find('[data-run-header]').exists()).toBe(false)
     expect(wrapper.find('[data-run-pane]').exists()).toBe(false)
     expect(wrapper.find('[data-spine-chapter="1"]').exists()).toBe(false)
+    const scroll = wrapper.find('[data-run-scroll]')
+    expect(scroll.exists()).toBe(true)
+    expect(scroll.classes()).toContain('overflow-y-auto')
+    // 生成动态细条：播报后台生成中的第 2 章进度，不占用正文流
+    const live = wrapper.find('[data-run-live]')
+    expect(live.exists()).toBe(true)
+    expect(live.text()).toContain('第 2 章')
+    expect(live.text()).toContain('薄冰')
+    expect(live.text()).toContain('写作中')
+    expect(live.find('[data-run-live-link]').exists()).toBe(true)
     expect(wrapper.find('[data-chapter-title]').text()).toBe('铜铃')
     expect(wrapper.find('[data-action-adopt]').exists()).toBe(true)
     wrapper.unmount()
@@ -306,7 +314,7 @@ describe('RunBoard · 右栏任务看板', () => {
     wrapper.unmount()
   })
 
-  it('阻断章提示与取消二次确认（未确认不调接口）', async () => {
+  it('采用阻断：注意力条展示阻断原因并提供「去处理」定位事件', async () => {
     primePlan()
     const detail = runDetail('RUNNING', { actions: ['pause', 'cancel'] })
     detail.chapters = [
@@ -314,12 +322,41 @@ describe('RunBoard · 右栏任务看板', () => {
     ]
     const wrapper = await mountBoard(detail)
 
-    expect(wrapper.find('[data-adoption-blocked]').text()).toContain('第 1 章尚未就绪')
+    const bar = wrapper.find('[data-attention-bar]')
+    expect(bar.attributes('data-attention-kind')).toBe('blocked')
+    const blocked = bar.find('[data-adoption-blocked]')
+    expect(blocked.text()).toContain('第 1 章尚未就绪')
+    await blocked.find('[data-attention-locate]').trigger('click')
+    expect(wrapper.findComponent(RunBoard).emitted('select-chapter')?.[0]).toEqual([1])
+    wrapper.unmount()
+  })
 
-    expect(api.cancelBookRun).not.toHaveBeenCalled()
-    await wrapper.find('[data-run-cancel]').trigger('click')
-    expect(api.cancelBookRun).not.toHaveBeenCalled()
-    expect(wrapper.find('[data-cancel-dialog]').exists()).toBe(true)
+  it('注意力条：多个待办只展示最高优先级 1 项，其余折叠为「还有 N 项」展开后逐项办理', async () => {
+    primePlan()
+    const detail = runDetail('WAITING_CONFIRMATION', { waitingReason: 'TRIAL' })
+    detail.pending = {
+      authorRequest: {
+        id: 1, requestId: 'req-top', runId: 7, originRole: 'DIRECTOR', requestType: 'QUESTION',
+        question: '主角的名字用哪个？', intro: '这一句影响后续两章。',
+        status: 'PENDING', version: 2, createdAt: '2026-12-17T00:00:00',
+      },
+      planProposal: null,
+    } as never
+    const wrapper = await mountBoard(detail)
+
+    const bar = wrapper.find('[data-attention-bar]')
+    // 试写确认优先级高于作者问询
+    expect(bar.attributes('data-attention-kind')).toBe('trial')
+    expect(bar.find('[data-trial-confirm]').exists()).toBe(true)
+    // 次优先级的作者问询折叠进「还有 1 项」，展开后可单独去答复
+    expect(bar.find('[data-attention-rest]').exists()).toBe(false)
+    const more = bar.find('[data-attention-more]')
+    expect(more.text()).toContain('还有 1 项')
+    await more.trigger('click')
+    const rest = bar.find('[data-attention-rest]')
+    expect(rest.exists()).toBe(true)
+    expect(rest.text()).toContain('主角的名字用哪个？')
+    expect(rest.find('[data-open-dialogue]').exists()).toBe(true)
     wrapper.unmount()
   })
 })

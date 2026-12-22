@@ -32,6 +32,8 @@ const api = vi.hoisted(() => ({
   getCreationCapabilities: vi.fn(),
   listDirectorDecisions: vi.fn(),
   listExecutionCards: vi.fn(),
+  getRunDialogue: vi.fn(() => Promise.resolve({ items: [], pendingRequest: null, pendingProposal: null })),
+  postDialogueMessage: vi.fn(() => Promise.resolve({})),
   isWholeBookUnavailable: (err: unknown) => (err as { code?: number } | null)?.code === 40400,
 }))
 
@@ -216,17 +218,27 @@ describe('StudioWorkspace · 整书创作左右工作台', () => {
 
     const { wrapper, store, historyEvents } = await mountWorkspace()
 
+    // 根容器为纵向 flex：任务胶囊条在上，三栏网格在下
     const root = wrapper.find('[data-studio-workspace]')
-    expect(root.classes()).toContain('lg:grid-cols-[280px_minmax(0,1fr)]')
-    expect(root.classes()).toContain('min-[1120px]:grid-cols-[280px_minmax(0,1fr)_360px]')
-    expect(root.classes()).toContain('xl:grid-cols-[318px_minmax(0,1fr)_360px]')
-    expect(root.classes()).toContain('2xl:grid-cols-[340px_minmax(0,1fr)_380px]')
+    expect(root.classes()).toContain('flex')
+    expect(root.classes()).toContain('flex-col')
+    expect(wrapper.find('[data-studio-workspace] [data-run-strip]').exists()).toBe(true)
+    const grid = wrapper.find('[data-studio-grid]')
+    expect(grid.classes()).toContain('lg:grid-cols-[280px_minmax(0,1fr)]')
+    expect(grid.classes()).toContain('min-[1280px]:grid-cols-[280px_minmax(0,1fr)_360px]')
+    expect(grid.classes()).toContain('xl:grid-cols-[300px_minmax(0,1fr)_340px]')
+    expect(grid.classes()).toContain('2xl:grid-cols-[320px_minmax(0,1fr)_368px]')
     expect(wrapper.find('[data-work-rail-pane]').exists()).toBe(true)
     const spinePane = wrapper.find('[data-spine-pane]')
     const runPane = wrapper.find('[data-run-pane]')
     expect(spinePane.classes()).toContain('overflow-y-auto')
-    expect(runPane.classes()).toContain('overflow-y-auto')
+    // 中栏不再整栏滚动：稿纸独立滚动容器（章头 sticky 在滚动区内），状态区不侵入阅读流
+    expect(runPane.classes()).toContain('overflow-hidden')
+    const scroll = runPane.find('[data-run-scroll]')
+    expect(scroll.exists()).toBe(true)
+    expect(scroll.classes()).toContain('overflow-y-auto')
     expect(runPane.html()).toContain('max-w-[760px]')
+    expect(runPane.find('[data-run-live]').exists()).toBe(true)
 
     // 旧版横幅只在右栏顶部（role=status），文案含版本与新增章节
     const banner = runPane.find('[data-old-plan-banner]')
@@ -387,7 +399,7 @@ describe('StudioWorkspace · 整书创作左右工作台', () => {
     wrapper.unmount()
   })
 
-  it('无任务：右栏只保留生成表单，左栏待写章目可选中但不改动表单', async () => {
+  it('无任务：右栏收起为两栏，中栏只保留开卷卡，左栏待写章目可选中但不改动表单', async () => {
     localStorage.setItem('guest:lingmo:book-plan:8', '31')
     api.getBookPlan.mockResolvedValue(plan())
     api.listBookRuns.mockResolvedValue([])
@@ -396,6 +408,14 @@ describe('StudioWorkspace · 整书创作左右工作台', () => {
 
     expect(wrapper.find('[data-spine-pane] [data-run-start]').exists()).toBe(false)
     expect(wrapper.find('[data-run-pane] [data-run-start]').exists()).toBe(true)
+    // 无任务态：没有待办 / 对话可承载，右栏整体收起，网格只保留左栏 + 中栏
+    expect(wrapper.find('[data-work-rail-pane]').exists()).toBe(false)
+    const grid = wrapper.find('[data-studio-grid]')
+    expect(grid.classes()).toContain('xl:grid-cols-[300px_minmax(0,1fr)]')
+    expect(grid.classes()).not.toContain('min-[1280px]:grid-cols-[280px_minmax(0,1fr)_360px]')
+    // 开卷卡：执行模式选项卡 + 试写选项保留原交互与数据属性
+    expect(wrapper.find('[data-run-start]').findAll('input[type="radio"]').length).toBeGreaterThanOrEqual(2)
+    expect(wrapper.find('[data-trial-enabled]').exists()).toBe(true)
     expect(wrapper.find('[data-run-pane] [data-run-header]').exists()).toBe(false)
     expect(wrapper.find('[data-run-pane] [data-chapter-workbench]').exists()).toBe(false)
     expect(wrapper.find('[data-spine-chapter="2"]').text()).toContain('待写')
@@ -407,6 +427,82 @@ describe('StudioWorkspace · 整书创作左右工作台', () => {
     expect(wrapper.find('[data-spine-chapter="2"]').attributes('aria-current')).toBe('true')
     expect((wrapper.find('[data-execution-mode-workflow]').element as HTMLInputElement).checked).toBe(modeBefore)
     expect(wrapper.find('[data-run-pane] [data-run-start]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('专注阅读：章头「专注」收起任务条与左右栏，浮动坞可翻章，Esc 退出且选中章不丢', async () => {
+    localStorage.setItem('guest:lingmo:book-plan:8', '31')
+    api.getBookPlan.mockResolvedValue(plan())
+    api.listBookRuns.mockResolvedValue([{ id: 7, status: 'PAUSED' }])
+    api.getBookRun.mockResolvedValue(runDetail([chapter(1, 'READY'), chapter(2, 'PENDING'), chapter(3, 'PENDING')]))
+
+    const { wrapper, store } = await mountWorkspace()
+    const root = wrapper.find('[data-studio-workspace]')
+    expect(root.attributes('data-focus')).toBeUndefined()
+
+    // 进入专注：隐藏左右栏与任务条，中栏单列
+    await wrapper.find('[data-focus-toggle]').trigger('click')
+    await nextTick()
+    expect(root.attributes('data-focus')).toBe('true')
+    expect(wrapper.find('[data-spine-pane]').attributes('style')).toContain('display: none')
+    expect(wrapper.find('[data-work-rail-pane]').classes()).toContain('hidden')
+    // 任务胶囊条（RunTaskStrip 根节点）v-show 隐藏
+    expect(wrapper.find('[data-focus-hidden]').attributes('style')).toContain('display: none')
+    expect(wrapper.find('[data-studio-grid]').classes()).toContain('grid-cols-1')
+    // 浮动坞出现，可翻章
+    expect(wrapper.find('[data-focus-dock]').exists()).toBe(true)
+    await wrapper.find('[data-focus-next]').trigger('click')
+    await flushPromises()
+    await nextTick()
+    expect(store.selectedOrdinal.value).toBe(2)
+    expect(wrapper.find('[data-chapter-title]').text()).toBe('薄冰')
+
+    // Esc 退出：恢复三栏，选中章保持第 2 章
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await nextTick()
+    expect(root.attributes('data-focus')).toBeUndefined()
+    expect(wrapper.find('[data-spine-pane]').attributes('style') ?? '').not.toContain('display: none')
+    expect(store.selectedOrdinal.value).toBe(2)
+    wrapper.unmount()
+  })
+
+  it('中宽屏（1024–1279）：右栏收为边缘把手，点击展开待办抽屉，关闭按钮收起', async () => {
+    setInnerWidth(1180)
+    localStorage.setItem('guest:lingmo:book-plan:8', '31')
+    api.getBookPlan.mockResolvedValue(plan())
+    api.listBookRuns.mockResolvedValue([{ id: 7, status: 'PAUSED' }])
+    const detail = runDetail([chapter(1, 'READY'), chapter(2, 'PENDING')])
+    detail.pending = {
+      authorRequest: {
+        id: 1, requestId: 'req-mid', runId: 7, originRole: 'DIRECTOR', requestType: 'QUESTION',
+        question: '主角的名字用哪个？', status: 'PENDING', version: 2, createdAt: '2026-12-17T00:00:00',
+      },
+      planProposal: null,
+    } as never
+    api.getBookRun.mockResolvedValue(detail)
+
+    const { wrapper } = await mountWorkspace()
+    const root = wrapper.find('[data-studio-workspace]')
+    expect(root.attributes('data-narrow')).toBeUndefined()
+
+    const handle = wrapper.find('[data-rail-handle]')
+    expect(handle.exists()).toBe(true)
+    expect(handle.text()).toContain('待办 1')
+
+    // 点击把手：右栏变为固定覆盖层抽屉，显示可直接办理的待办决策卡
+    await handle.trigger('click')
+    await flushPromises()
+    const railPane = wrapper.find('[data-work-rail-pane]')
+    expect(railPane.classes()).toContain('fixed')
+    expect(railPane.classes()).toContain('w-[340px]')
+    expect(wrapper.find('[data-rail-scrim]').exists()).toBe(true)
+    expect(wrapper.find('[data-todo-tab]').text()).toContain('主角的名字用哪个？')
+
+    // 关闭按钮收起抽屉，把手恢复
+    await wrapper.find('[data-rail-close]').trigger('click')
+    await nextTick()
+    expect(wrapper.find('[data-rail-scrim]').exists()).toBe(false)
+    expect(wrapper.find('[data-rail-handle]').exists()).toBe(true)
     wrapper.unmount()
   })
 })

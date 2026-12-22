@@ -126,44 +126,41 @@ async function mountRail() {
   return wrapper
 }
 
-describe('WorkRail · 右栏三页签（卡点 / 对话 / 依据）', () => {
+describe('WorkRail · 决策轨（待办 / 对话 / 依据）', () => {
   beforeEach(() => {
     vi.resetAllMocks()
     localStorage.clear()
     document.body.innerHTML = ''
     storeRef = null
+    Object.defineProperty(window, 'innerWidth', { value: 1440, configurable: true })
     api.listBookPlans.mockResolvedValue([])
     api.getCreationCapabilities.mockResolvedValue({ maxChaptersPerRun: 12, maxPlanExtension: 30 })
     api.getBookReview.mockResolvedValue(null)
     api.postDialogueMessage.mockResolvedValue({})
+    api.respondAuthorRequest.mockResolvedValue({})
   })
 
   afterEach(() => {
     Object.defineProperty(window, 'innerWidth', { value: 1024, configurable: true })
   })
 
-  it('卡点页签：展示待决问题、章节统计与对话计数徽标，可跳到对话页签', async () => {
+  it('默认落「待办」页签：决策卡直接办理（选项单选提交携带 optionId），不再有重复统计与跳转路牌', async () => {
     const wrapper = await mountRail()
 
     expect(wrapper.find('[data-work-rail]').exists()).toBe(true)
-    expect(wrapper.find('[data-gate-tab]').text()).toContain('主角进门的方式用哪个？')
-    expect(wrapper.find('[data-rail-stats]').text()).toContain('可审')
+    expect(wrapper.find('[data-rail-tab="todo"]').text()).toContain('待办')
     expect(wrapper.find('[data-pending-count]').text()).toBe('1')
 
-    await wrapper.find('[data-gate-to-dialogue]').trigger('click')
-    expect(wrapper.find('[data-dialogue-panel]').exists()).toBe(true)
-    wrapper.unmount()
-  })
+    const todo = wrapper.find('[data-todo-tab]')
+    expect(todo.text()).toContain('主角进门的方式用哪个？')
+    expect(todo.find('[data-option-id="window"]').text()).toContain('推荐')
 
-  it('对话页签：带选项决策卡可单选提交并携带 optionId', async () => {
-    const wrapper = await mountRail()
+    // 旧的卡点页签统计与「去对话里选择」跳转已移除
+    expect(wrapper.find('[data-rail-stats]').exists()).toBe(false)
+    expect(wrapper.find('[data-gate-to-dialogue]').exists()).toBe(false)
 
-    await wrapper.find('[data-rail-tab="dialogue"]').trigger('click')
-    expect(wrapper.find('[data-option-id="window"]').text()).toContain('推荐')
-
-    await wrapper.find('[data-option-id="window"]').trigger('click')
-    api.respondAuthorRequest.mockResolvedValue({})
-    await wrapper.find('[data-decision-submit]').trigger('click')
+    await todo.find('[data-option-id="window"]').trigger('click')
+    await todo.find('[data-decision-submit]').trigger('click')
     await flushPromises()
 
     expect(api.respondAuthorRequest).toHaveBeenCalledWith(8, 7, 'req-opt', {
@@ -176,17 +173,62 @@ describe('WorkRail · 右栏三页签（卡点 / 对话 / 依据）', () => {
     wrapper.unmount()
   })
 
-  it('宽屏 openDialogue()：直接切到对话页签', async () => {
-    Object.defineProperty(window, 'innerWidth', { value: 1440, configurable: true })
+  it('对话页签：时间线 + 决策卡仍可单选提交', async () => {
+    api.getRunDialogue.mockResolvedValue({
+      items: [{ kind: 'AUTHOR_REQUEST', id: 'req-1', createdAt: '2026-12-17T00:00:00', request: OPTION_REQUEST }],
+      pendingRequest: null,
+      pendingProposal: null,
+    })
     const wrapper = await mountRail()
+    // 服务端时间线尚未带上待处理卡时，待办页签以 pending 为准仍能直接办理
+    expect(wrapper.find('[data-todo-tab] [data-pending-request]').exists()).toBe(true)
 
-    const rail = wrapper.findComponent(WorkRail) as unknown as {
-      vm: { openDialogue?: () => void }
-    }
+    await wrapper.find('[data-rail-tab="dialogue"]').trigger('click')
+    expect(wrapper.find('[data-dialogue-panel]').exists()).toBe(true)
+    await wrapper.find('[data-option-id="window"]').trigger('click')
+    await wrapper.find('[data-decision-submit]').trigger('click')
+    await flushPromises()
+    expect(api.respondAuthorRequest).toHaveBeenCalledWith(8, 7, 'req-opt', expect.objectContaining({ optionId: 'window' }))
+    wrapper.unmount()
+  })
+
+  it('宽屏 openDialogue()：从对话页签切回「待办」页签', async () => {
+    const wrapper = await mountRail()
+    await wrapper.find('[data-rail-tab="dialogue"]').trigger('click')
+    expect(wrapper.find('[data-dialogue-panel]').exists()).toBe(true)
+
+    const rail = wrapper.findComponent(WorkRail) as unknown as { vm: { openDialogue?: () => void } }
     rail.vm.openDialogue?.()
     await flushPromises()
 
-    expect(wrapper.find('[data-dialogue-panel]').exists()).toBe(true)
+    expect(wrapper.find('[data-todo-tab]').exists()).toBe(true)
+    expect(wrapper.find('[data-rail-tab="todo"]').attributes('aria-selected')).toBe('true')
+    expect(wrapper.find('[data-rail-tab="dialogue"]').attributes('aria-selected')).toBe('false')
+    wrapper.unmount()
+  })
+
+  it('中宽屏（1024–1279）openDialogue()：切到待办并发 open-drawer 事件', async () => {
+    Object.defineProperty(window, 'innerWidth', { value: 1100, configurable: true })
+    const wrapper = await mountRail()
+    const rail = wrapper.findComponent(WorkRail) as unknown as { vm: { openDialogue?: () => void } }
+    rail.vm.openDialogue?.()
+    await flushPromises()
+
+    expect(wrapper.find('[data-todo-tab]').exists()).toBe(true)
+    expect(wrapper.findComponent(WorkRail).emitted('open-drawer')).toBeTruthy()
+    wrapper.unmount()
+  })
+
+  it('窄屏（<1024）：浮动待办胶囊出现，点击打开底部 Sheet', async () => {
+    Object.defineProperty(window, 'innerWidth', { value: 600, configurable: true })
+    const wrapper = await mountRail()
+
+    const trigger = document.body.querySelector('[data-rail-sheet-trigger]') as HTMLButtonElement | null
+    expect(trigger).not.toBeNull()
+    expect(trigger?.textContent).toContain('待办 1')
+    trigger?.click()
+    await flushPromises()
+    expect(document.body.textContent).toContain('待办与对话')
     wrapper.unmount()
   })
 

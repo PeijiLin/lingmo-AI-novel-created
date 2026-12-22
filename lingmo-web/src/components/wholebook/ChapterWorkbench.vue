@@ -6,7 +6,7 @@
  * - 审校理由、连续性裁定与本章过程复用统一组件，接口调用全部走页面级 store。
  */
 import { computed, watch } from 'vue'
-import { RefreshCw, RotateCcw } from 'lucide-vue-next'
+import { Maximize2, Minimize2, RefreshCw, RotateCcw } from 'lucide-vue-next'
 import { Button } from '@/components/ui'
 import type { ReviewIssue } from '@/api/types'
 import type { RunActivityEvent } from '@/api/wholeBook'
@@ -16,10 +16,19 @@ import {
   useWholeBook,
 } from '@/composables/useWholeBookStore'
 import { chapterStateVisual, type PlanChapterState } from '@/utils/planProgress'
+import ChapterFocusDock from './ChapterFocusDock.vue'
 import ProcessCard from './ProcessCard.vue'
 import ReviewReasons from './ReviewReasons.vue'
+import { injectStudioFocus } from './studioFocus'
 
-const emit = defineEmits<{ (e: 'handle'): void }>()
+const emit = defineEmits<{ (e: 'handle'): void; (e: 'locate'): void }>()
+
+/** 专注阅读上下文由 StudioWorkspace provide；单独挂载组件时为空，不显示专注入口 */
+const studioFocus = injectStudioFocus()
+const focusMode = computed(() => (studioFocus ? studioFocus.focusMode.value : false))
+function toggleFocus() {
+  studioFocus?.toggleFocus()
+}
 
 const store = useWholeBook()
 const {
@@ -256,8 +265,8 @@ function handleBlocked(): void {
       </div>
     </section>
 
-    <!-- 章头：kicker + 标题 + 状态 + 目标 + 本章主操作 -->
-    <header class="mb-4 flex flex-wrap items-start gap-4">
+    <!-- 章头：sticky（随稿纸滚动固定）kicker + 标题 + 状态 + 目标 + 专注入口 + 本章主操作 -->
+    <header class="sticky top-0 z-10 -mx-4 mb-4 flex flex-wrap items-start gap-4 bg-paper px-4 pb-3 pt-4" data-chapter-head>
       <div class="min-w-0">
         <p class="mb-1 text-caption tracking-wide text-ink-tertiary" data-chapter-kicker>{{ kicker }}</p>
         <div class="flex flex-wrap items-center gap-2.5">
@@ -282,9 +291,23 @@ function handleBlocked(): void {
         </p>
       </div>
 
+      <button
+        v-if="studioFocus"
+        type="button"
+        class="ml-auto inline-flex shrink-0 items-center gap-1.5 rounded-md border border-mist-line bg-paper-surface px-2.5 py-1.5 text-xs font-medium text-ink-secondary transition-colors hover:border-ink-indigo/40 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+        :aria-pressed="focusMode ? 'true' : undefined"
+        :aria-label="focusMode ? '退出专注阅读' : '专注阅读'"
+        :title="focusMode ? '退出专注阅读（Esc）' : '专注阅读：收起左右栏，只留正文'"
+        data-focus-toggle
+        @click="toggleFocus"
+      >
+        <component :is="focusMode ? Minimize2 : Maximize2" class="size-3.5" aria-hidden="true" />
+        <span class="hidden sm:inline">{{ focusMode ? '退出专注 Esc' : '专注' }}</span>
+      </button>
+
       <div
         v-if="runChapter && (state === 'ready' || state === 'adopted' || state === 'blocked')"
-        class="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-2 pt-3.5"
+        class="flex shrink-0 flex-wrap items-center justify-end gap-2 pt-0.5 sm:pt-3.5"
       >
         <RouterLink
           v-if="state === 'adopted'"
@@ -331,7 +354,7 @@ function handleBlocked(): void {
       <!-- 定稿 / 候选稿 -->
       <section
         v-if="showDraftCard"
-        class="overflow-hidden rounded-lg border border-mist-line bg-paper-surface"
+        class="overflow-hidden rounded-lg border border-mist-line bg-paper-surface shadow-card"
         data-draft-card
       >
         <header class="flex flex-wrap items-center gap-2.5 border-b border-mist-line px-4 py-2.5">
@@ -346,7 +369,7 @@ function handleBlocked(): void {
         </div>
         <pre
           v-else-if="candidate"
-          class="max-h-[42vh] overflow-y-auto whitespace-pre-wrap bg-paper px-5 py-4 font-book text-[15px] leading-8 text-ink"
+          class="whitespace-pre-wrap bg-paper-surface px-6 py-7 font-read text-body-lg leading-[1.95] tracking-[0.01em] text-ink sm:px-8"
           data-candidate-text
         >{{ candidate.text }}</pre>
         <p v-else class="px-4 py-6 text-center text-xs text-ink-secondary">候选正文暂未加载。</p>
@@ -441,6 +464,16 @@ function handleBlocked(): void {
         :running="state === 'running'"
       />
     </div>
+
+    <!-- 专注阅读浮动坞：上一章 / 章目 / 下一章 ＋ 换版重写 / 采用 -->
+    <ChapterFocusDock
+      v-if="focusMode && runChapter"
+      :can-adopt="state === 'ready' && canAdoptCurrent"
+      :adopting="isAdopting"
+      @locate="emit('locate')"
+      @rewrite="rewriteCurrent"
+      @adopt="adoptCurrent"
+    />
   </article>
   <p v-else class="text-xs text-ink-secondary" data-chapter-workbench-empty>
     <RefreshCw class="mr-1 inline size-3.5" aria-hidden="true" />

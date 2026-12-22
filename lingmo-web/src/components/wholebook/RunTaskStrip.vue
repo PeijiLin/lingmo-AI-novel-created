@@ -1,29 +1,28 @@
 <script setup lang="ts">
 /**
- * 右栏顶部 sticky 任务条：任务状态 / 卡点计数 / 章范围与当前章 / 用量 /
- * 已采用进度 + 暂停/继续/重试失败章/切换模式/取消任务操作。
- * 卡点计数可点击，事件交给父级定位到第一个卡点章。
+ * 全局任务胶囊条（原中栏 sticky 任务条合并升级）：
+ * - 单行 42px：状态点＋状态词＋任务号/章范围｜迷你进度｜卡点徽章｜tokens｜主操作｜⋯ 更多；
+ * - 低频 / 危险操作（重试失败章、切换模式、取消任务）收进 「⋯」菜单，取消与切换以 Dialog 二次确认；
+ * - 卡点计数点击定位首个卡点章（事件交给 StudioWorkspace 选中并聚焦章标题）。
  */
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { Ban, Pause, Play, RefreshCw, RotateCcw, ScrollText } from 'lucide-vue-next'
-import { Badge, Button } from '@/components/ui'
+import { Badge, Button, Dialog } from '@/components/ui'
 import {
   RUN_STATUS_LABEL,
   RUN_WAITING_LABEL,
   useWholeBook,
 } from '@/composables/useWholeBookStore'
+import type { BookExecutionMode } from '@/api/wholeBook'
 
-const props = withDefaults(defineProps<{ switchOpen?: boolean }>(), { switchOpen: false })
 const emit = defineEmits<{
   (e: 'select-chapter', ordinal: number): void
-  (e: 'open-switch'): void
-  (e: 'open-cancel'): void
 }>()
 
 const store = useWholeBook()
 const {
   run, runBusy, runActions, progress, progressPercent, selectedOrdinal,
-  reconnecting, awaitingTrial, currentLine,
+  reconnecting, awaitingTrial,
 } = store
 
 const busy = (name: typeof runBusy.value) => runBusy.value === name
@@ -43,6 +42,15 @@ const canSwitchRun = computed(() => {
 })
 const currentOrdinal = computed(() => selectedOrdinal.value ?? run.value?.run.startOrdinal ?? null)
 
+const statusDotClass = computed(() => {
+  const status = run.value?.run.status
+  if (status === 'NEEDS_ATTENTION') return 'bg-warning'
+  if (['RUNNING', 'QUEUED', 'PAUSING', 'WAITING_CONFIRMATION'].includes(status ?? '')) {
+    return 'bg-ink-indigo motion-safe:animate-pulse'
+  }
+  return 'bg-mist'
+})
+
 function formatNumber(value: number | null | undefined): string {
   if (typeof value !== 'number' || !Number.isFinite(value)) return '0'
   return value.toLocaleString('en-US')
@@ -52,62 +60,124 @@ function locateBlocked() {
   const target = firstBlocked.value
   if (target) emit('select-chapter', target.ordinal)
 }
+
+/* ---------------- ⋯ 更多菜单 ---------------- */
+
+const menuOpen = ref(false)
+const hasMenu = computed(
+  () => (can('retry-step') && !!attentionChapter.value) || canSwitchRun.value || can('cancel'),
+)
+
+/* ---------------- 取消确认（Dialog） ---------------- */
+
+const cancelConfirmOpen = ref(false)
+
+function openCancel() {
+  menuOpen.value = false
+  cancelConfirmOpen.value = true
+}
+
+function confirmCancel() {
+  void store.cancelRun().then(() => {
+    cancelConfirmOpen.value = false
+  })
+}
+
+/* ---------------- 模式切换（Dialog） ---------------- */
+
+const switchOpen = ref(false)
+const switchMode = ref<BookExecutionMode>('AUTONOMOUS')
+
+function openSwitchRun() {
+  menuOpen.value = false
+  const current = run.value?.run.policy?.executionMode as BookExecutionMode | undefined
+  switchMode.value = current === 'AUTONOMOUS' ? 'WORKFLOW' : 'AUTONOMOUS'
+  switchOpen.value = true
+}
+
+function confirmSwitch() {
+  void store.switchRunMode(switchMode.value).then(() => {
+    switchOpen.value = false
+  })
+}
+
+function retryStep() {
+  menuOpen.value = false
+  const chapter = attentionChapter.value
+  if (chapter) void store.retryStep(chapter)
+}
 </script>
 
 <template>
-  <section
-    v-if="run"
-    class="sticky top-0 z-20 border-b border-mist-line bg-paper-surface px-4 py-2.5"
-    aria-label="任务状态"
-    data-run-strip
-    data-run-header
-  >
-    <div class="flex flex-wrap items-center gap-x-2 gap-y-1.5">
-      <h3 class="text-xs font-semibold text-ink">任务 #{{ run.run.id }}</h3>
-      <Badge variant="outline" data-run-status>{{ RUN_STATUS_LABEL[run.run.status] ?? run.run.status }}</Badge>
-      <span v-if="run.run.waitingReason" class="text-caption text-ink-secondary" data-run-waiting>
+  <div v-if="run">
+    <section
+      class="flex min-h-[42px] flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-mist-line bg-paper-surface px-4 py-1.5"
+      aria-label="任务状态"
+      data-run-strip
+      data-run-header
+    >
+      <span class="size-2 shrink-0 rounded-full" :class="statusDotClass" aria-hidden="true" />
+      <h3 class="shrink-0 whitespace-nowrap text-xs font-semibold text-ink">任务 #{{ run.run.id }}</h3>
+      <Badge variant="outline" class="shrink-0" data-run-status>
+        {{ RUN_STATUS_LABEL[run.run.status] ?? run.run.status }}
+      </Badge>
+      <span
+        v-if="run.run.waitingReason"
+        class="shrink-0 whitespace-nowrap text-caption text-ink-secondary"
+        data-run-waiting
+      >
         {{ RUN_WAITING_LABEL[run.run.waitingReason] ?? run.run.waitingReason }}
+      </span>
+      <span
+        class="hidden shrink-0 whitespace-nowrap text-caption tabular-nums text-ink-tertiary lg:inline"
+        data-run-meta
+      >
+        第 {{ run.run.startOrdinal }}–{{ run.run.endOrdinal }} 章 · 当前第 {{ currentOrdinal ?? '—' }} 章
+      </span>
+      <span
+        v-if="reconnecting"
+        class="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-caption text-warning"
+        data-run-reconnecting
+      >
+        <RefreshCw class="size-3 motion-safe:animate-spin" aria-hidden="true" />
+        自动重连中
       </span>
       <button
         v-if="blockedCount > 0 && firstBlocked"
         type="button"
-        class="inline-flex items-center gap-1 rounded-full border border-warning/40 bg-warning-wash px-2 py-0.5 text-caption font-semibold text-warning transition-colors hover:border-warning focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+        class="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-warning/40 bg-warning-wash px-2 py-0.5 text-caption font-semibold text-warning transition-colors hover:border-warning focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
         :aria-label="`有 ${blockedCount} 个卡点待处理，定位到第 ${firstBlocked.ordinal} 章`"
         data-run-blocked-count
         @click="locateBlocked"
       >
         ! {{ blockedCount }} 个卡点
       </button>
-      <span v-if="reconnecting" class="inline-flex items-center gap-1 text-caption text-warning" data-run-reconnecting>
-        <RefreshCw class="size-3 motion-safe:animate-spin" aria-hidden="true" />
-        网络不稳，自动重连中
+      <span class="hidden shrink-0 items-center gap-1.5 sm:flex">
+        <span class="whitespace-nowrap text-caption tabular-nums text-ink-secondary" data-run-progress-count>
+          已采用 {{ progress.adopted }} / {{ progress.total }}
+        </span>
+        <span
+          class="block h-1.5 w-16 overflow-hidden rounded-full bg-mist-line/60"
+          role="progressbar"
+          aria-label="整书任务采用进度"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          :aria-valuenow="progressPercent"
+          data-run-progress-bar
+        >
+          <span
+            class="block h-full rounded-full bg-cinnabar transition-[width]"
+            :style="{ width: `${progressPercent}%` }"
+          />
+        </span>
       </span>
-      <span class="ml-auto text-caption tabular-nums text-ink-tertiary" data-run-meta>
-        第 {{ run.run.startOrdinal }}–{{ run.run.endOrdinal }} 章 · 当前第 {{ currentOrdinal ?? '—' }} 章 · 已用 {{ formatNumber(run.usage.usedTokens) }} tokens
-      </span>
-    </div>
 
-    <p v-if="run.run.detail" class="mt-1 text-caption text-cinnabar">{{ run.run.detail }}</p>
+      <span class="min-w-2 flex-1" />
 
-    <div class="mt-2 flex flex-wrap items-center gap-2">
-      <span class="shrink-0 text-caption tabular-nums text-ink-secondary" data-run-progress-count>
-        已采用 {{ progress.adopted }} / {{ progress.total }}
+      <span class="hidden whitespace-nowrap text-caption tabular-nums text-ink-tertiary xl:inline" data-run-tokens>
+        已用 {{ formatNumber(run.usage.usedTokens) }} tokens
       </span>
-      <div
-        class="h-1.5 min-w-[72px] flex-1 overflow-hidden rounded-full bg-mist-line/50"
-        role="progressbar"
-        aria-label="整书任务采用进度"
-        aria-valuemin="0"
-        aria-valuemax="100"
-        :aria-valuenow="progressPercent"
-        data-run-progress-bar
-      >
-        <div
-          class="h-full rounded-full bg-cinnabar transition-[width]"
-          :style="{ width: `${progressPercent}%` }"
-        ></div>
-      </div>
-      <div class="flex flex-wrap items-center gap-1.5" data-run-actions>
+      <div class="flex shrink-0 items-center gap-1.5" data-run-actions>
         <Button
           v-if="can('pause')"
           variant="outline"
@@ -117,7 +187,7 @@ function locateBlocked() {
           @click="store.pauseRun()"
         >
           <Pause class="size-3.5" />
-          暂停任务
+          <span class="hidden sm:inline">暂停</span>
         </Button>
         <Button
           v-if="can('resume') && !awaitingTrial"
@@ -128,43 +198,128 @@ function locateBlocked() {
           @click="store.resumeRun()"
         >
           <Play class="size-3.5" />
-          继续任务
+          <span class="hidden sm:inline">继续</span>
         </Button>
+        <div v-if="hasMenu" class="relative">
+          <button
+            type="button"
+            class="inline-flex size-7 items-center justify-center rounded-md border border-transparent text-ink-secondary transition-colors hover:border-mist-line hover:bg-paper hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+            aria-label="更多任务操作"
+            aria-haspopup="menu"
+            :aria-expanded="menuOpen"
+            data-run-more
+            @click="menuOpen = !menuOpen"
+          >
+            ⋯
+          </button>
+          <button
+            v-if="menuOpen"
+            type="button"
+            class="fixed inset-0 z-20 cursor-default"
+            aria-label="关闭任务菜单"
+            tabindex="-1"
+            @click="menuOpen = false"
+          />
+          <div
+            v-if="menuOpen"
+            role="menu"
+            aria-label="更多任务操作"
+            class="absolute right-0 top-full z-30 mt-1 w-48 rounded-md border border-mist-line bg-paper-surface p-1 shadow-overlay"
+            data-run-menu
+          >
+            <button
+              v-if="can('retry-step') && attentionChapter"
+              type="button"
+              role="menuitem"
+              class="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-xs text-ink-secondary transition-colors hover:bg-paper hover:text-ink disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+              :disabled="busy('retrying')"
+              data-run-retry-step
+              @click="retryStep"
+            >
+              <RotateCcw class="size-3.5" aria-hidden="true" />
+              重试失败章（第 {{ attentionChapter.ordinal }} 章）
+            </button>
+            <button
+              v-if="canSwitchRun"
+              type="button"
+              role="menuitem"
+              class="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-xs text-ink-secondary transition-colors hover:bg-paper hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+              data-switch-open
+              @click="openSwitchRun"
+            >
+              <ScrollText class="size-3.5" aria-hidden="true" />
+              切换模式继续
+            </button>
+            <button
+              v-if="can('cancel')"
+              type="button"
+              role="menuitem"
+              class="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-xs text-cinnabar transition-colors hover:bg-cinnabar-wash focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+              data-run-cancel
+              @click="openCancel"
+            >
+              <Ban class="size-3.5" aria-hidden="true" />
+              取消任务…
+            </button>
+          </div>
+        </div>
+      </div>
+      <p v-if="run.run.detail" class="basis-full text-caption text-cinnabar">{{ run.run.detail }}</p>
+    </section>
+
+    <!-- 取消确认：终结操作，未确认不调接口 -->
+    <Dialog
+      v-model:open="cancelConfirmOpen"
+      title="确认取消整书任务？"
+      description="取消后不可恢复：未交付与未就绪的章节会作废，已采用的正文保留。之后可在当前确认规划上重新启动。"
+      width="sm"
+    >
+      <div data-cancel-dialog class="text-xs leading-5 text-ink-secondary">
+        取消为终结操作，确认后立即终止当前任务。
+      </div>
+      <template #footer>
+        <Button variant="ghost" size="sm" data-cancel-dismiss @click="cancelConfirmOpen = false">继续任务</Button>
         <Button
-          v-if="can('retry-step') && attentionChapter"
-          variant="outline"
-          size="sm"
-          :loading="busy('retrying')"
-          data-run-retry-step
-          @click="store.retryStep(attentionChapter)"
-        >
-          <RotateCcw class="size-3.5" />
-          重试失败章
-        </Button>
-        <Button
-          v-if="canSwitchRun && !props.switchOpen"
-          variant="outline"
-          size="sm"
-          data-switch-open
-          @click="emit('open-switch')"
-        >
-          <ScrollText class="size-3.5" />
-          切换模式继续
-        </Button>
-        <Button
-          v-if="can('cancel')"
-          variant="ghost"
+          variant="default"
           size="sm"
           :loading="busy('cancelling')"
-          data-run-cancel
-          @click="emit('open-cancel')"
+          data-cancel-confirm
+          @click="confirmCancel"
         >
-          <Ban class="size-3.5" />
-          取消任务
+          确认取消
         </Button>
-      </div>
-    </div>
+      </template>
+    </Dialog>
 
-    <p class="mt-1.5 truncate text-caption text-ink-tertiary" data-run-current-line>{{ currentLine }}</p>
-  </section>
+    <!-- 模式切换：创建后继并复用已采用前缀 -->
+    <Dialog
+      v-model:open="switchOpen"
+      title="切换模式继续"
+      description="为剩余章节创建后继任务：已采用章节复用，新起点由后端按正文前缀重算；来源任务将归档为已取代。"
+      width="sm"
+    >
+      <div data-switch-run class="space-y-2.5">
+        <label class="flex items-start gap-1.5 text-xs leading-5 text-ink-secondary">
+          <input v-model="switchMode" type="radio" value="WORKFLOW" class="mt-1" data-switch-mode-workflow />
+          <span>工作流<span class="block text-caption text-ink-tertiary">固定流程按章推进，稳定可预期</span></span>
+        </label>
+        <label class="flex items-start gap-1.5 text-xs leading-5 text-ink-secondary">
+          <input v-model="switchMode" type="radio" value="AUTONOMOUS" class="mt-1" data-switch-mode-autonomous />
+          <span>自主导演<span class="block text-caption text-ink-tertiary">导演按任务黑板选择动作（问询 / 提案 / 重写）</span></span>
+        </label>
+      </div>
+      <template #footer>
+        <Button size="sm" variant="ghost" @click="switchOpen = false">取消</Button>
+        <Button
+          size="sm"
+          variant="default"
+          :loading="busy('creating')"
+          data-switch-confirm
+          @click="confirmSwitch"
+        >
+          确认切换
+        </Button>
+      </template>
+    </Dialog>
+  </div>
 </template>

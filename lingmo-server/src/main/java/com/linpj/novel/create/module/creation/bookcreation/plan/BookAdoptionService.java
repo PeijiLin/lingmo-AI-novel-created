@@ -48,6 +48,7 @@ import com.linpj.novel.create.module.creation.bookcreation.outbox.CreationOutbox
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class BookAdoptionService {
     public static final String SETTLEMENT_EVENT = "BOOK_CHAPTER_SETTLEMENT";
+    private static final String TRIAL = "TRIAL";
     private static final Set<String> ADOPTABLE = Set.of("READY", "PAUSED", "NEEDS_ATTENTION", "CANCELLED");
 
     private final BookPlanMapper books;
@@ -101,7 +102,9 @@ public class BookAdoptionService {
         if (receipt != null || run.version() != request.expectedVersion()) {
             throw conflict(run, "RUN_VERSION", null, null, null, "整书任务版本已变化，请刷新后重试");
         }
-        if (!ADOPTABLE.contains(run.status()) || "SUPERSEDED".equals(run.closeReason())
+        boolean adoptable = ADOPTABLE.contains(run.status())
+                || ("WAITING_CONFIRMATION".equals(run.status()) && TRIAL.equals(run.waitingReason()));
+        if (!adoptable || "SUPERSEDED".equals(run.closeReason())
                 || revisions.hasLiveWork(runId)) {
             throw conflict(run, "RUN_STATUS", null, null, null, "任务尚在执行或已封存，当前不可采用");
         }

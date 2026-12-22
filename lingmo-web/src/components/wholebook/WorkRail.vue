@@ -1,20 +1,28 @@
 <script setup lang="ts">
 /**
- * 整书工作台右栏（方案 A 三栏）：卡点 / 对话（计数）/ 依据三页签。
- * - 宽屏（≥1120px）：常驻右栏，对话页签承载 DialoguePanel（决策卡唯一入口）；
- * - 窄屏（<1120px）：右栏隐藏，待决时底部触发条打开底部 Sheet 承载同一对话面板；
- * - 数据：对话时间线由本组件唯一的 useRunDialogue 轮询，两处面板只做展示；
- *   卡点状态以服务端 pending 为准，提交走页面级 useWholeBook store。
+ * 整书工作台右栏 · 决策轨（三页签：待办 N / 对话 / 依据）：
+ * - 待办：直接内联决策卡（作者问询 / 重写授权 / 规划提案），办完自动露出下一项，不再「去对话里选择」；
+ * - 对话：完整时间线（消息 / 决策卡 / 回执）＋ 输入框；
+ * - 依据：当前章审校理由与过程轨迹；
+ * - ≥1280px：常驻右栏；1024–1279px：由 StudioWorkspace 以边缘抽屉承载（drawer 模式带关闭按钮与遮罩）；
+ * - <1024px：底部 Sheet 承接对话与决策，另以浮动胶囊做入口提示。
+ * 数据：对话时间线由本组件唯一的 useRunDialogue 轮询，两处面板只做展示；
+ * 卡点状态以服务端 pending 为准，提交走页面级 useWholeBook store。
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { X } from 'lucide-vue-next'
 import { Badge, Button, Sheet, Tabs, TabsList, TabsPane, TabsTrigger } from '@/components/ui'
 import { toast } from '@/composables/useToast'
 import { useRunDialogue } from '@/composables/useRunDialogue'
 import { useWholeBook } from '@/composables/useWholeBookStore'
 import type { DecisionSubmitPayload, ProposalResolvePayload } from '@/composables/dialogueTypes'
+import DecisionCard from './DecisionCard.vue'
 import DialoguePanel from './DialoguePanel.vue'
 import ProcessCard from './ProcessCard.vue'
 import ReviewReasons from './ReviewReasons.vue'
+
+const props = withDefaults(defineProps<{ drawer?: boolean }>(), { drawer: false })
+const emit = defineEmits<{ (e: 'close'): void; (e: 'open-drawer'): void }>()
 
 const store = useWholeBook()
 const {
@@ -22,8 +30,8 @@ const {
   candidate, activity, selectedOrdinal,
 } = store
 
-type RailTab = 'gate' | 'dialogue' | 'evidence'
-const activeTab = ref<RailTab>('gate')
+type RailTab = 'todo' | 'dialogue' | 'evidence'
+const activeTab = ref<RailTab>('todo')
 const sheetOpen = ref(false)
 
 const {
@@ -48,46 +56,60 @@ const pendingCount = computed(
   () => (effectiveRequest.value ? 1 : 0) + (effectiveProposal.value ? 1 : 0),
 )
 
-/* ---------------- 页签与宽窄屏 ---------------- */
+/* ---------------- 宽窄屏判定（宽 ≥1280 / 中 1024–1279 / 窄 <1024） ---------------- */
 
-const wide = ref(typeof window !== 'undefined' && window.innerWidth >= 1120)
+const viewportWidth = ref(typeof window !== 'undefined' ? window.innerWidth : 1280)
+const wide = computed(() => viewportWidth.value >= 1280)
+const narrow = computed(() => viewportWidth.value < 1024)
 
-function updateWide() {
-  wide.value = window.innerWidth >= 1120
+function updateWidth() {
+  viewportWidth.value = window.innerWidth
 }
 
 onMounted(() => {
-  updateWide()
-  window.addEventListener('resize', updateWide)
+  updateWidth()
+  window.addEventListener('resize', updateWidth)
 })
-onBeforeUnmount(() => window.removeEventListener('resize', updateWide))
+onBeforeUnmount(() => window.removeEventListener('resize', updateWidth))
 
-/** 主栏提示条入口：宽屏切到对话页签，窄屏打开底部 Sheet。 */
+const rootClass = computed(() =>
+  props.drawer
+    ? 'flex h-full min-h-0 w-full flex-col bg-paper-surface'
+    : 'hidden h-full min-h-0 w-full flex-col bg-paper-surface min-[1280px]:flex',
+)
+
+/** 注意力条「去答复 / 去裁定」入口：宽屏切到待办页签；中宽展开抽屉；窄屏打开底部 Sheet。 */
 function openDialogue() {
-  if (wide.value) {
-    activeTab.value = 'dialogue'
-  } else {
+  void refreshDialogue()
+  if (narrow.value) {
     sheetOpen.value = true
-    void refreshDialogue()
+    return
   }
+  activeTab.value = 'todo'
+  if (!props.drawer && !wide.value) emit('open-drawer')
 }
 
-defineExpose({ openDialogue })
+/** 生成动态细条「查看过程」入口：切到依据页签（窄屏隐藏该入口，不处理）。 */
+function openEvidence() {
+  if (narrow.value) return
+  activeTab.value = 'evidence'
+  if (!props.drawer && !wide.value) emit('open-drawer')
+}
 
-/* ---------------- 卡点页签统计与摘要 ---------------- */
+/** 仅切换待办页签（抽屉已展开时由工作台调用）。 */
+function openTodo() {
+  activeTab.value = 'todo'
+  void refreshDialogue()
+}
 
-const chapters = computed(() => run.value?.chapters ?? [])
-const statReady = computed(() => chapters.value.filter((c) => c.status === 'READY').length)
-const statRunning = computed(() => chapters.value.filter((c) => c.status === 'RUNNING').length)
-const statAttention = computed(() => chapters.value.filter((c) => c.status === 'NEEDS_ATTENTION').length)
-const statPending = computed(() => chapters.value.filter((c) => c.status === 'PENDING').length)
+defineExpose({ openDialogue, openEvidence, openTodo })
 
 /* ---------------- 依据页签：当前章审校理由 + 本章过程 ---------------- */
 
 const processEvents = computed(() => {
   const all = activity.value?.events ?? []
   const currentOrdinal = selectedOrdinal.value
-  const chapterKey = chapters.value.find((c) => c.ordinal === currentOrdinal)?.chapterKey
+  const chapterKey = (run.value?.chapters ?? []).find((c) => c.ordinal === currentOrdinal)?.chapterKey
   const scoped = all.filter(
     (event) =>
       (currentOrdinal != null && event.chapterOrdinal === currentOrdinal)
@@ -97,7 +119,7 @@ const processEvents = computed(() => {
   return all.filter((event) => event.chapterOrdinal == null && !event.chapterKey)
 })
 const processRunning = computed(
-  () => chapters.value.find((c) => c.ordinal === selectedOrdinal.value)?.status === 'RUNNING',
+  () => (run.value?.chapters ?? []).find((c) => c.ordinal === selectedOrdinal.value)?.status === 'RUNNING',
 )
 
 /* ---------------- 对话提交适配（与导演页签同一组 store 方法） ---------------- */
@@ -127,22 +149,18 @@ async function sendMessage(text: string): Promise<boolean> {
 }
 
 const tabs: Array<{ key: RailTab; label: string }> = [
-  { key: 'gate', label: '卡点' },
+  { key: 'todo', label: '待办' },
   { key: 'dialogue', label: '对话' },
   { key: 'evidence', label: '依据' },
 ]
 </script>
 
 <template>
-  <aside
-    class="hidden h-full min-h-0 w-full flex-col bg-paper-surface min-[1120px]:flex"
-    aria-label="卡点、对话与依据"
-    data-work-rail
-  >
+  <aside :class="rootClass" aria-label="待办、对话与依据" data-work-rail>
     <Tabs v-model="activeTab" class="flex h-full min-h-0 flex-col">
       <!-- 页签条 -->
-      <div class="shrink-0 border-b border-mist-line px-2 py-1.5" data-rail-tabs>
-        <TabsList aria-label="工作台右栏页签">
+      <div class="flex shrink-0 items-center gap-1 border-b border-mist-line px-2 py-1.5" data-rail-tabs>
+        <TabsList aria-label="工作台右栏页签" class="min-w-0 flex-1">
           <TabsTrigger
             v-for="tab in tabs"
             :key="tab.key"
@@ -152,7 +170,7 @@ const tabs: Array<{ key: RailTab; label: string }> = [
             <span class="inline-flex items-center gap-1.5">
               {{ tab.label }}
               <Badge
-                v-if="tab.key === 'dialogue' && pendingCount > 0"
+                v-if="tab.key === 'todo' && pendingCount > 0"
                 variant="outline"
                 class="border-cinnabar-line px-1 text-cinnabar"
                 data-pending-count
@@ -160,57 +178,46 @@ const tabs: Array<{ key: RailTab; label: string }> = [
             </span>
           </TabsTrigger>
         </TabsList>
+        <button
+          v-if="props.drawer"
+          type="button"
+          class="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-paper hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+          aria-label="关闭待办抽屉"
+          data-rail-close
+          @click="emit('close')"
+        >
+          <X class="size-4" aria-hidden="true" />
+        </button>
       </div>
 
-      <!-- 卡点页签：待决摘要 + 章节统计 -->
-      <TabsPane value="gate" class="min-h-0 flex-1 overflow-y-auto">
-        <section class="space-y-4 p-3.5" aria-label="卡点概览" data-gate-tab>
-      <template v-if="effectiveRequest || effectiveProposal">
-        <div class="rounded-md border border-cinnabar-line/70 bg-paper p-3">
-          <p v-if="effectiveRequest?.intro" class="text-caption leading-5 text-ink-secondary">
-            {{ effectiveRequest.intro }}
-          </p>
-          <p v-if="effectiveRequest" class="text-sm font-medium leading-6 text-ink">
-            {{ effectiveRequest.question }}
-          </p>
-          <template v-else-if="effectiveProposal">
-            <p class="text-sm font-medium leading-6 text-ink">规划变更提案</p>
-            <p class="mt-0.5 text-caption leading-5 text-ink-secondary">理由：{{ effectiveProposal.reason }}</p>
-          </template>
-          <Button class="mt-2.5 w-full" size="sm" data-gate-to-dialogue @click="activeTab = 'dialogue'">
-            去对话里选择
-          </Button>
-        </div>
-      </template>
-      <p v-else class="text-xs leading-5 text-ink-tertiary" data-gate-empty>
-        导演需要你决定时，这里会出现决策卡。
-      </p>
-
-      <div data-rail-stats>
-        <h3 class="text-xs font-semibold text-ink-secondary">进度概览</h3>
-        <div class="mt-2 grid grid-cols-4 gap-2 text-center">
-          <div class="rounded-md border border-mist-line bg-paper px-1 py-2">
-            <b class="block text-sm text-ink">{{ statReady }}</b>
-            <span class="text-caption text-ink-tertiary">可审</span>
+      <!-- 待办页签：决策卡直接办理（决策卡唯一可操作入口） -->
+      <TabsPane value="todo" class="min-h-0 flex-1 overflow-y-auto">
+        <section class="space-y-3 p-3.5" aria-label="待办决策" data-todo-tab>
+          <DecisionCard
+            v-if="effectiveRequest || effectiveProposal"
+            :request="effectiveRequest"
+            :proposal="effectiveProposal"
+            :busy="runBusy === 'pending'"
+            @submit="submitDecision"
+            @resolve="resolveProposal"
+          />
+          <div v-else class="px-2 py-8 text-center" data-todo-empty>
+            <p class="text-xs font-medium text-ink-secondary">暂无待办 · 任务推进中</p>
+            <p class="mt-1 text-caption leading-5 text-ink-tertiary">
+              导演需要你决定时，决策卡会出现在这里，可直接选择并提交；也可在「对话」页签查看完整时间线。
+            </p>
           </div>
-          <div class="rounded-md border border-mist-line bg-paper px-1 py-2">
-            <b class="block text-sm text-ink">{{ statRunning }}</b>
-            <span class="text-caption text-ink-tertiary">生成中</span>
+          <div
+            v-if="dialogueError"
+            class="flex items-center justify-between gap-2 rounded-md border border-mist-line bg-paper px-2.5 py-2 text-caption text-ink-secondary"
+          >
+            <span class="min-w-0">对话刷新失败，已保留上次数据</span>
+            <Button variant="ghost" size="sm" data-todo-retry @click="refreshDialogue">重试</Button>
           </div>
-          <div class="rounded-md border border-mist-line bg-paper px-1 py-2">
-            <b class="block text-sm text-cinnabar">{{ statAttention }}</b>
-            <span class="text-caption text-ink-tertiary">需处理</span>
-          </div>
-          <div class="rounded-md border border-mist-line bg-paper px-1 py-2">
-            <b class="block text-sm text-ink">{{ statPending }}</b>
-            <span class="text-caption text-ink-tertiary">待写</span>
-          </div>
-        </div>
-        </div>
         </section>
       </TabsPane>
 
-      <!-- 对话页签：时间线 + 决策卡（唯一入口） -->
+      <!-- 对话页签：完整时间线 + 输入框 -->
       <TabsPane value="dialogue" class="flex min-h-0 flex-1 flex-col">
         <section class="flex min-h-0 flex-1 flex-col" aria-label="对话与决策卡">
           <DialoguePanel
@@ -250,18 +257,18 @@ const tabs: Array<{ key: RailTab; label: string }> = [
     </Tabs>
   </aside>
 
-  <!-- 窄屏：待决底部触发条（传送到页面级浮层，不受右栏隐藏影响） -->
+  <!-- 窄屏（<1024px）：浮动待办胶囊（传送到页面级浮层，避开底部安全区） -->
   <Teleport to="body">
     <div
-      v-if="pendingCount > 0 && !wide && !sheetOpen"
-      class="fixed inset-x-4 bottom-4 z-40 min-[1120px]:hidden"
+      v-if="pendingCount > 0 && narrow && !sheetOpen"
+      class="fixed inset-x-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-40"
     >
       <Button
         class="w-full shadow-overlay"
         data-rail-sheet-trigger
         @click="openDialogue"
       >
-        导演在等你决定 · 去处理
+        待办 {{ pendingCount }} · 去处理
       </Button>
     </div>
   </Teleport>
@@ -270,7 +277,7 @@ const tabs: Array<{ key: RailTab; label: string }> = [
   <Sheet
     v-model:open="sheetOpen"
     side="bottom"
-    title="对话与决策卡"
+    title="待办与对话"
     description="导演需要你决定时，这里会出现决策卡；提交后导演将在下一回合采纳。"
   >
     <div class="flex h-full min-h-[52dvh] flex-col">

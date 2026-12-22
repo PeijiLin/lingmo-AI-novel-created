@@ -1,67 +1,81 @@
 <script setup lang="ts">
 /**
- * 右栏任务看板：
- * - 无任务：生成启动表单（RunStartForm）；
- * - 有任务：sticky 任务条（RunTaskStrip）+ 待处理卡点/试写确认/取消与切换/卷末审查/
- *   续写段 + 当前章单章工作台（ChapterWorkbench）+ 换版重写。
- * 状态与接口调用全部在页面级 useWholeBook store；本组件只持有纯 UI 开合状态。
+ * 中栏阅读流水线（阅读优先）：
+ * - 顶部注意力条（AttentionBar：仅最高 1 项待办，其余折叠）；
+ * - 独立滚动的稿纸区：ChapterWorkbench（章头 sticky＋稿纸）＋ 正文下方次级卡片
+ *   （卷末审查 / 续写段 / 待裁定连续性 / 换版重写）；
+ * - 底部 36px 生成动态细条：播报后台生成中的章节进度，不占用正文流（窄屏隐藏）；
+ * - 原 sticky 任务条、取消 / 切换确认、各类状态卡分别迁往 RunTaskStrip 与 AttentionBar。
  */
-import { computed, ref } from 'vue'
-import { Ban, Pause, Play, RefreshCw, RotateCcw, ScrollText } from 'lucide-vue-next'
-import { Button, Input } from '@/components/ui'
-import { useWholeBook } from '@/composables/useWholeBookStore'
-import type { BookExecutionMode } from '@/api/wholeBook'
+import { computed } from 'vue'
+import { Button } from '@/components/ui'
+import { stageLabel, useWholeBook } from '@/composables/useWholeBookStore'
+import AttentionBar from './AttentionBar.vue'
 import RunStartForm from './RunStartForm.vue'
-import RunTaskStrip from './RunTaskStrip.vue'
 import ChapterWorkbench from './ChapterWorkbench.vue'
 import PendingChecksCard from './PendingChecksCard.vue'
 import RunVolumeReview from './RunVolumeReview.vue'
 import RewriteDialog from './RewriteDialog.vue'
 
-const emit = defineEmits<{ (e: 'locate'): void; (e: 'open-dialogue'): void }>()
+const props = withDefaults(defineProps<{ narrow?: boolean }>(), { narrow: false })
+const emit = defineEmits<{
+  (e: 'locate'): void
+  (e: 'open-dialogue'): void
+  (e: 'open-evidence'): void
+  (e: 'select-chapter', ordinal: number): void
+}>()
 
 const store = useWholeBook()
 const {
-  run, runLoading, runBusy, runActions, awaitingTrial,
-  pendingRequest, pendingProposal, nextSegment, planExhausted,
-  adoptionBlocked, blockingChapter, conflicts,
+  run, runLoading, runBusy, nextSegment, planExhausted, activity, currentLine, planSpine,
 } = store
 
-const busy = (name: typeof runBusy.value) => runBusy.value === name
-const can = (action: string) => runActions.value.includes(action)
-const isCancelled = computed(() => run.value?.run.status === 'CANCELLED')
-const canSwitchRun = computed(() => {
-  const current = run.value?.run
-  return !!current && (current.status === 'READY' || current.status === 'PAUSED') && !current.successorRunId
+/* ---------------- 生成动态细条 ---------------- */
+
+const runningChapter = computed(
+  () => (run.value?.chapters ?? []).find((chapter) => chapter.status === 'RUNNING') ?? null,
+)
+
+const runningTitle = computed(() => {
+  const chapter = runningChapter.value
+  if (!chapter) return ''
+  for (const group of planSpine.value) {
+    const hit = group.chapters.find((item) => item.ordinal === chapter.ordinal)
+    if (hit && hit.title && hit.title !== `第 ${chapter.ordinal} 章`) return hit.title
+  }
+  return ''
 })
 
-/* ---------------- 试写确认 ---------------- */
+const runningPercent = computed(() => {
+  const chapter = runningChapter.value
+  if (!chapter || !chapter.targetWords) return 0
+  return Math.max(0, Math.min(100, Math.round((chapter.actualWords / chapter.targetWords) * 100)))
+})
 
-const trialEnd = ref('')
+const liveStage = computed(() => {
+  const chapter = runningChapter.value
+  if (!chapter) return ''
+  const current = activity.value?.current
+  const stage = current?.chapterOrdinal === chapter.ordinal ? current?.stage : chapter.currentStage
+  const label = stageLabel(stage ?? null)
+  return label === '准备中' ? '准备中' : `${label}中`
+})
 
-function confirmScope() {
-  void store.resumeRun(Number(trialEnd.value) || undefined)
+const liveLabel = computed(() => {
+  const chapter = runningChapter.value
+  if (chapter) {
+    const title = runningTitle.value ? `「${runningTitle.value}」` : ''
+    return `后台 · 第 ${chapter.ordinal} 章${title} ${liveStage.value}`
+  }
+  return currentLine.value
+})
+
+function formatNumber(value: number | null | undefined): string {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return '0'
+  return value.toLocaleString('en-US')
 }
 
-/* ---------------- 取消确认与模式切换 ---------------- */
-
-const cancelConfirmOpen = ref(false)
-const restartMode = ref<BookExecutionMode>('WORKFLOW')
-const switchOpen = ref(false)
-const switchMode = ref<BookExecutionMode>('AUTONOMOUS')
-
-function openSwitchRun() {
-  const current = run.value?.run.policy?.executionMode as BookExecutionMode | undefined
-  switchMode.value = current === 'AUTONOMOUS' ? 'WORKFLOW' : 'AUTONOMOUS'
-  switchOpen.value = true
-}
-
-/* ---------------- 联动：任务条卡点计数定位 / 卡点条去处理 ---------------- */
-
-function locateChapter(ordinal: number) {
-  if (!store.selectOrdinal(ordinal)) return
-  emit('locate')
-}
+/* ---------------- 卡点提醒「去处理」：定位到注意力条 -------- */
 
 function handleBlocked() {
   const pending = document.querySelector<HTMLElement>('[data-run-pending]')
@@ -70,203 +84,103 @@ function handleBlocked() {
   const focusable = pending.querySelector<HTMLElement>('textarea, input, select, button')
   ;(focusable ?? pending).focus({ preventScroll: true })
 }
-
-const blockingReason = computed(() => {
-  const chapter = blockingChapter.value
-  if (!chapter) return ''
-  if (chapter.status === 'RUNNING') return '生成中，请等待完成'
-  if (chapter.status === 'NEEDS_ATTENTION') return '需处理，可重试或换版重写'
-  if (chapter.status === 'PENDING') return '排队中，请稍候'
-  return chapter.failureReason || '状态异常'
-})
 </script>
 
 <template>
-  <div data-run-panel>
+  <div class="flex h-full min-h-0 min-w-0 flex-col bg-paper" data-run-panel>
     <!-- 初始加载 -->
     <p v-if="runLoading && !run" class="py-6 text-center text-sm text-ink-secondary" data-run-loading>
       正在恢复整书任务…
     </p>
 
-    <!-- 无任务：从确认规划创建 -->
-    <div v-else-if="!run" class="mx-auto w-full max-w-[760px] px-4 pb-8 pt-3.5">
-      <RunStartForm />
+    <!-- 无任务：从确认规划创建（开卷卡居中，右栏已收起） -->
+    <div v-else-if="!run" class="min-h-0 flex-1 overflow-y-auto">
+      <div class="mx-auto w-full max-w-[640px] px-4 pb-10 pt-5 sm:pt-8">
+        <RunStartForm />
+      </div>
     </div>
 
     <template v-else>
-      <!-- 右栏顶部 sticky 任务条 -->
-      <RunTaskStrip
-        :switch-open="switchOpen"
-        @select-chapter="locateChapter"
-        @open-switch="openSwitchRun"
-        @open-cancel="cancelConfirmOpen = true"
+      <!-- 注意力条：只展示最高优先级 1 项 -->
+      <AttentionBar
+        @open-dialogue="emit('open-dialogue')"
+        @locate="(ordinal: number) => emit('select-chapter', ordinal)"
       />
 
-      <div class="mx-auto w-full max-w-[760px] space-y-4 px-4 pb-10 pt-3.5">
-        <!-- 待处理卡点（作者问询 / 重写授权 / 规划提案） -->
-        <section
-          v-if="pendingRequest || pendingProposal"
-          class="space-y-2"
-          aria-label="待处理卡点"
-          tabindex="-1"
-          data-run-pending
-        >
-          <div class="flex items-center justify-between gap-2">
-            <h4 class="text-xs font-semibold text-ink">待处理卡点</h4>
-            <Button variant="ghost" size="sm" data-open-dialogue @click="emit('open-dialogue')">
-              查看完整对话
-            </Button>
-          </div>
-          <!-- 决策卡唯一入口在右栏「对话」页签（窄屏为底部 Sheet），主栏只做紧凑提示 -->
-          <div class="rounded-md border border-cinnabar-line/70 bg-paper-surface p-3.5">
-            <p v-if="pendingRequest?.intro" class="text-caption leading-5 text-ink-secondary">
-              {{ pendingRequest.intro }}
-            </p>
-            <p v-if="pendingRequest" class="text-sm font-medium leading-6 text-ink">
-              {{ pendingRequest.question }}
-            </p>
-            <template v-else-if="pendingProposal">
-              <p class="text-sm font-medium leading-6 text-ink">规划变更提案</p>
-              <p class="mt-0.5 text-caption leading-5 text-ink-secondary">理由：{{ pendingProposal.reason }}</p>
-            </template>
-            <Button class="mt-2.5" size="sm" data-open-dialogue-card @click="emit('open-dialogue')">
-              去对话里选择
-            </Button>
-          </div>
-        </section>
-
-        <!-- 试写确认 -->
-        <section
-          v-if="awaitingTrial"
-          class="rounded-lg border border-cinnabar-line bg-cinnabar-wash/50 p-3"
-          aria-label="试写确认"
-          data-trial-confirm
-        >
-          <h4 class="text-xs font-semibold text-ink">首章试写已生成，请确认后继续</h4>
-          <p class="mt-1 text-xs leading-5 text-ink-secondary">
-            可先在当前章工作台审阅首章候选；确认后按规划范围继续，或指定末章缩减任务。
-          </p>
-          <div class="mt-3 flex flex-wrap items-center gap-2">
-            <div class="flex items-center gap-1">
-              <Input v-model="trialEnd" class="h-7 w-20" inputmode="numeric" placeholder="末章" data-trial-end />
-              <Button variant="outline" size="sm" :disabled="!trialEnd" :loading="busy('resuming')" data-trial-confirm-scope @click="confirmScope">
-                缩减到该章
-              </Button>
-            </div>
-            <Button variant="default" size="sm" :loading="busy('resuming')" data-trial-confirm-all @click="store.resumeRun()">
-              <Play class="size-3.5" />
-              确认继续全范围
-            </Button>
-            <Button variant="ghost" size="sm" :loading="busy('pausing')" data-trial-pause @click="store.pauseRun()">
-              <Pause class="size-3.5" />
-              暂停
-            </Button>
-          </div>
-        </section>
-
-        <!-- 取消确认：取消为终结态，未确认不调接口 -->
-        <section v-if="cancelConfirmOpen" class="rounded-lg border border-cinnabar-line bg-cinnabar-wash/50 p-3" data-cancel-dialog>
-          <h4 class="text-xs font-semibold text-ink">确认取消整书任务？</h4>
-          <p class="mt-1 text-xs leading-5 text-ink-secondary">
-            取消后不可恢复：未交付与未就绪的章节会作废，已采用的正文保留。之后可在当前确认规划上重新启动。
-          </p>
-          <div class="mt-2 flex justify-end gap-2">
-            <Button variant="ghost" size="sm" data-cancel-dismiss @click="cancelConfirmOpen = false">继续任务</Button>
-            <Button
-              variant="default"
-              size="sm"
-              :loading="busy('cancelling')"
-              data-cancel-confirm
-              @click="store.cancelRun().then(() => (cancelConfirmOpen = false))"
-            >
-              确认取消
-            </Button>
-          </div>
-        </section>
-
-        <!-- 已取消：给出基于当前确认规划的重启出口 -->
-        <section v-if="isCancelled" class="rounded-lg border border-mist-line bg-paper-surface p-3" data-run-cancelled>
-          <h4 class="text-xs font-semibold text-ink">任务已取消</h4>
-          <p class="mt-1 text-xs leading-5 text-ink-secondary">
-            已取消任务不可恢复，未交付章节已作废；已采用的正文保留。
-          </p>
-          <div class="mt-2 flex flex-wrap items-center gap-3">
-            <label class="flex items-center gap-1.5 text-xs text-ink-secondary">
-              <input v-model="restartMode" type="radio" value="WORKFLOW" data-restart-mode-workflow />
-              工作流（逐章推进，默认）
-            </label>
-            <label class="flex items-center gap-1.5 text-xs text-ink-secondary">
-              <input v-model="restartMode" type="radio" value="AUTONOMOUS" data-restart-mode-autonomous />
-              自主导演
-            </label>
-          </div>
-          <Button class="mt-2 w-full" variant="default" :loading="busy('creating')" data-restart-run @click="store.restartRun(restartMode)">
-            <RefreshCw class="size-4" />
-            基于当前确认规划重新启动
-          </Button>
-        </section>
-
-        <!-- 章末模式切换：创建后继并复用已采用前缀 -->
-        <section v-if="canSwitchRun && switchOpen" class="rounded-lg border border-mist-line bg-paper-surface p-3" data-switch-run>
-          <p class="text-xs leading-5 text-ink-secondary">
-            为剩余章节创建后继任务：已采用章节复用，新起点由后端按正文前缀重算；来源任务将归档为已取代。
-          </p>
-          <div class="mt-2 flex flex-wrap gap-3">
-            <label class="flex items-center gap-1.5 text-xs text-ink-secondary">
-              <input v-model="switchMode" type="radio" value="WORKFLOW" data-switch-mode-workflow />
-              工作流
-            </label>
-            <label class="flex items-center gap-1.5 text-xs text-ink-secondary">
-              <input v-model="switchMode" type="radio" value="AUTONOMOUS" data-switch-mode-autonomous />
-              自主导演
-            </label>
-          </div>
-          <div class="mt-2 flex flex-wrap gap-2">
-            <Button size="sm" variant="default" :loading="busy('creating')" data-switch-confirm @click="store.switchRunMode(switchMode).then(() => (switchOpen = false))">
-              确认切换
-            </Button>
-            <Button size="sm" variant="ghost" @click="switchOpen = false">取消</Button>
-          </div>
-        </section>
-
-        <!-- 阻断提示：首个未采用章尚未就绪时，采用后续章节被阻塞 -->
-        <div v-if="adoptionBlocked && blockingChapter" class="rounded-lg border border-cinnabar-line bg-cinnabar-wash/50 p-3" data-adoption-blocked>
-          <h4 class="text-xs font-semibold text-cinnabar">第 {{ blockingChapter.ordinal }} 章尚未就绪，暂无法采用后续章节</h4>
-          <p class="mt-1 text-caption leading-5 text-ink-secondary">
-            采用须从首个未采用章节开始连续选择；请先处理第 {{ blockingChapter.ordinal }} 章（{{ blockingReason }}），就绪后即可连续采用。
-          </p>
+      <!-- 稿纸独立滚动区 -->
+      <div class="min-h-0 flex-1 overflow-y-auto" data-run-scroll>
+        <div class="mx-auto w-full max-w-[760px] px-4">
+          <ChapterWorkbench @handle="handleBlocked" @locate="emit('locate')" />
         </div>
 
-        <!-- 采用冲突 -->
-        <ul v-if="conflicts.length" class="space-y-1" data-adopt-conflicts>
-          <li v-for="(conflict, index) in conflicts" :key="index" class="text-xs text-cinnabar">
-            {{ conflict.ordinal ? `第 ${conflict.ordinal} 章：` : '' }}{{ conflict.message }}
-          </li>
-        </ul>
+        <!-- 正文下方次级卡片 -->
+        <div class="mx-auto w-full max-w-[760px] space-y-4 px-4 pb-10 pt-4">
+          <!-- 卷末审查（L5） -->
+          <RunVolumeReview />
 
-        <!-- 卷末审查（L5） -->
-        <RunVolumeReview />
-
-        <!-- 继续生成/规划已写完 -->
-        <section v-if="nextSegment || planExhausted" class="rounded-lg border border-mist-line bg-paper-surface p-3" aria-label="继续生成">
-          <Button v-if="nextSegment" class="w-full" variant="outline" :loading="busy('creating')" data-next-volume @click="store.startNextSegment()">
-            继续生成第 {{ nextSegment.start }}–{{ nextSegment.end }} 章
-          </Button>
-          <slot name="extend-plan">
-            <Button v-if="planExhausted" class="mt-2 w-full" variant="outline" data-plan-exhausted>
+          <!-- 继续生成 / 规划已写完 -->
+          <section
+            v-if="nextSegment || planExhausted"
+            class="rounded-lg border border-mist-line bg-paper-surface p-3"
+            aria-label="继续生成"
+          >
+            <Button
+              v-if="nextSegment"
+              class="w-full"
+              variant="outline"
+              :loading="runBusy === 'creating'"
+              data-next-volume
+              @click="store.startNextSegment()"
+            >
+              继续生成第 {{ nextSegment.start }}–{{ nextSegment.end }} 章
+            </Button>
+            <Button
+              v-if="planExhausted"
+              class="mt-2 w-full"
+              variant="outline"
+              data-plan-exhausted
+            >
               规划已写完 · 到左栏扩展规划续写
             </Button>
-          </slot>
-        </section>
+          </section>
 
-        <!-- 当前章单章工作台（一次只展开一章） -->
-        <ChapterWorkbench @handle="handleBlocked" />
+          <!-- 待裁定连续性汇总 -->
+          <PendingChecksCard />
 
-        <!-- 待裁定连续性汇总 -->
-        <PendingChecksCard />
+          <!-- 换版重写 -->
+          <RewriteDialog />
+        </div>
+      </div>
 
-        <!-- 换版重写 -->
-        <RewriteDialog />
+      <!-- 生成动态细条：后台章节进度，点击进右栏依据（窄屏隐藏） -->
+      <div
+        v-if="!props.narrow"
+        class="flex h-9 shrink-0 items-center gap-2.5 border-t border-mist-line bg-paper-surface px-4 text-caption text-ink-secondary"
+        data-run-live
+      >
+        <span
+          v-if="runningChapter"
+          class="inline-block size-3 shrink-0 rounded-full border-2 border-ink-indigo/25 border-t-ink-indigo motion-safe:animate-spin"
+          aria-hidden="true"
+        />
+        <span v-else class="size-1.5 shrink-0 rounded-full bg-mist" aria-hidden="true" />
+        <span class="min-w-0 truncate" data-run-live-label>{{ liveLabel }}</span>
+        <template v-if="runningChapter">
+          <span class="hidden h-1 w-24 overflow-hidden rounded-full bg-mist-line/60 sm:block" aria-hidden="true">
+            <span class="block h-full rounded-full bg-ink-indigo" :style="{ width: `${runningPercent}%` }" />
+          </span>
+          <span class="hidden shrink-0 tabular-nums text-ink-tertiary sm:inline" data-run-live-words>
+            {{ formatNumber(runningChapter.actualWords) }} / {{ formatNumber(runningChapter.targetWords) }} 字
+          </span>
+        </template>
+        <button
+          type="button"
+          class="ml-auto shrink-0 rounded-sm px-1.5 py-0.5 text-caption font-semibold text-ink-indigo transition-colors hover:bg-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+          data-run-live-link
+          @click="emit('open-evidence')"
+        >
+          查看过程 ▸
+        </button>
       </div>
     </template>
   </div>

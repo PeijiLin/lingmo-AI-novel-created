@@ -1,10 +1,12 @@
 <script setup lang="ts">
 /**
- * 整书创作 · 三栏工作台（方案 A）：
- * - ≥1120px：左栏卷脊导航 + 中栏任务与当前章工作区 + 右栏卡点/对话/依据，三栏各自滚动；
- * - 1024–1119px：左右两栏（右栏对话改走底部 Sheet）；窄屏（<1024px）：章目 ↔ 详情切换，返回先回章目；
- * - 旧版规划横幅只在中栏顶部出现，不自动切换当前查看规划；
- * - 选中提示（role=status）与左→右焦点联动（中栏滚回顶部 + 焦点移到章标题）。
+ * 整书创作 · 三栏工作台（布局优化版：状态上移 / 决策右置 / 正文居中）：
+ * - ≥1280px：左栏卷脊 + 中栏阅读流水线 + 右栏决策轨，三栏各自滚动；
+ *   页面顶部（网格上方）为全局任务胶囊条（RunTaskStrip），中栏为注意力条 + 稿纸 + 生成动态细条（RunBoard）。
+ * - 1024–1279px：左右两栏；右栏收为边缘把手（「待办 N」），点击展开 340px 覆盖层抽屉（同一 WorkRail 实例）。
+ * - <1024px：章目 ↔ 详情切换（返回先回章目），待办走底部 Sheet 与浮动胶囊。
+ * - 专注阅读：隐藏左栏、任务条与右栏，中栏单列；Esc 或章头按钮退出。
+ * - 旧版规划横幅 / RAG 警告 / 选中提示固定在中栏顶部，不随稿纸滚动。
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { Button } from '@/components/ui'
@@ -12,7 +14,9 @@ import { useWholeBook } from '@/composables/useWholeBookStore'
 import type { PlanSpineChapter } from '@/utils/planProgress'
 import PlanSpine from './PlanSpine.vue'
 import RunBoard from './RunBoard.vue'
+import RunTaskStrip from './RunTaskStrip.vue'
 import WorkRail from './WorkRail.vue'
+import { provideStudioFocus } from './studioFocus'
 
 const props = defineProps<{ bookName?: string }>()
 
@@ -24,18 +28,52 @@ const emit = defineEmits<{
 
 const store = useWholeBook()
 const {
-  plan, run, runPlan, selectionNotice, selectedOrdinal, planSpine,
+  plan, run, runPlan, selectionNotice, selectedOrdinal, planSpine, pendingRequest, pendingProposal,
 } = store
 
-const isNarrow = ref(typeof window !== 'undefined' && window.innerWidth < 1024)
+/* ---------------- 视口分档：窄 <1024 / 中 1024–1279 / 宽 ≥1280 ---------------- */
+
+const viewportWidth = ref(typeof window !== 'undefined' ? window.innerWidth : 1280)
+const isNarrow = computed(() => viewportWidth.value < 1024)
+const isMid = computed(() => viewportWidth.value >= 1024 && viewportWidth.value < 1280)
+const isWide = computed(() => viewportWidth.value >= 1280)
+
 const mobileView = ref<'list' | 'detail'>('list')
 const rightPane = ref<HTMLElement | null>(null)
 
-function updateNarrow() {
-  isNarrow.value = typeof window !== 'undefined' && window.innerWidth < 1024
+function updateViewport() {
+  viewportWidth.value = window.innerWidth
+  if (!isMid.value) drawerOpen.value = false
 }
 
-/* ---------------- 旧版规划横幅（只在右栏顶部） ---------------- */
+/* ---------------- 专注阅读（纯 UI 状态，provide 给章头与浮动坞） ---------------- */
+
+const focusMode = ref(false)
+
+function toggleFocus() {
+  focusMode.value = !focusMode.value
+  if (focusMode.value) drawerOpen.value = false
+}
+
+provideStudioFocus({ focusMode, toggleFocus })
+
+/* ---------------- 右栏抽屉（中宽 / 专注态覆盖层） ---------------- */
+
+const drawerOpen = ref(false)
+
+function openDrawer() {
+  drawerOpen.value = true
+}
+
+function closeDrawer() {
+  drawerOpen.value = false
+}
+
+const pendingCount = computed(
+  () => (pendingRequest.value ? 1 : 0) + (pendingProposal.value ? 1 : 0),
+)
+
+/* ---------------- 旧版规划横幅（固定在中栏顶部） ---------------- */
 
 const isOldPlan = computed(() => !!run.value && !!plan.value && run.value.run.planId !== plan.value.id)
 const oldRevision = computed(() => runPlan.value?.revision ?? run.value?.run.planVersion ?? '?')
@@ -61,21 +99,38 @@ const selectedChapter = computed<PlanSpineChapter | null>(() => {
   return null
 })
 
+/* ---------------- 网格与右栏容器类 ---------------- */
+
+const gridClass = computed(() => {
+  if (focusMode.value || isNarrow.value) return 'grid-cols-1'
+  // 无任务态：没有待办 / 对话可承载，右栏整体收起，两栏给启动表单更宽的舞台
+  if (!run.value) return 'lg:grid-cols-[280px_minmax(0,1fr)] xl:grid-cols-[300px_minmax(0,1fr)] 2xl:grid-cols-[320px_minmax(0,1fr)]'
+  return 'lg:grid-cols-[280px_minmax(0,1fr)] min-[1280px]:grid-cols-[280px_minmax(0,1fr)_360px] xl:grid-cols-[300px_minmax(0,1fr)_340px] 2xl:grid-cols-[320px_minmax(0,1fr)_368px]'
+})
+
+const railAsDrawer = computed(() => drawerOpen.value && (focusMode.value || !isWide.value))
+
+const railPaneClass = computed(() => {
+  if (railAsDrawer.value) {
+    return 'fixed inset-y-0 right-0 z-[60] flex w-[340px] max-w-[92vw] flex-col overflow-hidden border-l border-mist-line bg-paper-surface shadow-overlay'
+  }
+  if (focusMode.value) return 'hidden'
+  return 'hidden min-h-0 min-w-0 overflow-hidden bg-paper-surface min-[1280px]:block'
+})
+
 /* ---------------- 左 → 右联动与窄屏分屏 ---------------- */
 
-function focusHeading() {
-  const heading = rightPane.value?.querySelector<HTMLElement>('[data-chapter-title]')
-  heading?.focus?.({ preventScroll: true })
+function scrollToTopAndFocus() {
+  return nextTick().then(() => {
+    const scroller = rightPane.value?.querySelector<HTMLElement>('[data-run-scroll]') ?? rightPane.value
+    if (scroller) scroller.scrollTop = 0
+    const heading = rightPane.value?.querySelector<HTMLElement>('[data-chapter-title]')
+    heading?.focus?.({ preventScroll: true })
+  })
 }
 
-async function scrollToTopAndFocus() {
-  await nextTick()
-  if (rightPane.value) rightPane.value.scrollTop = 0
-  focusHeading()
-}
-
-async function onSelect(_chapter: PlanSpineChapter) {
-  if (isNarrow.value && mobileView.value !== 'detail') {
+async function onSelect() {
+  if (isNarrow.value && !focusMode.value && mobileView.value !== 'detail') {
     mobileView.value = 'detail'
     try {
       window.history.pushState({ ...(window.history.state ?? {}), lingmoStudioDetail: true }, '')
@@ -90,13 +145,39 @@ function onLocate() {
   void scrollToTopAndFocus()
 }
 
-/* ---------------- 右栏对话入口（宽屏页签 / 窄屏 Sheet 由 WorkRail 自行判断） ---------------- */
+/** 任务条卡点徽章 / 注意力条「去处理」：选中目标章并滚回顶部聚焦标题 */
+function onLocateOrdinal(ordinal: number) {
+  if (!store.selectOrdinal(ordinal)) return
+  void scrollToTopAndFocus()
+}
+
+/* ---------------- 右栏入口 ---------------- */
 
 const workRailRef = ref<InstanceType<typeof WorkRail> | null>(null)
 
 function onOpenDialogue() {
+  if (focusMode.value) {
+    drawerOpen.value = true
+    void nextTick(() => workRailRef.value?.openTodo())
+    return
+  }
   workRailRef.value?.openDialogue()
 }
+
+function onOpenEvidence() {
+  if (focusMode.value) {
+    drawerOpen.value = true
+    void nextTick(() => workRailRef.value?.openEvidence())
+    return
+  }
+  workRailRef.value?.openEvidence()
+}
+
+function onRailOpenDrawer() {
+  drawerOpen.value = true
+}
+
+/* ---------------- 窄屏返回 ---------------- */
 
 function backToList() {
   mobileView.value = 'list'
@@ -113,16 +194,27 @@ function onPopState() {
   if (isNarrow.value && mobileView.value === 'detail') mobileView.value = 'list'
 }
 
+function onKeydown(event: KeyboardEvent) {
+  if (event.key !== 'Escape') return
+  if (drawerOpen.value) {
+    drawerOpen.value = false
+    return
+  }
+  if (focusMode.value) focusMode.value = false
+}
+
 onMounted(() => {
-  updateNarrow()
-  window.addEventListener('resize', updateNarrow)
+  updateViewport()
+  window.addEventListener('resize', updateViewport)
   window.addEventListener('popstate', onPopState)
+  window.addEventListener('keydown', onKeydown)
   if (isOldPlan.value && !runPlan.value) void store.syncRunPlan()
 })
 
 onBeforeUnmount(() => {
-  window.removeEventListener('resize', updateNarrow)
+  window.removeEventListener('resize', updateViewport)
   window.removeEventListener('popstate', onPopState)
+  window.removeEventListener('keydown', onKeydown)
   if (isNarrow.value && typeof window !== 'undefined' && window.history.state?.lingmoStudioDetail) {
     try {
       window.history.replaceState({ ...(window.history.state ?? {}), lingmoStudioDetail: undefined }, '')
@@ -135,98 +227,142 @@ onBeforeUnmount(() => {
 
 <template>
   <section
-    class="grid h-full min-h-0 w-full grid-cols-1 overflow-hidden lg:grid-cols-[280px_minmax(0,1fr)] min-[1120px]:grid-cols-[280px_minmax(0,1fr)_360px] xl:grid-cols-[318px_minmax(0,1fr)_360px] 2xl:grid-cols-[340px_minmax(0,1fr)_380px]"
+    class="relative flex h-full min-h-0 w-full flex-col overflow-hidden"
     :data-narrow="isNarrow ? 'true' : undefined"
     :data-mobile-view="mobileView"
+    :data-focus="focusMode ? 'true' : undefined"
     data-studio-workspace
   >
-    <!-- 左栏：卷脊导航（独立滚动） -->
-    <div
-      v-show="!isNarrow || mobileView === 'list'"
-      class="min-h-0 min-w-0 overflow-y-auto bg-paper"
-      data-spine-pane
-    >
-      <PlanSpine
-        :book-name="props.bookName"
-        @select="onSelect"
-        @history="emit('history')"
-        @extend="emit('extend')"
-        @derive="emit('derive')"
-      />
-    </div>
+    <!-- 全局任务胶囊条（专注态隐藏） -->
+    <RunTaskStrip
+      v-show="!focusMode && !!run"
+      class="shrink-0"
+      data-focus-hidden
+      @select-chapter="onLocateOrdinal"
+    />
 
-    <!-- 右栏：任务与当前章工作区（独立滚动） -->
-    <div
-      v-show="!isNarrow || mobileView === 'detail'"
-      ref="rightPane"
-      class="min-h-0 min-w-0 overflow-y-auto bg-paper"
-      data-run-pane
-    >
-      <!-- 窄屏详情：返回章目（文案「卷章」） -->
+    <div class="grid min-h-0 flex-1 overflow-hidden" :class="gridClass" data-studio-grid>
+      <!-- 左栏：卷脊导航（独立滚动） -->
       <div
-        v-if="isNarrow"
-        class="flex h-11 items-center gap-2 border-b border-mist-line bg-paper-surface px-3"
-        data-mobile-detail-bar
+        v-show="!focusMode && (!isNarrow || mobileView === 'list')"
+        class="min-h-0 min-w-0 overflow-y-auto bg-paper"
+        data-spine-pane
       >
-        <button
-          type="button"
-          class="inline-flex items-center gap-1 rounded-sm px-1.5 py-1 text-xs font-medium text-ink-secondary transition-colors hover:bg-paper hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
-          aria-label="返回章目"
-          data-mobile-back
-          @click="backToList"
+        <PlanSpine
+          :book-name="props.bookName"
+          @select="onSelect"
+          @history="emit('history')"
+          @extend="emit('extend')"
+          @derive="emit('derive')"
+        />
+      </div>
+
+      <!-- 中栏：注意力条 + 阅读流水线（独立滚动在 RunBoard 内） -->
+      <div
+        v-show="focusMode || !isNarrow || mobileView === 'detail'"
+        ref="rightPane"
+        class="flex min-h-0 min-w-0 flex-col overflow-hidden bg-paper"
+        data-run-pane
+      >
+        <!-- 窄屏详情：返回章目（文案「卷章」） -->
+        <div
+          v-if="isNarrow && !focusMode"
+          class="flex h-11 shrink-0 items-center gap-2 border-b border-mist-line bg-paper-surface px-3"
+          data-mobile-detail-bar
         >
-          <span aria-hidden="true">←</span>
-          卷章
-        </button>
-        <span v-if="selectedChapter" class="ml-auto truncate text-caption text-ink-tertiary">
-          第 {{ selectedChapter.ordinal }} 章 · {{ selectedChapter.text }}
-        </span>
-      </div>
+          <button
+            type="button"
+            class="inline-flex items-center gap-1 rounded-sm px-1.5 py-1 text-xs font-medium text-ink-secondary transition-colors hover:bg-paper hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+            aria-label="返回章目"
+            data-mobile-back
+            @click="backToList"
+          >
+            <span aria-hidden="true">←</span>
+            卷章
+          </button>
+          <span v-if="selectedChapter" class="ml-auto truncate text-caption text-ink-tertiary">
+            第 {{ selectedChapter.ordinal }} 章 · {{ selectedChapter.text }}
+          </span>
+        </div>
 
-      <!-- 旧版规划提示：只出现在右栏顶部，查看新版打开版本历史且不自动切换 -->
-      <div
-        v-if="isOldPlan"
-        class="flex flex-wrap items-start gap-2.5 border-b border-warning/30 bg-warning-wash px-4 py-2.5 text-xs leading-5 text-ink-secondary"
-        role="status"
-        data-old-plan-banner
-      >
-        <span class="font-semibold text-warning" aria-hidden="true">⚠</span>
-        <p class="min-w-0 flex-1">
-          <b class="font-semibold text-ink">本任务基于旧确认版（规划第 {{ oldRevision }} 版）</b>，当前规划已更新到第 {{ currentRevision }} 版{{ addedChaptersNote }}。本任务仍按第 {{ oldRevision }} 版执行，不会自动切换。
+        <!-- 旧版规划提示：固定在右栏顶部，查看新版打开版本历史且不自动切换 -->
+        <div
+          v-if="isOldPlan"
+          class="flex shrink-0 flex-wrap items-start gap-2.5 border-b border-warning/30 bg-warning-wash px-4 py-2.5 text-xs leading-5 text-ink-secondary"
+          role="status"
+          data-old-plan-banner
+        >
+          <span class="font-semibold text-warning" aria-hidden="true">⚠</span>
+          <p class="min-w-0 flex-1">
+            <b class="font-semibold text-ink">本任务基于旧确认版（规划第 {{ oldRevision }} 版）</b>，当前规划已更新到第 {{ currentRevision }} 版{{ addedChaptersNote }}。本任务仍按第 {{ oldRevision }} 版执行，不会自动切换。
+          </p>
+          <Button variant="outline" size="sm" data-old-plan-history @click="emit('history')">查看新版</Button>
+        </div>
+
+        <!-- 书级 RAG 警告：Embedding 鉴权失败等确定性故障常驻提示，不打断正文流程 -->
+        <div
+          v-if="run?.ragWarning"
+          class="flex shrink-0 flex-wrap items-start gap-2.5 border-b border-warning/30 bg-warning-wash px-4 py-2.5 text-xs leading-5 text-ink-secondary"
+          role="status"
+          data-rag-warning
+        >
+          <span class="font-semibold text-warning" aria-hidden="true">⚠</span>
+          <p class="min-w-0 flex-1">{{ run.ragWarning.message }}</p>
+        </div>
+
+        <!-- 选中章失效兜底提示 -->
+        <p
+          v-if="selectionNotice"
+          class="shrink-0 border-b border-mist-line bg-paper-surface px-4 py-2 text-caption text-ink-secondary"
+          role="status"
+          data-selection-notice
+        >
+          {{ selectionNotice }}
         </p>
-        <Button variant="outline" size="sm" data-old-plan-history @click="emit('history')">查看新版</Button>
+
+        <RunBoard
+          class="min-h-0 flex-1"
+          :narrow="isNarrow && !focusMode"
+          @locate="onLocate"
+          @open-dialogue="onOpenDialogue"
+          @open-evidence="onOpenEvidence"
+          @select-chapter="onLocateOrdinal"
+        />
       </div>
 
-      <!-- 书级 RAG 警告：Embedding 鉴权失败等确定性故障常驻提示，不打断正文流程 -->
-      <div
-        v-if="run?.ragWarning"
-        class="flex flex-wrap items-start gap-2.5 border-b border-warning/30 bg-warning-wash px-4 py-2.5 text-xs leading-5 text-ink-secondary"
-        role="status"
-        data-rag-warning
-      >
-        <span class="font-semibold text-warning" aria-hidden="true">⚠</span>
-        <p class="min-w-0 flex-1">{{ run.ragWarning.message }}</p>
+      <!-- 右栏：决策轨（无任务时整体收起；宽屏常驻；中宽 / 专注态由抽屉承载同一实例） -->
+      <div v-if="run" :class="railPaneClass" data-work-rail-pane>
+        <WorkRail
+          ref="workRailRef"
+          :drawer="railAsDrawer"
+          @close="closeDrawer"
+          @open-drawer="onRailOpenDrawer"
+        />
       </div>
-
-      <!-- 选中章失效兜底提示 -->
-      <p
-        v-if="selectionNotice"
-        class="border-b border-mist-line bg-paper-surface px-4 py-2 text-caption text-ink-secondary"
-        role="status"
-        data-selection-notice
-      >
-        {{ selectionNotice }}
-      </p>
-
-      <RunBoard @locate="onLocate" @open-dialogue="onOpenDialogue" />
     </div>
 
-    <!-- 右栏：卡点 / 对话 / 依据（≥1120px 常驻；窄屏由 WorkRail 底部 Sheet 承接对话） -->
+    <!-- 抽屉遮罩（中宽 / 专注态） -->
     <div
-      class="hidden min-h-0 min-w-0 overflow-hidden bg-paper-surface min-[1120px]:block"
-      data-work-rail-pane
+      v-if="railAsDrawer"
+      class="fixed inset-0 z-[59] bg-ink/20"
+      aria-hidden="true"
+      data-rail-scrim
+      @click="closeDrawer"
+    />
+
+    <!-- 中宽屏（1024–1279）右边缘把手：待办 N / 对话（无任务时不显示） -->
+    <button
+      v-if="isMid && !drawerOpen && !focusMode && !!run"
+      type="button"
+      class="absolute right-0 top-1/2 z-30 inline-flex -translate-y-1/2 items-center gap-1.5 rounded-l-md border border-r-0 px-1.5 py-3 text-caption font-semibold shadow-overlay transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40 [writing-mode:vertical-rl]"
+      :class="pendingCount
+        ? 'border-ink-indigo bg-ink-indigo text-paper-surface hover:bg-[#243447]'
+        : 'border-mist-line bg-paper-surface text-ink-secondary hover:border-ink-indigo/40 hover:text-ink'"
+      :aria-label="pendingCount ? `有 ${pendingCount} 项待办，展开待办抽屉` : '展开对话与依据抽屉'"
+      data-rail-handle
+      @click="openDrawer"
     >
-      <WorkRail ref="workRailRef" />
-    </div>
+      <span>{{ pendingCount ? `待办 ${pendingCount}` : '对话' }}</span>
+    </button>
   </section>
 </template>
