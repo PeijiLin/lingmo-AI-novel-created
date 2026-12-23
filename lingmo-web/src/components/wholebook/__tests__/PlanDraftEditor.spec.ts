@@ -160,6 +160,15 @@ describe('PlanDraftEditor · 三栏单章编辑', () => {
     ok.unmount()
   })
 
+  it('保存草稿阶段确认规划按钮同步显示加载并禁用，避免点击无反馈', () => {
+    const wrapper = mountEditor(draft(), { savingDraft: true })
+    const confirmButton = wrapper.find('[data-confirm-plan]')
+    expect(confirmButton.attributes('disabled')).toBeDefined()
+    expect(confirmButton.find('.animate-spin').exists()).toBe(true)
+    expect(wrapper.find('[data-save-draft]').attributes('disabled')).toBeDefined()
+    wrapper.unmount()
+  })
+
   it('版本历史按钮触发 history 事件', async () => {
     const wrapper = mountEditor(draft())
     await wrapper.find('[data-plan-history]').trigger('click')

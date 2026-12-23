@@ -540,10 +540,16 @@ function handleRefineVolume(volumeKey?: string | null) {
         </span>
       </p>
       <div class="ml-auto flex shrink-0 items-center gap-2">
-        <Button variant="outline" :loading="savingDraft" data-save-draft @click="handleSaveDraft">
+        <Button variant="outline" :loading="savingDraft" :disabled="confirming" data-save-draft @click="handleSaveDraft">
           保存修改
         </Button>
-        <Button variant="cinnabar" :disabled="issues.length > 0" :loading="confirming" data-confirm-plan @click="handleConfirm">
+        <Button
+          variant="cinnabar"
+          :disabled="issues.length > 0 || savingDraft"
+          :loading="confirming || savingDraft"
+          data-confirm-plan
+          @click="handleConfirm"
+        >
           <Check class="size-4" />
           确认规划
         </Button>

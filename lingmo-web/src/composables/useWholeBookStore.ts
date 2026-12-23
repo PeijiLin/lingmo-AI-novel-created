@@ -147,7 +147,7 @@ const MAX_POLL_MS = 30000
 const ACTIVE_RUN_STATUSES = new Set(['QUEUED', 'RUNNING', 'WAITING_CONFIRMATION', 'PAUSING', 'NEEDS_ATTENTION'])
 
 export function notifyError(err: unknown, fallback = '操作失败'): void {
-  if (err instanceof Error && err.message.includes('已变化')) {
+  if (err instanceof Error && err.message.includes('已变化') && !err.message.includes('续写前文')) {
     toast.warning('版本已变化', '内容已被更新，正在为你刷新最新状态')
     return
   }
@@ -670,6 +670,8 @@ function createStore(bookId: number) {
     planBusy.value = 'saving'
     try {
       applyPlan(await editBookPlan(bookId, plan.value.id, plan.value.version, content))
+    } catch (err) {
+      notifyError(err, '保存规划失败'); throw err
     } finally {
       planBusy.value = null
     }
@@ -685,6 +687,8 @@ function createStore(bookId: number) {
       applyPlan(next)
       toast.success('整书规划已确认', '可在下方启动整书任务')
       eventSink('confirmed', next)
+    } catch (err) {
+      notifyError(err, '确认规划失败'); throw err
     } finally {
       planBusy.value = null
     }

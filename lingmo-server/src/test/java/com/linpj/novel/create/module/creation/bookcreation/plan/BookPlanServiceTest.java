@@ -275,6 +275,26 @@ class BookPlanServiceTest {
     }
 
     @Test
+    void 卷细化拒绝续写基线已过期的规划() {
+        // 回归：confirmed 规划之后已有正文落库，细化派生时复制旧 continuation 会让派生草稿永远无法确认
+        String first = "11111111-1111-1111-1111-111111111111";
+        when(mapper.lock(8, 32)).thenReturn(row("CONFIRMED", 3, outline(A, B)));
+        when(mapper.listVolumes(32L)).thenReturn(List.of(
+                new BookPlanMapper.Volume(1, first, 1, 1, 2, null, null, null, null, null, null, null, "SUMMARY", 1)));
+        when(drafts.selectList(any())).thenReturn(List.of(draft(57L, 1, 3L, "已有正文")));
+        when(mapper.insert(eq(8L), eq(32L), anyString(), anyString())).thenReturn(33L);
+        when(mapper.find(8, 33)).thenReturn(row("GENERATING", 1, null));
+
+        var error = assertThrows(BusinessException.class,
+                () -> service.refineVolume(8, 32, UUID.fromString(first)));
+
+        assertTrue(error.getMessage().contains("续写前文已变化"), error.getMessage());
+        assertEquals(40900, error.getCode());
+        verify(mapper, never()).insert(org.mockito.ArgumentMatchers.anyLong(), any(), anyString(), anyString());
+        verify(execution, never()).enqueue(org.mockito.ArgumentMatchers.anyLong(), any(), any(), any(), anyString(), any());
+    }
+
+    @Test
     void 确认时校验目标且成功后返回不可编辑版本() {
         when(mapper.lock(8, 32)).thenReturn(row("DRAFT", 2, outline(A)), row("DRAFT", 2, outline(A, B)));
         when(drafts.selectList(any())).thenReturn(List.of());

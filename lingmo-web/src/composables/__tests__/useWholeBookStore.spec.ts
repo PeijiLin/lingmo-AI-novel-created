@@ -44,6 +44,7 @@ vi.mock('@/composables/useToast', () => ({
 }))
 
 import { createWholeBookStore } from '../useWholeBookStore'
+import { toast } from '@/composables/useToast'
 import type { BookPlanVo, BookRunDetail } from '@/api/wholeBook'
 
 function plan(status: string, version = 1, extra: Partial<BookPlanVo> = {}): BookPlanVo {
@@ -258,6 +259,34 @@ describe('useWholeBookStore · 整书统一状态机', () => {
 
     await expect(store.saveDraft({ mainPlot: '并发稿' })).rejects.toThrow('规划版本已变更')
     expect(store.plan.value?.version).toBe(1)
+  })
+
+  it('保存草稿失败时提示错误并向上抛出', async () => {
+    api.createBookPlan.mockResolvedValue(plan('DRAFT'))
+    api.editBookPlan.mockRejectedValue(new Error('保存服务异常'))
+
+    const store = createWholeBookStore(8)
+    await store.generatePlan({ synopsis: '简介', targetTotalWords: 30000, chapterCount: 12 })
+
+    await expect(store.saveDraft({ mainPlot: '并发稿' })).rejects.toThrow('保存服务异常')
+    expect(toast.error).toHaveBeenCalledWith('保存规划失败', '保存服务异常')
+  })
+
+  it('确认规划被服务端拒绝时提示真实原因并保持草稿状态', async () => {
+    api.createBookPlan.mockResolvedValue(plan('DRAFT'))
+    api.editBookPlan.mockResolvedValue(plan('DRAFT', 2))
+    api.confirmBookPlan.mockRejectedValue(
+      Object.assign(new Error('续写前文已变化，请基于最新正文重新规划'), { code: 40900 }),
+    )
+
+    const store = createWholeBookStore(8)
+    await store.generatePlan({ synopsis: '简介', targetTotalWords: 30000, chapterCount: 12 })
+
+    await expect(store.confirmPlan({ mainPlot: '并发稿' })).rejects.toThrow('续写前文已变化')
+    expect(api.confirmBookPlan).toHaveBeenCalledWith(8, 31, 2)
+    expect(store.plan.value?.status).toBe('DRAFT')
+    expect(toast.error).toHaveBeenCalledWith('确认规划失败', '续写前文已变化，请基于最新正文重新规划')
+    expect(toast.warning).not.toHaveBeenCalled()
   })
 
   it('扩展规划携带确认版版本号并持久化新 planId', async () => {

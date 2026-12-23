@@ -361,6 +361,11 @@ public class BookPlanService {
         BookPlanVo current = toView(requirePlan(plans.lock(bookId, planId)));
         ThrowsUtils.throwIf(!List.of("DRAFT", "CONFIRMED").contains(current.status()),
                 ErrorCode.CONFLICT_ERROR, "当前规划不可细化");
+        // 细化派生会复制当前规划的 continuation；来源规划确认后已有正文落库时旧基线失效，
+        // 派生草稿将永远无法通过 confirm 的基线校验（「续写前文已变化」），故在此提前拒绝。
+        var actualBaseline = readContinuation(bookId, current.intent().chapterCount(), false).baseline();
+        ThrowsUtils.throwIf(!current.continuation().prefix().equals(actualBaseline.prefix()),
+                ErrorCode.CONFLICT_ERROR, "续写前文已变化，请基于最新正文重新规划");
         var volume = current.content() == null ? null : current.content().volumes().stream()
                 .filter(item -> volumeKey != null && volumeKey.equals(item.volumeKey())).findFirst().orElse(null);
         ThrowsUtils.throwIf(volume == null || volume.startOrdinal() == null || volume.endOrdinal() == null,
