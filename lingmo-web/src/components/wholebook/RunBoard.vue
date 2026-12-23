@@ -77,12 +77,30 @@ function formatNumber(value: number | null | undefined): string {
 
 /* ---------------- 卡点提醒「去处理」：定位到注意力条 -------- */
 
+function focusControl(selector: string, root: ParentNode): void {
+  const target = root.querySelector<HTMLElement>(selector)
+  if (!target) return
+  target.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
+  const focusable = target.querySelector<HTMLElement>(selector)
+  ;(focusable ?? target).focus({ preventScroll: true })
+}
+
 function handleBlocked() {
+  // 问询/提案：定位注意力条内的待办入口
   const pending = document.querySelector<HTMLElement>('[data-run-pending]')
-  if (!pending) return
-  pending.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
-  const focusable = pending.querySelector<HTMLElement>('textarea, input, select, button')
-  ;(focusable ?? pending).focus({ preventScroll: true })
+  if (pending) {
+    focusControl('textarea, input, select, button', pending)
+    return
+  }
+  // 连续性卡点：定位右栏「裁定误报」按钮（依据页签）
+  const adjudicate = document.querySelector<HTMLElement>('[data-adjudicate]')
+  if (adjudicate) {
+    focusControl('button', adjudicate)
+    return
+  }
+  // 兜底：至少滚到注意力条，避免点击无任何反馈
+  const bar = document.querySelector<HTMLElement>('[data-attention-bar]')
+  if (bar) bar.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
 }
 </script>
 
