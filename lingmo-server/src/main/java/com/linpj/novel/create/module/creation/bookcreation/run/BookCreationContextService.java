@@ -246,6 +246,11 @@ public class BookCreationContextService {
         int recentFrom = Math.max(0, prefixSize - SummaryTreeService.RECENT_CHAPTERS);
         var recentPlainById = plainTextById(baseline.prefix().subList(recentFrom, prefixSize).stream()
                 .map(BookContinuationBaseline.DraftRef::draftId).toList());
+        // 本任务尚未采用任何章时，前文（起点之前的已采用正文）始终按当前正文重读：作者可能在任务
+        // 创建后修订过前文，绑定修订号不应阻断续写（本任务自己的章卡/占位章在下方单独强校验）。
+        // 一旦已有采用章，则前文必须保持冻结，避免已生成候选的输入被静默改变。
+        var adopted = adoptedDrafts(item.runId(), item.ordinal());
+        boolean rebindPrior = adopted == null || adopted.isEmpty();
         List<PriorDraft> verified = new ArrayList<>();
         for (int i = 0; i < prefixSize; i++) {
             var ref = baseline.prefix().get(i);
@@ -254,8 +259,10 @@ public class BookCreationContextService {
                 throw conflict("缺少已绑定的前文正文，第 " + (i + 1) + " 章");
             }
             CreateBook row = found.get(0);
-            if (!Objects.equals(row.getId(), ref.draftId()) || !Objects.equals(row.getBookId(), item.bookId())
-                    || !Objects.equals(row.getContentRevision(), ref.contentRevision())) {
+            if (!Objects.equals(row.getId(), ref.draftId()) || !Objects.equals(row.getBookId(), item.bookId())) {
+                throw conflict("已绑定的前文正文版本冲突，第 " + ref.ordinal() + " 章");
+            }
+            if (!rebindPrior && !Objects.equals(row.getContentRevision(), ref.contentRevision())) {
                 throw conflict("已绑定的前文正文版本冲突，第 " + ref.ordinal() + " 章");
             }
             String excerpt = null;
@@ -266,9 +273,8 @@ public class BookCreationContextService {
                 }
                 excerpt = BookContinuation.endOf(plain);
             }
-            verified.add(new PriorDraft(ref.draftId(), ref.ordinal(), ref.contentRevision(), row.getTitle(), excerpt));
+            verified.add(new PriorDraft(row.getId(), row.getNumber(), row.getContentRevision(), row.getTitle(), excerpt));
         }
-        var adopted = adoptedDrafts(item.runId(), item.ordinal());
         int adoptedThrough = prefixSize;
         for (var ref : adopted) {
             if (adoptedThrough == Integer.MAX_VALUE) {

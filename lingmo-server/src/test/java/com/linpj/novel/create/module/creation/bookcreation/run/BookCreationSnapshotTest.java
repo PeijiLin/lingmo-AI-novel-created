@@ -342,7 +342,8 @@ class BookCreationSnapshotTest {
     @Test
     void priorDraftQueryProjectsMetadataOnly() {
         var baseline = new BookContinuationBaseline(2, List.of(new DraftRef(100, 1, 7)), List.of());
-        when(drafts.selectList(any())).thenReturn(List.of(draft(100, 1, 8, "新版本")));
+        // 前文正文 id 不匹配仍强校验冲突（投影查询不变）
+        when(drafts.selectList(any())).thenReturn(List.of(draft(999, 1, 8, "新版本")));
 
         assertThrows(BusinessException.class, () -> context.freeze(item(2, baseline, null, null)));
 
@@ -358,9 +359,41 @@ class BookCreationSnapshotTest {
     }
 
     @Test
-    void versionConflictStopsBeforeRetrievalAndSnapshotWrite() {
+    void priorTextRevisionDriftRebindsToCurrentTextWhenNoChapterAdoptedYet() {
+        // 回归：任务创建后作者修订了前文（修订号前进），本任务尚未采用任何章 → 续写按当前正文重绑基线，
+        // 不应因绑定修订号过期而卡住（「后续开始创作」）
+        var baseline = new BookContinuationBaseline(2, List.of(new DraftRef(100, 1, 7)), List.of());
+        var current = draft(100, 1, 8, "更新后的前文");
+        when(drafts.selectList(any())).thenReturn(List.of(current));
+        when(drafts.selectBatchIds(any())).thenReturn(List.of(current));
+        when(storage.adoptedDrafts(10L, 2)).thenReturn(List.of());
+        when(wiki.listCanonPages(8L)).thenReturn(List.of());
+        when(rules.read(eq(8L), eq(2), any(), any())).thenReturn(facts(List.of()));
+        when(retrieval.retrieveWithStatus(eq(8L), anyString(), anyInt())).thenReturn(
+                new RetrievalRouter.Retrieval(List.of(), List.of(), false));
+
+        var snapshot = freezeAndReload(item(2, baseline, null, null));
+
+        assertEquals(8, snapshot.priorDrafts().get(0).revision());
+        assertEquals("更新后的前文", snapshot.priorDrafts().get(0).excerpt());
+    }
+
+    @Test
+    void priorTextDriftStillConflictsOnceAnyChapterIsAdopted() {
+        // 已有采用章时前文必须保持冻结，避免已生成候选的输入被静默改变
         var baseline = new BookContinuationBaseline(2, List.of(new DraftRef(100, 1, 7)), List.of());
         when(drafts.selectList(any())).thenReturn(List.of(draft(100, 1, 8, "新版本")));
+        when(storage.adoptedDrafts(10L, 2)).thenReturn(List.of(new DraftRef(100, 1, 7)));
+
+        assertThrows(BusinessException.class, () -> context.freeze(item(2, baseline, null, null)));
+        verifyNoInteractions(retrieval);
+    }
+
+    @Test
+    void versionConflictStopsBeforeRetrievalAndSnapshotWrite() {
+        var baseline = new BookContinuationBaseline(2, List.of(new DraftRef(100, 1, 7)), List.of());
+        // 前文正文缺失仍强校验冲突，且在校验阶段即中断，不触达检索与快照写入
+        when(drafts.selectList(any())).thenReturn(List.of());
 
         assertThrows(BusinessException.class, () -> context.freeze(item(2, baseline, null, null)));
 
