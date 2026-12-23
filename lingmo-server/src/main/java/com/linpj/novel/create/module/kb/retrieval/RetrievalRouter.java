@@ -140,6 +140,11 @@ public class RetrievalRouter {
         }
 
         // ③ 相似度兜底（bookId 过滤；同书 SETTING 块与①②同权重自然召回）
+        // Embedding 鉴权失败冷却：书级警告在冷却窗内时跳过兜底——Spring AI 对 401 的
+        // 重试退避是分钟级的，不跳过会让每轮检索都先烧数分钟；窗外放行一次探针自愈。
+        if (ragEnabled && similarityCoolingDown(bookId)) {
+            return new Retrieval(result, pageIds, true);
+        }
         if (ragEnabled) {
             try {
                 SearchRequest request = SearchRequest.builder()
@@ -173,6 +178,25 @@ public class RetrievalRouter {
             }
         }
         return new Retrieval(result, pageIds, false);
+    }
+
+    /** Embedding 鉴权失败冷却窗：窗内跳过相似度兜底直接降级，窗外放行探针（Key 修复后自愈）。 */
+    private static final java.time.Duration AUTH_WARNING_COOLDOWN = java.time.Duration.ofMinutes(10);
+
+    private boolean similarityCoolingDown(Long bookId) {
+        if (settlements == null || bookId == null) {
+            return false;
+        }
+        try {
+            var warning = settlements.ragWarning(bookId);
+            return warning != null
+                    && EmbeddingAuthFailures.CODE.equals(warning.code())
+                    && warning.at() != null
+                    && warning.at().isAfter(Instant.now().minus(AUTH_WARNING_COOLDOWN));
+        } catch (RuntimeException e) {
+            log.warn("书级 RAG 警告读取失败（不影响检索）: bookId={}, error={}", bookId, e.getMessage());
+            return false;
+        }
     }
 
     /** 书级警告登记/清除失败不影响检索主流程（下一次检索/回灌成功会重新对齐）。 */

@@ -312,6 +312,42 @@ class RetrievalRouterTest {
         verify(settlements).clearRagWarning(1L);
     }
 
+    @Test
+    void recentAuthWarningSkipsSimilaritySearch() {
+        // 复现 2026-12-23 实测：Embedding Key 过期后每次检索都在相似度兜底上
+        // 耗尽 Spring AI 重试退避（分钟级）。书级警告已登记时冷却窗内直接降级。
+        NovelWikiPage linChe = page(1L, "CHARACTER", "林澈");
+        when(wikiPageService.listCanonPages(1L)).thenReturn(List.of(linChe));
+        when(wikiPageService.aliasesByPageIds(any())).thenReturn(Map.of(1L, List.of("林澈")));
+        when(chunkMapper.selectList(any())).thenReturn(List.of(settingChunk(10L, 1L, "林澈设定。")));
+        when(settlements.ragWarning(1L)).thenReturn(
+                new BookSettlementMapper.RagWarning("EMBEDDING_AUTH", "嵌入鉴权失败", java.time.Instant.now()));
+
+        var retrieval = router.retrieveWithStatus(1L, "林澈出剑", 4);
+
+        assertEquals(1, retrieval.evidence().size(), "①②正典证据仍返回");
+        assertTrue(retrieval.similarityDegraded(), "冷却窗内如实报告降级");
+        verifyNoInteractions(vectorStore);
+    }
+
+    @Test
+    void staleAuthWarningProbesSimilarityAgain() {
+        // 冷却窗外放行一次探针：Key 修复后可自愈（成功清除警告），仍失败则重新登记刷新时间
+        when(wikiPageService.listCanonPages(1L)).thenReturn(List.of());
+        when(settlements.ragWarning(1L)).thenReturn(
+                new BookSettlementMapper.RagWarning("EMBEDDING_AUTH", "嵌入鉴权失败",
+                        java.time.Instant.now().minusSeconds(11 * 60)));
+        when(vectorStore.similaritySearch(
+                org.mockito.ArgumentMatchers.<SearchRequest>any()))
+                .thenReturn(List.of());
+
+        router.retrieve(1L, "青锋剑的来历", 4);
+
+        verify(vectorStore).similaritySearch(
+                org.mockito.ArgumentMatchers.<SearchRequest>any());
+        verify(settlements).clearRagWarning(1L);
+    }
+
     /** topK 钳制：调用方传超大 topK 时在服务层封顶，相似度通道与下钻都不放大。 */
     @Test
     void oversizedTopKIsClamped() {

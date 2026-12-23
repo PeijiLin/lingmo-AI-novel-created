@@ -5,7 +5,9 @@ import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.linpj.novel.create.common.config.properties.PipelineCriticModelProperties;
 import com.linpj.novel.create.common.config.properties.PipelinePricingProperties;
 import com.linpj.novel.create.module.creation.mapper.CreationStageArtifactMapper;
+import com.linpj.novel.create.module.creation.mapper.CreationTaskMapper;
 import com.linpj.novel.create.module.creation.pojo.CreationStageArtifact;
+import com.linpj.novel.create.module.creation.pojo.CreationTask;
 import com.linpj.novel.create.module.creation.pojo.NovelCostLedger;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
@@ -43,6 +45,7 @@ import static org.mockito.Mockito.when;
 class CostLedgerServiceTest {
 
     @Mock private CreationStageArtifactMapper artifactMapper;
+    @Mock private CreationTaskMapper taskMapper;
 
     private final PipelinePricingProperties pricing = new PipelinePricingProperties();
     private final PipelineCriticModelProperties criticProps = new PipelineCriticModelProperties();
@@ -61,7 +64,7 @@ class CostLedgerServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = spy(new CostLedgerService(artifactMapper, pricing, criticProps, "deepseek-main"));
+        service = spy(new CostLedgerService(artifactMapper, taskMapper, pricing, criticProps, "deepseek-main"));
         ledgerStore.clear();
         doAnswer(invocation -> {
             NovelCostLedger row = invocation.getArgument(0);
@@ -180,6 +183,31 @@ class CostLedgerServiceTest {
         assertDoesNotThrow(() -> service.ledgerRun(9L, "FAST", 1L, 10L), "账本故障不反阻任务终态");
         service.ledgerRun(null, "FAST", 1L, 10L); // 参数防御：零副作用
         assertTrue(ledgerStore.isEmpty());
+    }
+
+    @Test
+    void 入账_bookId为空时不写入违反非空约束的行() {
+        // 复现 2026-12-23 实测：调用方 bookId 传 null 时账本行 book_id 为 null，
+        // MyBatis-Plus 省略空列插入，触发 novel_cost_ledger.book_id NOT NULL 违反
+        when(artifactMapper.selectList(any())).thenReturn(List.of(artifact(9L, "PLANNING", 4811)));
+
+        service.ledgerRun(9L, "REFINED", null, null);
+
+        verify(service, never()).save(any(NovelCostLedger.class));
+        assertTrue(ledgerStore.isEmpty(), "bookId 无法解析时整单跳过，不写坏行也不清旧行");
+    }
+
+    @Test
+    void 入账_bookId为空时从任务行反查() {
+        when(artifactMapper.selectList(any())).thenReturn(List.of(artifact(9L, "WRITING", 1000)));
+        CreationTask task = new CreationTask();
+        task.setId(9L);
+        task.setBookId(7L);
+        when(taskMapper.selectById(9L)).thenReturn(task);
+
+        service.ledgerRun(9L, "REFINED", null, null);
+
+        assertEquals(7L, ledgerStore.get(9L).get(0).getBookId(), "反查 creation_task.book_id 落账");
     }
 
     // ------------------------------------------------------------------

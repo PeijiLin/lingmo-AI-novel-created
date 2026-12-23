@@ -150,9 +150,48 @@ public class BookAdoptionServiceTest {
                 new BookAdoptionService.SettlementEvent(61, 8, 51, 3, 1));
     }
 
+    @Test
+    void trialWaitingConfirmationCanAdoptFirstChapter() {
+        // 复现 2b1d264 修复：试写首章完成进入 WAITING_CONFIRMATION+TRIAL 后点「采用 AI 稿」
+        // 不应再被 RUN_STATUS 拒绝（修复前 ADOPTABLE 集合缺该状态）
+        when(runs.lockOwned(8L, 31L)).thenReturn(run("WAITING_CONFIRMATION", 4, "TRIAL", null));
+        when(runs.chapters(31L)).thenReturn(List.of(candidate(first, 1, 81, 71, "READY")));
+        when(drafts.selectList(any())).thenReturn(List.of(draft(51, 1, 2,
+                Map.of("type", "doc", "content", List.of(Map.of("type", "paragraph"))))));
+        ready(first, 1, 81, 71, 51L, 2L);
+        when(storage.fillPlaceholder(eq(8L), eq(51L), eq(1), eq(2L), anyString(), eq(4))).thenReturn(1);
+        when(storage.insertSettlement(eq(8L), eq(31L), eq(1), eq(81L), eq(51L), eq(3L), anyString(), eq(13L))).thenReturn(61L);
+        when(storage.markAdopted(eq(31L), anyString(), anyLong(), eq(1))).thenReturn(1);
+        when(runs.transition(31L, 4L, "WAITING_CONFIRMATION", "TRIAL", null)).thenReturn(1);
+        when(storage.record(eq(31L), eq(4L), anyString(), anyString())).thenReturn(1);
+
+        var adopted = service.adopt(8L, 31L,
+                new BookAdoptionRequest(4, List.of(new Selection(first, 81, 1, 51L, 2L))));
+
+        assertEquals(51L, adopted.chapters().get(0).draftId());
+        assertEquals(3L, adopted.chapters().get(0).contentRevision());
+        verify(runs).transition(31L, 4L, "WAITING_CONFIRMATION", "TRIAL", null);
+    }
+
+    @Test
+    void nonTrialWaitingConfirmationCannotAdopt() {
+        // 分支必须收窄：WAITING_CONFIRMATION 但 waiting_reason 非 TRIAL（如 PLAN_CHANGE）仍不可采用
+        when(runs.lockOwned(8L, 31L)).thenReturn(run("WAITING_CONFIRMATION", 4, "PLAN_CHANGE", null));
+
+        var error = assertThrows(BookAdoptionService.Conflict.class, () -> service.adopt(8, 31,
+                new BookAdoptionRequest(4, List.of(new Selection(first, 81, 1, null, null)))));
+
+        assertEquals("RUN_STATUS", error.result().conflicts().get(0).type());
+        verifyNoInteractions(drafts, chapters, inputs, outbox);
+    }
+
     private static BookCreationRunMapper.Run run(String status, long version, String detail) {
+        return run(status, version, null, detail);
+    }
+
+    private static BookCreationRunMapper.Run run(String status, long version, String waitingReason, String detail) {
         return new BookCreationRunMapper.Run(31, 8, 12, 3, null, "WORKFLOW", "STANDARD", 1, 2,
-                JsonUtil.toJson(BookContinuationBaseline.empty()), "{}", status, version, false, false, null, detail, "key");
+                JsonUtil.toJson(BookContinuationBaseline.empty()), "{}", status, version, false, false, waitingReason, detail, "key");
     }
 
     private static BookCreationRunMapper.Chapter candidate(UUID key, int ordinal, long candidate, long snapshot, String status) {

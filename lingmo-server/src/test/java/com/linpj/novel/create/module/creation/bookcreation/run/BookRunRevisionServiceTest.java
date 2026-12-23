@@ -198,4 +198,24 @@ class BookRunRevisionServiceTest {
 
         verify(executions).requeueManualChapter(70L, 4L);
     }
+
+    @Test
+    void stepRetryWorksWhenRunIsPausedWithFailedChapter() {
+        // 复现 2026-12-23 实测：任务被暂停（PAUSED）后章节面板仍展示「重试本章」，
+        // 点击却被守卫以「当前整书任务不能恢复章节步骤」拒绝——前端按章节状态展示按钮，
+        // PAUSED + 章节 FAILED 与 NEEDS_ATTENTION 同属可恢复失败，应同样放行。
+        var run = BookRunAdvancerTest.run("PAUSED", true, null);
+        when(runs.chapters(31L)).thenReturn(List.of(
+                new BookCreationRunMapper.Chapter(KEY, 5, "NEEDS_ATTENTION", 2, 70L, "FAILED", "模型超时",
+                        null, null, null, false, 1600)));
+        when(inputs.matchesExecution(31L, java.util.UUID.fromString(KEY), 70L)).thenReturn(true);
+        when(revisions.reopenFailed(31L, 70L)).thenReturn(1);
+        when(revisions.resumeFailed(31L, KEY, 70L)).thenReturn(1);
+        when(runs.transition(31L, 4L, "RUNNING", "WAITING_CHILD", null)).thenReturn(1);
+
+        service.retryStep(run, KEY);
+
+        verify(revisions).reopenFailed(31L, 70L);
+        verify(executions).requeueManualChapter(70L, 4L);
+    }
 }

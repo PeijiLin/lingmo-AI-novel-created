@@ -257,7 +257,10 @@ public class BookRunRevisionService {
 
     @Transactional(propagation = Propagation.MANDATORY)
     void retryStep(Run run, String chapterKey) {
-        if (!"NEEDS_ATTENTION".equals(run.status())
+        // PAUSED 同样可恢复：任务可在需处理时被暂停（章节面板按章节状态展示「重试本章」），
+        // 且推进器不会自动重排 FAILED 章节——只认 NEEDS_ATTENTION 会让暂停后的重试无路可走。
+        boolean recoverable = "NEEDS_ATTENTION".equals(run.status()) || "PAUSED".equals(run.status());
+        if (!recoverable
                 || revisions.hasOtherActiveRun(run.bookId(), run.id()) || revisions.hasLiveWork(run.id())) {
             throw conflict("当前整书任务不能恢复章节步骤");
         }

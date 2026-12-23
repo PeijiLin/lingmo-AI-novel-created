@@ -5,8 +5,10 @@ import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.linpj.novel.create.common.config.properties.PipelineCriticModelProperties;
 import com.linpj.novel.create.common.config.properties.PipelinePricingProperties;
 import com.linpj.novel.create.module.creation.mapper.CreationStageArtifactMapper;
+import com.linpj.novel.create.module.creation.mapper.CreationTaskMapper;
 import com.linpj.novel.create.module.creation.mapper.NovelCostLedgerMapper;
 import com.linpj.novel.create.module.creation.pojo.CreationStageArtifact;
+import com.linpj.novel.create.module.creation.pojo.CreationTask;
 import com.linpj.novel.create.module.creation.pojo.NovelCostLedger;
 import com.linpj.novel.create.module.creation.pipeline.model.StageCode;
 import org.slf4j.Logger;
@@ -43,15 +45,18 @@ public class CostLedgerService extends ServiceImpl<NovelCostLedgerMapper, NovelC
     private static final Logger log = LoggerFactory.getLogger(CostLedgerService.class);
 
     private final CreationStageArtifactMapper artifactMapper;
+    private final CreationTaskMapper creationTaskMapper;
     private final PipelinePricingProperties pricingProperties;
     private final PipelineCriticModelProperties criticModelProperties;
     private final String mainModel;
 
     public CostLedgerService(CreationStageArtifactMapper artifactMapper,
+                             CreationTaskMapper creationTaskMapper,
                              PipelinePricingProperties pricingProperties,
                              PipelineCriticModelProperties criticModelProperties,
                              @Value("${spring.ai.openai.chat.options.model:unknown}") String mainModel) {
         this.artifactMapper = artifactMapper;
+        this.creationTaskMapper = creationTaskMapper;
         this.pricingProperties = pricingProperties;
         this.criticModelProperties = criticModelProperties;
         this.mainModel = mainModel;
@@ -85,6 +90,16 @@ public class CostLedgerService extends ServiceImpl<NovelCostLedgerMapper, NovelC
             if (artifacts == null || artifacts.isEmpty()) {
                 return;
             }
+            // book_id NOT NULL：调用方未带 bookId（管线请求可空）时按任务反查 creation_task；
+            // 仍不可解析则整单跳过——null 会被 MyBatis-Plus 省略插入触发约束违反，
+            // 且先删后插失败会丢旧行，故解析须在 remove 之前。
+            if (bookId == null) {
+                bookId = resolveBookId(runId);
+            }
+            if (bookId == null) {
+                log.warn("成本账本入账跳过（bookId 无法解析）: runId={}", runId);
+                return;
+            }
             // 节点折叠：stage → (tokens 合计)。token=null 的行（如 ADOPTED 轮次标记行）按 0 计
             Map<String, Long> tokensByNode = new LinkedHashMap<>();
             for (CreationStageArtifact artifact : artifacts) {
@@ -114,6 +129,15 @@ public class CostLedgerService extends ServiceImpl<NovelCostLedgerMapper, NovelC
             // 静默容错：账本故障不反阻任务终态上报
             log.warn("成本账本入账失败（不影响任务）: runId={}, error={}", runId, e.getMessage());
         }
+    }
+
+    /** 调用方 bookId 缺失时由任务行反查（creation_task.book_id 在派发时已落盘） */
+    private Long resolveBookId(Long runId) {
+        if (creationTaskMapper == null) {
+            return null;
+        }
+        CreationTask task = creationTaskMapper.selectById(runId);
+        return task == null ? null : task.getBookId();
     }
 
     /** 节点 → 模型（stage→Agent 映射确定：评审族走 Critic 模型，其余走主模型） */
