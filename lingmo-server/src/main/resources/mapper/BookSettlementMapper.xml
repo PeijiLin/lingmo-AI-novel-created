@@ -108,10 +108,10 @@
             FROM chapter_settlement s
             WHERE (s.core_status='PENDING' OR (s.core_status='FAILED' AND s.core_failure IS NULL)
                    OR (s.core_status='DONE' AND (
-                       (s.rag_status='FAILED' AND s.rag_attempts&lt;8
-                           AND (s.rag_retry_at IS NULL OR s.rag_retry_at&lt;=clock_timestamp()))
-                       OR (s.wiki_status='FAILED' AND s.wiki_attempts&lt;8
-                           AND (s.wiki_retry_at IS NULL OR s.wiki_retry_at&lt;=clock_timestamp())))))
+                       (s.rag_status='PENDING' OR (s.rag_status='FAILED' AND s.rag_attempts&lt;8
+                           AND (s.rag_retry_at IS NULL OR s.rag_retry_at&lt;=clock_timestamp())))
+                       OR (s.wiki_status='PENDING' OR (s.wiki_status='FAILED' AND s.wiki_attempts&lt;8
+                           AND (s.wiki_retry_at IS NULL OR s.wiki_retry_at&lt;=clock_timestamp()))))))
               AND NOT EXISTS (
                   SELECT 1 FROM chapter_settlement p
                   WHERE p.book_id = s.book_id AND p.ordinal &lt; s.ordinal

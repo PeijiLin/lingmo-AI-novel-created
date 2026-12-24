@@ -8,6 +8,7 @@
  * - 原 sticky 任务条、取消 / 切换确认、各类状态卡分别迁往 RunTaskStrip 与 AttentionBar。
  */
 import { computed } from 'vue'
+import { Check } from 'lucide-vue-next'
 import { Button } from '@/components/ui'
 import { stageLabel, useWholeBook } from '@/composables/useWholeBookStore'
 import AttentionBar from './AttentionBar.vue'
@@ -28,7 +29,14 @@ const emit = defineEmits<{
 const store = useWholeBook()
 const {
   run, runLoading, runBusy, nextSegment, planExhausted, activity, currentLine, planSpine,
+  firstAdoptableOrdinal, selectedOrdinals, selectionComplete, conflicts,
 } = store
+
+/** 批量全选/取消全选：走 store 连续选择语义（从首个待采用章起连续、单次上限 12 章） */
+function toggleSelectAll() {
+  if (selectionComplete.value && selectedOrdinals.value.length) selectedOrdinals.value = []
+  else store.selectAllAdoptable()
+}
 
 /* ---------------- 生成动态细条 ---------------- */
 
@@ -133,6 +141,48 @@ function handleBlocked() {
 
         <!-- 正文下方次级卡片 -->
         <div class="mx-auto w-full max-w-[760px] space-y-4 px-4 pb-10 pt-4">
+          <!-- 批量采用：连续选中可采用章节后一次采用（单章采用在章头） -->
+          <section
+            v-if="firstAdoptableOrdinal != null"
+            class="rounded-lg border border-mist-line bg-paper-surface p-3"
+            aria-label="批量采用"
+            data-batch-adopt
+          >
+            <div class="flex flex-wrap items-center gap-2">
+              <h4 class="text-xs font-semibold text-ink-secondary">批量采用</h4>
+              <button
+                type="button"
+                class="rounded border border-mist-line px-1.5 py-0.5 text-caption text-ink-secondary hover:border-ink-indigo/40 hover:text-ink"
+                data-batch-select-all
+                @click="toggleSelectAll"
+              >
+                {{ selectionComplete && selectedOrdinals.length ? '取消全选' : '全选可采用的章节' }}
+              </button>
+              <span v-if="selectionComplete" class="text-caption text-cinnabar" data-batch-selection-hint>
+                已选 {{ selectedOrdinals.length }} 章（连续）
+              </span>
+            </div>
+            <Button
+              v-if="selectionComplete && selectedOrdinals.length > 0"
+              class="mt-2 w-full"
+              variant="cinnabar"
+              :loading="runBusy === 'adopting'"
+              data-batch-adopt-run
+              @click="store.adoptSelected()"
+            >
+              <Check class="size-4" />
+              采用 {{ selectedOrdinals.length }} 章（第 {{ selectedOrdinals[0] }}–{{ selectedOrdinals[selectedOrdinals.length - 1] }} 章）
+            </Button>
+            <ul v-if="conflicts.length" class="mt-2 space-y-1" data-batch-conflicts>
+              <li v-for="(conflict, index) in conflicts" :key="index" class="text-xs leading-5 text-cinnabar">
+                {{ conflict.ordinal ? `第 ${conflict.ordinal} 章：` : '' }}{{ conflict.message }}
+              </li>
+            </ul>
+            <p v-if="conflicts.some((c) => c.type === 'DRAFT_VERSION')" class="mt-1 text-caption leading-5 text-ink-secondary">
+              草稿已被手动编辑或填入正文，修订号不匹配。请到章节创作台删除该章草稿后重新采用，或换版重写该章。
+            </p>
+          </section>
+
           <!-- 卷末审查（L5） -->
           <RunVolumeReview />
 

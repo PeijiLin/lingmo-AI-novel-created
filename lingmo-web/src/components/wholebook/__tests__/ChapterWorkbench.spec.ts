@@ -14,7 +14,7 @@ const api = vi.hoisted(() => ({
   getRunChapterCandidate: vi.fn(),
   retryRunChapter: vi.fn(),
   adoptBookRun: vi.fn(),
-  adoptionConflicts: vi.fn(() => null),
+  adoptionConflicts: vi.fn(() => null as unknown),
   resolveContinuityIssue: vi.fn(),
   resolveContinuityIssues: vi.fn(),
   isWholeBookUnavailable: (err: unknown) => (err as { code?: number } | null)?.code === 40400,
@@ -275,6 +275,55 @@ describe('ChapterWorkbench · 右栏单章工作台', () => {
     await flushPromises()
     expect(wrapper.find('[data-chapter-error]').text()).toContain('阅读进度已变化')
     expect(wrapper.find('[data-chapter-title]').text()).toBe('铜铃')
+    wrapper.unmount()
+  })
+
+  it('采用时候选拉取失败（过期页签）：刷新运行详情使界面自愈到已采用状态', async () => {
+    baseApi()
+    api.getBookRun.mockResolvedValue(runDetail([
+      chapter(1, 'READY', { candidateId: 11, attempt: 2, actualWords: 1846 }),
+      chapter(2, 'PENDING'),
+    ]))
+    api.getRunChapterCandidate.mockResolvedValue({
+      id: 11, revision: 2, draftId: 51, expectedContentRevision: 1,
+      text: '候选正文', snapshotId: 1, fingerprint: 'f',
+    })
+    const { wrapper } = await mountWorkbench()
+    // 另一页签已采用成功：本页签快照过期，候选接口对已采用章抛「尚未就绪」
+    api.getRunChapterCandidate.mockRejectedValueOnce(new Error('章节候选稿尚未就绪'))
+    api.getBookRun.mockResolvedValueOnce(runDetail([
+      chapter(1, 'ADOPTED', { candidateId: 11, attempt: 2, actualWords: 1846, adoptedContentRevision: 2, continuityReady: true }),
+      chapter(2, 'PENDING'),
+    ]))
+    await wrapper.find('[data-action-adopt]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-action-adopt]').exists()).toBe(false)
+    expect(wrapper.find('[data-chapter-error]').exists()).toBe(false)
+    expect(wrapper.find('[data-chapter-workbench]').text()).toContain('定稿')
+    wrapper.unmount()
+  })
+
+  it('采用 40900 冲突：冲突消息在工作台内联可见，不静默失败', async () => {
+    baseApi()
+    api.getBookRun.mockResolvedValue(runDetail([
+      chapter(1, 'READY', { candidateId: 11, attempt: 2, actualWords: 1846 }),
+      chapter(2, 'PENDING'),
+    ]))
+    api.getRunChapterCandidate.mockResolvedValue({
+      id: 11, revision: 2, draftId: 51, expectedContentRevision: 1,
+      text: '候选正文', snapshotId: 1, fingerprint: 'f',
+    })
+    api.adoptionConflicts.mockReturnValue([{
+      type: 'RUN_VERSION', ordinal: 1, message: '整书任务版本已变化，请刷新后重试',
+    }])
+    api.adoptBookRun.mockRejectedValueOnce(new Error('整书任务版本已变化，请刷新后重试'))
+    const { wrapper } = await mountWorkbench()
+    await wrapper.find('[data-action-adopt]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-adopt-conflicts]').exists()).toBe(true)
+    expect(wrapper.find('[data-adopt-conflicts]').text()).toContain('整书任务版本已变化，请刷新后重试')
     wrapper.unmount()
   })
 

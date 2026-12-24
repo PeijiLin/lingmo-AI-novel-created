@@ -34,6 +34,7 @@ const CINNABAR_ALLOWLIST: Record<string, number> = {
   'components/wholebook/ChapterFocusDock.vue': 1, // 专注阅读浮动坞：采用 AI 稿
   'components/wholebook/AttentionBar.vue': 1, // 试写确认：确认继续全范围
   'components/wholebook/RunChapters.vue': 1, // 采用 AI 章节稿
+  'components/wholebook/RunBoard.vue': 1, // 批量采用 AI 章节稿
   'components/creator/CreatorTopBar.vue': 1, // 发布章节
   'components/creator/PublishDialog.vue': 1, // 发布章节
   'components/ui/ConfirmDialog.vue': 1, // 危险确认弹窗中的确认按钮
@@ -96,8 +97,8 @@ describe('designGuard · 纸墨 2.0 设计规则', () => {
       'components/wholebook/WholeBookStudio.vue': 500,
       'components/wholebook/RunBoard.vue': 500,
       'components/wholebook/RunChapters.vue': 500,
-      // 合并 7 个 composable（原 ~1500 行）的单页统一状态机，预算 1400
-      'composables/useWholeBookStore.ts': 1400,
+      // 合并 7 个 composable（原 ~1500 行）的单页统一状态机，预算 1400（采用冲突自愈补拉后 1410）
+      'composables/useWholeBookStore.ts': 1410,
       'views/CreatorView.vue': 500,
       'views/ProfileView.vue': 500,
     }

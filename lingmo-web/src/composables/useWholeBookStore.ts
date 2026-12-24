@@ -944,8 +944,12 @@ function createStore(bookId: number) {
         conflicts.value = list
         await refreshRun().catch(() => {})
       } else {
-        chapterActionError.value = err instanceof Error ? err.message : '采用失败'
-        notifyError(err, '采用失败')
+        // 过期快照失败先刷新对齐；目标章仍可采用才保留内联错误
+        await refreshRun().catch(() => {})
+        if (chapters.some((c) => run.value?.chapters.some((n) => n.chapterKey === c.chapterKey && adoptable(n)))) {
+          chapterActionError.value = err instanceof Error ? err.message : '采用失败'
+          notifyError(err, '采用失败')
+        }
       }
     } finally {
       runBusy.value = null
@@ -1258,7 +1262,7 @@ function createStore(bookId: number) {
       failCount = 0
       reconnecting.value = false
       void pollTick()
-    }
+    } else if (run.value) void refreshRun().catch(() => {}) // 非轮询态回前台补拉对齐
   }
 
   if (typeof document !== 'undefined') {

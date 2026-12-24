@@ -40,6 +40,7 @@ const {
   candidate,
   candidateLoading,
   chapterActionError,
+  conflicts,
 } = store
 
 const CN_NUM = ['一', '二', '三', '四', '五', '六', '七', '八', '九', '十', '十一', '十二']
@@ -207,6 +208,10 @@ const isRetrying = computed(() => runBusy.value === 'retrying')
 const isAdopting = computed(() => runBusy.value === 'adopting')
 const canAdoptCurrent = computed(() => !!runChapter.value && adoptable(runChapter.value))
 
+/** 当前章的采用冲突（无章号的任务级冲突也显示）；切章后不残留他章冲突 */
+const visibleConflicts = computed(() =>
+  conflicts.value.filter((c) => c.ordinal == null || runChapter.value == null || c.ordinal === runChapter.value.ordinal))
+
 /* ---------------- 操作 ---------------- */
 
 async function adoptCurrent(): Promise<void> {
@@ -349,6 +354,17 @@ function handleBlocked(): void {
     >
       {{ chapterActionError }}
     </p>
+
+    <!-- 采用冲突（40900）：与内联错误同级展示，不静默失败 -->
+    <ul
+      v-if="visibleConflicts.length"
+      class="mb-4 space-y-1 rounded-md border border-cinnabar-line bg-cinnabar-wash px-3 py-2"
+      data-adopt-conflicts
+    >
+      <li v-for="(conflict, index) in visibleConflicts" :key="index" class="text-xs leading-5 text-cinnabar">
+        {{ conflict.ordinal ? `第 ${conflict.ordinal} 章：` : '' }}{{ conflict.message }}
+      </li>
+    </ul>
 
     <div class="space-y-3.5">
       <!-- 定稿 / 候选稿 -->

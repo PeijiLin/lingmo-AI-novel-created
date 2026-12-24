@@ -89,7 +89,7 @@
         JOIN creation_task t ON t.id=ca.task_id AND t.book_run_id=i.run_id
             AND t.task_kind='BOOK_CHAPTER' AND t.status='COMPLETED'
             AND t.params->>'snapshotId'=s.id::text AND t.params->>'fingerprint'=s.fingerprint
-        WHERE i.run_id=#{runId} AND i.chapter_key=CAST(#{chapterKey} AS uuid) AND i.status='READY'
+        WHERE i.run_id=#{runId} AND i.chapter_key=CAST(#{chapterKey} AS uuid) AND i.status IN ('READY','ADOPTED')
           AND NOT EXISTS (SELECT 1 FROM book_creation_execution_card newer
               WHERE newer.run_id=i.run_id AND newer.chapter_key=i.chapter_key AND newer.revision>s.card_revision)
     </select>

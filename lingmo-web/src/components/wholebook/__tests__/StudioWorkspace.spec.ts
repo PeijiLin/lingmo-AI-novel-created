@@ -204,6 +204,27 @@ describe('StudioWorkspace · 整书创作左右工作台', () => {
     window.history.replaceState({}, '')
   })
 
+  it('批量采用：全选可采用章节后连续采用，提交各章候选绑定', async () => {
+    localStorage.setItem('guest:lingmo:book-plan:8', '31')
+    api.getBookPlan.mockResolvedValue(plan())
+    api.listBookRuns.mockResolvedValue([{ id: 7, status: 'PAUSED' }])
+    api.getBookRun.mockResolvedValue(runDetail([chapter(1, 'READY'), chapter(2, 'READY'), chapter(3, 'PENDING')]))
+    api.adoptBookRun.mockResolvedValue({ chapters: [{ ordinal: 1 }, { ordinal: 2 }], conflicts: [] })
+
+    const { wrapper, store } = await mountWorkspace()
+    expect(wrapper.find('[data-batch-adopt]').exists()).toBe(true)
+    await wrapper.find('[data-batch-select-all]').trigger('click')
+    expect(store.selectedOrdinals.value).toEqual([1, 2])
+
+    await wrapper.find('[data-batch-adopt-run]').trigger('click')
+    await flushPromises()
+    expect(api.adoptBookRun).toHaveBeenCalledWith(8, 7, 1, [
+      expect.objectContaining({ chapterKey: 'k1', candidateId: 11, candidateRevision: 1, draftId: 61, expectedContentRevision: 1 }),
+      expect.objectContaining({ chapterKey: 'k2', candidateId: 21, candidateRevision: 1, draftId: 71, expectedContentRevision: 1 }),
+    ])
+    wrapper.unmount()
+  })
+
   it('桌面左右布局 + 旧版规划：左栏用任务版规划，横幅只在右栏顶部且查看新版不自动切换', async () => {
     localStorage.setItem('guest:lingmo:book-plan:8', '31')
     api.getBookPlan.mockImplementation((_bookId: number, planId: number) => (

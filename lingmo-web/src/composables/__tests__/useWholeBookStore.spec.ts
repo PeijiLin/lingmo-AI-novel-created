@@ -405,6 +405,25 @@ describe('useWholeBookStore · 整书统一状态机', () => {
     expect(api.getBookRun.mock.calls.length).toBeGreaterThan(before)
   })
 
+  it('暂停态回前台：visibilitychange 补拉运行详情对齐其他页签的推进', async () => {
+    api.listBookRuns.mockResolvedValue([{ id: 7, status: 'PAUSED' }])
+    api.getBookRun.mockResolvedValue(runDetail('PAUSED'))
+
+    const store = createWholeBookStore(8)
+    await store.init()
+    await new Promise((r) => setTimeout(r, 30))
+    expect(store.run.value?.run.version).not.toBe(99)
+
+    // 其他页签已把版本推进到 99；本页签回前台应补拉对齐
+    const advanced = runDetail('PAUSED')
+    advanced.run.version = 99
+    api.getBookRun.mockResolvedValue(advanced)
+    document.dispatchEvent(new Event('visibilitychange'))
+    await new Promise((r) => setTimeout(r, 30))
+
+    expect(store.run.value?.run.version).toBe(99)
+  })
+
   it('待裁定扫描：并行拉取各章候选并汇总非通过项', async () => {
     api.listBookRuns.mockResolvedValue([{ id: 7, status: 'WAITING_CONFIRMATION' }])
     api.getBookRun.mockResolvedValue(runDetail('WAITING_CONFIRMATION'))
