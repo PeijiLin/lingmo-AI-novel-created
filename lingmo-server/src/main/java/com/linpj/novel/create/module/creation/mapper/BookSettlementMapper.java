@@ -146,4 +146,7 @@ public interface BookSettlementMapper {
 
     /** 前缀内是否存在尚未完成核心结算的采用记录（PENDING/FAILED）。 */
     boolean hasUnsettledPrefix(@Param("bookId") long bookId, @Param("prefix") int prefix);
+
+    /** 同书章序在当前章之后、核心仍 PENDING 的最早一条结算（BLOCKED 级联唤醒用） */
+    List<Long> pendingSuccessors(@Param("bookId") long bookId, @Param("ordinal") int ordinal, @Param("limit") int limit);
 }

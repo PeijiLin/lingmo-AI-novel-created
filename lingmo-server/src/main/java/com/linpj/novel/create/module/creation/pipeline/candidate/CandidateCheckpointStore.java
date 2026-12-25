@@ -53,6 +53,20 @@ public final class CandidateCheckpointStore {
         }
     }
 
+    /** 节点可复用判定（薄封装：服务缺位/故障视为不可复用——宁可重做不可误跳） */
+    public boolean isNodeResumable(Long taskId, String nodeId, String inputHash) {
+        if (checkpointService == null || taskId == null || nodeId == null || inputHash == null) {
+            return false;
+        }
+        try {
+            return checkpointService.isResumable(taskId, nodeId, inputHash);
+        } catch (Exception e) {
+            log.debug("checkpoint 复用判定异常（按不可复用处理）: runId={}, node={}, error={}",
+                    taskId, nodeId, e.getMessage());
+            return false;
+        }
+    }
+
     /** Planner 节点输入指纹（复用判据：作者指令/章节未变才可恢复产物） */
     public static String planningInputHash(PipelineRequest request) {
         return sha256Of("book=" + request.getBookId()

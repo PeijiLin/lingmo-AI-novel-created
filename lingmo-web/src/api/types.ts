@@ -509,7 +509,7 @@ export interface CreationTask {
   bookId?: number
   chapterId?: number
   mode?: CreationMode | string
-  status?: 'PENDING' | 'RUNNING' | 'COMPLETED' | 'FAILED'
+  status?: 'PENDING' | 'RUNNING' | 'COMPLETED' | 'FAILED' | 'CANCELLED'
   currentStage?: string
   degraded?: boolean
   totalTokens?: number

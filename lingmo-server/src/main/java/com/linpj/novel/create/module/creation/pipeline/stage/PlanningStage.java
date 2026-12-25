@@ -29,6 +29,7 @@ import com.linpj.novel.create.module.creation.pipeline.candidate.CandidateSessio
 import com.linpj.novel.create.module.creation.pipeline.budget.ChapterBudget;
 import com.linpj.novel.create.module.creation.pipeline.CreationPipelineService;
 import com.linpj.novel.create.module.creation.pipeline.ProgressEmitter;
+import com.linpj.novel.create.module.creation.pipeline.TaskCancellation;
 
 /**
  * 规划阶段簇（Task 8 自 CreationPipelineService 拆出）：候选规划（检查点恢复优先、
@@ -79,6 +80,7 @@ public final class PlanningStage {
 
     public ChapterOutline planCandidateOutline(BookCreationSnapshot snapshot, ChapterOutline cardOutline,
                                                CandidateSession candidate, StageUsage usage, ChapterBudget budget, long taskId) {
+        TaskCancellation.check(creationTaskService, taskId); // 用户取消：阶段边界协作中止
         String inputHash = CandidateCheckpointStore.planningInputHash(snapshot.request());
         var saved = candidate.journal.recover(StageCode.PLANNING, 1, inputHash);
         ChapterOutline planned = null;
@@ -123,6 +125,7 @@ public final class PlanningStage {
 
     public PlanOutcome runPlanning(PipelineRequest request, Long taskId, ProgressEmitter emitter,
                                    StageUsage usage, int total, Map<String, Boolean> features) {
+        TaskCancellation.check(creationTaskService, taskId); // 用户取消：阶段边界协作中止
         emitter.emitStage(StageEvent.started(StageCode.PLANNING, 1, total));
         creationTaskService.advanceStage(taskId, StageCode.PLANNING.name());
         // F2 断点续跑（M5-F2）：同任务同输入的 PLANNING 已成功 → 恢复产物不重跑（零重复计费）。

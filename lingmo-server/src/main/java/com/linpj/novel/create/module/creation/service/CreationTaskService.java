@@ -35,6 +35,23 @@ public interface CreationTaskService extends IService<CreationTask> {
     void advanceStage(Long taskId, String currentStage);
 
     /**
+     * 请求取消任务（协作式）：仅 PENDING/RUNNING 可取消（终态/不存在返回 false）。
+     * PENDING（尚未被消费者认领）直接落终态 CANCELLED；RUNNING 只置 cancel_requested 标记，
+     * 由 pipeline 在下一个阶段边界检测后中止并调用 {@link #cancelTask(Long, String)} 落终态。
+     */
+    boolean requestCancel(Long taskId);
+
+    /**
+     * 协作式取消检查：查询失败按未取消处理（探测故障绝不阻断创作主链路）。
+     */
+    boolean isCancelRequested(Long taskId);
+
+    /**
+     * 取消落地：RUNNING -> CANCELLED（pipeline 检测到取消请求后调用；保留最后推进阶段与原因）。
+     */
+    void cancelTask(Long taskId, String reason);
+
+    /**
      * 书级预算口径：该书全部任务（含 FAILED）的 token 总消耗（M5-F1 书级硬上限的查询依赖）。
      * 容错语义：bookId 为空 / 查询异常返回 0（预算查询故障不应拦死创作入口）。
      */

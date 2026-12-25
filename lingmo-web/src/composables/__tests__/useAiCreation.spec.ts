@@ -13,6 +13,7 @@ const api = vi.hoisted(() => ({
   submitAsyncPipeline: vi.fn(),
   queryCreationTask: vi.fn(),
   queryFinalDraft: vi.fn(),
+  cancelPipelineTask: vi.fn(),
 }))
 
 vi.mock('@/api/pipeline', () => ({
@@ -218,6 +219,21 @@ describe('useAiCreation · SSE 缓冲语义', () => {
     })
   })
 
+  it('运行中 stage 事件携带 taskId，abort 时请求服务端协作取消', async () => {
+    const { ai, run } = playback([
+      { type: 'stage', stage: { code: 'WRITING', status: 'STARTED', index: 1, total: 2, taskId: 55 } },
+      { type: 'content', text: '正文' },
+    ])
+    api.cancelPipelineTask.mockReset()
+    api.cancelPipelineTask.mockResolvedValue(true)
+
+    await run()
+    expect(ai.state.taskId).toBe(55)
+    ai.abort()
+
+    expect(api.cancelPipelineTask).toHaveBeenCalledWith(55)
+  })
+
   it('仅收到草稿事件时保持 draft=true（禁止采纳）', async () => {
     const { ai, run } = playback([
       { type: 'stage', stage: { code: 'POLISHING', status: 'STARTED', index: 4, total: 4, draft: true } },
@@ -394,6 +410,20 @@ describe('useAiCreation · 异步运行生命周期', () => {
     expect(onAsyncCompleted).not.toHaveBeenCalled()
     ai.abort()
     await newRun
+  })
+
+  it('轮询到 CANCELLED 终态时按取消收尾，不再拉取终稿', async () => {
+    api.queryCreationTask.mockResolvedValue({ id: 7, status: 'CANCELLED', error: '用户已取消任务' })
+    const ai = useAiCreation()
+    const onAsyncCompleted = vi.fn()
+
+    await ai.run({ ...asyncOptions, onAsyncCompleted })
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(ai.state).toMatchObject({ running: false, aborted: true, error: '用户已取消任务', taskStatus: 'CANCELLED' })
+    expect(api.queryFinalDraft).not.toHaveBeenCalled()
+    expect(onAsyncCompleted).not.toHaveBeenCalled()
+    expect(vi.getTimerCount()).toBe(0)
   })
 
   it('所属作用域销毁时停止轮询，不继续更新已离开的视图', async () => {

@@ -53,7 +53,7 @@ public class CreationTask implements Serializable {
     /** FAST / STANDARD / REFINED / PRECISE */
     private String mode;
 
-    /** PENDING / RUNNING / COMPLETED / FAILED（异步模式作为幂等栅栏） */
+    /** PENDING / RUNNING / COMPLETED / FAILED / CANCELLED（异步模式作为幂等栅栏） */
     private String status;
 
     /** 当前推进到的阶段（断点续跑预留） */
@@ -70,6 +70,9 @@ public class CreationTask implements Serializable {
 
     /** 失败原因 */
     private String error;
+
+    /** 协作式取消请求（cancel 端点置位；pipeline 在阶段边界检测后中止，PENDING 任务直接置 CANCELLED） */
+    private Boolean cancelRequested;
 
     /** 异步任务入参（AsyncCreationTaskMessage 序列化，崩溃重启后重建管道入参用） */
     @TableField(typeHandler = JsonbTypeHandler.class)

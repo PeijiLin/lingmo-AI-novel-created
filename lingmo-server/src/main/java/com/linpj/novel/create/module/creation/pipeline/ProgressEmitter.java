@@ -58,6 +58,9 @@ public class ProgressEmitter {
     /** 心跳调度句柄 */
     private volatile ScheduledFuture<?> heartbeatFuture;
 
+    /** 本次运行的 taskId（入口盖章；随 stage 事件一并下发，供前端在运行中即可发起取消/查询） */
+    private volatile Long taskId;
+
     /** 构造发射器（sink 为多播通道；合并/心跳参数决定攒批与心跳行为） */
     private ProgressEmitter(Sinks.Many<ServerSentEvent<String>> sink, Duration mergeWindow, int mergeChars,
                             Duration heartbeatInterval) {
@@ -118,8 +121,17 @@ public class ProgressEmitter {
         }
     }
 
+    /** 绑定本次运行的 taskId（入口创建任务后调用；stage 事件缺失 taskId 时由此补齐） */
+    public void setTaskId(Long taskId) {
+        this.taskId = taskId;
+    }
+
     /** 推送阶段事件（STARTED / REVISION / COMPLETED / FAILED）：先刷 content 缓冲保序 */
     public void emitStage(StageEvent event) {
+        if (event != null && event.getTaskId() == null && taskId != null) {
+            // 入口绑定后，每个 stage 事件都携带 taskId：前端无需等 COMPLETED 才知道任务号（运行中可取消）
+            event.setTaskId(taskId);
+        }
         flushBuffer();
         emit("stage", JsonUtil.toJson(event));
     }

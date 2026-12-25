@@ -38,6 +38,14 @@ export function queryCreationTask(taskId: number): Promise<CreationTask> {
   return http.get<CreationTask>(`${BASE}/pipeline/task/${taskId}`)
 }
 
+/**
+ * 请求取消任务（协作式）：PENDING 直接落终态 CANCELLED；RUNNING 在下一个阶段边界
+ * （规划/首写/评审/重写/润色之前）中止并保留已产生的阶段产物。返回 false 表示任务已终态。
+ */
+export function cancelPipelineTask(taskId: number): Promise<boolean> {
+  return http.post<boolean>(`${BASE}/pipeline/task/${taskId}/cancel`, {})
+}
+
 /** 查询 run 级执行汇总：任务 + 成功节点 + 阶段产物概览（不含正文） */
 /** 预览生成的章名/简介：读 PLANNING round 1 产物；404 时由调用方降级 */
 export function queryTaskOutline(taskId: number): Promise<ChapterOutline> {

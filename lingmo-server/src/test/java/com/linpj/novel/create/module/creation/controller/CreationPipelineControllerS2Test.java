@@ -107,6 +107,31 @@ class CreationPipelineControllerS2Test {
     }
 
     @Test
+    void 取消端点校验归属并透传取消结果() {
+        CreationTask task = new CreationTask();
+        task.setId(9L);
+        task.setBookId(1L);
+        task.setStatus("RUNNING");
+        when(creationTaskService.getById(9L)).thenReturn(task);
+        when(creationTaskService.requestCancel(9L)).thenReturn(true);
+
+        assertEquals(true, controller.cancelTask(9L).getData());
+        verify(creationTaskService).requestCancel(9L);
+        verify(ownership).requireOwnedBook(1L);
+    }
+
+    @Test
+    void 取消已终态任务返回false() {
+        CreationTask task = new CreationTask();
+        task.setId(9L);
+        task.setStatus("COMPLETED");
+        when(creationTaskService.getById(9L)).thenReturn(task);
+        when(creationTaskService.requestCancel(9L)).thenReturn(false);
+
+        assertEquals(false, controller.cancelTask(9L).getData());
+    }
+
+    @Test
     void 大纲端点从PLANNING产物读回章名与简介() {
         CreationTask task = new CreationTask();
         task.setId(9L);

@@ -122,6 +122,14 @@
         ORDER BY d.book_id, d.ordinal, d.id
         LIMIT #{limit}
     </select>
+    <!-- 级联唤醒：当前章核心结算 DONE 后，同书章序更大的最早一条待结算行（BLOCKED 解除） -->
+    <select id="pendingSuccessors" resultType="java.lang.Long">
+        SELECT s.id FROM chapter_settlement s
+        WHERE s.book_id=#{bookId} AND s.ordinal &gt; #{ordinal} AND s.core_status='PENDING'
+        ORDER BY s.ordinal, s.id
+        LIMIT #{limit}
+    </select>
+
     <select id="maxSettlementOrdinal" resultType="java.lang.Integer">
         SELECT MAX(ordinal) FROM chapter_settlement
         WHERE book_id=#{bookId} AND ordinal &lt;= #{prefix}

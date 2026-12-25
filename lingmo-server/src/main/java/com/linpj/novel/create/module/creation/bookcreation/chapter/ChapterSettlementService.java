@@ -50,11 +50,22 @@ public class ChapterSettlementService {
         if (row == null) {
             return;
         }
+        var outcome = settleOne(settlementId, row);
+        // L2 级联唤醒：本章核心结算刚提交成功 → 立即尝试推进同书下一个待结算章，
+        // 把 BLOCKED 后继的解除从"补偿扫描（10s 周期）发现"变为事件驱动（末章收尾不再等待扫描）
+        if (outcome == ChapterSettlementCore.Outcome.DONE) {
+            cascadeSuccessor(row.bookId(), row.ordinal());
+        }
+    }
+
+    /** 单条结算推进（核心事务提交 + 投影），返回核心结算结果供级联判定。 */
+    private ChapterSettlementCore.Outcome settleOne(long settlementId, BookSettlementMapper.Settlement row) {
         if (storage.hasNewerRevision(row.chapterId(), row.contentRevision())) {
             storage.supersedeStages(settlementId);
-            return;
+            return ChapterSettlementCore.Outcome.SUPERSEDED;
         }
-        switch (core.settle(settlementId)) {
+        var outcome = core.settle(settlementId);
+        switch (outcome) {
             case DONE, ALREADY_DONE -> project(settlementId);
             case BLOCKED -> LOG.info("章节结算等待前序章完成: id={}, bookId={}, ordinal={}",
                     settlementId, row.bookId(), row.ordinal());
@@ -64,6 +75,31 @@ public class ChapterSettlementService {
                     settlementId, row.ordinal());
             case MISSING -> { }
             default -> { }
+        }
+        return outcome;
+    }
+
+    /**
+     * 级联推进后继章：沿"最早一条 PENDING 后继"链式前进，遇到非 DONE（如中间有终态失败缺口/阻塞）
+     * 立即停止，剩余交给补偿扫描兜底。
+     */
+    private void cascadeSuccessor(long bookId, int ordinal) {
+        int current = ordinal;
+        for (int guard = 0; guard < 10_000; guard++) {
+            List<Long> next = storage.pendingSuccessors(bookId, current, 1);
+            if (next == null || next.isEmpty()) {
+                return;
+            }
+            long nextId = next.get(0);
+            var nextRow = storage.find(nextId);
+            if (nextRow == null) {
+                return;
+            }
+            var outcome = settleOne(nextId, nextRow);
+            if (outcome != ChapterSettlementCore.Outcome.DONE) {
+                return;
+            }
+            current = nextRow.ordinal();
         }
     }
 

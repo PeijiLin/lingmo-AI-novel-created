@@ -26,6 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -207,6 +208,40 @@ class WriterCriticLoopTest {
         assertEquals("重试正文", result.text());
         verify(writerAgent, never()).write(any(), any(), any(WriteCapture.class));
         verify(writerAgent, never()).continueDraft(any(), any(), anyLong(), any(), any(), anyInt(), any());
+    }
+
+    @Test
+    void revisionHardBudgetCapAppliesWithoutConvergenceGuard() {
+        stubContexts();
+        when(writerAgent.write(any(), any())).thenReturn(new WriterAgent.WriteResult("首写正文", 100L));
+        when(writerAgent.rewrite(any(), any(), any(ReviewReport.class), anyInt(), any()))
+                .thenReturn(new WriterAgent.WriteResult("修订正文", 50L));
+        when(criticAgent.review(any()))
+                .thenReturn(new CriticAgent.ReviewResult(report(false, "HIGH"), 50L))
+                .thenReturn(new CriticAgent.ReviewResult(report(false, "HIGH"), 50L));
+
+        // 首轮修订 50 + 复审 50 = 100 > 首写 100 × 40% → 第二轮前强制出循环（与 convergenceGuard 无关）
+        var outcome = loop().runWriterCriticLoop(request(), 42L, emitter, new StageUsage(), outline, 1, 3, Map.of(), null);
+
+        verify(writerAgent, times(1)).rewrite(any(), any(), any(ReviewReport.class), anyInt(), any());
+        assertEquals("修订正文", outcome.draft());
+        assertTrue(outcome.degraded());
+    }
+
+    @Test
+    void resumedCriticSkipsReviewAndZeroBills() {
+        stubContexts();
+        when(writerAgent.write(any(), any())).thenReturn(new WriterAgent.WriteResult("首写正文", 100L));
+        when(checkpointService.isResumable(eq(42L), eq("CRITIC:1"), any())).thenReturn(true);
+        when(artifactStore.loadArtifactReport(42L, StageCode.CRITIC, 1)).thenReturn(report(true));
+        StageUsage usage = new StageUsage();
+
+        var outcome = loop().runWriterCriticLoop(request(), 42L, emitter, usage, outline, 1, 2, Map.of(), null);
+
+        verify(criticAgent, never()).review(any());
+        assertEquals(100, usage.getTotalTokens(), "首审恢复零计费，仅首写 token 入账");
+        assertTrue(outcome.review().isApproved());
+        assertEquals("首写正文", outcome.draft());
     }
 
     @Test

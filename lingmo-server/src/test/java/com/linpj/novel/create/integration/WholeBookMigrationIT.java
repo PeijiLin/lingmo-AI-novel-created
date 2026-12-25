@@ -44,7 +44,8 @@ class WholeBookMigrationIT {
             "sql/book_volumes.sql",
             "sql/book_dependencies.sql",
             "sql/book_volume_review.sql",
-            "sql/rag_warning.sql"
+            "sql/rag_warning.sql",
+            "sql/creation_task_cancel.sql"
     );
 
     @Test
@@ -63,6 +64,7 @@ class WholeBookMigrationIT {
             apply(db, "sql/book_dependencies.sql");
             apply(db, "sql/book_volume_review.sql");
             apply(db, "sql/rag_warning.sql");
+            apply(db, "sql/creation_task_cancel.sql");
             apply(db, "sql/chapter_content_revision.sql");
 
             assertColumn(db, "chapter_settlement", "core_failure");
@@ -107,6 +109,8 @@ class WholeBookMigrationIT {
             assertColumn(db, "book_creation_volume_review", "execution_task_id");
             assertUniqueIndex(db, "book_creation_volume_review", "run_id", "start_ordinal", "end_ordinal", "version");
             assertUniqueIndex(db, "book_creation_volume_review", "run_id");
+            // 协作式取消：creation_task.cancel_requested
+            assertColumn(db, "creation_task", "cancel_requested");
         }
     }
 

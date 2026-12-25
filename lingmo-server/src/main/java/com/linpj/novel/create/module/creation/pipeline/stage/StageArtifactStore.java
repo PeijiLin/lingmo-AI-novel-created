@@ -5,7 +5,9 @@ import com.linpj.novel.create.module.creation.mapper.CreationStageArtifactMapper
 import com.linpj.novel.create.module.creation.pojo.CreationStageArtifact;
 import com.linpj.novel.create.module.creation.agent.context.PromptManifest;
 import com.linpj.novel.create.module.creation.pipeline.model.StageCode;
+import com.linpj.novel.create.module.creation.pipeline.model.ReviewReport;
 import com.linpj.novel.create.common.utils.DraftTextSanitizer;
+import com.linpj.novel.create.common.utils.JsonUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -122,6 +124,40 @@ public final class StageArtifactStore {
             return copy;
         }
         return artifact;
+    }
+
+    /**
+     * 读回最近一次阶段产物的评审报告（F2：CRITIC 首审/润色复核断点恢复）。
+     * 兼容对象与 JSONB 读回的 Map 形态；结构不符/通道故障返回 null（调用方回退正常重审）。
+     */
+    public ReviewReport loadArtifactReport(Long taskId, StageCode stage, int round) {
+        try {
+            CreationStageArtifact record = artifactMapper.selectOne(
+                    new LambdaQueryWrapper<CreationStageArtifact>()
+                            .eq(CreationStageArtifact::getTaskId, taskId)
+                            .eq(CreationStageArtifact::getStage, stage.name())
+                            .eq(CreationStageArtifact::getRound, round)
+                            .orderByDesc(CreationStageArtifact::getId)
+                            .last("LIMIT 1"));
+            if (record == null || record.getArtifact() == null) {
+                return null;
+            }
+            Object raw = record.getArtifact();
+            ReviewReport report;
+            if (raw instanceof ReviewReport direct) {
+                report = direct;
+            } else {
+                report = JsonUtil.fromJson(JsonUtil.toJson(raw), ReviewReport.class);
+            }
+            if (report == null || report.getDimensionScores() == null || report.getDimensionScores().isEmpty()) {
+                return null;
+            }
+            return report;
+        } catch (Exception e) {
+            log.warn("评审产物读回失败（按无产物处理，回退重审）: taskId={}, stage={}, round={}, error={}",
+                    taskId, stage, round, e.getMessage());
+            return null;
+        }
     }
 
     /**

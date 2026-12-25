@@ -26,6 +26,7 @@ import com.linpj.novel.create.module.creation.pipeline.budget.BudgetLevel;
 import com.linpj.novel.create.module.creation.pipeline.candidate.CandidateCheckpointStore;
 import com.linpj.novel.create.module.creation.pipeline.budget.ChapterBudget;
 import com.linpj.novel.create.module.creation.pipeline.CreationPipelineService;
+import com.linpj.novel.create.module.creation.pipeline.TaskCancellation;
 import com.linpj.novel.create.module.creation.pipeline.candidate.DraftOutcome;
 import com.linpj.novel.create.module.creation.pipeline.ProgressEmitter;
 
@@ -89,6 +90,7 @@ public final class WriterCriticLoop {
                                              StageUsage usage, ChapterOutline outline, int writerIndex,
                                              int total, Map<String, Boolean> features, ChapterBudget budget) {
         // —— Writer 首轮 ——
+        TaskCancellation.check(creationTaskService, taskId); // 用户取消：阶段边界协作中止
         BudgetGuard.guardForGeneration(budget, taskId, "Writer 首写"); // 预算止损（L4）：Planner 产物已落库，转人工
         emitter.emitStage(StageEvent.started(StageCode.WRITING, writerIndex, total));
         creationTaskService.advanceStage(taskId, StageCode.WRITING.name());
@@ -118,27 +120,41 @@ public final class WriterCriticLoop {
 
         // —— Critic 首审（N5 规则校验并入：阻塞级 HIGH 违规与 Critic 问题同构参与重写触发）——
         // 预算止损（L4）：连评审的钱也不花（超限 20% 后停笔——正文已在 artifact，转人工）；
+        TaskCancellation.check(creationTaskService, taskId); // 用户取消：阶段边界协作中止
         // 预算触顶（L3）：Critic 让路（硬校验与安全防线继续；RuleChecker 在 reviewWithRules 内不受预算影响）
         BudgetGuard.guardForGeneration(budget, taskId, "Critic 首审");
         emitter.emitStage(StageEvent.started(StageCode.CRITIC, writerIndex + 1, total));
         creationTaskService.advanceStage(taskId, StageCode.CRITIC.name());
-        CriticAgent.ReviewResult baseReview;
-        if (budget != null && budget.level().atLeast(BudgetLevel.L3)) {
-            log.warn("预算触顶（L3）：跳过 Critic 首审（降级），规则校验与安全防线保留: taskId={}", taskId);
-            budget.markDegraded();
-            baseReview = ReviewDecisions.degradedPassReview("预算触顶 L3：跳过首审（评审降级保护）");
-        } else {
-            baseReview = reviewDraft(request, taskId, emitter, criticNode, writeResult.text(), outline);
+        String criticInputHash = CandidateCheckpointStore.sha256Of("draft=" + writeResult.text());
+        CriticAgent.ReviewResult firstReview = null;
+        // F2 第二批：首审断点恢复——同任务同待审正文的 CRITIC:1 已成功且评审产物仍在 → 恢复报告不重审
+        // （恢复稿零计费；评审事件照常下发，供前端还原六维墨评）
+        if (checkpointService != null && !(budget != null && budget.level().atLeast(BudgetLevel.L3))
+                && checkpointService.isResumable(taskId, criticNode, criticInputHash)) {
+            ReviewReport resumedReport = artifactStore.loadArtifactReport(taskId, StageCode.CRITIC, 1);
+            if (resumedReport != null) {
+                log.info("断点续跑：恢复 CRITIC:1 评审报告（不重审，零重复计费）: taskId={}", taskId);
+                firstReview = new CriticAgent.ReviewResult(resumedReport, 0L);
+                emitter.emitStage(StageEvent.review(resumedReport));
+            }
         }
-        CriticAgent.ReviewResult firstReview =
-                ruleCheckStage.reviewWithRules(request, taskId, writeResult.text(), outline, baseReview, features);
-        artifactStore.saveArtifact(taskId, StageCode.CRITIC, 1, firstReview.report(), firstReview.tokens());
-        usage.addTokens(firstReview.tokens());
-        usage.setStages(usage.getStages() + 1);
-        // F2：首审节点旁路落账（输入指纹=待审正文；L3 预算跳审不落账——未执行的事实不入账）
-        if (baseReview.tokens() > 0) {
-            checkpointStore.markNodeSucceeded(taskId, criticNode,
-                    CandidateCheckpointStore.sha256Of("draft=" + writeResult.text()), firstReview.tokens(), null);
+        if (firstReview == null) {
+            CriticAgent.ReviewResult baseReview;
+            if (budget != null && budget.level().atLeast(BudgetLevel.L3)) {
+                log.warn("预算触顶（L3）：跳过 Critic 首审（降级），规则校验与安全防线保留: taskId={}", taskId);
+                budget.markDegraded();
+                baseReview = ReviewDecisions.degradedPassReview("预算触顶 L3：跳过首审（评审降级保护）");
+            } else {
+                baseReview = reviewDraft(request, taskId, emitter, criticNode, writeResult.text(), outline);
+            }
+            firstReview = ruleCheckStage.reviewWithRules(request, taskId, writeResult.text(), outline, baseReview, features);
+            artifactStore.saveArtifact(taskId, StageCode.CRITIC, 1, firstReview.report(), firstReview.tokens());
+            usage.addTokens(firstReview.tokens());
+            usage.setStages(usage.getStages() + 1);
+            // F2：首审节点旁路落账（输入指纹=待审正文；L3 预算跳审不落账——未执行的事实不入账）
+            if (baseReview.tokens() > 0) {
+                checkpointStore.markNodeSucceeded(taskId, criticNode, criticInputHash, firstReview.tokens(), null);
+            }
         }
 
         return rewriteLoop(request, taskId, emitter, usage, outline, writerContext,
@@ -178,6 +194,8 @@ public final class WriterCriticLoop {
         }
         int roundsLimit = tightenOnlyHigh ? 1 : request.getMaxRewriteRounds();
         while (!report.isApproved() && round <= roundsLimit && ReviewDecisions.shouldRewrite(report, round, tightenOnlyHigh)) {
+            // 用户取消：每轮重写前协作中止（已产出的轮次产物保留在 artifact）
+            TaskCancellation.check(creationTaskService, taskId);
             // 章级预算档位（L2-L4，实时：每轮重写前重算）
             if (budget != null) {
                 if (budget.level().atLeast(BudgetLevel.L4)) {
@@ -191,8 +209,10 @@ public final class WriterCriticLoop {
                     break;
                 }
             }
-            // 循环预算（M3-D3）：修订累计 token 超首写 40% -> 强制出循环（防无限烧钱，不可达 pass 时及时止损）
-            if (guard && revisionTokens > revisionBudgetRatio * baseWriteTokens) {
+            // 循环预算硬止损（M3-D3）：修订累计 token 超首写 40% -> 强制出循环（防无限烧钱，
+            // 不可达 pass 时及时止损）。与 convergenceGuard 无关（默认关闭时同样生效）：
+            // 首写 token 为 0（断点恢复稿零计费）时基准不可用，跳过该维（由轮次上限兜底）
+            if (baseWriteTokens > 0 && revisionTokens > revisionBudgetRatio * baseWriteTokens) {
                 budgetExhausted = true;
                 log.warn("修订预算耗尽（累计 {} token / 首写 {} token），强制出循环: taskId={}",
                         revisionTokens, baseWriteTokens, taskId);

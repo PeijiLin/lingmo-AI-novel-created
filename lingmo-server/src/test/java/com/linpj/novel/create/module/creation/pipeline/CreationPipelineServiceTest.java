@@ -545,7 +545,8 @@ class CreationPipelineServiceTest {
     void rewriteStopsAtMaxRoundsAndMarksDegraded() {
         stubWriterContext();
         stubCriticContext();
-        when(writerAgent.write(any(), any())).thenReturn(new WriterAgent.WriteResult("d1", 100L));
+        // 首写 token 充足（40% 修订预算上限不触发），验证 maxRewriteRounds=2 的轮次止损
+        when(writerAgent.write(any(), any())).thenReturn(new WriterAgent.WriteResult("d1", 1000L));
         when(writerAgent.rewrite(any(), anyString(), any(), anyInt(), any()))
                 .thenReturn(new WriterAgent.WriteResult("d2", 120L))
                 .thenReturn(new WriterAgent.WriteResult("d3", 130L));
@@ -825,9 +826,7 @@ class CreationPipelineServiceTest {
         stubPlannerContext();
         when(plannerAgent.plan(any())).thenReturn(new PlannerAgent.PlanResult(outline(), 80L));
         when(writerAgent.writeVariant(any(), eq(1), any())).thenThrow(new RuntimeException("变体A崩溃"));
-        // A can fail and cancel B before the executor starts it.
-        org.mockito.Mockito.lenient().when(writerAgent.writeVariant(any(), eq(2), any()))
-                .thenReturn(new WriterAgent.WriteResult("变体稿", 110L));
+        when(writerAgent.writeVariant(any(), eq(2), any())).thenThrow(new RuntimeException("变体B崩溃"));
         // 模拟真实 Agent 的流式回调：onChunk 消费端就是 SSE content 通道
         when(writerAgent.write(any(), any())).thenAnswer(invocation -> {
             java.util.function.Consumer<String> onChunk = invocation.getArgument(1);
@@ -847,6 +846,29 @@ class CreationPipelineServiceTest {
         verify(writerAgent, times(1)).write(any(), any());
         List<String> contents = contentTexts(events);
         assertTrue(contents.contains("单稿降级"), "双稿失败后应下发单稿降级产出");
+        verify(creationTaskService).completeTask(any(), eq(true), anyInt(), anyLong(), any());
+    }
+
+    @Test
+    void preciseDualDraftOneSurvivesReusesSurvivorWithoutRewrite() throws Exception {
+        stubWriterContext();
+        stubCriticContext();
+        stubPlannerContext();
+        when(plannerAgent.plan(any())).thenReturn(new PlannerAgent.PlanResult(outline(), 80L));
+        // 甲稿失败、乙稿成功：沿用成功稿继续，不重写、不丢弃已成功的稿子
+        when(writerAgent.writeVariant(any(), eq(1), any())).thenThrow(new RuntimeException("变体A崩溃"));
+        when(writerAgent.writeVariant(any(), eq(2), any()))
+                .thenReturn(new WriterAgent.WriteResult("幸存乙稿", 110L));
+        when(criticAgent.review(any())).thenReturn(new CriticAgent.ReviewResult(report(true, 9), 40L));
+        when(polisherAgent.polish(anyString(), any(), any(), any()))
+                .thenReturn(new PolisherAgent.PolishResult("润色终稿", 60L));
+        when(criticAgent.verifyPolish(any(), anyString()))
+                .thenReturn(new CriticAgent.ReviewResult(report(true, 9), 30L));
+
+        List<ServerSentEvent<String>> events = runAndCollect(request(CreationMode.PRECISE));
+
+        verify(writerAgent, never()).write(any(), any());
+        assertTrue(contentTexts(events).contains("幸存乙稿"), "幸存乙稿应经 REVISION 整体下发");
         verify(creationTaskService).completeTask(any(), eq(true), anyInt(), anyLong(), any());
     }
 

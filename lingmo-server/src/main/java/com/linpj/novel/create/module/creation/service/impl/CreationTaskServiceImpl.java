@@ -92,6 +92,51 @@ public class CreationTaskServiceImpl extends ServiceImpl<CreationTaskMapper, Cre
     }
 
     @Override
+    public boolean requestCancel(Long taskId) {
+        if (taskId == null) {
+            return false;
+        }
+        boolean marked = update(new LambdaUpdateWrapper<CreationTask>()
+                .eq(CreationTask::getId, taskId)
+                .in(CreationTask::getStatus, "PENDING", "RUNNING")
+                .set(CreationTask::getCancelRequested, true));
+        if (!marked) {
+            return false;
+        }
+        // 尚未被消费者认领的 PENDING 任务：直接落终态，避免消费者 CAS 抢占后再启动一次模型调用
+        update(new LambdaUpdateWrapper<CreationTask>()
+                .eq(CreationTask::getId, taskId)
+                .eq(CreationTask::getStatus, "PENDING")
+                .set(CreationTask::getStatus, "CANCELLED")
+                .set(CreationTask::getError, "用户已取消"));
+        return true;
+    }
+
+    @Override
+    public boolean isCancelRequested(Long taskId) {
+        if (taskId == null) {
+            return false;
+        }
+        try {
+            CreationTask task = getById(taskId);
+            return task != null && Boolean.TRUE.equals(task.getCancelRequested());
+        } catch (Exception e) {
+            // 探测故障按未取消处理：取消是成本优化能力，绝不因查询抖动阻断创作
+            log.warn("取消标记查询失败（按未取消处理）: taskId={}, error={}", taskId, e.getMessage());
+            return false;
+        }
+    }
+
+    @Override
+    public void cancelTask(Long taskId, String reason) {
+        update(new LambdaUpdateWrapper<CreationTask>()
+                .eq(CreationTask::getId, taskId)
+                .eq(CreationTask::getStatus, "RUNNING")
+                .set(CreationTask::getStatus, "CANCELLED")
+                .set(CreationTask::getError, truncate(reason)));
+    }
+
+    @Override
     public long sumBookTokens(Long bookId) {
         if (bookId == null) {
             return 0;

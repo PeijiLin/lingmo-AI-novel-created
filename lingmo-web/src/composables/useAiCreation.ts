@@ -5,7 +5,7 @@
  * 异步：提交 taskId → 轮询 creation_task 至终态（整章生成完成后由视图重载章节）
  */
 import { computed, getCurrentScope, onScopeDispose, reactive, readonly } from 'vue'
-import { runPipeline, submitAsyncPipeline, queryCreationTask, queryFinalDraft } from '@/api/pipeline'
+import { runPipeline, submitAsyncPipeline, queryCreationTask, queryFinalDraft, cancelPipelineTask } from '@/api/pipeline'
 import type { AiChatRequest, CreationMode } from '@/api/types'
 import type { StageUsage } from '@/utils/sse'
 import { reduceSseEvent, type StreamStage } from './sseReducer'
@@ -269,6 +269,13 @@ export function useAiCreation() {
             state.error = task.error || '异步任务失败'
             return finishPoll()
           }
+          if (task.status === 'CANCELLED') {
+            // 协作式取消落终态（可能是服务端在阶段边界检测到取消请求后落账）
+            state.aborted = true
+            state.running = false
+            state.error = task.error || '任务已取消'
+            return finishPoll()
+          }
         } catch (err) {
           // 轮询瞬时失败容忍，下轮重试
           console.warn('轮询任务进度失败，将重试', err)
@@ -335,6 +342,7 @@ export function useAiCreation() {
   }
 
   function abort() {
+    const taskId = state.taskId
     runGeneration += 1
     abortController?.abort()
     stopPolling()
@@ -342,6 +350,14 @@ export function useAiCreation() {
     state.running = false
     state.aborted = true
     state.error = '已手动中止'
+    if (taskId != null) {
+      // 协作式取消：通知服务端在下一阶段边界中止（省掉剩余模型调用）；失败静默不阻断本地中止
+      try {
+        void Promise.resolve(cancelPipelineTask(taskId)).catch(() => undefined)
+      } catch {
+        /* mock/网络异常不影响前端中止行为 */
+      }
+    }
   }
 
   function dismissNote(id: number) {

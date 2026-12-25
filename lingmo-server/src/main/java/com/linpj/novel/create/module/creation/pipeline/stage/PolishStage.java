@@ -5,6 +5,7 @@ import com.linpj.novel.create.module.creation.agent.PolisherAgent;
 import com.linpj.novel.create.module.creation.pipeline.model.ChapterOutline;
 import com.linpj.novel.create.module.creation.pipeline.model.CriticContext;
 import com.linpj.novel.create.module.creation.pipeline.model.PipelineRequest;
+import com.linpj.novel.create.module.creation.pipeline.model.ReviewReport;
 import com.linpj.novel.create.module.creation.pipeline.model.StageCode;
 import com.linpj.novel.create.module.creation.pipeline.model.StageEvent;
 import com.linpj.novel.create.module.creation.pipeline.model.StageUsage;
@@ -30,6 +31,7 @@ import com.linpj.novel.create.module.creation.pipeline.candidate.FinalizeGate;
 import com.linpj.novel.create.module.creation.pipeline.candidate.GatedDraft;
 import com.linpj.novel.create.module.creation.pipeline.PipelineOutcome;
 import com.linpj.novel.create.module.creation.pipeline.ProgressEmitter;
+import com.linpj.novel.create.module.creation.pipeline.TaskCancellation;
 
 /**
  * 主链路润色阶段（Task 8 自 CreationPipelineService 拆出）：情节不动硬约束 +
@@ -71,6 +73,7 @@ public final class PolishStage {
 
     public PipelineOutcome runPolishing(PipelineRequest request, Long taskId, ProgressEmitter emitter,
                                         StageUsage usage, ChapterOutline outline, DraftOutcome original, ChapterBudget budget) {
+        TaskCancellation.check(creationTaskService, taskId); // 用户取消：阶段边界协作中止
         String draft = original.draft();
         // 预算触顶（L3/L4）：Polisher 让路（纯语言层增益，不产生新内容）——
         // 与"生成节点 L4 抛异常"的分层原则：L4 只拦"未产生新正文"的生成（Writer/评审/重写）；
@@ -84,6 +87,27 @@ public final class PolishStage {
                 emitter.emitContent(gated.text());
             }
             return gated.selected(StageCode.WRITING, original.adoptedRound(), original.review(), true);
+        }
+        // F2 第二批：润色断点恢复——同任务同原稿的 POLISHING:1 已通过（复核通过才落账）且产物仍在 →
+        // 恢复润色稿与复核报告，不重跑 Polisher/Critic（恢复零计费）
+        if (checkpointStore != null) {
+            String polishInputHash = CandidateCheckpointStore.sha256Of("draft=" + draft);
+            if (checkpointStore.isNodeResumable(taskId, polishingNode, polishInputHash)) {
+                String savedText = artifactStore.loadArtifactText(taskId, StageCode.POLISHING, 1);
+                ReviewReport savedReport = artifactStore.loadArtifactReport(taskId, StageCode.CRITIC, polishVerifyRound);
+                if (savedText != null && savedReport != null && savedReport.isApproved()) {
+                    log.info("断点续跑：恢复 POLISHING:1 润色稿与复核报告（不重跑，零重复计费）: taskId={}", taskId);
+                    try {
+                        GatedDraft gated = finalizeGate.gateBeforeFinalize(request, taskId, outline, savedText);
+                        emitter.emitStage(StageEvent.revision(StageCode.POLISHING, 1));
+                        emitter.emitContent(gated.text());
+                        return gated.selected(StageCode.POLISHING, 1, savedReport, false);
+                    } catch (Exception e) {
+                        log.warn("润色恢复稿定稿门失败，回退原稿: {}", e.getMessage());
+                        return fallbackToOriginalDraft(request, taskId, emitter, outline, original);
+                    }
+                }
+            }
         }
         // F3 草稿态：STARTED 带 draft=true（前端据此进入"草稿缓冲"呈现，终稿以 REVISION 替换）
         emitter.emitStage(StageEvent.draft(StageCode.POLISHING, 4, 4));

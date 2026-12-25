@@ -99,7 +99,19 @@ public class CreationPipelineController {
     }
 
     /**
-     * 查询异步任务进度与用量统计（状态机：PENDING/RUNNING/COMPLETED/FAILED + token 埋点）
+     * 请求取消任务（协作式）：PENDING 直接落终态 CANCELLED；RUNNING 置 cancel_requested 标记，
+     * pipeline 在下一个阶段边界（规划/首写/评审/重写/润色之前）检测后中止并落 CANCELLED，
+     * 已产生的阶段产物保留在 artifact 表。返回 false 表示任务已终态/不存在（幂等）。
+     */
+    @PostMapping("/pipeline/task/{id}/cancel")
+    public BaseResponse<Boolean> cancelTask(@PathVariable("id") Long id) {
+        ThrowsUtils.throwIf(id == null || id <= 0, ErrorCode.PARAMS_ERROR);
+        requireLegacyTask(id);
+        return ResultUtils.success(creationTaskService.requestCancel(id));
+    }
+
+    /**
+     * 查询异步任务进度与用量统计（状态机：PENDING/RUNNING/COMPLETED/FAILED/CANCELLED + token 埋点）
      */
     @GetMapping("/pipeline/task/{id}")
     public BaseResponse<CreationTask> queryTask(@PathVariable("id") Long id) {

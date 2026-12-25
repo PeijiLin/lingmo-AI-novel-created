@@ -8,6 +8,7 @@ import com.linpj.novel.create.module.creation.pipeline.model.CriticContext;
 import com.linpj.novel.create.module.creation.pipeline.model.PipelineFinalResult.SafetyDisposition;
 import com.linpj.novel.create.module.creation.pipeline.model.PipelineRequest;
 import com.linpj.novel.create.module.creation.pipeline.model.ReviewReport;
+import com.linpj.novel.create.module.creation.pipeline.model.StageCode;
 import com.linpj.novel.create.module.creation.pipeline.model.StageUsage;
 import com.linpj.novel.create.module.creation.security.SensitiveTerms;
 import com.linpj.novel.create.module.creation.security.StreamSafetyGate;
@@ -180,6 +181,25 @@ class PolishStageTest {
 
         assertEquals(DRAFT_TEXT, outcome.result().text());
         assertTrue(outcome.degraded());
+    }
+
+    @Test
+    void resumedPolishingSkipsPolisherAndCritic() {
+        stubGatePassthrough();
+        ReviewReport verifyReport = new ReviewReport();
+        verifyReport.setApproved(true);
+        when(checkpointService.isResumable(eq(42L), eq("POLISHING:1"), any())).thenReturn(true);
+        when(artifactStore.loadArtifactText(42L, StageCode.POLISHING, 1)).thenReturn("已落账润色稿");
+        when(artifactStore.loadArtifactReport(42L, StageCode.CRITIC, 99)).thenReturn(verifyReport);
+        StageUsage usage = new StageUsage();
+
+        var outcome = stage(null).runPolishing(request(), 42L, emitter, usage, outline, original(), null);
+
+        assertEquals("已落账润色稿", outcome.result().text());
+        assertEquals("POLISHING", outcome.result().stage());
+        assertEquals(0, usage.getTotalTokens(), "恢复稿零计费");
+        verify(polisherAgent, never()).polish(any(), any(), any(), any());
+        verify(criticAgent, never()).verifyPolish(any(), any());
     }
 
     private void stubContextsAndGate() {

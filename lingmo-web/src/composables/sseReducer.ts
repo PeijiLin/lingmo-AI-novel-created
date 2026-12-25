@@ -59,6 +59,8 @@ export function reduceSseEvent(
   }
   if (event.type === 'stage') {
     const s = event.stage
+    // 后端在运行中即随 stage 事件下发 taskId（入口绑定），前端可在流未结束时发起取消/查询
+    if (s.taskId != null) state.taskId = s.taskId
     if (s.status === 'STARTED') {
       const progress: StreamStage = { code: s.code, status: s.status, index: s.index, total: s.total }
       state.stages.push(progress)

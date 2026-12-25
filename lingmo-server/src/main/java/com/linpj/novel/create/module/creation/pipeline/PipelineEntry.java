@@ -110,6 +110,8 @@ public final class PipelineEntry {
         ProgressEmitter emitter = sseStreamingProperties == null ? ProgressEmitter.create()
                 : ProgressEmitter.create(sseStreamingProperties.toMergeWindow(), sseStreamingProperties.getSseMergeChars(),
                         java.time.Duration.ofSeconds(sseStreamingProperties.getSseHeartbeatSeconds()));
+        // 运行中即下发 taskId：前端可在流未结束时调用 /pipeline/task/{id}/cancel 协作式取消
+        emitter.setTaskId(taskId);
         emitter.startHeartbeat();
         // P0-01：正文出口统一剥离伏笔注释/markdown 标记，跨 chunk 的半截标记由过滤器暂存
         emitter.setContentFilter(new com.linpj.novel.create.common.utils.DraftStreamSanitizer());

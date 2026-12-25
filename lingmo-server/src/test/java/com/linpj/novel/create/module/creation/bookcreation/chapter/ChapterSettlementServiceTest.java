@@ -186,6 +186,43 @@ public class ChapterSettlementServiceTest {
     }
 
     @Test
+    void 核心完成后级联推进后继章() {
+        when(storage.find(55L)).thenReturn(settlement("PENDING", "PENDING", 0, "PENDING", 0));
+        when(storage.hasNewerRevision(51L, 2L)).thenReturn(false);
+        when(core.settle(55L)).thenReturn(ChapterSettlementCore.Outcome.DONE);
+        // 本章 DONE 后立即推进同书下一章，无需等 10s 补偿扫描
+        when(storage.pendingSuccessors(8L, 7, 1)).thenReturn(java.util.List.of(66L));
+        var next = new BookSettlementMapper.Settlement(66L, 8L, 52L, 2L, 8, "归途", "PENDING", null,
+                "PENDING", 0, null, "PENDING", 0, null, document(), EXTRACTION);
+        when(storage.find(66L)).thenReturn(next);
+        when(storage.hasNewerRevision(52L, 2L)).thenReturn(false);
+        when(core.settle(66L)).thenReturn(ChapterSettlementCore.Outcome.DONE);
+
+        service.process(55);
+
+        verify(core).settle(66L);
+        verify(storage).markRagDone(66L);
+    }
+
+    @Test
+    void 后继章阻塞时级联停止不继续后续() {
+        when(storage.find(55L)).thenReturn(settlement("PENDING", "PENDING", 0, "PENDING", 0));
+        when(storage.hasNewerRevision(51L, 2L)).thenReturn(false);
+        when(core.settle(55L)).thenReturn(ChapterSettlementCore.Outcome.DONE);
+        when(storage.pendingSuccessors(8L, 7, 1)).thenReturn(java.util.List.of(66L));
+        var next = new BookSettlementMapper.Settlement(66L, 8L, 52L, 2L, 8, "归途", "PENDING", null,
+                "PENDING", 0, null, "PENDING", 0, null, document(), EXTRACTION);
+        when(storage.find(66L)).thenReturn(next);
+        when(storage.hasNewerRevision(52L, 2L)).thenReturn(false);
+        when(core.settle(66L)).thenReturn(ChapterSettlementCore.Outcome.BLOCKED);
+
+        service.process(55);
+
+        verify(core).settle(66L);
+        verify(storage, never()).pendingSuccessors(8L, 8, 1);
+    }
+
+    @Test
     void 退避按指数增长且封顶三十分钟() {
         assertEquals(Duration.ofMinutes(1),
                 Duration.between(Instant.now(), ChapterSettlementService.backoff(1)).truncatedTo(ChronoUnit.MINUTES));

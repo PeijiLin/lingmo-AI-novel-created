@@ -3,7 +3,7 @@
  * 预览不写业务表；采用时由调用方单次 addChapter 落库。
  */
 import { reactive } from 'vue'
-import { runPipeline, queryTaskOutline } from '@/api/pipeline'
+import { runPipeline, queryTaskOutline, cancelPipelineTask } from '@/api/pipeline'
 import type { AiChatRequest, ChapterOutline } from '@/api/types'
 import type { ChapterDraftInput } from '@/api/chapters'
 import { countWords, textToTiptapDoc } from '@/utils/tiptap'
@@ -54,13 +54,21 @@ export function useChapterGeneration() {
     state.trace = []
   }
 
-  /** abort 只断流：服务端仍跑完并落 artifact，宿主保留 taskId 供运行详情查看 */
+  /** abort 断流并协作式通知服务端取消（若已拿到运行中 taskId）：已产生的阶段产物保留 */
   function abort() {
+    const taskId = state.taskId
     abortController?.abort()
     abortController = null
     state.running = false
     state.aborted = true
     state.error = '已停止接收结果，服务端可能仍在收尾；本次消耗不可退'
+    if (taskId != null) {
+      try {
+        void Promise.resolve(cancelPipelineTask(taskId)).catch(() => undefined)
+      } catch {
+        /* mock/网络异常不影响本地中止 */
+      }
+    }
   }
 
   function firstParagraph(text: string): string {
