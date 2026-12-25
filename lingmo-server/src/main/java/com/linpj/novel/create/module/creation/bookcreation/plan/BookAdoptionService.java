@@ -144,18 +144,22 @@ public class BookAdoptionService {
                 || baseline.prefix().size() != run.startOrdinal() - 1) {
             throw conflict(run, "BASELINE_CHANGED", null, null, null, "整书任务的续写基线无效");
         }
+        // 本任务尚未采用任何章时，前文（起点之前的已采用正文）按当前正文重读：作者可能在任务
+        // 创建后修订过前文，绑定修订号不应阻断采用（本任务自己的章卡/候选在下方单独强校验）。
+        // 一旦已有采用章，则前文必须保持冻结，避免已生成候选的输入被静默改变。
+        var adopted = chapters.adoptedDrafts(run.id(), run.endOrdinal());
+        boolean rebindPrior = adopted == null || adopted.isEmpty();
         int ordinal = 1;
         for (DraftRef reference : baseline.prefix()) {
-            verifyRecordedDraft(run, reference, byNumber.get(ordinal), ordinal, null);
+            verifyRecordedDraft(run, reference, byNumber.get(ordinal), ordinal, null, rebindPrior);
             ordinal++;
         }
-        var adopted = chapters.adoptedDrafts(run.id(), run.endOrdinal());
         for (DraftRef reference : adopted) {
             var item = items.get(ordinal);
             if (item == null || !"ADOPTED".equals(item.status())) {
                 throw conflict(run, "BASELINE_CHANGED", null, ordinal, byNumber.get(ordinal), "已采用记录不是连续前缀");
             }
-            verifyRecordedDraft(run, reference, byNumber.get(ordinal), ordinal, UUID.fromString(item.chapterKey()));
+            verifyRecordedDraft(run, reference, byNumber.get(ordinal), ordinal, UUID.fromString(item.chapterKey()), false);
             if (ordinal == Integer.MAX_VALUE) {
                 return (long) ordinal + 1;
             }
@@ -164,11 +168,13 @@ public class BookAdoptionService {
         return ordinal;
     }
 
-    private static void verifyRecordedDraft(Run run, DraftRef reference, CreateBook actual, int ordinal, UUID key) {
+    private static void verifyRecordedDraft(Run run, DraftRef reference, CreateBook actual, int ordinal, UUID key, boolean rebindPrior) {
         if (reference.ordinal() != ordinal || actual == null
                 || !Objects.equals(actual.getId(), reference.draftId())
-                || !Objects.equals(actual.getContentRevision(), reference.contentRevision())
                 || empty(actual)) {
+            throw conflict(run, "BASELINE_CHANGED", key, ordinal, actual, "前文正文版本已变化，请重新核对续写基线");
+        }
+        if (!rebindPrior && !Objects.equals(actual.getContentRevision(), reference.contentRevision())) {
             throw conflict(run, "BASELINE_CHANGED", key, ordinal, actual, "前文正文版本已变化，请重新核对续写基线");
         }
     }
