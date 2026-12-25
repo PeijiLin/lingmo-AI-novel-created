@@ -96,6 +96,7 @@ public class ContextAssemblyService {
      * @param outline 章节大纲（Planner 产物，可空 = Planner 降级直写）
      */
     public WriterContext assembleWriterContext(PipelineRequest request, ChapterOutline outline) {
+        TaskContextSnapshot snapshot = snapshotOf(request);
         WriterContext context = new WriterContext();
         context.setBookId(request.getBookId());
         context.setChapterId(request.getChapterId());
@@ -104,20 +105,27 @@ public class ContextAssemblyService {
         context.setTitle(request.getTitle());
         context.setOutline(outline);
         context.setModelRef(request.getModelRef());
-        context.setWorldSetting(resolveWorldSetting(request));
+        List<Long> cast = castIds(outline);
+        String castKey = castKey(cast);
+        boolean catalog = wikiCatalogEnabled(request.getFeatures());
+        context.setWorldSetting(snapshot.get("worldSetting", () -> resolveWorldSetting(request)));
         context.setStyle(request.getStyle());
         context.setAuthorDirective(request.getAuthorDirective());
-        context.setStoryDigest(storyDigestService.getDigest(request.getBookId()));
+        context.setStoryDigest(snapshot.get("storyDigest", () -> storyDigestService.getDigest(request.getBookId())));
         // M3：正典页卡前置（硬 attrs + provenance 标记 [wiki:id]）——优先于角色卡渲染
         context.setWorldSetting(prepend(
-                renderWikiPages(request.getBookId(), castIds(outline), wikiCatalogEnabled(request.getFeatures())),
+                snapshot.get("wiki:" + catalog + ":" + castKey,
+                        () -> renderWikiPages(request.getBookId(), cast, catalog)),
                 context.getWorldSetting()));
-        context.setCharacterInfo(loadCharacterInfo(request.getBookId(), castIds(outline)));
+        context.setCharacterInfo(snapshot.get("characters:" + castKey,
+                () -> loadCharacterInfo(request.getBookId(), cast)));
         context.setCharacterInfo(prepend(
-                renderRelationships(request.getBookId(), request.getChapterId(), castIds(outline)),
+                snapshot.get("relationships:" + castKey,
+                        () -> renderRelationships(request.getBookId(), request.getChapterId(), cast)),
                 context.getCharacterInfo()));
-        context.setActivePlotThreads(plotThreadService.renderActiveThreads(request.getBookId()));
-        appendCharacterStates(context, request.getBookId(), castIds(outline));
+        context.setActivePlotThreads(snapshot.get("threads:writer",
+                () -> plotThreadService.renderActiveThreads(request.getBookId())));
+        appendCharacterStates(context, snapshot, request.getBookId(), cast, castKey);
         trimToBudget(context);
         return context;
     }
@@ -127,24 +135,31 @@ public class ContextAssemblyService {
     // ------------------------------------------------------------------
 
     public CriticContext assembleCriticContext(PipelineRequest request, String draft, ChapterOutline outline) {
+        TaskContextSnapshot snapshot = snapshotOf(request);
         CriticContext context = new CriticContext();
         context.setBookId(request.getBookId());
         context.setDraft(draft);
         context.setTitle(request.getTitle());
         context.setModelRef(request.getModelRef());
-        context.setWorldSetting(resolveWorldSetting(request));
+        List<Long> cast = castIds(outline);
+        String castKey = castKey(cast);
+        boolean catalog = wikiCatalogEnabled(request.getFeatures());
+        context.setWorldSetting(snapshot.get("worldSetting", () -> resolveWorldSetting(request)));
         // M3：正典页卡前置（Critic 审查基准同样以正典为准）
         context.setWorldSetting(prepend(
-                renderWikiPages(request.getBookId(), castIds(outline), wikiCatalogEnabled(request.getFeatures())),
+                snapshot.get("wiki:" + catalog + ":" + castKey,
+                        () -> renderWikiPages(request.getBookId(), cast, catalog)),
                 context.getWorldSetting()));
-        context.setCharacterInfo(loadCharacterInfo(request.getBookId(), castIds(outline)));
+        context.setCharacterInfo(snapshot.get("characters:" + castKey,
+                () -> loadCharacterInfo(request.getBookId(), cast)));
         context.setCharacterInfo(prepend(
-                renderRelationships(request.getBookId(), request.getChapterId(), castIds(outline)),
+                snapshot.get("relationships:" + castKey,
+                        () -> renderRelationships(request.getBookId(), request.getChapterId(), cast)),
                 context.getCharacterInfo()));
-        context.setStoryDigest(storyDigestService.getDigest(request.getBookId()));
+        context.setStoryDigest(snapshot.get("storyDigest", () -> storyDigestService.getDigest(request.getBookId())));
         // meta 口径：Critic 审查"是否按排期兑付伏笔"需要知道排期（可见性矩阵 ✅）
-        context.setActivePlotThreads(plotThreadService.renderPlannerThreads(
-                request.getBookId(), request.getChapterId()));
+        context.setActivePlotThreads(snapshot.get("threads:planner",
+                () -> plotThreadService.renderPlannerThreads(request.getBookId(), request.getChapterId())));
         context.setOutline(outline);
         context.setUserInput(request.getUserInput());
         context.setCreationType(request.getCreationType());
@@ -158,29 +173,67 @@ public class ContextAssemblyService {
     // ------------------------------------------------------------------
 
     public PlannerContext assemblePlannerContext(PipelineRequest request) {
+        TaskContextSnapshot snapshot = snapshotOf(request);
         PlannerContext context = new PlannerContext();
         context.setBookId(request.getBookId());
         context.setChapterId(request.getChapterId());
         context.setUserInput(request.getUserInput());
         context.setTitle(request.getTitle());
         context.setModelRef(request.getModelRef());
-        context.setWorldSetting(resolveWorldSetting(request));
+        boolean catalog = wikiCatalogEnabled(request.getFeatures());
+        context.setWorldSetting(snapshot.get("worldSetting", () -> resolveWorldSetting(request)));
         // M3：正典页卡前置（Planner 规划同样以正典为准）
         context.setWorldSetting(prepend(
-                renderWikiPages(request.getBookId(), null, wikiCatalogEnabled(request.getFeatures())),
+                snapshot.get("wiki:" + catalog + ":*",
+                        () -> renderWikiPages(request.getBookId(), null, catalog)),
                 context.getWorldSetting()));
-        context.setCharacterInfo(loadCharacterInfo(request.getBookId(), null));
+        context.setCharacterInfo(snapshot.get("characters:*",
+                () -> loadCharacterInfo(request.getBookId(), null)));
         context.setCharacterInfo(prepend(
-                renderRelationships(request.getBookId(), request.getChapterId(), null),
+                snapshot.get("relationships:*",
+                        () -> renderRelationships(request.getBookId(), request.getChapterId(), null)),
                 context.getCharacterInfo()));
-        context.setStoryDigest(storyDigestService.getDigest(request.getBookId()));
+        context.setStoryDigest(snapshot.get("storyDigest", () -> storyDigestService.getDigest(request.getBookId())));
         // meta 口径：Planner 规划回收时点需要排期与逾期提醒（逾期回灌，B1-3/B1-8）
-        context.setActivePlotThreads(plotThreadService.renderPlannerThreads(
-                request.getBookId(), request.getChapterId()));
+        context.setActivePlotThreads(snapshot.get("threads:planner",
+                () -> plotThreadService.renderPlannerThreads(request.getBookId(), request.getChapterId())));
         context.setCreationType(request.getCreationType());
         context.setStyle(request.getStyle());
         trimToBudget(context);
         return context;
+    }
+
+    // ------------------------------------------------------------------
+    // 任务级上下文快照（#2 优化）：同请求对象内静态层只装配一次
+    // ------------------------------------------------------------------
+
+    /** 取（必要时创建）请求级快照；并发首建由 request 对象锁保护（双检） */
+    private static TaskContextSnapshot snapshotOf(PipelineRequest request) {
+        TaskContextSnapshot snapshot = request.getContextSnapshot();
+        if (snapshot != null) {
+            return snapshot;
+        }
+        synchronized (request) {
+            snapshot = request.getContextSnapshot();
+            if (snapshot == null) {
+                snapshot = new TaskContextSnapshot();
+                request.setContextSnapshot(snapshot);
+            }
+            return snapshot;
+        }
+    }
+
+    /** 出场角色口径键（null/空 = 全量，与 castIds() 同口径；排序去重避免顺序差异导致缓存未命中） */
+    private static String castKey(List<Long> castIds) {
+        if (castIds == null || castIds.isEmpty()) {
+            return "*";
+        }
+        return castIds.stream()
+                .filter(java.util.Objects::nonNull)
+                .distinct()
+                .sorted()
+                .map(String::valueOf)
+                .collect(java.util.stream.Collectors.joining(","));
     }
 
     // ------------------------------------------------------------------
@@ -418,9 +471,11 @@ public class ContextAssemblyService {
         return text.substring(0, max) + "…";
     }
 
-    /** 出场角色动态状态并入 characterInfo（角色卡静态设定 + character_state 当前态） */
-    private void appendCharacterStates(WriterContext context, Long bookId, List<Long> castIds) {
-        String states = characterStateService.renderStates(bookId, castIds);
+    /** 出场角色动态状态并入 characterInfo（角色卡静态设定 + character_state 当前态；状态渲染走任务级快照） */
+    private void appendCharacterStates(WriterContext context, TaskContextSnapshot snapshot,
+                                       Long bookId, List<Long> castIds, String castKey) {
+        String states = snapshot.get("states:" + castKey,
+                () -> characterStateService.renderStates(bookId, castIds));
         if (notBlank(states)) {
             context.setCharacterInfo(
                     (notBlank(context.getCharacterInfo()) ? context.getCharacterInfo() + "\n" : "")

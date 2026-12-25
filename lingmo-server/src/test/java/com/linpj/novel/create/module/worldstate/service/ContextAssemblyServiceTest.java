@@ -112,6 +112,46 @@ class ContextAssemblyServiceTest {
     }
 
     @Test
+    void staticLayersAreLoadedOncePerRequestAcrossStagesAndRounds() {
+        when(bookInfoService.getById(1L)).thenReturn(null);
+        when(characterCardsService.getCharacterCardsByProjectId(1L))
+                .thenReturn(List.of(character(1L, "主角")));
+        when(characterStateService.renderStates(eq(1L), any())).thenReturn(null);
+        when(storyDigestService.getDigest(1L)).thenReturn("前情摘要");
+        when(plotThreadService.renderPlannerThreads(eq(1L), eq(10L))).thenReturn("伏笔A");
+        when(wikiPageService.listCanonPages(1L)).thenReturn(List.of());
+        PipelineRequest req = request("世界观");
+
+        // 同一任务内：Writer 1 次 + Critic 多轮（首审/重写复审/成对比较）全部复用同一快照
+        service.assembleWriterContext(req, null);
+        service.assembleCriticContext(req, "草稿一", null);
+        service.assembleCriticContext(req, "草稿二", null);
+        service.assembleCriticContext(req, "草稿三", null);
+
+        org.mockito.Mockito.verify(bookInfoService, org.mockito.Mockito.times(1)).getById(1L);
+        org.mockito.Mockito.verify(characterCardsService, org.mockito.Mockito.times(1))
+                .getCharacterCardsByProjectId(1L);
+        org.mockito.Mockito.verify(storyDigestService, org.mockito.Mockito.times(1)).getDigest(1L);
+        org.mockito.Mockito.verify(plotThreadService, org.mockito.Mockito.times(1))
+                .renderPlannerThreads(1L, 10L);
+        org.mockito.Mockito.verify(wikiPageService, org.mockito.Mockito.times(1)).listCanonPages(1L);
+    }
+
+    @Test
+    void snapshotIsScopedPerRequestObject() {
+        when(bookInfoService.getById(1L)).thenReturn(null);
+        when(characterCardsService.getCharacterCardsByProjectId(1L)).thenReturn(List.of());
+        when(storyDigestService.getDigest(1L)).thenReturn("摘要");
+
+        service.assembleCriticContext(request(null), "草稿A", null);
+        service.assembleCriticContext(request(null), "草稿B", null);
+
+        // 两个请求对象（两次任务）各自装配：不清空跨任务缓存，避免读到旧正典
+        org.mockito.Mockito.verify(bookInfoService, org.mockito.Mockito.times(2)).getById(1L);
+        org.mockito.Mockito.verify(storyDigestService, org.mockito.Mockito.times(2)).getDigest(1L);
+    }
+
+    @Test
     void frontendWorldSettingUsedAsFallback() {
         when(bookInfoService.getById(1L)).thenReturn(null);
         when(characterCardsService.getCharacterCardsByProjectId(1L)).thenReturn(List.of());

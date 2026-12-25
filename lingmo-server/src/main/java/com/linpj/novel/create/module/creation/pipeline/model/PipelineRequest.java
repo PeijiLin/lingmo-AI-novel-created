@@ -1,7 +1,10 @@
 package com.linpj.novel.create.module.creation.pipeline.model;
 
 import com.linpj.novel.create.module.creation.pojo.AiChatRequest;
+import com.linpj.novel.create.module.worldstate.service.TaskContextSnapshot;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
+import lombok.ToString;
 
 import java.io.Serializable;
 import java.util.Map;
@@ -70,6 +73,15 @@ public class PipelineRequest implements Serializable {
 
     /** 本次运行的模型引用快照（入口盖章）；null = 平台默认模型路径 */
     private ModelRef modelRef;
+
+    /**
+     * 任务级上下文快照缓存（创作链路优化 #2：运行时旁路，不参与序列化/相等性比较）。
+     * 同一 PipelineRequest 实例内 Writer/Critic/Planner 共享静态上下文装配结果；
+     * transient 字段不随 Kafka / JSON 传递，任务结束随请求对象回收。
+     */
+    @ToString.Exclude
+    @EqualsAndHashCode.Exclude
+    private transient TaskContextSnapshot contextSnapshot;
 
     /** 由通用请求构建管道请求（mode/maxRewriteRounds 缺省走默认值） */
     public static PipelineRequest from(AiChatRequest request) {

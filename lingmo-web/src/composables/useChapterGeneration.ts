@@ -8,6 +8,7 @@ import type { AiChatRequest, ChapterOutline } from '@/api/types'
 import type { ChapterDraftInput } from '@/api/chapters'
 import { countWords, textToTiptapDoc } from '@/utils/tiptap'
 import { reduceSseEvent, type StreamRunState } from './sseReducer'
+import { recoverTaskFromServer } from './taskRecovery'
 import { createContentBatcher } from '@/utils/contentBatcher'
 import { PIPELINE_IDLE_TIMEOUT_MS } from './useAiCreation'
 import { ENCODING_ERROR_MESSAGE, isMojibakeText } from '@/utils/textEncoding'
@@ -91,11 +92,33 @@ export function useChapterGeneration() {
     abortController = new AbortController()
     const batcher = createContentBatcher((event) => reduceSseEvent(event, state))
     try {
-      await runPipeline(
-        { ...request, preview: true, chapterId: undefined },
-        (event) => batcher.push(event),
-        { signal: abortController.signal, idleTimeoutMs: PIPELINE_IDLE_TIMEOUT_MS },
-      )
+      try {
+        await runPipeline(
+          { ...request, preview: true, chapterId: undefined },
+          (event) => batcher.push(event),
+          { signal: abortController.signal, idleTimeoutMs: PIPELINE_IDLE_TIMEOUT_MS },
+        )
+      } catch (streamError) {
+        batcher.flush()
+        // SSE 断线恢复（#8）：运行中已拿到 taskId 时，服务端仍会跑完并落 artifact——
+        // 凭 taskId 轮询终态并取回终稿，不把断流当失败
+        const taskId = state.taskId
+        const recovered = !state.aborted && taskId != null
+          ? await recoverTaskFromServer(taskId, { isCancelled: () => !!state.aborted })
+          : null
+        if (recovered?.status === 'COMPLETED') {
+          if (recovered.text != null) state.streamText = recovered.text
+          state.usage = recovered.usage ?? null
+          state.degraded = !!recovered.degraded
+          state.error = null
+        } else {
+          if (recovered && !state.aborted) {
+            state.error = recovered.error ?? '任务失败'
+            state.running = false
+          }
+          throw streamError
+        }
+      }
       batcher.flush()
       if (state.running) state.running = false
       // 乱码正文不能进入草稿，否则「采用并创建」会把损坏内容写进章节。

@@ -9,6 +9,9 @@ interface RunOptions {
 const kit = vi.hoisted(() => ({
   events: [] as SseEvent[],
   outline: vi.fn(),
+  queryCreationTask: vi.fn(),
+  queryFinalDraft: vi.fn(),
+  cancelPipelineTask: vi.fn(),
   runImpl: null as null | ((request: unknown, onEvent: (event: SseEvent) => void, options: RunOptions) => Promise<void>),
   requests: [] as Array<Record<string, unknown>>,
 }))
@@ -21,8 +24,10 @@ vi.mock('@/api/pipeline', () => ({
     return Promise.resolve()
   },
   queryTaskOutline: (taskId: number) => kit.outline(taskId),
+  queryCreationTask: (taskId: number) => kit.queryCreationTask(taskId),
+  queryFinalDraft: (taskId: number) => kit.queryFinalDraft(taskId),
+  cancelPipelineTask: (taskId: number) => kit.cancelPipelineTask(taskId),
   submitAsyncPipeline: vi.fn(),
-  queryCreationTask: vi.fn(),
   queryRun: vi.fn(),
 }))
 
@@ -34,6 +39,9 @@ describe('useChapterGeneration · 预览生成', () => {
     kit.runImpl = null
     kit.requests = []
     kit.outline.mockReset()
+    kit.queryCreationTask.mockReset()
+    kit.queryFinalDraft.mockReset()
+    kit.cancelPipelineTask.mockReset()
   })
 
   it('REVISION 清空缓冲，COMPLETED 拉大纲并填充三项', async () => {
@@ -97,6 +105,29 @@ describe('useChapterGeneration · 预览生成', () => {
     expect(gen.state.error).toContain('稍后重试')
     expect(gen.state.running).toBe(false)
     expect(kit.outline).not.toHaveBeenCalled()
+  })
+
+  it('SSE 断线后凭运行中 taskId 轮询恢复终稿并生成草稿', async () => {
+    kit.runImpl = async (_request, onEvent) => {
+      onEvent({ type: 'stage', stage: { code: 'WRITING', status: 'STARTED', index: 1, total: 2, taskId: 91 } })
+      onEvent({ type: 'content', text: '半截' })
+      throw new Error('network broke')
+    }
+    kit.queryCreationTask.mockResolvedValueOnce({
+      id: 91, status: 'COMPLETED', totalTokens: 88, elapsedMs: 500, degraded: false,
+    })
+    kit.queryFinalDraft.mockResolvedValueOnce({ text: '服务端恢复的正文', stage: 'WRITING' })
+    kit.outline.mockResolvedValue({ chapterTitle: '雪夜', synopsis: '铸钟坊重开炉' })
+
+    const gen = useChapterGeneration()
+    const draft = await gen.generate({ bookId: 1, userInput: '' }, '第1章')
+
+    expect(gen.state.error).toBeNull()
+    expect(gen.state.streamText).toBe('服务端恢复的正文')
+    expect(draft.title).toBe('雪夜')
+    expect(draft.synopsis).toBe('铸钟坊重开炉')
+    expect(draft.wordCount).toBeGreaterThan(0)
+    expect(kit.queryCreationTask).toHaveBeenCalledWith(91)
   })
 
   it('abort 只断流，保留服务端 taskId 与不可退提示', async () => {

@@ -8,7 +8,11 @@ import type { SseEvent } from '@/utils/sse'
  * 事件脚本由 mock 的 runPipeline 依序回放，直接驱动 useAiCreation 的真实状态机。
  * 这里锁定的核心契约：REVISION 之后的 content 是整稿替换，不是追加。
  */
-const script = vi.hoisted(() => ({ events: [] as SseEvent[], options: undefined as { idleTimeoutMs?: number } | undefined }))
+const script = vi.hoisted(() => ({
+  events: [] as SseEvent[],
+  options: undefined as { idleTimeoutMs?: number } | undefined,
+  error: undefined as Error | undefined,
+}))
 const api = vi.hoisted(() => ({
   submitAsyncPipeline: vi.fn(),
   queryCreationTask: vi.fn(),
@@ -24,6 +28,7 @@ vi.mock('@/api/pipeline', () => ({
   ) => {
     script.options = options
     for (const event of script.events) onEvent(event)
+    if (script.error) throw script.error
   },
   ...api,
 }))
@@ -49,6 +54,7 @@ describe('useAiCreation · SSE 缓冲语义', () => {
   beforeEach(() => {
     script.events = []
     script.options = undefined
+    script.error = undefined
   })
 
   it('流式请求携带足够长的空闲超时，正常长生成不会被 90 秒误杀', async () => {
@@ -217,6 +223,44 @@ describe('useAiCreation · SSE 缓冲语义', () => {
       text: '异步终稿',
       status: 'ready',
     })
+  })
+
+  it('SSE 断线后凭运行中 taskId 轮询恢复终稿，不把断流当失败', async () => {
+    script.error = new Error('network broke')
+    api.queryCreationTask.mockReset()
+    api.queryFinalDraft.mockReset()
+    api.queryCreationTask.mockResolvedValue({
+      id: 66, status: 'COMPLETED', totalTokens: 120, elapsedMs: 900, degraded: false,
+    })
+    api.queryFinalDraft.mockResolvedValue({ text: '服务端终稿', stage: 'WRITING' })
+    const { ai, run } = playback([
+      { type: 'stage', stage: { code: 'WRITING', status: 'STARTED', index: 1, total: 2, taskId: 66 } },
+      { type: 'content', text: '半截正文' },
+    ])
+
+    await run()
+
+    expect(ai.state.error).toBeNull()
+    expect(ai.state.running).toBe(false)
+    expect(ai.state.streamText).toBe('服务端终稿')
+    expect(ai.state.usage).toEqual({ stages: 0, totalTokens: 120, elapsedMs: 900 })
+    expect(ai.notes[0]).toMatchObject({ text: '服务端终稿', status: 'ready' })
+    expect(api.queryCreationTask).toHaveBeenCalledWith(66)
+  })
+
+  it('SSE 断线恢复轮询到服务端失败时展示服务端错误', async () => {
+    script.error = new Error('network broke')
+    api.queryCreationTask.mockReset()
+    api.queryCreationTask.mockResolvedValue({ id: 77, status: 'FAILED', error: '服务端渲染失败' })
+    const { ai, run } = playback([
+      { type: 'stage', stage: { code: 'WRITING', status: 'STARTED', index: 1, total: 2, taskId: 77 } },
+    ])
+
+    await run()
+
+    expect(ai.state.error).toBe('服务端渲染失败')
+    expect(ai.state.running).toBe(false)
+    expect(ai.notes[0]?.status).toBe('dismissed')
   })
 
   it('运行中 stage 事件携带 taskId，abort 时请求服务端协作取消', async () => {

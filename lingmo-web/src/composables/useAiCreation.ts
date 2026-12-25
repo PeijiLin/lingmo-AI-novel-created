@@ -9,6 +9,7 @@ import { runPipeline, submitAsyncPipeline, queryCreationTask, queryFinalDraft, c
 import type { AiChatRequest, CreationMode } from '@/api/types'
 import type { StageUsage } from '@/utils/sse'
 import { reduceSseEvent, type StreamStage } from './sseReducer'
+import { recoverTaskFromServer } from './taskRecovery'
 import { createContentBatcher } from '@/utils/contentBatcher'
 import { ENCODING_ERROR_MESSAGE, isMojibakeText } from '@/utils/textEncoding'
 
@@ -186,7 +187,7 @@ export function useAiCreation() {
     reduceSseEvent(event, state, (patch) => patchNote(noteId, patch))
   }
 
-  async function runSync(options: RunOptions): Promise<void> {
+  async function runSync(options: RunOptions, generation: number): Promise<void> {
     const { request, action, anchorPos, label } = options
     const mode = request.mode ?? 'FAST'
     resetRun(action, mode, 'sync')
@@ -224,6 +225,10 @@ export function useAiCreation() {
       }
     } catch (err) {
       batcher.flush()
+      // SSE 断线恢复（#8）：运行中已拿到 taskId 时，服务端仍在跑——轮询终态并取回终稿，
+      // 不把网络断流当作任务失败（用户主动中止 / 新 run 接管时不做恢复）
+      const recovered = await recoverAfterStreamError(noteId, generation)
+      if (recovered) return
       state.running = false
       state.error = err instanceof Error ? err.message : String(err)
       const note = notes.find((n) => n.id === noteId)
@@ -236,6 +241,40 @@ export function useAiCreation() {
       batcher.dispose()
       abortController = null
     }
+  }
+
+  /**
+   * 同步 SSE 断线后的服务端恢复：凭 taskId 轮询至终态。
+   * 返回 true 表示已接管收尾（状态/笔记已按恢复结果更新，不再抛出流错误）；
+   * 返回 false 表示无法恢复（无 taskId / 被中止 / 超时），交回原失败处理。
+   */
+  async function recoverAfterStreamError(noteId: number, generation: number): Promise<boolean> {
+    if (state.aborted || state.taskId == null || generation !== runGeneration) return false
+    const taskId = state.taskId
+    const recovered = await recoverTaskFromServer(taskId, {
+      isCancelled: () => state.aborted || generation !== runGeneration,
+    })
+    if (state.aborted || generation !== runGeneration) return true // 已被中止/新 run 接管：不覆盖状态
+    if (!recovered) return false
+    if (recovered.status === 'COMPLETED') {
+      if (recovered.text != null) {
+        state.streamText = recovered.text
+        patchNote(noteId, { text: recovered.text, draft: false })
+      }
+      state.usage = recovered.usage ?? null
+      state.degraded = !!recovered.degraded
+      state.error = null
+      state.running = false
+      patchNote(noteId, { status: state.streamText.length > 0 ? 'ready' : 'dismissed', draft: false })
+      return true
+    }
+    state.running = false
+    state.error = recovered.error ?? '任务失败'
+    const note = notes.find((n) => n.id === noteId)
+    if (note && note.status === 'streaming') {
+      patchNote(noteId, { status: note.text.length > 0 ? 'ready' : 'dismissed' })
+    }
+    return true
   }
 
   /** 一直等到任务终态（或中止/超时）；只 await 一次轮询会让 run 在第一轮就提前 resolve。 */
@@ -338,7 +377,7 @@ export function useAiCreation() {
   function run(options: RunOptions): Promise<void> {
     if (state.running) return Promise.reject(new Error('创作流水线正在执行中'))
     const generation = ++runGeneration
-    return (options.channel ?? 'sync') === 'async' ? runAsync(options, generation) : runSync(options)
+    return (options.channel ?? 'sync') === 'async' ? runAsync(options, generation) : runSync(options, generation)
   }
 
   function abort() {
