@@ -798,9 +798,20 @@ class CreationPipelineServiceTest {
                 .thenReturn(new WriterAgent.WriteResult("标准稿", 100L));
         when(writerAgent.writeVariant(any(), eq(2), any()))
                 .thenReturn(new WriterAgent.WriteResult("变体稿", 110L));
-        when(criticAgent.review(any()))
-                .thenReturn(new CriticAgent.ReviewResult(report(true, 6), 40L))   // 标准稿
-                .thenReturn(new CriticAgent.ReviewResult(report(true, 9), 42L));  // 变体稿
+        // 评审按草稿内容定向打桩：双稿并行评审下消费顺序不确定，
+        // 顺序打桩（thenReturn 第一/二次）会因线程调度引入竞态。
+        // 上下文桩需回传草稿文本（默认桩是空上下文，无法按稿区分）
+        when(contextAssemblyService.assembleCriticContext(any(), anyString(), any())).thenAnswer(invocation -> {
+            CriticContext ctx = new CriticContext();
+            ctx.setDraft(invocation.getArgument(1));
+            return ctx;
+        });
+        when(criticAgent.review(any())).thenAnswer(invocation -> {
+            CriticContext context = invocation.getArgument(0);
+            return "变体稿".equals(context.getDraft())
+                    ? new CriticAgent.ReviewResult(report(true, 9), 42L)
+                    : new CriticAgent.ReviewResult(report(true, 6), 40L);
+        });
         when(polisherAgent.polish(anyString(), any(), any(), any()))
                 .thenReturn(new PolisherAgent.PolishResult("润色终稿", 60L));
         when(criticAgent.verifyPolish(any(), anyString()))

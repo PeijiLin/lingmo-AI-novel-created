@@ -115,13 +115,13 @@ public class ContextAssemblyService {
         // M3：正典页卡前置（硬 attrs + provenance 标记 [wiki:id]）——优先于角色卡渲染
         context.setWorldSetting(prepend(
                 snapshot.get("wiki:" + catalog + ":" + castKey,
-                        () -> renderWikiPages(request.getBookId(), cast, catalog)),
+                        () -> renderWikiPages(request, cast, catalog, snapshot)),
                 context.getWorldSetting()));
         context.setCharacterInfo(snapshot.get("characters:" + castKey,
-                () -> loadCharacterInfo(request.getBookId(), cast)));
+                () -> loadCharacterInfo(request, cast, snapshot)));
         context.setCharacterInfo(prepend(
                 snapshot.get("relationships:" + castKey,
-                        () -> renderRelationships(request.getBookId(), request.getChapterId(), cast)),
+                        () -> renderRelationships(request, cast, snapshot)),
                 context.getCharacterInfo()));
         context.setActivePlotThreads(snapshot.get("threads:writer",
                 () -> plotThreadService.renderActiveThreads(request.getBookId())));
@@ -148,13 +148,13 @@ public class ContextAssemblyService {
         // M3：正典页卡前置（Critic 审查基准同样以正典为准）
         context.setWorldSetting(prepend(
                 snapshot.get("wiki:" + catalog + ":" + castKey,
-                        () -> renderWikiPages(request.getBookId(), cast, catalog)),
+                        () -> renderWikiPages(request, cast, catalog, snapshot)),
                 context.getWorldSetting()));
         context.setCharacterInfo(snapshot.get("characters:" + castKey,
-                () -> loadCharacterInfo(request.getBookId(), cast)));
+                () -> loadCharacterInfo(request, cast, snapshot)));
         context.setCharacterInfo(prepend(
                 snapshot.get("relationships:" + castKey,
-                        () -> renderRelationships(request.getBookId(), request.getChapterId(), cast)),
+                        () -> renderRelationships(request, cast, snapshot)),
                 context.getCharacterInfo()));
         context.setStoryDigest(snapshot.get("storyDigest", () -> storyDigestService.getDigest(request.getBookId())));
         // meta 口径：Critic 审查"是否按排期兑付伏笔"需要知道排期（可见性矩阵 ✅）
@@ -185,13 +185,13 @@ public class ContextAssemblyService {
         // M3：正典页卡前置（Planner 规划同样以正典为准）
         context.setWorldSetting(prepend(
                 snapshot.get("wiki:" + catalog + ":*",
-                        () -> renderWikiPages(request.getBookId(), null, catalog)),
+                        () -> renderWikiPages(request, null, catalog, snapshot)),
                 context.getWorldSetting()));
         context.setCharacterInfo(snapshot.get("characters:*",
-                () -> loadCharacterInfo(request.getBookId(), null)));
+                () -> loadCharacterInfo(request, null, snapshot)));
         context.setCharacterInfo(prepend(
                 snapshot.get("relationships:*",
-                        () -> renderRelationships(request.getBookId(), request.getChapterId(), null)),
+                        () -> renderRelationships(request, null, snapshot)),
                 context.getCharacterInfo()));
         context.setStoryDigest(snapshot.get("storyDigest", () -> storyDigestService.getDigest(request.getBookId())));
         // meta 口径：Planner 规划回收时点需要排期与逾期提醒（逾期回灌，B1-3/B1-8）
@@ -275,14 +275,26 @@ public class ContextAssemblyService {
     }
 
     /**
-     * 加载角色卡（带角色 ID，供大纲/审查引用）。
-     * 有出场角色清单时仅加载出场角色（预算裁剪：非出场角色优先裁）。
+     * 原始角色卡列表（任务级单次查询）：cast 全量 / 出场角色 / 关系名称解析等
+     * 多个渲染口径共享同一次 DB 查询（原来同一任务内最多在角色卡层重复查 4 次）。
      */
-    private String loadCharacterInfo(Long bookId, List<Long> castIds) {
+    private List<CharacterCardsVo> characterCards(Long bookId, TaskContextSnapshot snapshot) {
         if (bookId == null) {
             return null;
         }
-        List<CharacterCardsVo> characters = characterCardsService.getCharacterCardsByProjectId(bookId);
+        return snapshot.getTyped("cards:" + bookId,
+                () -> characterCardsService.getCharacterCardsByProjectId(bookId));
+    }
+
+    /**
+     * 加载角色卡（带角色 ID，供大纲/审查引用）。
+     * 有出场角色清单时仅加载出场角色（预算裁剪：非出场角色优先裁）。
+     */
+    private String loadCharacterInfo(PipelineRequest request, List<Long> castIds, TaskContextSnapshot snapshot) {
+        if (request.getBookId() == null) {
+            return null;
+        }
+        List<CharacterCardsVo> characters = characterCards(request.getBookId(), snapshot);
         if (characters == null || characters.isEmpty()) {
             return "无角色设定信息。";
         }
@@ -344,13 +356,15 @@ public class ContextAssemblyService {
         return "";
     }
 
-    private String renderWikiPages(Long bookId, List<Long> castIds, boolean catalog) {
-        if (bookId == null) {
+    private String renderWikiPages(PipelineRequest request, List<Long> castIds, boolean catalog, TaskContextSnapshot snapshot) {
+        if (request.getBookId() == null) {
             return null;
         }
         List<NovelWikiPage> pages;
         try {
-            pages = wikiPageService.listCanonPages(bookId);
+            // 任务级单次查询：Planner（*口径）与 Writer/Critic（cast 口径）共享同一份正典页
+            pages = snapshot.getTyped("canonPages:" + request.getBookId(),
+                    () -> wikiPageService.listCanonPages(request.getBookId()));
         } catch (Exception e) {
             return null; // Wiki 通道故障：宁缺勿错，不阻塞创作
         }
@@ -374,21 +388,21 @@ public class ContextAssemblyService {
         if (catalog) {
             return renderWikiCatalog(pages, pageIds);
         }
-        return wikiPageService.renderPages(bookId, pageIds);
+        return wikiPageService.renderPages(request.getBookId(), pageIds);
     }
 
     /**
      * 渲染当前生效的角色关系边（P0：让模型看到“谁和谁是什么关系”，减少称谓/立场幻觉）。
      * 章号不可得时只注入长期有效边；出场角色过滤沿用大纲口径。
      */
-    private String renderRelationships(Long bookId, Long chapterId, List<Long> castIds) {
-        if (bookId == null) {
+    private String renderRelationships(PipelineRequest request, List<Long> castIds, TaskContextSnapshot snapshot) {
+        if (request.getBookId() == null) {
             return null;
         }
-        Integer chapterNum = resolveChapterNum(chapterId);
+        Integer chapterNum = resolveChapterNum(request.getChapterId());
         List<CharacterRelationships> edges;
         try {
-            edges = characterRelationshipsService.listActive(bookId, chapterNum);
+            edges = characterRelationshipsService.listActive(request.getBookId(), chapterNum);
         } catch (Exception e) {
             return null; // 关系通道故障：宁缺勿错，不阻塞创作
         }
@@ -406,7 +420,7 @@ public class ContextAssemblyService {
         }
         Map<Long, String> names = new LinkedHashMap<>();
         try {
-            List<CharacterCardsVo> cards = characterCardsService.getCharacterCardsByProjectId(bookId);
+            List<CharacterCardsVo> cards = characterCards(request.getBookId(), snapshot);
             if (cards != null) {
                 cards.stream().filter(c -> c.getId() != null && notBlank(c.getName()))
                         .forEach(c -> names.put(c.getId(), c.getName()));

@@ -1,5 +1,6 @@
 package com.linpj.novel.create.module.creation.service.impl;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.linpj.novel.create.module.creation.mapper.CreationTaskMapper;
@@ -118,8 +119,11 @@ public class CreationTaskServiceImpl extends ServiceImpl<CreationTaskMapper, Cre
             return false;
         }
         try {
-            CreationTask task = getById(taskId);
-            return task != null && Boolean.TRUE.equals(task.getCancelRequested());
+            // 阶段边界高频探测：只取 cancel_requested 列，不拉整行（params JSONB 大字段）
+            CreationTask probe = getOne(new LambdaQueryWrapper<CreationTask>()
+                    .select(CreationTask::getCancelRequested)
+                    .eq(CreationTask::getId, taskId));
+            return probe != null && Boolean.TRUE.equals(probe.getCancelRequested());
         } catch (Exception e) {
             // 探测故障按未取消处理：取消是成本优化能力，绝不因查询抖动阻断创作
             log.warn("取消标记查询失败（按未取消处理）: taskId={}, error={}", taskId, e.getMessage());

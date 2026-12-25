@@ -81,7 +81,7 @@ public class PipelineRequest implements Serializable {
      */
     @ToString.Exclude
     @EqualsAndHashCode.Exclude
-    private transient TaskContextSnapshot contextSnapshot;
+    private transient volatile TaskContextSnapshot contextSnapshot;
 
     /** 由通用请求构建管道请求（mode/maxRewriteRounds 缺省走默认值） */
     public static PipelineRequest from(AiChatRequest request) {

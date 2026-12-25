@@ -112,7 +112,10 @@ public final class WriterCriticLoop {
         WriterAgent.WriteResult writeResult = resumedDraft != null
                 ? new WriterAgent.WriteResult(resumedDraft, 0L) // 恢复稿零计费（token 已在首跑入账）
                 : writeFirstDraft(request, taskId, emitter, writerContext, features);
-        artifactStore.saveArtifact(taskId, StageCode.WRITING, 1, Map.of("text", writeResult.text()), writeResult.tokens());
+        // 恢复稿：artifact 里已有首跑落库的同一份成稿，不再重复插入（读回侧取最新一条不受影响）
+        if (resumedDraft == null) {
+            artifactStore.saveArtifact(taskId, StageCode.WRITING, 1, Map.of("text", writeResult.text()), writeResult.tokens());
+        }
         usage.addTokens(writeResult.tokens());
         usage.setStages(usage.getStages() + 1);
         // F2：首写节点旁路落账（输入指纹=大纲；恢复路径 markSucceeded 幂等跳过）

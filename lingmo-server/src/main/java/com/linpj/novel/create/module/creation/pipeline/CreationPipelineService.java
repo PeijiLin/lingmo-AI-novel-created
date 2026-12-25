@@ -1,55 +1,30 @@
 package com.linpj.novel.create.module.creation.pipeline;
 
-import com.linpj.novel.create.module.creation.bookcreation.run.BookLeaseLost;
-import com.linpj.novel.create.module.creation.bookcreation.model.BookModelFailure;
 import java.util.function.Supplier;
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.linpj.novel.create.module.creation.agent.CriticAgent;
 import com.linpj.novel.create.module.creation.agent.PlannerAgent;
 import com.linpj.novel.create.module.creation.agent.PolisherAgent;
 import com.linpj.novel.create.module.creation.agent.WriterAgent;
 import com.linpj.novel.create.module.creation.bookcreation.run.BookCreationSnapshot;
 import com.linpj.novel.create.common.config.properties.AutonomyProperties;
-import com.linpj.novel.create.common.context.TraceContext;
 import io.micrometer.core.instrument.MeterRegistry;
 import com.linpj.novel.create.common.config.properties.PipelineBudgetProperties;
 import com.linpj.novel.create.common.config.properties.PipelineFeatures;
 import com.linpj.novel.create.module.creation.mapper.CreationStageArtifactMapper;
-import com.linpj.novel.create.module.creation.pojo.CreationStageArtifact;
-import com.linpj.novel.create.module.creation.pipeline.model.AsyncCreationTaskMessage;
-import com.linpj.novel.create.module.creation.pipeline.model.ChapterOutline;
 import com.linpj.novel.create.module.creation.pipeline.model.CreationMode;
-import com.linpj.novel.create.module.creation.pipeline.model.CriticContext;
-import com.linpj.novel.create.module.creation.pipeline.model.Issue;
 import com.linpj.novel.create.module.creation.pipeline.model.PipelineRequest;
 import com.linpj.novel.create.module.creation.pipeline.model.PipelineFinalResult;
 import com.linpj.novel.create.module.creation.pipeline.model.PipelineFinalResult.SafetyDisposition;
-import com.linpj.novel.create.module.creation.pipeline.model.PlannerContext;
-import com.linpj.novel.create.module.creation.pipeline.model.ReviewReport;
 import com.linpj.novel.create.module.creation.pipeline.model.StageCode;
-import com.linpj.novel.create.module.creation.pipeline.model.StageEvent;
 import com.linpj.novel.create.module.creation.pipeline.model.StageUsage;
-import com.linpj.novel.create.module.creation.pipeline.model.WriterContext;
 import com.linpj.novel.create.module.creation.messaging.producer.CreationEventProducer;
-import com.linpj.novel.create.module.worldstate.rule.NarrativeZone;
-import com.linpj.novel.create.module.worldstate.rule.RuleCheckContext;
-import com.linpj.novel.create.module.worldstate.rule.RuleCheckResult;
 import com.linpj.novel.create.module.worldstate.rule.RuleChecker;
 import com.linpj.novel.create.module.worldstate.service.RuleExemptionService;
-import com.linpj.novel.create.module.worldstate.rule.RuleSeverity;
-import com.linpj.novel.create.module.worldstate.rule.RuleStage;
-import com.linpj.novel.create.module.worldstate.rule.RuleViolation;
 import com.linpj.novel.create.module.creation.security.FinalDraftGate;
-import com.linpj.novel.create.module.creation.security.SensitiveTerms;
-import com.linpj.novel.create.module.creation.security.StreamGuard;
 import com.linpj.novel.create.module.creation.security.StreamSafetyGate;
-import com.linpj.novel.create.module.creation.security.StreamSensitiveHitException;
 import com.linpj.novel.create.module.creation.service.ChapterOutlineStoreService;
 import com.linpj.novel.create.module.creation.service.CreationTaskService;
 import com.linpj.novel.create.module.worldstate.service.PlotThreadService;
-import com.linpj.novel.create.common.utils.ChapterText;
-import com.linpj.novel.create.common.utils.DraftTextSanitizer;
-import com.linpj.novel.create.common.utils.JsonUtil;
 import com.linpj.novel.create.module.worldstate.service.ContextAssemblyService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -57,17 +32,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Flux;
-import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Scheduler;
 import reactor.core.scheduler.Schedulers;
 
 import java.time.Duration;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import java.util.function.Consumer;
 import com.linpj.novel.create.module.creation.pipeline.budget.BudgetGuard;
 import com.linpj.novel.create.module.creation.pipeline.candidate.CandidateCheckpointStore;
 import com.linpj.novel.create.module.creation.pipeline.candidate.CandidateGate;
@@ -147,58 +115,25 @@ public class CreationPipelineService {
     /** PRECISE 双稿总超时（两稿并行，对齐单稿 Writer 180s） */
     private static final Duration DUAL_DRAFT_TIMEOUT = Duration.ofSeconds(180);
 
-    private final WriterAgent writerAgent;
-    private final CriticAgent criticAgent;
-    private final PlannerAgent plannerAgent;
-    private final PolisherAgent polisherAgent;
-    private final CreationTaskService creationTaskService;
-    private final CreationStageArtifactMapper artifactMapper;
-    /** 阶段产物落库协作者（Task 8 第四簇自本类拆出：实时落库 + 标记剥离 + 文本读回） */
-    private final StageArtifactStore artifactStore;
-    private final ContextAssemblyService contextAssemblyService;
-    private final PlotThreadService plotThreadService;
-    /** 终稿结算协作者（Task 8 第三簇自本类拆出：伏笔双路入账 + 正典提案提交门） */
-    private final LedgerSettler ledgerSettler;
-    private final ChapterOutlineStoreService outlineStoreService;
-    private final CreationEventProducer creationEventProducer;
-    private final PipelineFeatures pipelineFeatures;
+    /** 确定性规则校验器（候选入口运行前安全自检：规则校验缺位时拒绝执行） */
     private final RuleChecker ruleChecker;
-    private final RuleExemptionService ruleExemptionService;
+    /** 终稿安全 gate（候选入口运行前安全自检共用） */
     private final FinalDraftGate finalDraftGate;
+    /** 流式安全 gate（候选入口运行前安全自检共用） */
     private final StreamSafetyGate streamSafetyGate;
-    /** 写作重试执行器（Task 8 第六簇自本类拆出：普通重试 + 流式拦截重生成，主/候选链路共用） */
-    private final WriterRetryExecutor writerRetryExecutor;
     /** 预算守卫配置（M5-F1：不可关闭，仅数值可配——降级语义为代码常量） */
     private final PipelineBudgetProperties budgetProperties;
-    /** 预算守卫协作者（Task 8 第一簇自本类拆出：书级硬上限 + 章级会话 + L4 止损 + RAG 限额） */
-    private final BudgetGuard budgetGuard;
-    /** 节点 checkpoint（M5-F2 断点续跑：可空——旁路能力，离线装配/单测无数据库环境时缺位） */
-    private final com.linpj.novel.create.module.worldstate.service.NodeCheckpointService checkpointService;
-    /** 候选检查点恢复协作者（Task 8 第二簇自本类拆出：恢复/落账/指纹/预算拒绝） */
-    private final CandidateCheckpointStore checkpointStore;
-    /** 候选评审协作者（Task 8 第七簇自本类拆出：检查点恢复 + 模型评审 + 规则校验并入） */
+    /** 候选评审协作者（Task 8 第七簇：检查点恢复 + 模型评审 + 规则校验并入） */
     private final CandidateReviewer candidateReviewer;
-    /** 候选安全关口协作者（Task 8 第八簇自本类拆出：POST 扫描/修复/人审拒绝 + 空稿拒绝） */
+    /** 候选安全关口协作者（Task 8 第八簇：POST 扫描/修复/人审拒绝 + 空稿拒绝） */
     private final CandidateGate candidateGate;
-    /** 主链路定稿关口协作者（Task 8 第九簇自本类拆出：POST 修复式改写 + 人审队列 + dryRun） */
-    private final FinalizeGate finalizeGate;
-    /** 候选轮次编排协作者（Task 8 第十簇自本类拆出：重写回路 + PRECISE 双稿择优 + 预算分级） */
+    /** 候选轮次编排协作者（Task 8 第十簇：重写回路 + PRECISE 双稿择优 + 预算分级） */
     private final CandidateRoundRunner candidateRoundRunner;
-    /** 候选润色协作者（Task 8 第十一簇自本类拆出：润色→复核→回退语义） */
+    /** 候选润色协作者（Task 8 第十一簇：润色→复核→回退语义） */
     private final CandidatePolisher candidatePolisher;
-    /** 规划阶段协作者（Task 8 第十二簇自本类拆出：候选/主链路规划 + L2 分发；细纲预审经回调） */
+    /** 规划阶段协作者（Task 8 第十二簇：候选/主链路规划 + L2 分发；细纲预审经回调） */
     private final PlanningStage planningStage;
-    /** 确定性规则校验协作者（Task 8 第十三簇自本类拆出：N3/N5 校验执行与并入） */
-    private final RuleCheckStage ruleCheckStage;
-    /** 主链路写作-评审回路协作者（Task 8 第十四簇自本类拆出：首写/首审分发 + 重写回路） */
-    private final WriterCriticLoop writerCriticLoop;
-    /** 主链路润色阶段协作者（Task 8 第十五簇自本类拆出：草稿态润色 + 复核 + 回退） */
-    private final PolishStage polishStage;
-    /** 模式编排协作者（Task 8 第十六簇自本类拆出：FAST/STANDARD/REFINED/PRECISE 拓扑编排） */
-    private final ModeOrchestrator modeOrchestrator;
-    /** 成本账本（M5-F4：可空——观测能力，任务终态单点入账） */
-    private final com.linpj.novel.create.module.creation.service.CostLedgerService costLedgerService;
-    /** 管道入口协作者（Task 8 第十八簇自本类拆出：三入口 + 可观测外膜 + 入参规范化） */
+    /** 管道入口协作者（Task 8 第十八簇：三入口 + 可观测外膜 + 入参规范化） */
     private final PipelineEntry pipelineEntry;
 
     /** 指标注册表注入转发入口（可空安全：手工装配/单测无注册表时无操作） */
@@ -224,20 +159,9 @@ public class CreationPipelineService {
             pipelineEntry.setSseStreamingProperties(properties);
         }
     }
-    /** 自主性矩阵（自主性改造 R0：可空——离线装配/单测无自主性配置时缺位；
-     *  null 或 enabled=false 均为逐字节现状行为） */
-    private final AutonomyProperties autonomyProperties;
-    /** Critic L2 网关（自主性改造 R1a：可空——试点包装，离线装配缺位时走 L1 现状） */
-    private final com.linpj.novel.create.module.creation.agent.CriticL2Gateway criticL2Gateway;
-    /** Writer L2 网关（自主性改造 R2a：可空——首写位试点，缺位时走 L1 现状） */
-    private final com.linpj.novel.create.module.creation.agent.WriterL2Gateway writerL2Gateway;
-    /** Planner L2 网关（自主性改造 R2b：可空——大纲位试点，缺位时走 L1 现状） */
-    private final com.linpj.novel.create.module.creation.agent.PlannerL2Gateway plannerL2Gateway;
-    /** 提案提交门（自主性改造 R3：可空——Writer L2 提案闭环，缺位时提案保持 PENDING 待后续终稿重试） */
-    private final com.linpj.novel.create.module.worldstate.service.ProposalCommitGate proposalCommitGate;
-
     /**
      * 生产装配（Spring 唯一注入点）：安全 gate + 流式拦截 + 预算守卫 + checkpoint + 成本账本 + 自主性矩阵 + Critic/Writer/Planner L2 网关。
+     * 各阶段协作者在构造期组装完毕；仅候选入口与安全自检所需的依赖保留为字段，其余为局部变量。
      */
     @Autowired
     public CreationPipelineService(WriterAgent writerAgent,
@@ -263,53 +187,35 @@ public class CreationPipelineService {
                                      com.linpj.novel.create.module.creation.agent.WriterL2Gateway writerL2Gateway,
                                      com.linpj.novel.create.module.creation.agent.PlannerL2Gateway plannerL2Gateway,
                                      com.linpj.novel.create.module.worldstate.service.ProposalCommitGate proposalCommitGate) {
-        this.writerAgent = writerAgent;
-        this.criticAgent = criticAgent;
-        this.plannerAgent = plannerAgent;
-        this.polisherAgent = polisherAgent;
-        this.creationTaskService = creationTaskService;
-        this.artifactMapper = artifactMapper;
-        this.artifactStore = new StageArtifactStore(artifactMapper);
-        this.contextAssemblyService = contextAssemblyService;
-        this.plotThreadService = plotThreadService;
-        this.outlineStoreService = outlineStoreService;
-        this.creationEventProducer = creationEventProducer;
-        this.pipelineFeatures = pipelineFeatures;
         this.ruleChecker = ruleChecker;
-        this.ruleExemptionService = ruleExemptionService;
         this.finalDraftGate = finalDraftGate;
         this.streamSafetyGate = streamSafetyGate;
-        this.writerRetryExecutor = new WriterRetryExecutor(writerAgent, streamSafetyGate);
         this.budgetProperties = budgetProperties;
-        this.budgetGuard = new BudgetGuard(creationTaskService, budgetProperties);
-        this.checkpointService = checkpointService;
-        this.checkpointStore = new CandidateCheckpointStore(checkpointService);
+
+        StageArtifactStore artifactStore = new StageArtifactStore(artifactMapper);
+        WriterRetryExecutor writerRetryExecutor = new WriterRetryExecutor(writerAgent, streamSafetyGate);
+        BudgetGuard budgetGuard = new BudgetGuard(creationTaskService, budgetProperties);
+        CandidateCheckpointStore checkpointStore = new CandidateCheckpointStore(checkpointService);
         this.candidateReviewer = new CandidateReviewer(criticAgent, ruleChecker, checkpointStore, RULE_CHECK_ROUND);
         // 断点续写候选链路读部署值（不读请求级覆盖，设计 5.6）
         boolean partialResume = pipelineFeatures != null && pipelineFeatures.isPartialResume();
         this.candidateGate = new CandidateGate(finalDraftGate, checkpointStore, writerRetryExecutor, POST_GATE_ROUND,
                 writerAgent, partialResume);
-        this.finalizeGate = new FinalizeGate(finalDraftGate, writerAgent, contextAssemblyService, artifactStore, POST_GATE_ROUND);
+        FinalizeGate finalizeGate = new FinalizeGate(finalDraftGate, writerAgent, contextAssemblyService, artifactStore, POST_GATE_ROUND);
         this.candidateRoundRunner = new CandidateRoundRunner(candidateGate, candidateReviewer, checkpointStore, writerAgent, PRECISE_REJECTED_ROUND, PRECISE_WINNER_ROUND, partialResume);
         this.candidatePolisher = new CandidatePolisher(polisherAgent, criticAgent, POLISH_VERIFY_ROUND);
-        this.ruleCheckStage = new RuleCheckStage(ruleChecker, ruleExemptionService, artifactStore, RULE_CHECK_ROUND);
+        RuleCheckStage ruleCheckStage = new RuleCheckStage(ruleChecker, ruleExemptionService, artifactStore, RULE_CHECK_ROUND);
         this.planningStage = new PlanningStage(plannerAgent, plannerL2Gateway, autonomyProperties, creationTaskService,
                 checkpointService, outlineStoreService, contextAssemblyService, artifactStore, checkpointStore,
                 NODE_PLANNING, ruleCheckStage::runOutlineRuleCheck);
-        this.writerCriticLoop = new WriterCriticLoop(writerAgent, criticAgent, writerL2Gateway, criticL2Gateway,
+        WriterCriticLoop writerCriticLoop = new WriterCriticLoop(writerAgent, criticAgent, writerL2Gateway, criticL2Gateway,
                 autonomyProperties, creationTaskService, contextAssemblyService, checkpointService, artifactStore,
                 checkpointStore, writerRetryExecutor, ruleCheckStage,
                 NODE_WRITING_R1, NODE_CRITIC_R1, REVISION_BUDGET_RATIO, ADOPTED_ROUND, DEFAULT_RAG_TOP_K);
-        this.polishStage = new PolishStage(polisherAgent, criticAgent, contextAssemblyService, creationTaskService,
+        PolishStage polishStage = new PolishStage(polisherAgent, criticAgent, contextAssemblyService, creationTaskService,
                 streamSafetyGate, artifactStore, checkpointStore, finalizeGate, POLISH_VERIFY_ROUND, NODE_POLISHING);
-        this.costLedgerService = costLedgerService;
-        this.autonomyProperties = autonomyProperties;
-        this.criticL2Gateway = criticL2Gateway;
-        this.writerL2Gateway = writerL2Gateway;
-        this.plannerL2Gateway = plannerL2Gateway;
-        this.proposalCommitGate = proposalCommitGate;
-        this.ledgerSettler = new LedgerSettler(plotThreadService, proposalCommitGate);
-        this.modeOrchestrator = new ModeOrchestrator(writerAgent, writerCriticLoop, planningStage, polishStage,
+        LedgerSettler ledgerSettler = new LedgerSettler(plotThreadService, proposalCommitGate);
+        ModeOrchestrator modeOrchestrator = new ModeOrchestrator(writerAgent, writerCriticLoop, planningStage, polishStage,
                 finalizeGate, ledgerSettler, artifactStore, writerRetryExecutor, ruleCheckStage, streamSafetyGate,
                 creationTaskService, contextAssemblyService, PIPELINE_SCHEDULER, DUAL_DRAFT_TIMEOUT,
                 NODE_WRITING_R1, PRECISE_REJECTED_ROUND, PRECISE_WINNER_ROUND, DEFAULT_RAG_TOP_K,
@@ -319,19 +225,7 @@ public class CreationPipelineService {
     }
 
     // ------------------------------------------------------------------
-    // 入口：同步 SSE 模式（阶段1-3 主路径）
-    // ------------------------------------------------------------------
-
-    // ------------------------------------------------------------------
-    // 预算守卫（M5-F1）：已拆出至 BudgetGuard（Task 8 第一簇），本类仅保留调用点
-    // ------------------------------------------------------------------
-
-    // ------------------------------------------------------------------
-    // 节点 checkpoint（M5-F2：旁路落账 + 输入指纹；PLANNING 已恢复，Writer/Critic 恢复下一批）
-    // ------------------------------------------------------------------
-
-    // ------------------------------------------------------------------
-    // FAST：Writer 单链路
+    // 入口（Task 8 拆分后仅保留委托 + 候选入口；阶段协作均为构造期局部组装）
     // ------------------------------------------------------------------
 
     /** 同步 SSE 入口（委托 PipelineEntry）。 */
