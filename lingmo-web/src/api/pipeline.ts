@@ -6,7 +6,6 @@
  *
  * 同步模式：SSE 混合事件流（stage/content），见 utils/sse.ts
  * 异步模式：提交返回 taskId → 轮询任务进度（usage/degraded/error）
- * 旧五端点（polish/create/continue/dialogue/activate）保留兼容。
  */
 import { http } from '@/utils/http'
 import { streamSse, type SseEvent } from '@/utils/sse'
@@ -46,14 +45,13 @@ export function cancelPipelineTask(taskId: number): Promise<boolean> {
   return http.post<boolean>(`${BASE}/pipeline/task/${taskId}/cancel`, {})
 }
 
-/** 查询 run 级执行汇总：任务 + 成功节点 + 阶段产物概览（不含正文） */
 /** 预览生成的章名/简介：读 PLANNING round 1 产物；404 时由调用方降级 */
 export function queryTaskOutline(taskId: number): Promise<ChapterOutline> {
   return http.get<ChapterOutline>(`${BASE}/pipeline/task/${taskId}/outline`)
 }
 
-/** 异步整章任务终稿正文：供前端生成可采纳朱批，此前只能在 artifact 表里看到。 */
-export function queryFinalDraft(taskId: number): Promise<{ text: string; stage?: string; round?: number }> {
+/** 异步整章任务终稿正文：供前端生成可采纳朱批。text 口径上可缺（任务完成但正文未落）——调用方需判空 */
+export function queryFinalDraft(taskId: number): Promise<{ text?: string; stage?: string; round?: number }> {
   return http.get(`${BASE}/pipeline/task/${taskId}/draft`)
 }
 
@@ -69,24 +67,3 @@ export function queryDrafts(runId: number): Promise<{
   return http.get(`${BASE}/pipeline/run/${runId}/drafts`)
 }
 
-/* ---------------- 旧五端点（非流式，兼容保留） ---------------- */
-
-export function polishContent(request: AiChatRequest): Promise<string[]> {
-  return http.post<string[]>(`${BASE}/polish`, request)
-}
-
-export function generateDialogue(request: AiChatRequest): Promise<string[]> {
-  return http.post<string[]>(`${BASE}/dialogue`, request)
-}
-
-export function createContent(request: AiChatRequest): Promise<string[]> {
-  return http.post<string[]>(`${BASE}/create`, request)
-}
-
-export function continueWriting(request: AiChatRequest): Promise<string[]> {
-  return http.post<string[]>(`${BASE}/continue`, request)
-}
-
-export function activateInspiration(request: AiChatRequest): Promise<string[]> {
-  return http.post<string[]>(`${BASE}/activate`, request)
-}

@@ -2,13 +2,13 @@
  * 章节预览生成：SSE 归约（复用 useAiCreation 的归约函数）→ 拉大纲 → 生成可编辑草稿。
  * 预览不写业务表；采用时由调用方单次 addChapter 落库。
  */
-import { reactive } from 'vue'
-import { runPipeline, queryTaskOutline, cancelPipelineTask } from '@/api/pipeline'
+import { getCurrentScope, onScopeDispose, reactive } from 'vue'
+import { runPipeline, queryTaskOutline } from '@/api/pipeline'
 import type { AiChatRequest, ChapterOutline } from '@/api/types'
 import type { ChapterDraftInput } from '@/api/chapters'
 import { countWords, textToTiptapDoc } from '@/utils/tiptap'
 import { reduceSseEvent, type StreamRunState } from './sseReducer'
-import { recoverTaskFromServer } from './taskRecovery'
+import { recoverTaskFromServer, cancelTaskQuietly } from './taskRecovery'
 import { createContentBatcher } from '@/utils/contentBatcher'
 import { PIPELINE_IDLE_TIMEOUT_MS } from './useAiCreation'
 import { ENCODING_ERROR_MESSAGE, isMojibakeText } from '@/utils/textEncoding'
@@ -38,6 +38,16 @@ export function useChapterGeneration() {
 
   let abortController: AbortController | null = null
 
+  // 卸载即止损：断流恢复轮询置 aborted 停止、本地 SSE 中止（与 useAiCreation 的 onScopeDispose 同语义；
+  // 不通知服务端取消——离开页面不应误杀仍在正常收尾落 artifact 的服务端任务）
+  if (getCurrentScope()) {
+    onScopeDispose(() => {
+      abortController?.abort()
+      state.aborted = true
+      state.running = false
+    })
+  }
+
   function reset() {
     state.running = true
     state.stages = []
@@ -64,11 +74,7 @@ export function useChapterGeneration() {
     state.aborted = true
     state.error = '已停止接收结果，服务端可能仍在收尾；本次消耗不可退'
     if (taskId != null) {
-      try {
-        void Promise.resolve(cancelPipelineTask(taskId)).catch(() => undefined)
-      } catch {
-        /* mock/网络异常不影响本地中止 */
-      }
+      cancelTaskQuietly(taskId)
     }
   }
 

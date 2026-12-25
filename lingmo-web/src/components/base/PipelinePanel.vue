@@ -420,7 +420,7 @@ const modelSourceHint = computed(() => {
             v-for="note in pendingNotes"
             :key="note.id"
             :note="note"
-            :diff="diffFor ? diffFor(note) : null"
+            :diff-for="diffFor"
             show-locate
             @adopt="emit('adoptNote', $event)"
             @dismiss="emit('dismissNote', $event)"

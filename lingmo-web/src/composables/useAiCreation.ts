@@ -5,11 +5,11 @@
  * 异步：提交 taskId → 轮询 creation_task 至终态（整章生成完成后由视图重载章节）
  */
 import { computed, getCurrentScope, onScopeDispose, reactive, readonly } from 'vue'
-import { runPipeline, submitAsyncPipeline, queryCreationTask, queryFinalDraft, cancelPipelineTask } from '@/api/pipeline'
+import { runPipeline, submitAsyncPipeline, queryCreationTask, queryFinalDraft } from '@/api/pipeline'
 import type { AiChatRequest, CreationMode } from '@/api/types'
 import type { StageUsage } from '@/utils/sse'
 import { reduceSseEvent, type StreamStage } from './sseReducer'
-import { recoverTaskFromServer } from './taskRecovery'
+import { recoverTaskFromServer, usageFromTask, cancelTaskQuietly } from './taskRecovery'
 import { createContentBatcher } from '@/utils/contentBatcher'
 import { ENCODING_ERROR_MESSAGE, isMojibakeText } from '@/utils/textEncoding'
 
@@ -298,9 +298,7 @@ export function useAiCreation() {
             : state.currentStage
           if (task.status === 'COMPLETED') {
             state.degraded = !!task.degraded
-            state.usage = task.totalTokens
-              ? { stages: 0, totalTokens: task.totalTokens, elapsedMs: task.elapsedMs ?? 0 }
-              : null
+            state.usage = usageFromTask(task)
             return finishPoll()
           }
           if (task.status === 'FAILED') {
@@ -391,11 +389,7 @@ export function useAiCreation() {
     state.error = '已手动中止'
     if (taskId != null) {
       // 协作式取消：通知服务端在下一阶段边界中止（省掉剩余模型调用）；失败静默不阻断本地中止
-      try {
-        void Promise.resolve(cancelPipelineTask(taskId)).catch(() => undefined)
-      } catch {
-        /* mock/网络异常不影响前端中止行为 */
-      }
+      cancelTaskQuietly(taskId)
     }
   }
 

@@ -485,23 +485,7 @@ export interface StageUsage {
   elapsedMs: number
 }
 
-/** SSE stage 事件载荷（Gson 序列化省略 null，故非判别字段均可选） */
-export interface StageEvent {
-  code: StageCode
-  status: StageStatus
-  index?: number
-  total?: number
-  round?: number
-  degraded?: boolean
-  usage?: StageUsage
-  error?: string
-  /** POLISHING STARTED 携带：当前为草稿态，随后 REVISION 会整稿替换 */
-  draft?: boolean
-  /** COMPLETED 携带：本次运行 taskId，用于拉取预览大纲 */
-  taskId?: number
-  /** REVIEW 携带：六维墨评摘要 */
-  review?: ReviewDigest
-}
+// SSE stage 事件载荷见 utils/sse.ts 的 StageEventPayload（判别联合入口，避免双份同构类型分叉）
 
 /** 异步创作任务（creation_task） */
 export interface CreationTask {

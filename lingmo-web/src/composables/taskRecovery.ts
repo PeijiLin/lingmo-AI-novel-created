@@ -3,7 +3,8 @@
  * 后端已在运行中随 stage 事件下发 taskId，前端可凭 taskId 轮询任务终态并取回终稿，
  * 恢复视图而非把断流当失败。
  */
-import { queryCreationTask, queryFinalDraft } from '@/api/pipeline'
+import { queryCreationTask, queryFinalDraft, cancelPipelineTask } from '@/api/pipeline'
+import type { CreationTask } from '@/api/types'
 import type { StageUsage } from '@/utils/sse'
 
 export interface RecoveredTask {
@@ -28,6 +29,18 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
+/** 由任务终态折算用量展示（useAiCreation 轮询/恢复共用同一口径） */
+export function usageFromTask(task: CreationTask): StageUsage | null {
+  return task.totalTokens
+    ? { stages: 0, totalTokens: task.totalTokens, elapsedMs: task.elapsedMs ?? 0 }
+    : null
+}
+
+/** 协作式取消通知：mock/网络异常静默，不影响本地中止行为 */
+export function cancelTaskQuietly(taskId: number): void {
+  void Promise.resolve(cancelPipelineTask(taskId)).catch(() => undefined)
+}
+
 /**
  * 凭 taskId 轮询任务终态：
  * - COMPLETED → 尽力取回服务端终稿（`/pipeline/task/{id}/draft`），取回失败仍返回完成态；
@@ -41,12 +54,15 @@ export async function recoverTaskFromServer(
 ): Promise<RecoveredTask | null> {
   const intervalMs = options.intervalMs ?? 3000
   const timeoutMs = options.timeoutMs ?? 10 * 60 * 1000
+  const maxIntervalMs = 15_000
   const deadline = Date.now() + timeoutMs
+  let interval = intervalMs
 
   while (Date.now() <= deadline) {
     if (options.isCancelled?.()) return null
     try {
       const task = await queryCreationTask(taskId)
+      interval = intervalMs // 查询成功重置退避
       if (options.isCancelled?.()) return null
       if (task.status === 'COMPLETED') {
         let text: string | undefined
@@ -60,9 +76,7 @@ export async function recoverTaskFromServer(
           status: 'COMPLETED',
           text,
           degraded: !!task.degraded,
-          usage: task.totalTokens
-            ? { stages: 0, totalTokens: task.totalTokens, elapsedMs: task.elapsedMs ?? 0 }
-            : null,
+          usage: usageFromTask(task),
         }
       }
       if (task.status === 'FAILED' || task.status === 'CANCELLED') {
@@ -72,9 +86,10 @@ export async function recoverTaskFromServer(
         }
       }
     } catch {
-      // 轮询瞬时失败容忍，下轮重试
+      // 轮询瞬时失败容忍，下轮重试（退避后的间隔）
+      interval = Math.min(interval * 1.5, maxIntervalMs)
     }
-    await sleep(intervalMs)
+    await sleep(interval)
   }
   return null
 }

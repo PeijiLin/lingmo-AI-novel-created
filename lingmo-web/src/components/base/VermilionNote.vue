@@ -23,8 +23,10 @@ export interface NoteDiffInfo {
 const props = withDefaults(
   defineProps<{
     note: VermilionNote
-    /** 提供时展示「对照」入口：当前内容 vs AI 建议 */
+    /** 提供时展示「对照」入口：当前内容 vs AI 建议（惰性求值——点开对照时才计算，避免流式期间每次重渲染都全量取稿） */
     diff?: NoteDiffInfo | null
+    /** 对照信息惰性求值器（与 diff 二选一：需对照入口但不想每次渲染都计算时用） */
+    diffFor?: (note: VermilionNote) => NoteDiffInfo | null
     /** 朱批列表场景：提供「定位到稿纸锚点」入口（稿纸边际卡不需要） */
     showLocate?: boolean
   }>(),
@@ -67,6 +69,14 @@ const displayText = computed(() => sanitizeDraftText(props.note.text))
 const draft = computed(() => !!props.note.draft)
 
 const diffOpen = ref(false)
+
+/** 惰性对照信息：computed 依赖 diffOpen，未点开对照时不触发求值器（流式高频重渲染零开销） */
+const activeDiff = computed<NoteDiffInfo | null>(() => {
+  if (props.diffFor && diffOpen.value && !streaming.value && !draft.value) {
+    return props.diffFor(props.note)
+  }
+  return props.diff ?? null
+})
 
 /** 采纳方式的明确提示：不是所有朱批都是「替换」 */
 const applyHint = computed(() => {
@@ -193,7 +203,7 @@ onMounted(() => {
         <p v-if="!draft" class="text-caption text-ink-tertiary">{{ applyHint }}</p>
         <div class="mt-1 flex items-center gap-2">
         <button
-          v-if="!draft && props.diff"
+          v-if="!draft && (props.diff || props.diffFor)"
           type="button"
           class="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs text-ink-secondary transition-colors duration-150 ease-[var(--ease-paper)] hover:bg-paper hover:text-ink"
           :aria-label="diffOpen ? '收起对照' : '查看对照'"

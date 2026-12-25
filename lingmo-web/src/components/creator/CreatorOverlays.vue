@@ -168,7 +168,7 @@ const activeNotes = computed(() => props.notes.filter((n) => n.status !== 'dismi
           v-for="note in activeNotes"
           :key="note.id"
           :note="note"
-          :diff="diffFor(note)"
+          :diff-for="diffFor"
           show-locate
           @adopt="emit('adopt-note', $event)"
           @dismiss="emit('dismiss-note', $event)"
