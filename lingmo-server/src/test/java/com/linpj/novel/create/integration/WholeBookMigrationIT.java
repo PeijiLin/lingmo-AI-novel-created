@@ -45,7 +45,8 @@ class WholeBookMigrationIT {
             "sql/book_dependencies.sql",
             "sql/book_volume_review.sql",
             "sql/rag_warning.sql",
-            "sql/creation_task_cancel.sql"
+            "sql/creation_task_cancel.sql",
+            "sql/chapter_settlement_index.sql"
     );
 
     @Test
@@ -65,6 +66,7 @@ class WholeBookMigrationIT {
             apply(db, "sql/book_volume_review.sql");
             apply(db, "sql/rag_warning.sql");
             apply(db, "sql/creation_task_cancel.sql");
+            apply(db, "sql/chapter_settlement_index.sql");
             apply(db, "sql/chapter_content_revision.sql");
 
             assertColumn(db, "chapter_settlement", "core_failure");
@@ -111,6 +113,9 @@ class WholeBookMigrationIT {
             assertUniqueIndex(db, "book_creation_volume_review", "run_id");
             // 协作式取消：creation_task.cancel_requested
             assertColumn(db, "creation_task", "cancel_requested");
+            // 结算热路径索引：级联唤醒/补偿扫描按 (book_id, ordinal) 定位
+            assertIndex(db, "chapter_settlement", "ix_chapter_settlement_book_ordinal");
+            assertIndex(db, "chapter_settlement", "ix_chapter_settlement_unsettled");
         }
     }
 
@@ -139,6 +144,20 @@ class WholeBookMigrationIT {
             ps.setString(2, column);
             try (ResultSet rs = ps.executeQuery()) {
                 assertTrue(rs.next(), table + "." + column + " 缺失");
+            }
+        }
+    }
+
+    /** 断言存在指定名称的索引 */
+    private static void assertIndex(Connection db, String table, String indexName) throws Exception {
+        try (var ps = db.prepareStatement("""
+                SELECT 1 FROM pg_indexes
+                WHERE schemaname='public' AND tablename=? AND indexname=?
+                """)) {
+            ps.setString(1, table);
+            ps.setString(2, indexName);
+            try (ResultSet rs = ps.executeQuery()) {
+                assertTrue(rs.next(), table + " 缺少索引 " + indexName);
             }
         }
     }

@@ -258,6 +258,13 @@ export function useAiCreation() {
     if (!recovered) return false
     if (recovered.status === 'COMPLETED') {
       if (recovered.text != null) {
+        // 与正常收尾同口径：乱码终稿不得进入可采纳朱批
+        if (isMojibakeText(recovered.text)) {
+          state.error = ENCODING_ERROR_MESSAGE
+          state.running = false
+          patchNote(noteId, { status: 'dismissed', draft: false })
+          return true
+        }
         state.streamText = recovered.text
         patchNote(noteId, { text: recovered.text, draft: false })
       }

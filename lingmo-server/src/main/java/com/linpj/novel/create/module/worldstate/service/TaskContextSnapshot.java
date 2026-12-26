@@ -12,7 +12,7 @@ import java.util.function.Supplier;
  * <ul>
  *   <li>生命周期跟随 PipelineRequest 实例（transient 字段，不随 Kafka / JSON 序列化）；任务结束随对象回收</li>
  *   <li>线程安全：PRECISE 并行双稿与并行 Critic 评审在弹性线程池并发读取；
- *       加载走 {@code computeIfAbsent}——并发首建同一 key 时只有一个线程执行 loader（重 IO 不重复）</li>
+ *       并发首建同一 key 时单飞加载（快路径无锁，首次加载走快照级可重入锁——loader 可安全嵌套）</li>
  *   <li>值为 null 用哨兵占位（CHM 不允许 null）；loader 抛异常时不缓存（下次重试，与改造前一致）</li>
  *   <li>除渲染后的字符串层外，也支持缓存原始数据（角色卡列表 / 正典页列表等）——
  *       读库一次、多个渲染口径（全量 vs 出场角色）共享同一次查询</li>
@@ -38,11 +38,27 @@ public final class TaskContextSnapshot {
 
     /**
      * 任意类型快照值（原始数据层）：与 {@link #get} 同语义，供渲染层共享一次查询的原始结果。
+     *
+     * <p>注意：不能用 {@code ConcurrentHashMap.computeIfAbsent}——loader 内部会嵌套调用本方法
+     * （例如 relationships 加载器 → characterCards 原始数据层）：当内外两个 key 落在同一桶时，
+     * CHM 会抛 {@code IllegalStateException: Recursive update}（或阻塞）。
+     * 这里用「锁外快路径 + 快照级可重入锁」保证并发首建同一 key 只加载一次，且同线程嵌套安全。
      */
     @SuppressWarnings("unchecked")
     public <T> T getTyped(String key, Supplier<T> loader) {
-        Object cached = values.computeIfAbsent(key, k -> nullable(loader.get()));
-        return cached == NULL ? null : (T) cached;
+        Object cached = values.get(key);
+        if (cached != null) {
+            return cached == NULL ? null : (T) cached;
+        }
+        synchronized (this) {
+            cached = values.get(key);
+            if (cached != null) {
+                return cached == NULL ? null : (T) cached;
+            }
+            T loaded = loader.get();
+            values.put(key, nullable(loaded));
+            return loaded;
+        }
     }
 
     private static Object nullable(Object value) {

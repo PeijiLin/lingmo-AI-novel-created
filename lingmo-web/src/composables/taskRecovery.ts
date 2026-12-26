@@ -38,7 +38,11 @@ export function usageFromTask(task: CreationTask): StageUsage | null {
 
 /** 协作式取消通知：mock/网络异常静默，不影响本地中止行为 */
 export function cancelTaskQuietly(taskId: number): void {
-  void Promise.resolve(cancelPipelineTask(taskId)).catch(() => undefined)
+  try {
+    void Promise.resolve(cancelPipelineTask(taskId)).catch(() => undefined)
+  } catch {
+    /* 同步异常（mock 缺导出/客户端初始化失败）同样不得阻断本地中止 */
+  }
 }
 
 /**

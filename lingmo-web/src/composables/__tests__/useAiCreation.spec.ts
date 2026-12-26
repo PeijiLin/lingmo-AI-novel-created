@@ -248,6 +248,24 @@ describe('useAiCreation · SSE 缓冲语义', () => {
     expect(api.queryCreationTask).toHaveBeenCalledWith(66)
   })
 
+  it('SSE 断线恢复取回的终稿为乱码时拦截，不生成可采纳朱批', async () => {
+    script.error = new Error('network broke')
+    api.queryCreationTask.mockReset()
+    api.queryFinalDraft.mockReset()
+    api.queryCreationTask.mockResolvedValue({ id: 68, status: 'COMPLETED' })
+    api.queryFinalDraft.mockResolvedValue({ text: '\uFFFD˼·\uFFFD'.repeat(12), stage: 'WRITING' })
+    const { ai, run } = playback([
+      { type: 'stage', stage: { code: 'WRITING', status: 'STARTED', index: 1, total: 2, taskId: 68 } },
+    ])
+
+    await run()
+
+    expect(ai.state.error).toContain('编码异常')
+    expect(ai.state.running).toBe(false)
+    expect(ai.notes[0]?.status).toBe('dismissed')
+    expect(ai.state.streamText).toBe('')
+  })
+
   it('SSE 断线恢复轮询到服务端失败时展示服务端错误', async () => {
     script.error = new Error('network broke')
     api.queryCreationTask.mockReset()
