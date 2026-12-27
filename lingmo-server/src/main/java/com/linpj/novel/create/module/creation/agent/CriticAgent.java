@@ -23,6 +23,8 @@ import com.linpj.novel.create.module.creation.agent.context.PromptSection;
 import org.springframework.ai.rag.advisor.RetrievalAugmentationAdvisor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -62,6 +64,8 @@ public class CriticAgent {
 
     /** Critic wall-clock 超时（设计 4.4：Critic 60s） */
     private static final long CRITIC_TIMEOUT_MILLIS = 60_000L;
+
+    private static final Logger log = LoggerFactory.getLogger(CriticAgent.class);
 
     private final ChatClient chatClient;
     private final ChatClient candidateClient;
@@ -190,7 +194,7 @@ public class CriticAgent {
                 spec.call().chatResponse(), "Critic 响应为空");
 
         String json = WriterAgent.extractText(response);
-        ReviewReport report = converter.convert(Objects.requireNonNullElse(json, ""));
+        ReviewReport report = parseReport(json);
         if (candidate && (report == null || report.getOverallScore() == null
                 || report.getOverallScore() < 0 || report.getOverallScore() > 10
                 || !WriterAgent.notBlank(report.getSummary()))) {
@@ -250,7 +254,7 @@ public class CriticAgent {
                 "复核响应为空");
 
         String json = WriterAgent.extractText(response);
-        ReviewReport report = converter.convert(Objects.requireNonNullElse(json, ""));
+        ReviewReport report = parseReport(json);
         long tokens = WriterAgent.usageOf(response);
         if (tokens <= 0) {
             tokens = WriterAgent.estimateTokens(json);
@@ -304,7 +308,7 @@ public class CriticAgent {
         if (tokens <= 0) {
             tokens = WriterAgent.estimateTokens(json);
         }
-        CompareVerdict verdict = verdictConverter.convert(Objects.requireNonNullElse(json, ""));
+        CompareVerdict verdict = parseVerdict(verdictConverter, json);
         if (verdict == null || verdict.winner() == null) {
             // 判优解析失败：保守归 TIE（保持擂主，不引入新控制流风险）
             return new CompareResult("TIE", "判优响应解析失败，保守保持既有稿", tokens);
@@ -515,6 +519,28 @@ public class CriticAgent {
     }
 
     /** 结构化输出的健壮性兜底：空值归一 */
+    /**
+     * 结构化响应安全解析：Spring AI 1.1.2 的 BeanOutputConverter 在空响应/非法 JSON 时抛
+     * RuntimeException 而非返回 null；在此统一兜底为 null，使调用方的降级分支可达。
+     */
+    private ReviewReport parseReport(String json) {
+        try {
+            return converter.convert(Objects.requireNonNullElse(json, ""));
+        } catch (RuntimeException e) {
+            log.warn("Critic 审查响应解析失败，按降级策略处理: {}", e.getMessage());
+            return null;
+        }
+    }
+
+    private <T> T parseVerdict(BeanOutputConverter<T> outputConverter, String json) {
+        try {
+            return outputConverter.convert(Objects.requireNonNullElse(json, ""));
+        } catch (RuntimeException e) {
+            log.warn("Critic 判优响应解析失败，保守判 TIE: {}", e.getMessage());
+            return null;
+        }
+    }
+
     private void normalize(ReviewReport report) {
         if (report.getIssues() == null) {
             report.setIssues(new java.util.ArrayList<>());

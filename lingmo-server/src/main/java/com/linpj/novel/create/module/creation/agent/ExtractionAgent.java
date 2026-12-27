@@ -11,6 +11,8 @@ import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.converter.BeanOutputConverter;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -58,6 +60,8 @@ public class ExtractionAgent {
             无法分辨叙述者和角色知情、时间先后或关键冲突时返回 UNKNOWN。只返回指定 JSON。
             """;
 
+    private static final Logger log = LoggerFactory.getLogger(ExtractionAgent.class);
+
     private final ChatClient chatClient;
     private final ChatClient bookClient;
     private final BeanOutputConverter<ChapterExtraction> converter =
@@ -86,7 +90,17 @@ public class ExtractionAgent {
         if (text == null || text.isBlank()) {
             throw new IllegalStateException("连续性模型返回空响应");
         }
-        return continuityConverter.convert(text);
+        try {
+            BookContinuity.Draft draft = continuityConverter.convert(text);
+            if (draft == null) {
+                throw new IllegalStateException("连续性抽取响应解析失败：结果为空");
+            }
+            return draft;
+        } catch (RuntimeException e) {
+            // Spring AI 1.1.2 BeanOutputConverter 解析失败抛 RuntimeException：收敛为可诊断的领域异常
+            log.warn("连续性抽取响应解析失败: {}", e.getMessage());
+            throw new IllegalStateException("连续性抽取响应解析失败: " + e.getMessage(), e);
+        }
     }
 
     private record ContinuityInput(int chapter, String storyTime, String knownFacts, List<BookContinuity.Check> checks,
@@ -258,11 +272,22 @@ public class ExtractionAgent {
                         .chatResponse(),
                 "抽取响应为空");
 
-        ChapterExtraction extraction = converter.convert(
-                Objects.requireNonNullElse(WriterAgent.extractText(response), ""));
+        String rawText = WriterAgent.extractText(response);
         long tokens = WriterAgent.usageOf(response);
+        if (rawText == null || rawText.isBlank()) {
+            // 空响应不得静默返回空抽取结果：定稿结算会据此把空账本标记为已处理
+            throw new IllegalStateException("章节抽取响应为空（tokens=" + tokens + "）");
+        }
+        ChapterExtraction extraction;
+        try {
+            extraction = converter.convert(rawText);
+        } catch (RuntimeException e) {
+            // Spring AI 1.1.2 BeanOutputConverter 解析失败抛 RuntimeException，而非返回 null
+            log.warn("章节抽取响应解析失败(tokens={}): {}", tokens, e.getMessage());
+            throw new IllegalStateException("章节抽取响应解析失败: " + e.getMessage(), e);
+        }
         if (extraction == null) {
-            return ExtractionResult.empty(tokens);
+            throw new IllegalStateException("章节抽取响应解析失败：结果为空");
         }
         if (extraction.getSnapshots() == null) {
             extraction.setSnapshots(List.of());
