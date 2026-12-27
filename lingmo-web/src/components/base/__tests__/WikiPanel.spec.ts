@@ -7,6 +7,7 @@ const wikiApi = vi.hoisted(() => ({
   getWikiPage: vi.fn(),
   listWikiAnchors: vi.fn(),
   getWikiGraph: vi.fn(),
+  bootstrapWiki: vi.fn(),
 }))
 const worldApi = vi.hoisted(() => ({ listWorldEvents: vi.fn() }))
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), warning: vi.fn() }))
@@ -67,6 +68,28 @@ describe('WikiPanel 写操作按归属显隐（DEF-14）', () => {
     expect(wrapper.text()).not.toContain('保存别名')
     // 只读正文仍可见
     expect(wrapper.text()).toContain('青云山')
+    wrapper.unmount()
+  })
+
+  it('初始化正典请求进行中禁用按钮且忽略重复点击', async () => {
+    const wrapper = await mountPanel(true)
+    let resolveBootstrap!: (value: { characterPages: number; worldRulePages: number; settingChunks: number }) => void
+    wikiApi.bootstrapWiki.mockReturnValue(
+      new Promise((resolve) => {
+        resolveBootstrap = resolve
+      }),
+    )
+    const button = wrapper.findAll('button').find((b) => b.text().includes('初始化正典'))
+    expect(button).toBeTruthy()
+    await button!.trigger('click')
+    expect(wikiApi.bootstrapWiki).toHaveBeenCalledTimes(1)
+    expect((button!.element as HTMLButtonElement).disabled).toBe(true)
+    await button!.trigger('click')
+    expect(wikiApi.bootstrapWiki).toHaveBeenCalledTimes(1)
+
+    resolveBootstrap({ characterPages: 1, worldRulePages: 1, settingChunks: 2 })
+    await flushPromises()
+    expect((button!.element as HTMLButtonElement).disabled).toBe(false)
     wrapper.unmount()
   })
 })

@@ -62,22 +62,37 @@ public class WikiPageServiceImpl implements WikiPageService {
     @Transactional(rollbackFor = Exception.class)
     public NovelWikiPage upsertPage(NovelWikiPage page, List<String> aliases) {
         validate(page);
-        NovelWikiPage existing = pageMapper.selectOne(new LambdaQueryWrapper<NovelWikiPage>()
+        NovelWikiPage existing = findExisting(page);
+        if (existing != null) {
+            return existing; // 幂等：初始化重复执行不产生重复页
+        }
+        Date now = new Date();
+        page.setId(null);
+        page.setStatus(STATUS_CANON);
+        page.setVersion(1);
+        page.setCreatedAt(now);
+        page.setUpdatedAt(now);
+        // 并发 bootstrap/建页时先查后插会同时看到不存在，由唯一约束原子去重；
+        // 冲突方不再触发 PG 唯一键异常（会污染整个事务），而是回读已提交的赢家页。
+        Long insertedId = pageMapper.insertIfAbsent(page);
+        if (insertedId == null) {
+            existing = findExisting(page);
+            if (existing != null) {
+                return existing;
+            }
+            throw new BusinessException(ErrorCode.SYSTEM_ERROR, "正典页写入冲突，请重试");
+        }
+        page.setId(insertedId);
+        insertAliases(page.getBookId(), insertedId, aliases);
+        return page;
+    }
+
+    private NovelWikiPage findExisting(NovelWikiPage page) {
+        return pageMapper.selectOne(new LambdaQueryWrapper<NovelWikiPage>()
                 .eq(NovelWikiPage::getBookId, page.getBookId())
                 .eq(NovelWikiPage::getEntityType, page.getEntityType())
                 .eq(NovelWikiPage::getEntityKey, page.getEntityKey())
                 .last("limit 1"));
-        if (existing != null) {
-            return existing; // 幂等：初始化重复执行不产生重复页
-        }
-        page.setId(null);
-        page.setStatus(STATUS_CANON);
-        page.setVersion(1);
-        page.setCreatedAt(new Date());
-        page.setUpdatedAt(new Date());
-        pageMapper.insert(page);
-        insertAliases(page.getBookId(), page.getId(), aliases);
-        return page;
     }
 
     @Override
@@ -406,22 +421,18 @@ public class WikiPageServiceImpl implements WikiPageService {
                 ErrorCode.PARAMS_ERROR, "标题不能为空");
     }
 
-    /** 别名插入（书内唯一约束由 uk_wiki_alias 兜底：同别名挂他页时跳过，定位以先注册者为准） */
+    /** 别名插入（书内唯一约束由 uk_wiki_alias 原子去重：同别名挂他页时跳过，定位以先注册者为准） */
     private void insertAliases(Long bookId, Long pageId, List<String> aliases) {
         if (aliases == null || aliases.isEmpty()) {
             return;
         }
+        Set<String> seen = new LinkedHashSet<>();
         for (String alias : aliases) {
             if (alias == null || alias.isBlank()) {
                 continue;
             }
-            // PG 无语句级回滚：失败 INSERT 会污染整个事务，静默 catch 会把调用方事务打到 25P02。
-            // 先查占用（同书同归一化名）再插入，冲突时按已存在幂等跳过。
             String normalized = normalize(alias);
-            Long occupied = aliasMapper.selectCount(new LambdaQueryWrapper<NovelWikiAlias>()
-                    .eq(NovelWikiAlias::getBookId, bookId)
-                    .eq(NovelWikiAlias::getNormalized, normalized));
-            if (occupied != null && occupied > 0) {
+            if (normalized == null || normalized.isBlank() || !seen.add(normalized)) {
                 continue;
             }
             NovelWikiAlias row = new NovelWikiAlias();
@@ -430,11 +441,7 @@ public class WikiPageServiceImpl implements WikiPageService {
             row.setAlias(alias.strip());
             row.setNormalized(normalized);
             row.setCreatedAt(new Date());
-            try {
-                aliasMapper.insert(row);
-            } catch (Exception e) {
-                // 并发竞争兜底（同键他事务先插入）：跳过——不回查，避免在脏事务上继续执行
-            }
+            aliasMapper.insertIfAbsent(row);
         }
     }
 

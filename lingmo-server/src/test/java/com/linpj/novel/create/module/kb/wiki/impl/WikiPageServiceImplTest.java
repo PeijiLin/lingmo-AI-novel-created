@@ -48,12 +48,9 @@ class WikiPageServiceImplTest {
     void setUp() {
         service = new WikiPageServiceImpl(pageMapper, aliasMapper, anchorMapper);
         // insert 回填 id（模拟 BIGSERIAL）
-        lenient().when(pageMapper.insert(any(NovelWikiPage.class))).thenAnswer(invocation -> {
-            NovelWikiPage page = invocation.getArgument(0);
-            page.setId(1L);
-            return 1;
-        });
+        lenient().when(pageMapper.insertIfAbsent(any(NovelWikiPage.class))).thenReturn(1L);
         lenient().when(aliasMapper.insert(any(NovelWikiAlias.class))).thenReturn(1);
+        lenient().when(aliasMapper.insertIfAbsent(any(NovelWikiAlias.class))).thenReturn(1);
     }
 
     private NovelWikiPage page(String type, String key, String title) {
@@ -77,7 +74,7 @@ class WikiPageServiceImplTest {
         assertEquals("loc:青云山", created.getEntityKey());
         assertEquals("CANON", created.getStatus());
         assertEquals(1, created.getVersion());
-        verify(aliasMapper, org.mockito.Mockito.times(2)).insert(any(NovelWikiAlias.class));
+        verify(aliasMapper, org.mockito.Mockito.times(2)).insertIfAbsent(any(NovelWikiAlias.class));
     }
 
     @Test
@@ -179,8 +176,10 @@ class WikiPageServiceImplTest {
 
         assertEquals("CANON", saved.getStatus());
         assertEquals(1, saved.getVersion());
-        verify(pageMapper).insert(any(NovelWikiPage.class));
-        verify(aliasMapper, org.mockito.Mockito.times(3)).insert(any(NovelWikiAlias.class));
+        assertEquals(1L, saved.getId());
+        verify(pageMapper).insertIfAbsent(any(NovelWikiPage.class));
+        // 归一化后重复的别名只写一次，实际冲突由 uk_wiki_alias 兜底
+        verify(aliasMapper, org.mockito.Mockito.times(2)).insertIfAbsent(any(NovelWikiAlias.class));
     }
 
     @Test
@@ -194,7 +193,38 @@ class WikiPageServiceImplTest {
 
         assertEquals(9L, saved.getId());
         assertEquals(3, saved.getVersion());
-        verify(pageMapper, never()).insert(any(NovelWikiPage.class));
+        verify(pageMapper, never()).insertIfAbsent(any(NovelWikiPage.class));
+    }
+
+    @Test
+    void upsertFallsBackToWinnerWhenConcurrentInsertConflicts() {
+        // 并发 bootstrap：两次先查都为空，一条先插入；另一条 ON CONFLICT DO NOTHING 后回查到已有页，
+        // 不得抛唯一键异常把整个初始化事务打挂。
+        NovelWikiPage existing = page("CHARACTER", "char:33", "沈岚");
+        existing.setId(70L);
+        existing.setVersion(1);
+        when(pageMapper.selectOne(any())).thenReturn(null, existing);
+        when(pageMapper.insertIfAbsent(any(NovelWikiPage.class))).thenReturn(null);
+
+        NovelWikiPage saved = service.upsertPage(page("CHARACTER", "char:33", "沈岚"),
+                List.of("沈岚"));
+
+        assertEquals(70L, saved.getId());
+        assertEquals(1, saved.getVersion());
+        verify(aliasMapper, never()).insertIfAbsent(any(NovelWikiAlias.class));
+    }
+
+    @Test
+    void upsertThrowsRetryableErrorWhenConflictRowStillUnreadable() {
+        when(pageMapper.selectOne(any())).thenReturn(null);
+        when(pageMapper.insertIfAbsent(any(NovelWikiPage.class))).thenReturn(null);
+
+        com.linpj.novel.create.common.exception.BusinessException error =
+                org.junit.jupiter.api.Assertions.assertThrows(
+                        com.linpj.novel.create.common.exception.BusinessException.class,
+                        () -> service.upsertPage(page("CHARACTER", "char:33", "沈岚"), List.of("沈岚")));
+
+        assertTrue(error.getMessage().contains("重试"), error.getMessage());
     }
 
     // ------------------------------------------------------------------

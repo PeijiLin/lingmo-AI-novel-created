@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.linpj.novel.create.module.kb.mapper.NovelWikiPageMapper">
+
+    <select id="insertIfAbsent" resultType="java.lang.Long" flushCache="true" useCache="false">
+        INSERT INTO novel_wiki_page(book_id, entity_type, entity_id, entity_key, title, canonical, attrs,
+                                    status, version, created_at, updated_at)
+        VALUES (#{bookId}, #{entityType}, #{entityId,jdbcType=BIGINT}, #{entityKey}, #{title}, #{canonical},
+                <choose>
+                    <when test="attrs != null">
+                        #{attrs,jdbcType=OTHER,typeHandler=com.linpj.novel.create.common.utils.JsonbTypeHandler}
+                    </when>
+                    <otherwise>CAST('{}' AS jsonb)</otherwise>
+                </choose>,
+                #{status}, #{version}, #{createdAt}, #{updatedAt})
+        ON CONFLICT (book_id, entity_type, entity_key) DO NOTHING
+        RETURNING id
+    </select>
+</mapper>

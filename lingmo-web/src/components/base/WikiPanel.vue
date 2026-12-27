@@ -42,6 +42,7 @@ const aliases = ref<string[]>([])
 const anchors = ref<WikiAnchor[]>([])
 const loading = ref(false)
 const saving = ref(false)
+const bootstrapping = ref(false)
 const editing = ref(false)
 const showGraph = ref(true)
 const graphTab = ref(false)
@@ -333,6 +334,8 @@ async function createPage() {
 }
 
 async function bootstrap() {
+  if (bootstrapping.value) return
+  bootstrapping.value = true
   try {
     const result = await wikiApi.bootstrapWiki(bookId)
     const hint = describeBootstrapResult(result)
@@ -342,6 +345,8 @@ async function bootstrap() {
     await Promise.all([loadPages(), loadGraph()])
   } catch (err) {
     toast.error('初始化失败', wikiBootstrapErrorMessage(err))
+  } finally {
+    bootstrapping.value = false
   }
 }
 
@@ -382,7 +387,7 @@ onMounted(async () => {
       <h1 class="font-book text-lg font-semibold text-ink">{{ bookTitle || '作品' }} · 正典设定</h1>
       <span class="text-xs text-ink-tertiary">正典页为 AI 写作的权威来源；动态状态仍在世界状态账本</span>
       <div class="ml-auto flex items-center gap-2">
-        <Button v-if="canEdit" variant="outline" size="sm" @click="bootstrap">初始化正典</Button>
+        <Button v-if="canEdit" variant="outline" size="sm" :loading="bootstrapping" @click="bootstrap">初始化正典</Button>
         <Button variant="outline" size="sm" @click="router.push(`/graph/${bookId}`)">关系谱</Button>
         <Button variant="outline" size="sm" @click="timelineTab = !timelineTab">时间图</Button>
         <Button v-if="canEdit && !editing" variant="default" size="sm" @click="createOpen = true">新建设定页</Button>

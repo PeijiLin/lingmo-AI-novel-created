@@ -10,4 +10,6 @@ import com.linpj.novel.create.module.kb.pojo.NovelWikiPage;
  */
 public interface NovelWikiPageMapper extends BaseMapper<NovelWikiPage> {
 
+    /** 原子幂等插入：同书同类型同实体键已存在时返回 null（ON CONFLICT DO NOTHING） */
+    Long insertIfAbsent(NovelWikiPage page);
 }

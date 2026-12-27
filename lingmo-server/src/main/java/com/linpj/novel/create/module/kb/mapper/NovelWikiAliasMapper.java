@@ -10,4 +10,6 @@ import com.linpj.novel.create.module.kb.pojo.NovelWikiAlias;
  */
 public interface NovelWikiAliasMapper extends BaseMapper<NovelWikiAlias> {
 
+    /** 原子幂等插入：同书同归一化别名已存在时跳过（ON CONFLICT DO NOTHING） */
+    int insertIfAbsent(NovelWikiAlias alias);
 }
