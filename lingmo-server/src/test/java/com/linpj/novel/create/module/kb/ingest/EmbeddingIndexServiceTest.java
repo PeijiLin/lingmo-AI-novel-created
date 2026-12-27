@@ -10,6 +10,7 @@ import org.mockito.Captor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.ai.document.Document;
+import org.springframework.ai.vectorstore.filter.Filter;
 import org.springframework.ai.vectorstore.pgvector.PgVectorStore;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -20,7 +21,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
@@ -96,6 +96,19 @@ class EmbeddingIndexServiceTest {
     // 入库 / 幂等语义
     // ------------------------------------------------------------------
 
+    private static void assertCompare(Filter.Expression expression, Filter.ExpressionType type,
+                                      String key, Object value) {
+        assertEquals(type, expression.type());
+        assertEquals(new Filter.Key(key), expression.left());
+        assertEquals(new Filter.Value(value), expression.right());
+    }
+
+    private static void assertAnd(Filter.Expression expression, Filter.Operand left, Filter.Operand right) {
+        assertEquals(Filter.ExpressionType.AND, expression.type());
+        assertEquals(left, expression.left());
+        assertEquals(right, expression.right());
+    }
+
     @Test
     void indexChapterWritesVectorsWithFullMetadata() {
         String content = "章".repeat(600); // 单段 600 字：硬切 500 + 100，聚合后 2 块
@@ -104,8 +117,17 @@ class EmbeddingIndexServiceTest {
 
         assertEquals(2, chunks);
         verify(chunkMapper).delete(any());
-        verify(vectorStore).delete("bookId == 1 && chapterNum == 3 && kind == 'CHAPTER'");
-        verify(vectorStore).doAdd(anyList());
+        ArgumentCaptor<Filter.Expression> filterCaptor = ArgumentCaptor.forClass(Filter.Expression.class);
+        verify(vectorStore).delete(filterCaptor.capture());
+        // bookId == 1 && chapterNum == 3 && kind == 'CHAPTER'
+        Filter.Expression outer = filterCaptor.getValue();
+        assertEquals(Filter.ExpressionType.AND, outer.type());
+        Filter.Expression inner = assertInstanceOf(Filter.Expression.class, outer.left());
+        assertEquals(Filter.ExpressionType.AND, inner.type());
+        assertCompare((Filter.Expression) inner.left(), Filter.ExpressionType.EQ, "bookId", 1L);
+        assertCompare((Filter.Expression) inner.right(), Filter.ExpressionType.EQ, "chapterNum", 3);
+        assertCompare((Filter.Expression) outer.right(), Filter.ExpressionType.EQ, "kind", "CHAPTER");
+        verify(vectorStore).add(anyList());
     }
 
     @Test
@@ -113,7 +135,7 @@ class EmbeddingIndexServiceTest {
         int chunks = service.indexChapter(1L, null, "内容");
 
         assertEquals(0, chunks);
-        verify(vectorStore, never()).doAdd(anyList());
+        verify(vectorStore, never()).add(anyList());
         verify(chunkMapper, never()).delete(any());
     }
 
@@ -121,7 +143,9 @@ class EmbeddingIndexServiceTest {
     void deleteSourceFiltersBySourceIdOnly() {
         service.deleteSource(9L);
 
-        verify(vectorStore).delete("sourceId == 9");
+        ArgumentCaptor<Filter.Expression> filterCaptor = ArgumentCaptor.forClass(Filter.Expression.class);
+        verify(vectorStore).delete(filterCaptor.capture());
+        assertCompare(filterCaptor.getValue(), Filter.ExpressionType.EQ, "sourceId", 9L);
         verify(chunkMapper).delete(any());
     }
 
@@ -129,8 +153,33 @@ class EmbeddingIndexServiceTest {
     void deleteBookFiltersByBookId() {
         service.deleteBook(4L);
 
-        verify(vectorStore).delete("bookId == 4");
+        ArgumentCaptor<Filter.Expression> filterCaptor = ArgumentCaptor.forClass(Filter.Expression.class);
+        verify(vectorStore).delete(filterCaptor.capture());
+        assertCompare(filterCaptor.getValue(), Filter.ExpressionType.EQ, "bookId", 4L);
         verify(chunkMapper).delete(any());
+    }
+
+    @Test
+    void deleteSettingChunksFiltersByBookAndKind() {
+        service.deleteSettingChunks(4L);
+
+        ArgumentCaptor<Filter.Expression> filterCaptor = ArgumentCaptor.forClass(Filter.Expression.class);
+        verify(vectorStore).delete(filterCaptor.capture());
+        assertAnd(filterCaptor.getValue(),
+                new Filter.Expression(Filter.ExpressionType.EQ,
+                        new Filter.Key("bookId"), new Filter.Value(4L)),
+                new Filter.Expression(Filter.ExpressionType.EQ,
+                        new Filter.Key("kind"), new Filter.Value("SETTING")));
+    }
+
+    @Test
+    void indexSettingContentDeletesByPageId() {
+        service.indexSettingContent(1L, 77L, "林澈，三清山弟子。");
+
+        ArgumentCaptor<Filter.Expression> filterCaptor = ArgumentCaptor.forClass(Filter.Expression.class);
+        verify(vectorStore).delete(filterCaptor.capture());
+        assertCompare(filterCaptor.getValue(), Filter.ExpressionType.EQ, "pageId", 77L);
+        verify(vectorStore).add(anyList());
     }
 
     @Test
@@ -138,14 +187,14 @@ class EmbeddingIndexServiceTest {
         int chunks = service.indexSourceContent(1L, 5L, "  ");
 
         assertEquals(0, chunks);
-        verify(vectorStore, never()).doAdd(anyList());
+        verify(vectorStore, never()).add(anyList());
     }
 
     @Test
     void indexSourceBuildsDocumentsWithContractMetadata() {
         service.indexSourceContent(1L, 5L, "林澈是三清山弟子，持青锋剑，性格沉静。他奉师命下山查访失踪的同门。");
 
-        verify(vectorStore).doAdd(documentsCaptor.capture());
+        verify(vectorStore).add(documentsCaptor.capture());
         List<Document> documents = documentsCaptor.getValue();
         org.junit.jupiter.api.Assertions.assertFalse(documents.isEmpty());
         for (Document doc : documents) {
@@ -160,7 +209,7 @@ class EmbeddingIndexServiceTest {
     @Test
     void vectorDeleteFailurePropagatesInsteadOfSwallowing() {
         org.mockito.Mockito.doThrow(new RuntimeException("filter parse error"))
-                .when(vectorStore).delete(anyString());
+                .when(vectorStore).delete(any(Filter.Expression.class));
 
         // 向量删除失败必须向上抛：静默吞掉会留孤儿向量（chunkId 悬空仍可被相似度召回成陈旧证据）
         org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, () -> service.deleteSource(9L));

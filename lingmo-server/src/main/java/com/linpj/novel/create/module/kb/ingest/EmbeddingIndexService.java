@@ -6,6 +6,8 @@ import com.linpj.novel.create.module.kb.mapper.NovelRagChunkMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.document.Document;
+import org.springframework.ai.vectorstore.filter.Filter;
+import org.springframework.ai.vectorstore.filter.FilterExpressionBuilder;
 import org.springframework.ai.vectorstore.pgvector.PgVectorStore;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -87,7 +89,7 @@ public class EmbeddingIndexService {
         if (pageId == null) {
             return 0;
         }
-        deleteVectors("pageId == " + pageId);
+        deleteVectors(new FilterExpressionBuilder().eq("pageId", pageId).build());
         chunkMapper.delete(new LambdaQueryWrapper<NovelRagChunk>()
                 .eq(NovelRagChunk::getPageId, pageId));
         return indexTyped(bookId, pageId, null, null, null, KIND_SETTING, null, canonical);
@@ -98,7 +100,8 @@ public class EmbeddingIndexService {
         if (bookId == null) {
             return;
         }
-        deleteVectors("bookId == " + bookId + " && kind == '" + KIND_SETTING + "'");
+        FilterExpressionBuilder b = new FilterExpressionBuilder();
+        deleteVectors(b.and(b.eq("bookId", bookId), b.eq("kind", KIND_SETTING)).build());
         chunkMapper.delete(new LambdaQueryWrapper<NovelRagChunk>()
                 .eq(NovelRagChunk::getBookId, bookId)
                 .eq(NovelRagChunk::getChunkType, KIND_SETTING));
@@ -171,7 +174,7 @@ public class EmbeddingIndexService {
         if (sourceId == null) {
             return;
         }
-        deleteVectors("sourceId == " + sourceId);
+        deleteVectors(new FilterExpressionBuilder().eq("sourceId", sourceId).build());
         chunkMapper.delete(new LambdaQueryWrapper<NovelRagChunk>()
                 .eq(NovelRagChunk::getSourceId, sourceId));
     }
@@ -181,8 +184,9 @@ public class EmbeddingIndexService {
         if (bookId == null || chapterNum == null) {
             return;
         }
-        deleteVectors("bookId == " + bookId + " && chapterNum == " + chapterNum
-                + " && kind == '" + KIND_CHAPTER + "'");
+        FilterExpressionBuilder b = new FilterExpressionBuilder();
+        deleteVectors(b.and(b.and(b.eq("bookId", bookId), b.eq("chapterNum", chapterNum)),
+                b.eq("kind", KIND_CHAPTER)).build());
         chunkMapper.delete(new LambdaQueryWrapper<NovelRagChunk>()
                 .eq(NovelRagChunk::getBookId, bookId)
                 .eq(NovelRagChunk::getChapterNum, chapterNum)
@@ -194,7 +198,7 @@ public class EmbeddingIndexService {
         if (bookId == null) {
             return;
         }
-        deleteVectors("bookId == " + bookId);
+        deleteVectors(new FilterExpressionBuilder().eq("bookId", bookId).build());
         chunkMapper.delete(new LambdaQueryWrapper<NovelRagChunk>()
                 .eq(NovelRagChunk::getBookId, bookId));
     }
@@ -221,7 +225,7 @@ public class EmbeddingIndexService {
         for (NovelRagChunk row : rows) {
             documents.add(new Document(row.getContent(), buildMetadata(row)));
         }
-        vectorStore.doAdd(documents);
+        vectorStore.add(documents);
         log.info("RAG 入库: bookId={}, kind={}, chunks={}", rows.get(0).getBookId(),
                 rows.get(0).getChunkType(), rows.size());
         return rows.size();
@@ -255,7 +259,7 @@ public class EmbeddingIndexService {
         return metadata;
     }
 
-    private void deleteVectors(String filterExpression) {
+    private void deleteVectors(Filter.Expression filterExpression) {
         try {
             vectorStore.delete(filterExpression);
         } catch (Exception e) {
