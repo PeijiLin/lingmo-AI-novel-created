@@ -8,6 +8,7 @@ import com.linpj.novel.create.module.creation.pipeline.model.ModelRef;
 import org.springframework.ai.chat.client.ChatClient;
 import com.linpj.novel.create.common.gateway.LlmGateway;
 import com.linpj.novel.create.common.gateway.ModelTask;
+import com.linpj.novel.create.common.gateway.ChatClientFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -57,7 +58,7 @@ public class PolisherAgent {
     public PolisherAgent(LlmGateway gateway) {
         // 无记忆 ChatClient：润色是单次转换任务
         this.gateway = gateway;
-        this.chatClient = ChatClient.builder(gateway.chatModel(ModelTask.PIPELINE)).build();
+        this.chatClient = ChatClientFactory.plain(gateway.chatModel(ModelTask.PIPELINE));
     }
 
     /** 平台引用复用构造期客户端；用户自配引用经网关现建。 */
@@ -65,7 +66,7 @@ public class PolisherAgent {
         if (ref == null || ref.isPlatform()) {
             return chatClient;
         }
-        return ChatClient.builder(gateway.chatModel(ModelTask.PIPELINE, ref)).build();
+        return ChatClientFactory.plain(gateway.chatModel(ModelTask.PIPELINE, ref));
     }
 
     /**

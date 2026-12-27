@@ -2,6 +2,7 @@ package com.linpj.novel.create.module.creation.agent;
 
 import com.linpj.novel.create.common.gateway.LlmGateway;
 import com.linpj.novel.create.common.gateway.ModelTask;
+import com.linpj.novel.create.common.gateway.ChatClientFactory;
 import com.linpj.novel.create.module.book.pojo.BookInfo;
 import com.linpj.novel.create.module.creation.bookcreation.model.BookPlanContent;
 import com.linpj.novel.create.module.creation.bookcreation.model.BookPlanContent.VolumeSummary;
@@ -35,8 +36,7 @@ public class BookVolumePlannerAgent {
     public BookVolumePlannerAgent(LlmGateway gateway, ModelCallLog log) {
         this.gateway = gateway;
         this.log = log;
-        this.chat = ChatClient.builder(gateway.chatModel(ModelTask.BOOK_LEDGER))
-                .defaultAdvisors(new ModelCallRecorder("BOOK_VOLUME_PLANNING", log)).build();
+        this.chat = ChatClientFactory.recorded(gateway.chatModel(ModelTask.BOOK_LEDGER), "BOOK_VOLUME_PLANNING", log);
     }
 
     /** 平台引用复用构造期客户端；用户自配引用经网关 (BOOK_LEDGER, ref) 现建。 */
@@ -44,8 +44,7 @@ public class BookVolumePlannerAgent {
         if (ref == null || ref.isPlatform()) {
             return chat;
         }
-        return ChatClient.builder(gateway.chatModel(ModelTask.BOOK_LEDGER, ref))
-                .defaultAdvisors(new ModelCallRecorder("BOOK_VOLUME_PLANNING", log)).build();
+        return ChatClientFactory.recorded(gateway.chatModel(ModelTask.BOOK_LEDGER, ref), "BOOK_VOLUME_PLANNING", log);
     }
 
     public VolumePlanContent generate(BookInfo book, BookPlanVo plan, VolumeSummary volume) {

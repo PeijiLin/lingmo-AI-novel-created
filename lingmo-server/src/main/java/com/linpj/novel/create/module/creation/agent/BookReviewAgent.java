@@ -2,6 +2,7 @@ package com.linpj.novel.create.module.creation.agent;
 
 import com.linpj.novel.create.common.gateway.LlmGateway;
 import com.linpj.novel.create.common.gateway.ModelTask;
+import com.linpj.novel.create.common.gateway.ChatClientFactory;
 import com.linpj.novel.create.module.creation.pipeline.model.ModelRef;
 import com.linpj.novel.create.module.creation.bookcreation.model.VolumeReviewContent;
 import com.linpj.novel.create.module.creation.bookcreation.model.VolumeReviewInput;
@@ -29,8 +30,7 @@ public class BookReviewAgent {
     public BookReviewAgent(LlmGateway gateway, ModelCallLog log) {
         this.gateway = gateway;
         this.log = log;
-        this.chat = ChatClient.builder(gateway.chatModel(ModelTask.BOOK_LEDGER))
-                .defaultAdvisors(new ModelCallRecorder("BOOK_REVIEW", log)).build();
+        this.chat = ChatClientFactory.recorded(gateway.chatModel(ModelTask.BOOK_LEDGER), "BOOK_REVIEW", log);
     }
 
     /** 平台引用复用构造期客户端；用户自配引用经网关 (BOOK_LEDGER, ref) 现建。 */
@@ -38,8 +38,7 @@ public class BookReviewAgent {
         if (ref == null || ref.isPlatform()) {
             return chat;
         }
-        return ChatClient.builder(gateway.chatModel(ModelTask.BOOK_LEDGER, ref))
-                .defaultAdvisors(new ModelCallRecorder("BOOK_REVIEW", log)).build();
+        return ChatClientFactory.recorded(gateway.chatModel(ModelTask.BOOK_LEDGER, ref), "BOOK_REVIEW", log);
     }
 
     public VolumeReviewContent generate(VolumeReviewInput input) {

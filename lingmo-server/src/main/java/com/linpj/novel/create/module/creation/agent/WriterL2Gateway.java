@@ -27,6 +27,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClient;
 import com.linpj.novel.create.common.gateway.LlmGateway;
 import com.linpj.novel.create.common.gateway.ModelTask;
+import com.linpj.novel.create.common.gateway.ChatClientFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -115,9 +116,7 @@ public class WriterL2Gateway {
         this.citationLinkService = citationLinkService;
         this.pendingAssertionService = pendingAssertionService;
         // 主模型 + WRITER-L2 录制；不挂记忆/RAG（确定性 javadoc 语义）
-        this.chatClient = ChatClient.builder(gateway.chatModel(ModelTask.PIPELINE))
-                .defaultAdvisors(new ModelCallRecorder("WRITER-L2", modelCallLog))
-                .build();
+        this.chatClient = ChatClientFactory.recorded(gateway.chatModel(ModelTask.PIPELINE), "WRITER-L2", modelCallLog);
     }
 
     /** 测试装配：直传预制 ChatClient（回放桩）与人审账依赖 */
@@ -141,9 +140,7 @@ public class WriterL2Gateway {
         if (gateway == null || ref == null || ref.isPlatform()) {
             return chatClient;
         }
-        return ChatClient.builder(gateway.chatModel(ModelTask.PIPELINE, ref))
-                .defaultAdvisors(new ModelCallRecorder("WRITER-L2", modelCallLog))
-                .build();
+        return ChatClientFactory.recorded(gateway.chatModel(ModelTask.PIPELINE, ref), "WRITER-L2", modelCallLog);
     }
 
     /**

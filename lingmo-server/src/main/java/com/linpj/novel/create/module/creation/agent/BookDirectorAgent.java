@@ -21,6 +21,7 @@ import com.linpj.novel.create.common.utils.JsonUtil;
 import org.springframework.ai.chat.client.ChatClient;
 import com.linpj.novel.create.common.gateway.LlmGateway;
 import com.linpj.novel.create.common.gateway.ModelTask;
+import com.linpj.novel.create.common.gateway.ChatClientFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
@@ -67,8 +68,7 @@ public class BookDirectorAgent {
         this.tokenBudget = properties.getTokenBudget();
         this.wallClockMs = properties.getWallClockMs();
         this.blackboards = blackboards;
-        this.chatClient = ChatClient.builder(gateway.chatModel(ModelTask.PIPELINE))
-                .defaultAdvisors(new ModelCallRecorder(NAME, modelCallLog)).build();
+        this.chatClient = ChatClientFactory.recorded(gateway.chatModel(ModelTask.PIPELINE), NAME, modelCallLog);
     }
 
     /** 测试装配：直传 ChatClient（脚本化模型替身）。 */
@@ -97,8 +97,7 @@ public class BookDirectorAgent {
         if (gateway == null || ref == null || ref.isPlatform()) {
             return chatClient;
         }
-        return ChatClient.builder(gateway.chatModel(ModelTask.PIPELINE, ref))
-                .defaultAdvisors(new ModelCallRecorder(NAME, modelCallLog)).build();
+        return ChatClientFactory.recorded(gateway.chatModel(ModelTask.PIPELINE, ref), NAME, modelCallLog);
     }
 
     public BookDirectorDecision decide(BookCreationDecisionContext context) {

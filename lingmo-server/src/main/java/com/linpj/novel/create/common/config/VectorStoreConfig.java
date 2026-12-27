@@ -1,11 +1,6 @@
 package com.linpj.novel.create.common.config;
 
-import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.embedding.EmbeddingModel;
-import org.springframework.ai.openai.OpenAiChatModel;
-import org.springframework.ai.openai.OpenAiChatOptions;
-import org.springframework.ai.openai.OpenAiEmbeddingModel;
-import org.springframework.ai.openai.api.OpenAiApi;
 import org.springframework.ai.vectorstore.pgvector.PgVectorStore;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
@@ -15,6 +10,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 import javax.sql.DataSource;
 import com.linpj.novel.create.module.creation.config.BookChatModel;
+import com.linpj.novel.create.common.gateway.ModelBuilders;
 
 /**
  * @author HL
@@ -35,20 +31,8 @@ public class VectorStoreConfig {
     private int embeddingDimensions;
 
     @Bean
-    public ChatModel chatModel() {
-        OpenAiChatOptions openAiChatOptions = new OpenAiChatOptions();
-        openAiChatOptions.setModel(model);
-        return OpenAiChatModel.builder()
-                .openAiApi(OpenAiApi.builder()
-                        .baseUrl(baseUrl)
-                        .apiKey(apikey)
-                        .build())
-                .defaultOptions(openAiChatOptions).build();
-    }
-
-    @Bean
     public BookChatModel bookChatModel() {
-        return new BookChatModel(BookChatModel.create(baseUrl, apikey, model));
+        return new BookChatModel(ModelBuilders.singleAttempt(baseUrl, apikey, model));
     }
 
 

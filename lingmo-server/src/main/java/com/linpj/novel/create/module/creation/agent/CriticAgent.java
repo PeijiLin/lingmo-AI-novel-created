@@ -4,6 +4,8 @@ import com.linpj.novel.create.module.creation.config.BookChatModel;
 import com.linpj.novel.create.common.config.properties.PipelineCriticModelProperties;
 import com.linpj.novel.create.common.gateway.LlmGateway;
 import com.linpj.novel.create.common.gateway.ModelTask;
+import com.linpj.novel.create.common.gateway.ChatClientFactory;
+import com.linpj.novel.create.common.gateway.ModelBuilders;
 import com.linpj.novel.create.module.creation.pipeline.model.CriticContext;
 import com.linpj.novel.create.module.creation.pipeline.model.ChapterOutline;
 import com.linpj.novel.create.module.creation.pipeline.model.ModelRef;
@@ -111,13 +113,12 @@ public class CriticAgent {
         // 模型通道经网关按任务路由，异源覆盖仍由 resolveCriticModel 在网关模型之上决策
         this.gateway = gateway;
         this.modelCallLog = modelCallLog;
-        this.chatClient = ChatClient.builder(
-                        resolveCriticModel(gateway.chatModel(ModelTask.PIPELINE), criticModelProperties, mainApiKey, mainBaseUrl))
-                .defaultAdvisors(new ModelCallRecorder("CRITIC", modelCallLog))
-                .build();
-        this.candidateClient = ChatClient.builder(resolveCriticModel(gateway.chatModel(ModelTask.BOOK_LEDGER), criticModelProperties,
-                        mainApiKey, mainBaseUrl, true))
-                .defaultAdvisors(new ModelCallRecorder("CRITIC", modelCallLog)).build();
+        this.chatClient = ChatClientFactory.recorded(
+                resolveCriticModel(gateway.chatModel(ModelTask.PIPELINE), criticModelProperties, mainApiKey, mainBaseUrl),
+                "CRITIC", modelCallLog);
+        this.candidateClient = ChatClientFactory.recorded(
+                resolveCriticModel(gateway.chatModel(ModelTask.BOOK_LEDGER), criticModelProperties, mainApiKey, mainBaseUrl, true),
+                "CRITIC", modelCallLog);
         this.ragAdvisorFactory = ragAdvisorFactory;
         this.assembler = assembler;
     }
@@ -143,13 +144,9 @@ public class CriticAgent {
         String baseUrl = properties.getBaseUrl() != null && !properties.getBaseUrl().isBlank()
                 ? properties.getBaseUrl() : mainBaseUrl;
         if (singleAttempt) {
-            return BookChatModel.create(baseUrl, apiKey, properties.getModel());
+            return ModelBuilders.singleAttempt(baseUrl, apiKey, properties.getModel());
         }
-        OpenAiApi api = OpenAiApi.builder().apiKey(apiKey).baseUrl(baseUrl).build();
-        return OpenAiChatModel.builder()
-                .openAiApi(api)
-                .defaultOptions(OpenAiChatOptions.builder().model(properties.getModel()).build())
-                .build();
+        return ModelBuilders.openAiDefault(baseUrl, apiKey, properties.getModel());
     }
 
     /**
@@ -160,10 +157,9 @@ public class CriticAgent {
         if (ref == null || ref.isPlatform()) {
             return candidate ? candidateClient : chatClient;
         }
-        return ChatClient.builder(gateway.chatModel(
-                        candidate ? ModelTask.BOOK_LEDGER : ModelTask.PIPELINE, ref))
-                .defaultAdvisors(new ModelCallRecorder("CRITIC", modelCallLog))
-                .build();
+        return ChatClientFactory.recorded(
+                gateway.chatModel(candidate ? ModelTask.BOOK_LEDGER : ModelTask.PIPELINE, ref),
+                "CRITIC", modelCallLog);
     }
 
     /**

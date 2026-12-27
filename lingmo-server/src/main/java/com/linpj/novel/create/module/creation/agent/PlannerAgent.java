@@ -6,6 +6,7 @@ import com.linpj.novel.create.module.creation.pipeline.model.PlannerContext;
 import org.springframework.ai.chat.client.ChatClient;
 import com.linpj.novel.create.common.gateway.LlmGateway;
 import com.linpj.novel.create.common.gateway.ModelTask;
+import com.linpj.novel.create.common.gateway.ChatClientFactory;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.converter.BeanOutputConverter;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -64,9 +65,7 @@ public class PlannerAgent {
         // 无记忆 ChatClient + 调用录制（禁用录制时为直通透传）
         this.gateway = gateway;
         this.modelCallLog = modelCallLog;
-        this.chatClient = ChatClient.builder(gateway.chatModel(ModelTask.PIPELINE))
-                .defaultAdvisors(new ModelCallRecorder("PLANNER", modelCallLog))
-                .build();
+        this.chatClient = ChatClientFactory.recorded(gateway.chatModel(ModelTask.PIPELINE), "PLANNER", modelCallLog);
     }
 
     /** 平台引用复用构造期客户端；用户自配引用经网关现建（录制 Advisor 同款）。 */
@@ -74,9 +73,7 @@ public class PlannerAgent {
         if (ref == null || ref.isPlatform()) {
             return chatClient;
         }
-        return ChatClient.builder(gateway.chatModel(ModelTask.PIPELINE, ref))
-                .defaultAdvisors(new ModelCallRecorder("PLANNER", modelCallLog))
-                .build();
+        return ChatClientFactory.recorded(gateway.chatModel(ModelTask.PIPELINE, ref), "PLANNER", modelCallLog);
     }
 
     /**

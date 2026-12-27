@@ -26,9 +26,10 @@ public class DefaultLlmGateway implements LlmGateway {
     private final UserModelResolver userModelResolver;
 
     @Autowired
-    // @Qualifier 显式锁定手动装配的 chatModel bean（VectorStoreConfig）：
-     // 自动配置另有 openAiChatModel，靠参数名兜底在改名后即歧义失败（真实启动实证）
-    public DefaultLlmGateway(@Qualifier("chatModel") ChatModel mainModel, BookChatModel bookModel,
+    // @Qualifier 显式锁定 Spring AI 自动配置的主模型 bean（openAiChatModel）：
+    // 属性走 spring.ai.openai.chat.*（chat 级覆盖 base 级，已按 1.1.2 源码核实），
+    // 不再手工声明双轨 bean；BY TYPE 注入存在多候选风险，故显式限定。
+    public DefaultLlmGateway(@Qualifier("openAiChatModel") ChatModel mainModel, BookChatModel bookModel,
                              ObjectProvider<EmbeddingModel> embeddingModel,
                              ObjectProvider<UserModelResolver> userModelResolver) {
         this.mainModel = mainModel;
@@ -38,7 +39,7 @@ public class DefaultLlmGateway implements LlmGateway {
     }
 
     /** 兼容构造（单测与历史装配）：无用户模型解析器时用户引用一律回落平台模型。 */
-    public DefaultLlmGateway(@Qualifier("chatModel") ChatModel mainModel, BookChatModel bookModel,
+    public DefaultLlmGateway(@Qualifier("openAiChatModel") ChatModel mainModel, BookChatModel bookModel,
                              ObjectProvider<EmbeddingModel> embeddingModel) {
         this(mainModel, bookModel, embeddingModel, null);
     }

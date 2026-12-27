@@ -98,13 +98,10 @@ public class UserModelResolver {
     }
 
     private ChatModel build(ModelTask task, String baseUrl, String apiKey, String model) {
-        if (task == ModelTask.BOOK_LEDGER) {
-            return BookChatModel.create(baseUrl, apiKey, model);
-        }
-        return OpenAiChatModel.builder()
-                .openAiApi(OpenAiApi.builder().baseUrl(baseUrl).apiKey(apiKey).build())
-                .defaultOptions(OpenAiChatOptions.builder().model(model).build())
-                .build();
+        // 构建单点收归 ModelBuilders：BOOK_LEDGER 单次尝试语义，PIPELINE 默认重试语义
+        return task == ModelTask.BOOK_LEDGER
+                ? ModelBuilders.singleAttempt(baseUrl, apiKey, model)
+                : ModelBuilders.openAiDefault(baseUrl, apiKey, model);
     }
 
     private String cacheKey(Long configId, Integer version, ModelTask task) {

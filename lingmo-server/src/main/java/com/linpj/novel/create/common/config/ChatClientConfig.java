@@ -2,9 +2,9 @@ package com.linpj.novel.create.common.config;
 
 
 import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.client.advisor.MessageChatMemoryAdvisor;
 import org.springframework.ai.chat.memory.ChatMemoryRepository;
 import org.springframework.ai.chat.memory.MessageWindowChatMemory;
+import com.linpj.novel.create.common.gateway.ChatClientFactory;
 import com.linpj.novel.create.common.gateway.LlmGateway;
 import com.linpj.novel.create.common.gateway.ModelTask;
 import org.springframework.context.annotation.Bean;
@@ -34,8 +34,6 @@ public class ChatClientConfig {
      */
     @Bean
     public ChatClient chatClientInit(LlmGateway gateway, MessageWindowChatMemory chatMemory) {
-        return ChatClient.builder(gateway.chatModel(ModelTask.PIPELINE))
-                .defaultAdvisors(MessageChatMemoryAdvisor.builder(chatMemory).build())
-                .build();
+        return ChatClientFactory.withMemory(gateway.chatModel(ModelTask.PIPELINE), chatMemory);
     }
 }

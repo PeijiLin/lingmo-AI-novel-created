@@ -29,6 +29,7 @@ import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.api.Advisor;
 import com.linpj.novel.create.common.gateway.LlmGateway;
 import com.linpj.novel.create.common.gateway.ModelTask;
+import com.linpj.novel.create.common.gateway.ChatClientFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -120,10 +121,9 @@ public class CriticL2Gateway {
         this.receiptService = receiptService;
         this.citationLinkService = citationLinkService;
         this.pendingAssertionService = pendingAssertionService;
-        this.chatClient = ChatClient.builder(
-                        CriticAgent.resolveCriticModel(gateway.chatModel(ModelTask.PIPELINE), criticModelProperties, mainApiKey, mainBaseUrl))
-                .defaultAdvisors(new ModelCallRecorder("CRITIC-L2", modelCallLog))
-                .build();
+        this.chatClient = ChatClientFactory.recorded(
+                CriticAgent.resolveCriticModel(gateway.chatModel(ModelTask.PIPELINE), criticModelProperties, mainApiKey, mainBaseUrl),
+                "CRITIC-L2", modelCallLog);
     }
 
     /** 测试装配：直传预制 ChatClient（回放桩）与引文账/人审账依赖 */
@@ -147,9 +147,7 @@ public class CriticL2Gateway {
         if (gateway == null || ref == null || ref.isPlatform()) {
             return chatClient;
         }
-        return ChatClient.builder(gateway.chatModel(ModelTask.PIPELINE, ref))
-                .defaultAdvisors(new ModelCallRecorder("CRITIC-L2", modelCallLog))
-                .build();
+        return ChatClientFactory.recorded(gateway.chatModel(ModelTask.PIPELINE, ref), "CRITIC-L2", modelCallLog);
     }
 
     /**

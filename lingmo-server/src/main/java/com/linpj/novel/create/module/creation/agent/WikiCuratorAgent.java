@@ -4,6 +4,7 @@ import com.linpj.novel.create.module.creation.pipeline.model.WikiDelta;
 import org.springframework.ai.chat.client.ChatClient;
 import com.linpj.novel.create.common.gateway.LlmGateway;
 import com.linpj.novel.create.common.gateway.ModelTask;
+import com.linpj.novel.create.common.gateway.ChatClientFactory;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.converter.BeanOutputConverter;
 import org.springframework.stereotype.Service;
@@ -27,9 +28,7 @@ public class WikiCuratorAgent {
     private final BeanOutputConverter<WikiDelta> converter = new BeanOutputConverter<>(WikiDelta.class);
 
     public WikiCuratorAgent(LlmGateway gateway, ModelCallLog modelCallLog) {
-        this.chatClient = ChatClient.builder(gateway.chatModel(ModelTask.PIPELINE))
-                .defaultAdvisors(new ModelCallRecorder("WIKI_CURATOR", modelCallLog))
-                .build();
+        this.chatClient = ChatClientFactory.recorded(gateway.chatModel(ModelTask.PIPELINE), "WIKI_CURATOR", modelCallLog);
     }
 
     public CurateResult curate(Long bookId, String chapterTitle, Integer chapterNum, String content) {

@@ -23,6 +23,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClient;
 import com.linpj.novel.create.common.gateway.LlmGateway;
 import com.linpj.novel.create.common.gateway.ModelTask;
+import com.linpj.novel.create.common.gateway.ChatClientFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -91,9 +92,7 @@ public class PlannerL2Gateway {
         this.autonomyProperties = autonomyProperties;
         this.plannerAgent = plannerAgent;
         this.pendingAssertionService = pendingAssertionService;
-        this.chatClient = ChatClient.builder(gateway.chatModel(ModelTask.PIPELINE))
-                .defaultAdvisors(new ModelCallRecorder("PLANNER-L2", modelCallLog))
-                .build();
+        this.chatClient = ChatClientFactory.recorded(gateway.chatModel(ModelTask.PIPELINE), "PLANNER-L2", modelCallLog);
     }
 
     /** 测试装配：直传预制 ChatClient（回放桩）与人审账依赖 */
@@ -114,9 +113,7 @@ public class PlannerL2Gateway {
         if (gateway == null || ref == null || ref.isPlatform()) {
             return chatClient;
         }
-        return ChatClient.builder(gateway.chatModel(ModelTask.PIPELINE, ref))
-                .defaultAdvisors(new ModelCallRecorder("PLANNER-L2", modelCallLog))
-                .build();
+        return ChatClientFactory.recorded(gateway.chatModel(ModelTask.PIPELINE, ref), "PLANNER-L2", modelCallLog);
     }
 
     /**

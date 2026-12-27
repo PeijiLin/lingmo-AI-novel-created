@@ -3,6 +3,7 @@ package com.linpj.novel.create.module.creation.agent;
 import com.linpj.novel.create.module.creation.bookcreation.model.BookModelUsage;
 import com.linpj.novel.create.common.gateway.LlmGateway;
 import com.linpj.novel.create.common.gateway.ModelTask;
+import com.linpj.novel.create.common.gateway.ChatClientFactory;
 import com.linpj.novel.create.module.creation.pipeline.model.ModelRef;
 import com.linpj.novel.create.module.creation.pipeline.model.NarrativeMode;
 import com.linpj.novel.create.module.creation.pipeline.model.Scene;
@@ -89,16 +90,15 @@ public class WriterAgent {
     private WriterAgent(LlmGateway gateway, MessageWindowChatMemory chatMemory, RagAdvisorFactory ragAdvisorFactory,
                         Duration writeTimeout, PromptAssembler assembler) {
         // Agent 自建 ChatClient：仅 Writer 挂记忆（复用统一 ChatMemory 仓库，conversationId 前缀隔离）；
-        // 模型通道经网关按任务路由（主写 PIPELINE、冻结证据候选 BOOK_LEDGER）
+        // 模型通道经网关按任务路由（主写 PIPELINE、冻结证据候选 BOOK_LEDGER）；
+        // 装配走 ChatClientFactory（advisor 组合矩阵单点，见类注释）
         this.gateway = gateway;
         this.chatMemory = chatMemory;
         // 装配模式不挂记忆 advisor：显式上下文已携带连续性，且窗口头部裁剪会破坏前缀缓存（上下文工程 P1）
-        var chatBuilder = ChatClient.builder(gateway.chatModel(ModelTask.PIPELINE));
-        if (assembler == null) {
-            chatBuilder.defaultAdvisors(MessageChatMemoryAdvisor.builder(chatMemory).build());
-        }
-        this.chatClient = chatBuilder.build();
-        this.candidateClient = ChatClient.builder(gateway.chatModel(ModelTask.BOOK_LEDGER)).build();
+        this.chatClient = assembler == null
+                ? ChatClientFactory.withMemory(gateway.chatModel(ModelTask.PIPELINE), chatMemory)
+                : ChatClientFactory.plain(gateway.chatModel(ModelTask.PIPELINE));
+        this.candidateClient = ChatClientFactory.plain(gateway.chatModel(ModelTask.BOOK_LEDGER));
         this.ragAdvisorFactory = ragAdvisorFactory;
         this.writeTimeout = writeTimeout;
         this.assembler = assembler;
@@ -113,13 +113,11 @@ public class WriterAgent {
             return candidate ? candidateClient : chatClient;
         }
         if (candidate) {
-            return ChatClient.builder(gateway.chatModel(ModelTask.BOOK_LEDGER, ref)).build();
+            return ChatClientFactory.plain(gateway.chatModel(ModelTask.BOOK_LEDGER, ref));
         }
-        var builder = ChatClient.builder(gateway.chatModel(ModelTask.PIPELINE, ref));
-        if (assembler == null) {
-            builder.defaultAdvisors(MessageChatMemoryAdvisor.builder(chatMemory).build());
-        }
-        return builder.build();
+        return assembler == null
+                ? ChatClientFactory.withMemory(gateway.chatModel(ModelTask.PIPELINE, ref), chatMemory)
+                : ChatClientFactory.plain(gateway.chatModel(ModelTask.PIPELINE, ref));
     }
 
     /**
