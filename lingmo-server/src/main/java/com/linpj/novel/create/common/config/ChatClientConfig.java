@@ -1,9 +1,9 @@
 package com.linpj.novel.create.common.config;
 
 
-import com.alibaba.cloud.ai.memory.redis.JedisRedisChatMemoryRepository;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.MessageChatMemoryAdvisor;
+import org.springframework.ai.chat.memory.ChatMemoryRepository;
 import org.springframework.ai.chat.memory.MessageWindowChatMemory;
 import com.linpj.novel.create.common.gateway.LlmGateway;
 import com.linpj.novel.create.common.gateway.ModelTask;
@@ -22,7 +22,7 @@ public class ChatClientConfig {
      * 对话记忆：Redis 仓库 + 10 条消息窗口（各 Agent 通过 conversationId 前缀隔离记忆作用域）
      */
     @Bean
-    public MessageWindowChatMemory chatMemory(JedisRedisChatMemoryRepository redisChatMemoryRepository) {
+    public MessageWindowChatMemory chatMemory(ChatMemoryRepository redisChatMemoryRepository) {
         return MessageWindowChatMemory.builder()
                 .chatMemoryRepository(redisChatMemoryRepository)
                 .maxMessages(10)
