@@ -6,6 +6,7 @@ import com.linpj.novel.create.module.book.service.BookInfoService;
 import com.linpj.novel.create.module.book.service.CharacterCardsService;
 import com.linpj.novel.create.module.book.service.CreateBookService;
 import com.linpj.novel.create.common.utils.AiKeyProbe;
+import com.linpj.novel.create.module.creation.agent.support.RagAdvisorFactory;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.rag.advisor.RetrievalAugmentationAdvisor;
@@ -87,7 +88,11 @@ public class NovelAICreationService {
                             Filter.ExpressionType.EQ,
                             new Filter.Key("bookId"),
                             new Filter.Value(aiChatRequest.getBookId())
-                    )).build()).build();
+                    )).build())
+                    // 与主流水线同一语义：空检索保留原查询（默认 augmenter 会把查询改写为拒答指令），
+                    // 非空检索注入不可信数据边界模板
+                    .queryAugmenter(RagAdvisorFactory::augmentQuery)
+                    .build();
             spec = spec.advisors(retrievalAugmentationAdvisor);
         }
         return spec.stream().content();

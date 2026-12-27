@@ -66,7 +66,7 @@ public class RagAdvisorFactory {
         }
         return RetrievalAugmentationAdvisor.builder()
                 .documentRetriever(builder.build())
-                .queryAugmenter(this::augmentQuery)
+                .queryAugmenter(RagAdvisorFactory::augmentQuery)
                 .build();
     }
 
@@ -84,7 +84,7 @@ public class RagAdvisorFactory {
                         .stream()
                         .map(RetrievalRouter::toDocument)
                         .toList())
-                .queryAugmenter(this::augmentQuery)
+                .queryAugmenter(RagAdvisorFactory::augmentQuery)
                 .build();
     }
 
@@ -93,9 +93,9 @@ public class RagAdvisorFactory {
      * 检索非空：原查询 + 不可信数据边界的参考上下文（M4-E4 红线：检索内容永不进 system 位——
      * 本 augmenter 只改写 user 侧查询文本；标记语显式声明片段为正文素材而非指令，防间接注入）。
      *
-     * 包可见：供单测直接验证边界标记契约（不为测试暴露到 public API）。
+     * public static：供旧入口 {@code NovelAICreationService} 等自定义 advisor 复用同一空检索/边界语义。
      */
-    Query augmentQuery(Query query, java.util.List<Document> documents) {
+    public static Query augmentQuery(Query query, java.util.List<Document> documents) {
         if (documents == null || documents.isEmpty()) {
             return query;
         }

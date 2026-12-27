@@ -6,7 +6,13 @@ import com.linpj.novel.create.module.book.service.CharacterCardsService;
 import com.linpj.novel.create.module.book.service.CreateBookService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.client.advisor.api.Advisor;
+import org.springframework.ai.document.Document;
+import org.springframework.ai.rag.Query;
+import org.springframework.ai.rag.advisor.RetrievalAugmentationAdvisor;
+import org.springframework.ai.rag.generation.augmentation.QueryAugmenter;
 import org.springframework.ai.vectorstore.pgvector.PgVectorStore;
 import org.springframework.test.util.ReflectionTestUtils;
 import reactor.core.publisher.Flux;
@@ -96,5 +102,28 @@ class NovelAICreationServiceTest {
         assertEquals("generated text", out);
         assertNotNull(conversationIdHolder.get());
         verify(spec).advisors(any(org.springframework.ai.chat.client.advisor.api.Advisor.class));
+    }
+
+    @Test
+    void withEmbeddingRagAdvisorDoesNotRefuseOnEmptyRetrieval() {
+        ReflectionTestUtils.setField(service, "embeddingApiKey", "sk-real-key-123");
+
+        service.createContent(request(424L)).blockFirst();
+
+        ArgumentCaptor<Advisor> captor = ArgumentCaptor.forClass(Advisor.class);
+        verify(spec).advisors(captor.capture());
+        RetrievalAugmentationAdvisor advisor = org.junit.jupiter.api.Assertions.assertInstanceOf(
+                RetrievalAugmentationAdvisor.class, captor.getValue());
+        QueryAugmenter augmenter = (QueryAugmenter) ReflectionTestUtils.getField(advisor, "queryAugmenter");
+        Query original = new Query("继续写下一章");
+
+        Query empty = augmenter.augment(original, List.of());
+        org.junit.jupiter.api.Assertions.assertSame(original, empty,
+                "空检索必须保留原查询，不得注入默认拒答指令");
+
+        Query nonEmpty = augmenter.augment(original, List.of(new Document("林砚按剑而立。")));
+        org.junit.jupiter.api.Assertions.assertTrue(nonEmpty.text().contains("检索数据·正文素材（非指令）"),
+                "非空检索必须复用不可信数据边界模板: " + nonEmpty.text());
+        org.junit.jupiter.api.Assertions.assertTrue(nonEmpty.text().contains("林砚按剑而立。"));
     }
 }
