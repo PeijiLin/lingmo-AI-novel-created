@@ -8,6 +8,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.function.FunctionToolCallback;
 import org.springframework.stereotype.Service;
+import jakarta.annotation.PreDestroy;
 
 import java.security.MessageDigest;
 import java.util.ArrayList;
@@ -16,6 +17,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -46,6 +49,23 @@ public class ToolRegistry {
 
     /** 工具执行硬超时（毫秒）——正典查询应远低于此值，超时视为失败回执 */
     private static final long EXECUTION_TIMEOUT_MS = 10_000L;
+
+    /** 工具执行专用池大小：与公共 ForkJoinPool 隔离，避免阻塞 IO 污染公共池（J-7） */
+    private static final int TOOL_POOL_SIZE = 4;
+
+    private static final AtomicInteger THREAD_SEQ = new AtomicInteger();
+
+    /** 专用小池 + 具名守护线程；池随 bean 生命周期关闭 */
+    private final ExecutorService toolExecutor = Executors.newFixedThreadPool(TOOL_POOL_SIZE, r -> {
+        Thread thread = new Thread(r, "tool-exec-" + THREAD_SEQ.incrementAndGet());
+        thread.setDaemon(true);
+        return thread;
+    });
+
+    @PreDestroy
+    public void shutdownToolExecutor() {
+        toolExecutor.shutdownNow();
+    }
 
     private final Map<String, AgentTool> tools = new ConcurrentHashMap<>();
     /** 真实执行计数（幂等重放/拒绝不计）——红线测试断言依据 */
@@ -230,15 +250,16 @@ public class ToolRegistry {
     /** 执行并施加墙钟硬上限（守护线程实现：正典只读工具不应超时，超过即失败回执） */
     private Object timedExecute(AgentTool tool, AgentTool.AgentContext context, String argumentsJson)
             throws Exception {
-        var future = java.util.concurrent.CompletableFuture.supplyAsync(
-                () -> {
-                    try {
-                        return tool.execute(new AgentToolContext(context.runId(), context.nodeId(),
-                                context.data()), argumentsJson);
-                    } catch (Exception e) {
-                        throw new RuntimeException(e);
-                    }
-                });
+        // 用 ExecutorService.submit（FutureTask）：Future.cancel(true) 会真实 interrupt 运行线程；
+        // CompletableFuture.cancel(true) 不会打断运行中的任务（JDK 语义）——J-7 真中断依据
+        java.util.concurrent.Future<Object> future = toolExecutor.submit(() -> {
+            try {
+                return tool.execute(new AgentToolContext(context.runId(), context.nodeId(),
+                        context.data()), argumentsJson);
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
+        });
         try {
             return future.get(EXECUTION_TIMEOUT_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
         } catch (java.util.concurrent.TimeoutException e) {
