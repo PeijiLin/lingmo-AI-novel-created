@@ -253,10 +253,9 @@
             <artifactId>kafka</artifactId>
             <scope>test</scope>
         </dependency>
-<!--        <dependency>-->
-<!--            <groupId>com.alibaba.cloud.ai</groupId>-->
-<!--            <artifactId>spring-ai-alibaba-starter-dashscope</artifactId>-->
-<!--        </dependency>-->
+        <!-- 模型接入策略：统一走 OpenAI 兼容协议（spring-ai-starter-model-openai + LlmGateway），
+             不引入 dashscope starter；Alibaba 依赖仅保留 memory-redis，2.1 迁移时按
+             SPRING_AI_2_1_MIGRATION_GAP.md Phase C 替换。 -->
         <!-- https://mvnrepository.com/artifact/org.redisson/redisson-spring-boot-starter -->
         <dependency>
             <groupId>org.redisson</groupId>

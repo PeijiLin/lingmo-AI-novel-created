@@ -32,21 +32,21 @@ spring:
     # 单库：业务账本 + 知识库 + 向量库统一在 138/lingmo（单 DataSource）
     novel-system:
       driver-class-name: org.postgresql.Driver
-      jdbc-url: jdbc:postgresql://192.168.220.138:5432/lingmo
-      username: postgres
-      password: 123456
+      jdbc-url: ${NOVEL_DB_URL:jdbc:postgresql://192.168.220.138:5432/lingmo}
+      username: ${NOVEL_DB_USERNAME:postgres}
+      password: ${NOVEL_DB_PASSWORD:123456}
   data:
     redis:
-      host: 192.168.220.138
-      port: 6379
-      password: 123456
+      host: ${SPRING_DATA_REDIS_HOST:192.168.220.138}
+      port: ${SPRING_DATA_REDIS_PORT:6379}
+      password: ${SPRING_DATA_REDIS_PASSWORD:123456}
       lettuce:
         pool:
           max-active: 8
           max-wait: 5000ms
-      database: 15
+      database: ${SPRING_DATA_REDIS_DATABASE:15}
   kafka:
-    bootstrap-servers: 192.168.220.138:9092
+    bootstrap-servers: ${SPRING_KAFKA_BOOTSTRAP_SERVERS:192.168.220.138:9092}
     consumer:
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
       value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
@@ -64,7 +64,8 @@ spring:
   ai:
     openai:
       # 注意：请替换为你自己的 API Key，不要将真实密钥提交到仓库
-      api-key: sk-xxxx
+      # 凭据来源只有 chat / embedding 两段（seed：spring.ai.openai.api-key 与 chat.api-key 同义，
+      # Spring AI 属性优先级 chat 级覆盖 base 级，删除 base 占位消除配置来源歧义）
       chat:
         api-key: sk-xxxx
         # 中转网关，模型为 deepseek-v3.2
@@ -91,10 +92,10 @@ mybatis-plus:
       id-type: auto
 
 minio:
-  endpoint: http://192.168.220.138:9000
-  access-key: admin
-  secret-key: admin123
-  bucketFileName: student-management-system-file
+  endpoint: ${MINIO_ENDPOINT:http://192.168.220.138:9000}
+  access-key: ${MINIO_ACCESS_KEY:admin}
+  secret-key: ${MINIO_SECRET_KEY:admin123}
+  bucketFileName: ${MINIO_BUCKET_FILENAME:student-management-system-file}
 
 # JWT 认证配置（原硬编码密钥 hzy123 外部化）
 novel:
