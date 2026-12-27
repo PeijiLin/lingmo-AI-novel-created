@@ -1,11 +1,22 @@
 package com.linpj.novel.create.module.creation.agent.support;
 
+import com.linpj.novel.create.module.creation.agent.WriterAgent;
 import com.linpj.novel.create.module.creation.bookcreation.model.BookModelUsage;
 import org.springframework.ai.chat.client.ChatClientRequest;
 import org.springframework.ai.chat.client.ChatClientResponse;
 import org.springframework.ai.chat.client.advisor.api.CallAdvisor;
 import org.springframework.ai.chat.client.advisor.api.CallAdvisorChain;
+import org.springframework.ai.chat.client.advisor.api.StreamAdvisor;
+import org.springframework.ai.chat.client.advisor.api.StreamAdvisorChain;
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.model.Generation;
 import org.springframework.core.Ordered;
+import reactor.core.publisher.Flux;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * 模型调用录制 advisor（v2.0 设计 6.1：录制回放一等测试能力）
@@ -14,11 +25,13 @@ import org.springframework.core.Ordered;
  * - order 取最低优先级：排在 advisor 链最内层（最贴近模型），记录的是其他 advisor
  *   （记忆注入/RAG 增强后）的最终 prompt——回放才有确定性
  * - 失败调用同样记录（error 字段），便于 S1 探针统计结构化输出失败样本
- * - 禁用录制时为直通透传，零开销；Writer 流式链路 M0 阶段未覆盖（见实施计划 A2 备注）
+ * - 同时实现 CallAdvisor + StreamAdvisor：阻塞调用逐条记录，流式调用在完成时聚合增量文本记录一条，
+ *   失败时记录 error 并原样传播错误
+ * - 禁用录制时为直通透传，零开销
  *
  * @author HL
  */
-public class ModelCallRecorder implements CallAdvisor {
+public class ModelCallRecorder implements CallAdvisor, StreamAdvisor {
 
     private final String agentName;
     private final ModelCallLog callLog;
@@ -45,6 +58,55 @@ public class ModelCallRecorder implements CallAdvisor {
                     System.currentTimeMillis() - start, e);
             throw e;
         }
+    }
+
+    @Override
+    public Flux<ChatClientResponse> adviseStream(ChatClientRequest request, StreamAdvisorChain chain) {
+        return Flux.defer(() -> {
+            long start = System.currentTimeMillis();
+            StringBuilder aggregated = new StringBuilder();
+            AtomicReference<ChatClientResponse> lastResponse = new AtomicReference<>();
+            return chain.nextStream(request)
+                    .doOnNext(response -> {
+                        if (response == null) {
+                            return;
+                        }
+                        lastResponse.set(response);
+                        ChatResponse chatResponse = response.chatResponse();
+                        if (chatResponse != null) {
+                            var usage = BookModelUsage.current();
+                            if (usage != null) {
+                                usage.observe(chatResponse);
+                            }
+                            String chunk = WriterAgent.extractText(chatResponse);
+                            if (chunk != null) {
+                                aggregated.append(chunk);
+                            }
+                        }
+                    })
+                    .doOnComplete(() -> callLog.record(agentName, request,
+                            aggregateStreamResponse(lastResponse.get(), aggregated.toString()),
+                            System.currentTimeMillis() - start, null))
+                    .doOnError(error -> callLog.record(agentName, request, null,
+                            System.currentTimeMillis() - start,
+                            error instanceof Exception exception ? exception : new RuntimeException(error)))
+                    ;
+        });
+    }
+
+    /** 聚合流式增量响应：文本合并，沿用最后一个 chunk 的元数据（含 usage/model） */
+    private static ChatClientResponse aggregateStreamResponse(ChatClientResponse last, String text) {
+        if (last == null || last.chatResponse() == null) {
+            return last;
+        }
+        ChatResponse raw = last.chatResponse();
+        ChatResponse merged = new ChatResponse(
+                List.of(new Generation(new AssistantMessage(text == null ? "" : text))),
+                raw.getMetadata());
+        return ChatClientResponse.builder()
+                .chatResponse(merged)
+                .context(last.context() == null ? new HashMap<>() : last.context())
+                .build();
     }
 
     @Override

@@ -9,6 +9,7 @@ import org.mockito.Mockito;
 import org.springframework.ai.chat.client.ChatClientRequest;
 import org.springframework.ai.chat.client.ChatClientResponse;
 import org.springframework.ai.chat.client.advisor.api.CallAdvisorChain;
+import org.springframework.ai.chat.client.advisor.api.StreamAdvisorChain;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.SystemMessage;
@@ -162,5 +163,52 @@ class ModelCallRecorderTest {
         assertEquals("稿二", JsonParser.parseString(lines.get(1)).getAsJsonObject().get("response").getAsString());
         // Mockito 交互完整性自检
         Mockito.verify(chain, Mockito.times(2)).nextCall(any());
+    }
+
+    @Test
+    void 流式调用_聚合增量响应并在完成时落盘一条记录() throws IOException {
+        ModelCallLog callLog = new ModelCallLog(props(true));
+        ModelCallRecorder recorder = new ModelCallRecorder("WRITER", callLog);
+        StreamAdvisorChain chain = mock(StreamAdvisorChain.class);
+        when(chain.nextStream(any())).thenReturn(
+                reactor.core.publisher.Flux.just(response("第一段"), response("第二段")));
+
+        List<ChatClientResponse> chunks = recorder
+                .adviseStream(systemUserRequest(), chain)
+                .collectList()
+                .block();
+
+        assertNotNull(chunks);
+        assertEquals(2, chunks.size(), "流式响应块必须原样透传");
+
+        Path file = dir.resolve("recordings.jsonl");
+        assertTrue(Files.exists(file), "流式调用必须落盘");
+        List<String> lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+        assertEquals(1, lines.size(), "聚合后只记录一条，避免每个 chunk 一行");
+        JsonObject entry = JsonParser.parseString(lines.get(0)).getAsJsonObject();
+        assertEquals("WRITER", entry.get("agent").getAsString());
+        assertEquals("系统提示文本", entry.get("system").getAsString());
+        assertEquals("用户提示文本", entry.get("user").getAsString());
+        assertEquals("第一段第二段", entry.get("response").getAsString(), "记录聚合后的完整响应文本");
+        assertTrue(entry.get("error").isJsonNull());
+    }
+
+    @Test
+    void 流式调用_失败记录error并原样传播() throws IOException {
+        ModelCallLog callLog = new ModelCallLog(props(true));
+        ModelCallRecorder recorder = new ModelCallRecorder("WRITER", callLog);
+        StreamAdvisorChain chain = mock(StreamAdvisorChain.class);
+        when(chain.nextStream(any())).thenReturn(
+                reactor.core.publisher.Flux.error(new IllegalStateException("流式中断")));
+
+        assertThrows(IllegalStateException.class,
+                () -> recorder.adviseStream(systemUserRequest(), chain).collectList().block());
+
+        Path file = dir.resolve("recordings.jsonl");
+        List<String> lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+        assertEquals(1, lines.size());
+        JsonObject entry = JsonParser.parseString(lines.get(0)).getAsJsonObject();
+        assertEquals("WRITER", entry.get("agent").getAsString());
+        assertTrue(entry.get("error").getAsString().contains("流式中断"));
     }
 }
