@@ -6,6 +6,7 @@ import com.linpj.novel.create.module.book.service.BookInfoService;
 import com.linpj.novel.create.module.book.service.CharacterCardsService;
 import com.linpj.novel.create.module.book.service.CreateBookService;
 import com.linpj.novel.create.module.creation.agent.support.RagAdvisorFactory;
+import com.linpj.novel.create.common.prompt.PromptLibrary;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.stereotype.Service;
@@ -128,28 +129,8 @@ public class NovelAICreationService {
             prompt.append("【风格要求】\n请保持 ").append(style).append(" 的写作风格。\n\n");
         }
 
-        switch (creationType == null ? "" : creationType) {
-            case "续写":
-                prompt.append("【任务】\n请基于上述信息和之前的对话历史，自然地续写小说内容。确保风格、人物性格和世界观保持一致。");
-                break;
-            case "对话":
-                prompt.append("【任务】\n请根据角色设定，生成符合其性格和背景的对话。对话应自然流畅，推进情节发展。");
-                break;
-            case "情节":
-                prompt.append("【任务】\n请根据世界观和人物关系，构思一个合理的情节发展或冲突点。");
-                break;
-            case "描写":
-                prompt.append("【任务】\n请对场景、人物外貌或动作进行细致描写。");
-                break;
-            case "润色":
-                prompt.append("【任务】\n请对提供的文本内容进行润色优化，提升文字表达质量，使语言更生动、流畅，同时保持原意不变。");
-                break;
-            case "灵感":
-                prompt.append("【任务】\n请根据用户提供的关键词，结合小说的世界观和人物设定，激发创作灵感，构思新颖的情节或故事发展方向。");
-                break;
-            default:
-                prompt.append("【任务】\n请根据用户输入，结合小说设定进行创作。确保内容符合小说的整体风格和逻辑。");
-        }
+        // 与 Writer 共用同源任务文本（PromptLibrary，消除双份 switch 漂移）
+        prompt.append("【任务】\n").append(PromptLibrary.taskInstruction(creationType));
 
         prompt.append("\n\n请开始创作：");
 

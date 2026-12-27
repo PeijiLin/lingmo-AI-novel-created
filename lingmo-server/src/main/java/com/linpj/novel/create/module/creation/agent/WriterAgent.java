@@ -4,6 +4,7 @@ import com.linpj.novel.create.module.creation.bookcreation.model.BookModelUsage;
 import com.linpj.novel.create.common.gateway.LlmGateway;
 import com.linpj.novel.create.common.gateway.ModelTask;
 import com.linpj.novel.create.common.gateway.ChatClientFactory;
+import com.linpj.novel.create.common.prompt.PromptLibrary;
 import com.linpj.novel.create.module.creation.pipeline.model.ModelRef;
 import com.linpj.novel.create.module.creation.pipeline.model.NarrativeMode;
 import com.linpj.novel.create.module.creation.pipeline.model.Scene;
@@ -509,17 +510,8 @@ public class WriterAgent {
     }
 
     private void appendCreationTask(StringBuilder prompt, String creationType) {
-        prompt.append("【任务】\n");
-        String type = creationType == null ? "" : creationType;
-        switch (type) {
-            case "续写" -> prompt.append("请基于上述信息和之前的对话历史，自然地续写小说内容。确保风格、人物性格和世界观保持一致。");
-            case "对话" -> prompt.append("请根据角色设定，生成符合其性格和背景的对话。对话应自然流畅，推进情节发展。");
-            case "情节" -> prompt.append("请根据世界观和人物关系，构思一个合理的情节发展或冲突点。");
-            case "描写" -> prompt.append("请对场景、人物外貌或动作进行细致描写。");
-            case "润色" -> prompt.append("请对提供的文本内容进行润色优化，提升文字表达质量，使语言更生动、流畅，同时保持原意不变。");
-            case "灵感" -> prompt.append("请根据用户提供的关键词，结合小说的世界观和人物设定，激发创作灵感，构思新颖的情节或故事发展方向。");
-            default -> prompt.append("请根据用户输入，结合小说设定进行创作。确保内容符合小说的整体风格和逻辑。");
-        }
+        // 创作类型任务文本统一由 PromptLibrary 提供（与 FAST 入口共用同源，消除双份 switch 漂移）
+        prompt.append("【任务】\n").append(PromptLibrary.taskInstruction(creationType));
     }
 
     private String renderOutline(ChapterOutline outline) {
