@@ -225,10 +225,20 @@ public class WriterAgent {
     // 内部实现
     // ------------------------------------------------------------------
 
-    /** 判断是否 Reactor blockLast 的阻塞等待超时（消息以 "Timeout on blocking read" 开头） */
+    /** 判断是否为流式阻塞等待超时：沿异常 cause 链识别 java 并发超时类型，不依赖消息文本 */
     static boolean isBlockTimeout(RuntimeException e) {
-        return e instanceof IllegalStateException && e.getMessage() != null
-                && e.getMessage().startsWith("Timeout on blocking read");
+        Throwable current = e;
+        while (current != null) {
+            if (current instanceof java.util.concurrent.TimeoutException) {
+                return true;
+            }
+            Throwable next = current.getCause();
+            if (next == current) {
+                break;
+            }
+            current = next;
+        }
+        return false;
     }
 
     private WriteResult doWrite(WriterContext context, String systemPrompt, String userPrompt,
@@ -245,12 +255,20 @@ public class WriterAgent {
             spec.advisors(a -> a.param(CONVERSATION_ID, memoryKey));
         }
         var metered = candidate ? BookModelUsage.current() : null;
+        // 单次构建选项：分两次 spec.options(...) 会互相覆盖（后一次覆盖前一次，候选流式计量或变体温度丢失）
+        OpenAiChatOptions.Builder optionsBuilder = null;
         if (metered != null) {
-            spec.options(OpenAiChatOptions.builder().streamUsage(true).build());
+            optionsBuilder = OpenAiChatOptions.builder().streamUsage(true);
         }
         // 变体稿提升温度，拉开双稿差异（避开趋同导致择优失去意义）
         if (variant > 1) {
-            spec.options(OpenAiChatOptions.builder().temperature(0.9).build());
+            if (optionsBuilder == null) {
+                optionsBuilder = OpenAiChatOptions.builder();
+            }
+            optionsBuilder.temperature(0.9);
+        }
+        if (optionsBuilder != null) {
+            spec.options(optionsBuilder.build());
         }
         // RAG（M4 检索路由版）：实体定位→锚点下钻→相似度兜底，证据带回指字段
         // （bookId 为空时跳过，与现有 FAST 链路一致）；召回数上限由编排器按预算档位注入
@@ -284,9 +302,12 @@ public class WriterAgent {
                         }
                         captureUsage(response, tokens);
                     })
-                    .blockLast(writeTimeout);
+                    // 用 Reactor 显式 timeout：超时以 TimeoutException 进入 cause 链，
+                    // 不再依赖 blockLast 的异常消息前缀判定
+                    .timeout(writeTimeout)
+                    .blockLast();
         } catch (RuntimeException e) {
-            // 阻塞等待超时单独抛 WriterTimeoutException（cause=TimeoutException），供分类为可重试 TIMEOUT；
+            // 超时单独抛 WriterTimeoutException（cause=TimeoutException），供分类为可重试 TIMEOUT；
             // 其余异常原样透传，行为与改造前一致。半截稿已在 capture 中就地持有。
             if (isBlockTimeout(e)) {
                 throw new WriterTimeoutException(e.getMessage(),
