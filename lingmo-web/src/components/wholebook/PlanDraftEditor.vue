@@ -23,6 +23,7 @@ const emit = defineEmits<{
   confirm: [content: BookPlanContent]
   'refine-volume': [volumeKey?: string | null]
   history: []
+  'new-version': []
 }>()
 
 const draftForm = reactive({
@@ -198,7 +199,10 @@ function handleRefineVolume(volumeKey?: string | null) {
     <!-- 窄屏头（<lg）：版本与版本历史；宽屏由左栏卷脊头承载 -->
     <header class="flex shrink-0 items-center gap-2 border-b border-mist-line bg-paper-surface px-4 py-2 lg:hidden" data-draft-mobile-head>
       <span class="text-xs text-ink-secondary">规划第 {{ nextOrdinal }}–{{ lastOrdinal }} 章 · 第 {{ draftPlan.revision }} 版</span>
-      <Button variant="ghost" size="sm" class="ml-auto" data-plan-history-mobile @click="emit('history')">
+      <Button variant="ghost" size="sm" class="ml-auto" data-new-version-mobile @click="emit('new-version')">
+        新建版本
+      </Button>
+      <Button variant="ghost" size="sm" data-plan-history-mobile @click="emit('history')">
         <History class="size-3.5" />
         版本历史
       </Button>
@@ -221,6 +225,15 @@ function handleRefineVolume(volumeKey?: string | null) {
             <Button variant="outline" size="sm" data-plan-history @click="emit('history')">
               <History class="size-3.5" />
               版本历史
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              title="可修改章节数、字数等设定后生成新版"
+              data-plan-new-version
+              @click="emit('new-version')"
+            >
+              新建版本
             </Button>
           </div>
         </header>

@@ -303,4 +303,88 @@ describe('WholeBookStudio · 整书规划工作室（重构版）', () => {
     expect(api.getBookPlan).toHaveBeenCalledWith(8, 30)
     wrapper.unmount()
   })
+
+  it('DRAFT 可新建版本并修改章节数与字数要求（不再只能沿用旧设定）', async () => {
+    localStorage.setItem('guest:lingmo:book-plan:8', '31')
+    api.getBookPlan.mockResolvedValue(vo('DRAFT', {
+      validationIssues: [],
+      // 服务端把未分卷规范化为单卷 [chapterCount]：新建版本弹窗不应把它当显式分卷锁住
+      intent: {
+        synopsis: '雨夜小城的旧邮差',
+        targetTotalWords: 30000,
+        chapterCount: 2,
+        targetChapterWords: 2500,
+        lockedConstraints: ['寄信人身份第 8 章方可揭晓'],
+        volumeChapterCounts: [2],
+      },
+    }))
+    api.createBookPlan.mockResolvedValue({ ...vo('GENERATING'), id: 40, revision: 3 })
+    const wrapper = await mountStudio()
+
+    await wrapper.find('[data-plan-new-version]').trigger('click')
+    await flushPromises()
+
+    const synopsis = document.body.querySelector('[data-intent-synopsis]') as HTMLTextAreaElement
+    const chapterCount = document.body.querySelector('[data-intent-chapter-count]') as HTMLInputElement
+    const totalWords = document.body.querySelector('[data-intent-total-words]') as HTMLInputElement
+    const chapterWords = document.body.querySelector('[data-intent-chapter-words]') as HTMLInputElement
+    expect(synopsis).not.toBeNull()
+    // 新建版本弹窗以当前意图为底稿
+    expect(synopsis.value).toBe('雨夜小城的旧邮差')
+    expect(chapterCount.value).toBe('2')
+    expect(totalWords.value).toBe('30000')
+    expect(chapterWords.value).toBe('2500')
+
+    chapterCount.value = '5'
+    chapterCount.dispatchEvent(new Event('input'))
+    chapterWords.value = '2000'
+    chapterWords.dispatchEvent(new Event('input'))
+    totalWords.value = '10000'
+    totalWords.dispatchEvent(new Event('input'))
+    await flushPromises()
+
+    const generateBtn = document.body.querySelector('[data-generate-plan]') as HTMLButtonElement
+    expect(generateBtn.disabled).toBe(false)
+    generateBtn.click()
+    await flushPromises()
+
+    expect(api.createBookPlan).toHaveBeenCalledWith(8, {
+      intent: expect.objectContaining({
+        synopsis: '雨夜小城的旧邮差',
+        chapterCount: 5,
+        targetTotalWords: 10000,
+        targetChapterWords: 2000,
+        lockedConstraints: ['寄信人身份第 8 章方可揭晓'],
+      }),
+      sourcePlanId: null,
+    })
+    wrapper.unmount()
+  })
+
+  it('确认版「新建版本」弹窗可改设定，并以当前确认版作为派生来源', async () => {
+    localStorage.setItem('guest:lingmo:book-plan:8', '31')
+    api.getBookPlan.mockResolvedValue(vo('CONFIRMED'))
+    api.createBookPlan.mockResolvedValue({ ...vo('GENERATING'), id: 41, revision: 3 })
+    const wrapper = await mountStudio()
+
+    await wrapper.find('[data-plan-menu-trigger]').trigger('click')
+    await wrapper.find('[data-derive-plan]').trigger('click')
+    await flushPromises()
+
+    const chapterCount = document.body.querySelector('[data-intent-chapter-count]') as HTMLInputElement
+    expect(chapterCount.value).toBe('2')
+    chapterCount.value = '4'
+    chapterCount.dispatchEvent(new Event('input'))
+    await flushPromises()
+
+    const generateBtn = document.body.querySelector('[data-generate-plan]') as HTMLButtonElement
+    generateBtn.click()
+    await flushPromises()
+
+    expect(api.createBookPlan).toHaveBeenCalledWith(8, expect.objectContaining({
+      intent: expect.objectContaining({ chapterCount: 4, targetTotalWords: 30000 }),
+      sourcePlanId: 31,
+    }))
+    wrapper.unmount()
+  })
 })

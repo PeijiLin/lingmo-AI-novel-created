@@ -129,7 +129,7 @@ describe('PlanSpine · 左栏卷章导航', () => {
     expect(head.find('[data-plan-history]').text()).toContain('版本历史')
     expect(head.find('[data-extend-plan]').text()).toContain('扩展规划')
     expect(head.find('[data-refine-volume]').text()).toContain('细化当前卷')
-    expect(head.find('[data-derive-plan]').text()).toContain('派生新版')
+    expect(head.find('[data-derive-plan]').text()).toContain('新建版本')
     await head.find('[data-plan-menu-trigger]').trigger('click')
 
     const groups = spine.findAll('[data-spine-group]')

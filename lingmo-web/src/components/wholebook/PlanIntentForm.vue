@@ -10,11 +10,14 @@ import type { BookPlanIntent } from '@/api/wholeBook'
 import type { WholeBookIntentPrefill } from '@/utils/wholeBookPrefill'
 import { estimateWholeBookWords } from '@/utils/wholeBookWords'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   bookDesc?: string
   prefill?: WholeBookIntentPrefill | null
   submitting?: boolean
-}>()
+  /** 完整意图底稿（新建版本弹窗）：所有字段按此初始化，作者仍可修改 */
+  initialIntent?: BookPlanIntent | null
+  submitLabel?: string
+}>(), { submitLabel: '生成整书规划' })
 
 const emit = defineEmits<{
   generate: [intent: BookPlanIntent]
@@ -71,6 +74,29 @@ watch(
   () => props.prefill,
   (prefill) => applyPrefill(prefill),
   { immediate: true, deep: true },
+)
+
+/**
+ * 完整意图底稿（新建版本弹窗）：所有字段按底稿初始化，包括分卷章数/人物/约束。
+ * 声明在 prefill 之后，确保底稿优先；弹窗每次打开重新挂载，不与作者输入冲突。
+ */
+function applyInitialIntent(input?: BookPlanIntent | null) {
+  if (!input) return
+  intentForm.synopsis = input.synopsis ?? ''
+  intentForm.chapterCount = String(input.chapterCount ?? DEFAULTS.chapterCount)
+  intentForm.targetTotalWords = String(input.targetTotalWords ?? DEFAULTS.targetTotalWords)
+  intentForm.targetChapterWords = input.targetChapterWords != null ? String(input.targetChapterWords) : ''
+  intentForm.pov = input.pov ?? ''
+  intentForm.style = input.style ?? ''
+  intentForm.mainCharacters = (input.mainCharacters ?? []).join('\n')
+  intentForm.lockedConstraints = (input.lockedConstraints ?? []).join('\n')
+  intentForm.volumeChapterCounts = (input.volumeChapterCounts ?? []).join(',')
+}
+
+watch(
+  () => props.initialIntent,
+  (value) => applyInitialIntent(value),
+  { immediate: true },
 )
 
 const isPositiveInt = (value: unknown) => Number.isInteger(Number(value)) && Number(value) > 0
@@ -223,7 +249,7 @@ function handleGenerate() {
       @click="handleGenerate"
     >
       <BookOpen class="size-4" />
-      生成整书规划
+      {{ submitLabel }}
     </Button>
   </section>
 </template>

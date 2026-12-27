@@ -221,7 +221,7 @@ function onSelect(chapter: PlanSpineChapter) {
               data-derive-plan
               @click="pick('derive')"
             >
-              派生新版
+              新建版本
             </button>
           </div>
         </div>

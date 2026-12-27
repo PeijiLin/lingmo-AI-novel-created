@@ -94,6 +94,43 @@ function handleExtend() {
   })
 }
 
+/* ---------------- 新建版本（可修改章节数/字数等设定） ---------------- */
+
+const newVersionOpen = ref(false)
+const newVersionBase = ref<BookPlanIntent | null>(null)
+
+/** 以当前查看版本的意图为底稿（拷贝数组，避免弹窗编辑影响当前规划展示） */
+function currentIntentDraft(): BookPlanIntent | null {
+  const source = store.plan.value?.intent ?? intent.value
+  if (!source) return null
+  return {
+    ...source,
+    mainCharacters: source.mainCharacters ? [...source.mainCharacters] : [],
+    lockedConstraints: source.lockedConstraints ? [...source.lockedConstraints] : [],
+    // 后端会把未分卷规范化为 [chapterCount]；单卷不当作显式分卷带入，避免改章数后被旧分卷锁住
+    volumeChapterCounts: source.volumeChapterCounts && source.volumeChapterCounts.length > 1
+      ? [...source.volumeChapterCounts]
+      : null,
+  }
+}
+
+function openNewVersion() {
+  newVersionBase.value = currentIntentDraft()
+  historyOpen.value = false
+  newVersionOpen.value = true
+}
+
+async function handleNewVersion(input: BookPlanIntent) {
+  // 仅已确认版可作为派生来源（后端校验）；草稿/其他状态按全新规划生成
+  const sourcePlanId = store.plan.value?.status === 'CONFIRMED' ? store.plan.value.id : null
+  try {
+    await store.generatePlan(input, sourcePlanId)
+    newVersionOpen.value = false
+  } catch {
+    /* store 已提示；弹窗保留输入 */
+  }
+}
+
 /* ---------------- 版本历史 ---------------- */
 
 const historyOpen = ref(false)
@@ -212,6 +249,7 @@ function confirmDraft(content: BookPlanContent) {
         @confirm="confirmDraft"
         @refine-volume="(key) => key && store.refineVolume(key)"
         @history="openHistory"
+        @new-version="openNewVersion"
       />
 
       <!-- 确认版：左右工作台（左栏卷章导航 + 右栏任务与当前章工作区） -->
@@ -220,7 +258,7 @@ function confirmDraft(content: BookPlanContent) {
           :book-name="props.bookName"
           @history="openHistory"
           @extend="openExtendDialog"
-          @derive="regenerate(confirmedPlan.id)"
+          @derive="openNewVersion"
         />
       </div>
 
@@ -265,6 +303,26 @@ function confirmDraft(content: BookPlanContent) {
         </template>
       </Dialog>
 
+      <!-- 新建版本：以当前版本意图为底稿，可修改章节数/字数等设定 -->
+      <Dialog
+        v-model:open="newVersionOpen"
+        title="新建规划版本"
+        description="以当前版本的设定为底稿，可修改章节数、字数要求、分卷与人物等，确认后生成新一版规划。"
+        width="lg"
+        content-class="max-h-[85vh] overflow-y-auto"
+      >
+        <PlanIntentForm
+          v-if="newVersionBase"
+          :initial-intent="newVersionBase"
+          :submitting="planBusy === 'submitting'"
+          submit-label="生成新版规划"
+          @generate="handleNewVersion"
+        />
+        <template #footer>
+          <Button variant="ghost" @click="newVersionOpen = false">取消</Button>
+        </template>
+      </Dialog>
+
       <!-- 规划版本历史 -->
       <Dialog
         v-model:open="historyOpen"
@@ -290,6 +348,18 @@ function confirmDraft(content: BookPlanContent) {
           </li>
         </ul>
         <InkEmpty v-else text="暂无规划版本" />
+        <template #footer>
+          <Button
+            variant="outline"
+            :disabled="!plan || !plan.intent"
+            :loading="planBusy === 'submitting'"
+            data-history-new-version
+            @click="openNewVersion"
+          >
+            新建版本（可改章节数/字数）
+          </Button>
+          <Button variant="ghost" @click="historyOpen = false">关闭</Button>
+        </template>
       </Dialog>
     </template>
   </div>
