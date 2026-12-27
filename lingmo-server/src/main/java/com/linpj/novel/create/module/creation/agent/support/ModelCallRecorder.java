@@ -116,6 +116,9 @@ public class ModelCallRecorder implements CallAdvisor, StreamAdvisor {
 
     @Override
     public int getOrder() {
-        return Ordered.LOWEST_PRECEDENCE;
+        // 必须严格小于 ChatModelCallAdvisor 的 LOWEST_PRECEDENCE（Spring AI 1.1.2 源码实证）：
+        // 同值 tie 时框架建链把模型调用 advisor 排在同值 recorder 之前并直接终止链，
+        // 导致 recorder 永不被调用（静默丢录制）。-1 后可真实处于「最贴近模型」位置。
+        return Ordered.LOWEST_PRECEDENCE - 1;
     }
 }
