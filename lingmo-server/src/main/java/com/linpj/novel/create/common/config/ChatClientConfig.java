@@ -7,6 +7,7 @@ import org.springframework.ai.chat.memory.MessageWindowChatMemory;
 import com.linpj.novel.create.common.gateway.ChatClientFactory;
 import com.linpj.novel.create.common.gateway.LlmGateway;
 import com.linpj.novel.create.common.gateway.ModelTask;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -19,13 +20,15 @@ import org.springframework.context.annotation.Configuration;
 public class ChatClientConfig {
 
     /**
-     * 对话记忆：Redis 仓库 + 10 条消息窗口（各 Agent 通过 conversationId 前缀隔离记忆作用域）
+     * 对话记忆：Redis 仓库 + 消息窗口（默认 10 条，可由 novel.pipeline.memory.window-messages 配置；
+     * 各 Agent 通过 conversationId 前缀隔离记忆作用域）
      */
     @Bean
-    public MessageWindowChatMemory chatMemory(ChatMemoryRepository redisChatMemoryRepository) {
+    public MessageWindowChatMemory chatMemory(ChatMemoryRepository redisChatMemoryRepository,
+                                              @Value("${novel.pipeline.memory.window-messages:10}") int windowMessages) {
         return MessageWindowChatMemory.builder()
                 .chatMemoryRepository(redisChatMemoryRepository)
-                .maxMessages(10)
+                .maxMessages(windowMessages)
                 .build();
     }
 

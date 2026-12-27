@@ -68,6 +68,8 @@ public class RedisMemoryConfig {
 
         @Override
         public List<String> findConversationIds() {
+            // 注意（1.1.2.0 sources 实证）：Alibaba 实现为 redisTemplate.keys(prefix+"*")（全库阻塞扫描）。
+            // 当前业务无调用该接口，仅透传；若未来需要列举会话，应自建会话索引或改 SCAN，不要直接调它。
             return delegate.findConversationIds();
         }
 

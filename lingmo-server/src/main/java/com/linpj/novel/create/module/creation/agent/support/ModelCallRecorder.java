@@ -111,7 +111,8 @@ public class ModelCallRecorder implements CallAdvisor, StreamAdvisor {
 
     @Override
     public String getName() {
-        return "ModelCallRecorder-" + agentName;
+        // 固定名（Spring AI advisor 以 name 标识；agent 身份保留在实例字段与录制条目里）
+        return "ModelCallRecorder";
     }
 
     @Override
