@@ -113,6 +113,19 @@ public class BookCreationContextService {
 
     @Transactional(propagation = Propagation.MANDATORY)
     public Frozen freeze(BookChapterExecutionMapper.Item item) {
+        return freeze(item, false);
+    }
+
+    /**
+     * 采用校验时读取当前前文并重算快照：基线前缀修订号可能因作者在任务创建后改稿而过期，
+     * 但候选快照已冻结实际使用的正文版本；调用方必须再比对候选快照指纹，前文被改写会触发快照冲突。
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Frozen freezeForAdoption(BookChapterExecutionMapper.Item item) {
+        return freeze(item, true);
+    }
+
+    private Frozen freeze(BookChapterExecutionMapper.Item item, boolean allowPriorRebind) {
         var executionCard = storage.latestCard(item.runId(), item.chapterKey());
         if (executionCard == null) {
             storage.insertInitialCard(item.runId(), item.chapterKey(), item.card());
@@ -132,7 +145,7 @@ public class BookCreationContextService {
         if (book == null || intent == null) {
             throw conflict("缺少作品或确认规划");
         }
-        var previous = verifyDrafts(item);
+        var previous = verifyDrafts(item, allowPriorRebind);
         var predecessors = readCandidates(item, previous);
         var pages = wiki.listCanonPages(item.bookId()).stream()
                 .filter(page -> Objects.equals(page.getBookId(), item.bookId()) && "CANON".equals(page.getStatus()))
@@ -224,7 +237,7 @@ public class BookCreationContextService {
         return primary != null && !primary.isBlank() ? primary : fallback;
     }
 
-    private List<PriorDraft> verifyDrafts(BookChapterExecutionMapper.Item item) {
+    private List<PriorDraft> verifyDrafts(BookChapterExecutionMapper.Item item, boolean allowPriorRebind) {
         var baseline = JsonUtil.fromJson(item.baseline(), BookContinuationBaseline.class);
         var confirmed = JsonUtil.fromJson(item.continuation(), BookContinuationBaseline.class);
         if (baseline == null || baseline.prefix() == null || confirmed == null || confirmed.prefix() == null
@@ -246,11 +259,12 @@ public class BookCreationContextService {
         int recentFrom = Math.max(0, prefixSize - SummaryTreeService.RECENT_CHAPTERS);
         var recentPlainById = plainTextById(baseline.prefix().subList(recentFrom, prefixSize).stream()
                 .map(BookContinuationBaseline.DraftRef::draftId).toList());
-        // 本任务尚未采用任何章时，前文（起点之前的已采用正文）始终按当前正文重读：作者可能在任务
-        // 创建后修订过前文，绑定修订号不应阻断续写（本任务自己的章卡/占位章在下方单独强校验）。
-        // 一旦已有采用章，则前文必须保持冻结，避免已生成候选的输入被静默改变。
+        // 本任务尚未采用任何章时，前文（起点之前的已采用正文）按当前正文重读：作者可能在任务
+        // 创建后修订过前文，绑定修订号不应阻断续写。采用校验时也允许重绑过期基线（allowPriorRebind），
+        // 但调用方会用新快照比对候选快照指纹，前文在候选生成后被改写仍会触发快照冲突；
+        // 其他已有采用章的场景保持冻结，避免新生成候选的输入被静默改变。
         var adopted = adoptedDrafts(item.runId(), item.ordinal());
-        boolean rebindPrior = adopted == null || adopted.isEmpty();
+        boolean rebindPrior = allowPriorRebind || adopted == null || adopted.isEmpty();
         List<PriorDraft> verified = new ArrayList<>();
         for (int i = 0; i < prefixSize; i++) {
             var ref = baseline.prefix().get(i);

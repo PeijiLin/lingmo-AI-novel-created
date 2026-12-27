@@ -390,6 +390,42 @@ class BookCreationSnapshotTest {
     }
 
     @Test
+    void adoptionFreezeRebindsStalePriorBaselineAfterFirstChapterAdopted() {
+        // 采用校验允许基线前缀修订号过期，但快照必须保留实际正文修订号，供候选快照指纹比对兜底
+        var key3 = UUID.fromString("2ef6052e-a330-47bd-9df0-23eb510e4f07");
+        var baseline = new BookContinuationBaseline(3,
+                List.of(new DraftRef(100, 1, 7), new DraftRef(101, 2, 6)), List.of());
+        var current1 = draft(100, 1, 8, "第一章当前正文");
+        var current2 = draft(101, 2, 7, "第二章当前正文");
+        var adopted3 = draft(200, 3, 1, "第三章已采用");
+        when(drafts.selectList(any())).thenReturn(List.of(current1, current2, adopted3));
+        when(drafts.selectBatchIds(any())).thenReturn(List.of(current1, current2, adopted3));
+        when(storage.adoptedDrafts(10L, 4)).thenReturn(List.of(new DraftRef(200, 3, 1)));
+        var earlierCard = new ChapterCard(key3, "前章", "赶路", "抵达小镇", 1600, "第三日");
+        var earlier = new BookCreationSnapshot(1, 10L, 8L, 13L, 3L, key3, 3, 1, earlierCard,
+                null, null, "第三人称", "简洁", List.of(), "小镇",
+                List.of(new BookCreationSnapshot.PriorDraft(100, 1, 8, "第一章", "尾部一"),
+                        new BookCreationSnapshot.PriorDraft(101, 2, 7, "第二章", "尾部二")),
+                List.of(), List.of(), facts(List.of()), List.of(), false);
+        String earlierJson = JsonUtil.toJson(earlier);
+        when(storage.findSnapshot(18L)).thenReturn(new BookChapterExecutionMapper.Snapshot(18L, 10L,
+                key3.toString(), 1, BookCreationSnapshot.fingerprint(earlierJson), earlierJson));
+        when(storage.priorCandidates(10L, 3, 3)).thenReturn(List.of(new BookChapterExecutionMapper.Prior(
+                27L, key3.toString(), 3, 1, 18L, "第三章前稿",
+                "{\"schemaVersion\":1,\"storyTime\":\"第三日\",\"summary\":\"抵达小镇\",\"facts\":[]}")));
+        when(wiki.listCanonPages(8L)).thenReturn(List.of());
+        when(rules.read(eq(8L), eq(4), any(), any())).thenReturn(facts(List.of()));
+        when(retrieval.retrieveWithStatus(eq(8L), anyString(), anyInt())).thenReturn(
+                new RetrievalRouter.Retrieval(List.of(), List.of(), false));
+        var item = item(4, baseline, null, null);
+
+        var snapshot = freezeAndReload(item, true);
+
+        assertEquals(List.of(8L, 7L), snapshot.priorDrafts().stream()
+                .map(BookCreationSnapshot.PriorDraft::revision).toList());
+    }
+
+    @Test
     void versionConflictStopsBeforeRetrievalAndSnapshotWrite() {
         var baseline = new BookContinuationBaseline(2, List.of(new DraftRef(100, 1, 7)), List.of());
         // 前文正文缺失仍强校验冲突，且在校验阶段即中断，不触达检索与快照写入
@@ -404,10 +440,21 @@ class BookCreationSnapshotTest {
     private BookChapterExecutionMapper.Snapshot storedRow;
 
     private BookCreationSnapshot freezeAndReload(BookChapterExecutionMapper.Item item) {
+        return freezeAndReload(item, false);
+    }
+
+    private BookCreationSnapshot freezeAndReload(BookChapterExecutionMapper.Item item, boolean forAdoption) {
         when(storage.findSnapshotId(eq(10L), eq(key.toString()), anyString())).thenReturn(null);
         when(storage.insertSnapshot(eq(10L), eq(key.toString()), eq(1), anyString(), anyString())).thenReturn(19L);
-        var frozen = context.freeze(item);
         var json = ArgumentCaptor.forClass(String.class);
+        if (forAdoption) {
+            var frozen = context.freezeForAdoption(item);
+            verify(storage).insertSnapshot(eq(10L), eq(item.chapterKey()), eq(1), eq(frozen.fingerprint()), json.capture());
+            storedRow = new BookChapterExecutionMapper.Snapshot(19L, 10L, item.chapterKey(), 1, frozen.fingerprint(), json.getValue());
+            when(storage.findSnapshot(19L)).thenReturn(storedRow);
+            return context.load(19L, frozen.fingerprint(), 10L, UUID.fromString(item.chapterKey()), 8L, 13L);
+        }
+        var frozen = context.freeze(item);
         verify(storage).insertSnapshot(eq(10L), eq(key.toString()), eq(1), eq(frozen.fingerprint()), json.capture());
         storedRow = new BookChapterExecutionMapper.Snapshot(19L, 10L, key.toString(), 1, frozen.fingerprint(), json.getValue());
         when(storage.findSnapshot(19L)).thenReturn(storedRow);

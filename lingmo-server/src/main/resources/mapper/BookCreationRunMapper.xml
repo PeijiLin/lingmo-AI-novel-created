@@ -100,6 +100,11 @@
         WHERE id=#{id} AND version=#{version}
     </update>
 
+    <update id="updateBaseline">
+        UPDATE book_creation_run SET baseline=CAST(#{baseline} AS jsonb), updated_at=CURRENT_TIMESTAMP
+        WHERE id=#{runId}
+    </update>
+
     <!-- A2：在途导演执行（PENDING 或持有效租约的 RUNNING）；过期租约不算在途，允许父任务收尾 -->
     <select id="hasLiveDirectorTask" resultType="boolean">
         SELECT EXISTS(SELECT 1 FROM creation_task t WHERE t.book_run_id=#{runId} AND t.task_kind='BOOK_DIRECTOR'

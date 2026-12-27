@@ -120,6 +120,42 @@ public class BookAdoptionServiceTest {
     }
 
     @Test
+    void adoptsNextChapterAfterPriorBaselineRevisionRebasedEvenAfterFirstAdoption() {
+        // 复现 run25：基线仍记第 1/2 章旧修订号，但候选生成时已按当前正文（快照）冻结；
+        // 第 3 章采用后，第 4 章不应被过期的基线修订号卡住。
+        var key3 = UUID.randomUUID();
+        var key4 = UUID.randomUUID();
+        var baseline = new BookContinuationBaseline(3,
+                List.of(new BookContinuationBaseline.DraftRef(57, 1, 2),
+                        new BookContinuationBaseline.DraftRef(59, 2, 1)), List.of());
+        when(runs.lockOwned(8L, 31L)).thenReturn(new BookCreationRunMapper.Run(31, 8, 12, 3, null, "WORKFLOW",
+                "STANDARD", 3, 4, JsonUtil.toJson(baseline), "{}", "READY", 5, false, false, null, null, "key"));
+        when(runs.chapters(31L)).thenReturn(List.of(candidate(key3, 3, 83, 73, "ADOPTED"),
+                candidate(key4, 4, 84, 74, "READY")));
+        when(chapters.adoptedDrafts(31L, 4)).thenReturn(List.of(new BookContinuationBaseline.DraftRef(70, 3, 1)));
+        when(drafts.selectList(any())).thenReturn(List.of(draft(57, 1, 3, "第一章当前正文"),
+                draft(59, 2, 2, "第二章当前正文"), draft(70, 3, 1, "第三章已采用")));
+        ready(key4, 4, 84, 74, null, null);
+        when(storage.insertDraft(eq(8L), eq(4), eq(15L), eq("第4章"), anyString(), eq(4))).thenReturn(54L);
+        when(storage.insertSettlement(eq(8L), eq(31L), eq(4), eq(84L), eq(54L), eq(1L), anyString(), eq(13L)))
+                .thenReturn(64L);
+        when(storage.markAdopted(eq(31L), eq(key4.toString()), eq(84L), eq(1))).thenReturn(1);
+        when(runs.transition(31L, 5L, "READY", null, null)).thenReturn(1);
+        when(storage.record(eq(31L), eq(5L), anyString(), anyString())).thenReturn(1);
+        when(runs.updateBaseline(eq(31L), anyString())).thenReturn(1);
+
+        var adopted = service.adopt(8L, 31L,
+                new BookAdoptionRequest(5, List.of(new Selection(key4, 84, 1, null, null))));
+
+        assertEquals(4, adopted.chapters().get(0).ordinal());
+        var baselineCaptor = ArgumentCaptor.forClass(String.class);
+        verify(runs).updateBaseline(eq(31L), baselineCaptor.capture());
+        var refreshed = JsonUtil.fromJson(baselineCaptor.getValue(), BookContinuationBaseline.class);
+        assertEquals(List.of(new BookContinuationBaseline.DraftRef(57, 1, 3),
+                new BookContinuationBaseline.DraftRef(59, 2, 2)), refreshed.prefix());
+    }
+
+    @Test
     void editorDocumentKeepsParagraphStructureWithoutEmptyParagraphs() {
         // P0：空行只分段不带空段（与前端 textToTiptapDoc 同构）；plainText 按段以换行连接
         assertEquals("甲乙\n丙丁", ChapterText.plainText(BookAdoptionService.document("甲乙\n\n丙丁")));
@@ -209,7 +245,7 @@ public class BookAdoptionServiceTest {
                         List.of(), null, List.of(), List.of(), List.of(), null, List.of(), false));
         var item = mock(BookChapterExecutionMapper.Item.class);
         when(inputs.lockConfirmedItem(31L, key)).thenReturn(item);
-        when(inputs.freeze(item)).thenReturn(new BookCreationContextService.Frozen(snapshot, fingerprint));
+        when(inputs.freezeForAdoption(item)).thenReturn(new BookCreationContextService.Frozen(snapshot, fingerprint));
     }
 
     private static CreateBook draft(long id, int ordinal, long version, Object text) {

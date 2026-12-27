@@ -117,7 +117,8 @@ public class BookAdoptionService {
                 }));
         var items = runs.chapters(runId).stream().collect(Collectors.toMap(BookCreationRunMapper.Chapter::ordinal,
                 Function.identity()));
-        long start = verifyPrefix(run, byNumber, items);
+        var prefix = verifyPrefix(run, byNumber, items);
+        long start = prefix.startOrdinal();
         List<Ready> ready = new ArrayList<>();
         for (int index = 0; index < request.chapters().size(); index++) {
             var chosen = request.chapters().get(index);
@@ -126,6 +127,9 @@ public class BookAdoptionService {
                 throw conflict(run, "NON_CONTIGUOUS", chosen.chapterKey(), null, null, "采用范围超出当前未采用章节");
             }
             ready.add(validate(run, chosen, (int) ordinal, items.get((int) ordinal), byNumber.get((int) ordinal)));
+        }
+        if (prefix.rebasedBaseline() != null && runs.updateBaseline(run.id(), prefix.rebasedBaseline()) != 1) {
+            throw conflict(run, "BASELINE_CHANGED", null, null, null, "整书任务的续写基线无效");
         }
 
         var result = new ArrayList<Adopted>();
@@ -138,20 +142,24 @@ public class BookAdoptionService {
         return response;
     }
 
-    private long verifyPrefix(Run run, Map<Integer, CreateBook> byNumber, Map<Integer, BookCreationRunMapper.Chapter> items) {
+    private record Prefix(long startOrdinal, String rebasedBaseline) {}
+
+    private Prefix verifyPrefix(Run run, Map<Integer, CreateBook> byNumber, Map<Integer, BookCreationRunMapper.Chapter> items) {
         var baseline = JsonUtil.fromJson(run.baseline(), BookContinuationBaseline.class);
         if (baseline == null || baseline.prefix() == null || baseline.startOrdinal() != run.startOrdinal()
                 || baseline.prefix().size() != run.startOrdinal() - 1) {
             throw conflict(run, "BASELINE_CHANGED", null, null, null, "整书任务的续写基线无效");
         }
-        // 本任务尚未采用任何章时，前文（起点之前的已采用正文）按当前正文重读：作者可能在任务
-        // 创建后修订过前文，绑定修订号不应阻断采用（本任务自己的章卡/候选在下方单独强校验）。
-        // 一旦已有采用章，则前文必须保持冻结，避免已生成候选的输入被静默改变。
+        // 基线前缀按当前正文重算：作者可能在任务创建后修订过前文，基线里的修订号会过期；
+        // 实际冻结输入由候选快照承载，validate 会比对新快照与候选快照，前文改会发生 SNAPSHOT_CHANGED。
+        // 采用成功后把重绑后的修订号写回 run.baseline，后续采用/重写再按冻结基线严格校验。
         var adopted = chapters.adoptedDrafts(run.id(), run.endOrdinal());
-        boolean rebindPrior = adopted == null || adopted.isEmpty();
         int ordinal = 1;
+        var refreshed = new ArrayList<DraftRef>();
         for (DraftRef reference : baseline.prefix()) {
-            verifyRecordedDraft(run, reference, byNumber.get(ordinal), ordinal, null, rebindPrior);
+            var actual = byNumber.get(ordinal);
+            verifyRecordedDraft(run, reference, actual, ordinal, null, true);
+            refreshed.add(new DraftRef(actual.getId(), ordinal, actual.getContentRevision()));
             ordinal++;
         }
         for (DraftRef reference : adopted) {
@@ -161,11 +169,21 @@ public class BookAdoptionService {
             }
             verifyRecordedDraft(run, reference, byNumber.get(ordinal), ordinal, UUID.fromString(item.chapterKey()), false);
             if (ordinal == Integer.MAX_VALUE) {
-                return (long) ordinal + 1;
+                String rebased = rebasedBaseline(baseline, refreshed);
+                return new Prefix((long) ordinal + 1, rebased);
             }
             ordinal++;
         }
-        return ordinal;
+        String rebased = rebasedBaseline(baseline, refreshed);
+        return new Prefix(ordinal, rebased);
+    }
+
+    private static String rebasedBaseline(BookContinuationBaseline baseline, List<DraftRef> refreshed) {
+        if (refreshed.equals(baseline.prefix())) {
+            return null;
+        }
+        return JsonUtil.toJson(new BookContinuationBaseline(baseline.startOrdinal(), List.copyOf(refreshed),
+                baseline.placeholders() == null ? List.of() : baseline.placeholders()));
     }
 
     private static void verifyRecordedDraft(Run run, DraftRef reference, CreateBook actual, int ordinal, UUID key, boolean rebindPrior) {
@@ -208,7 +226,7 @@ public class BookAdoptionService {
         var bound = inputs.lockConfirmedItem(run.id(), key);
         BookCreationContextService.Frozen current;
         try {
-            current = bound == null ? null : inputs.freeze(bound);
+            current = bound == null ? null : inputs.freezeForAdoption(bound);
         } catch (BusinessException e) {
             throw conflict(run, "SNAPSHOT_CHANGED", key, ordinal, actual, e.getMessage());
         }

@@ -111,6 +111,8 @@ public interface BookCreationRunMapper {
     int transition(@Param("id") long id, @Param("version") long version, @Param("status") String status,
                    @Param("reason") String reason, @Param("detail") String detail);
 
+    int updateBaseline(@Param("runId") long runId, @Param("baseline") String baseline);
+
     int confirmTrial(@Param("id") long id, @Param("version") long version, @Param("end") int end,
                      @Param("confirmed") boolean confirmed);
 
