@@ -299,7 +299,7 @@ public class UserModelConfigService {
             Throwable cause = e instanceof ExecutionException && e.getCause() != null ? e.getCause() : e;
             String message = sanitize(cause.getMessage(), apiKey);
             return new TestResult(false, (System.nanoTime() - start) / 1_000_000,
-                    classify(message), message);
+                    classify(cause, message), message);
         } finally {
             permit.release();
         }
@@ -345,22 +345,127 @@ public class UserModelConfigService {
         }
     }
 
-    private String classify(String message) {
-        String lower = message == null ? "" : message.toLowerCase(Locale.ROOT);
+    private String classify(Throwable cause, String message) {
+        Integer httpStatus = httpStatusOf(cause);
+        if (httpStatus != null && (httpStatus == 401 || httpStatus == 403)) {
+            return "AUTH";
+        }
+        if (isTimeout(cause)) {
+            return "TIMEOUT";
+        }
+        String lower = ((message == null ? "" : message) + " " + responseBodyOf(cause))
+                .toLowerCase(Locale.ROOT)
+                .trim();
+        // HTTP 404 本身既可能是接口地址错误也可能是模型名不存在：结合响应消息区分
+        if (httpStatus != null && httpStatus == 404) {
+            return isModelNotFound(lower) ? "MODEL" : "BASE_URL";
+        }
+        if (lower.contains("timeout") || lower.contains("timed out")) {
+            return "TIMEOUT";
+        }
         if (lower.contains("401") || lower.contains("403") || lower.contains("unauthorized")
                 || lower.contains("invalid api key") || lower.contains("authentication")
                 || lower.contains("incorrect api key")) {
             return "AUTH";
         }
-        if (lower.contains("model") && (lower.contains("not found") || lower.contains("does not exist")
-                || lower.contains("invalid") || lower.contains("no such"))) {
+        if (isModelNotFound(lower)) {
             return "MODEL";
         }
-        if (lower.contains("connect") || lower.contains("unknownhost") || lower.contains("404")
-                || lower.contains("connection") || lower.contains("timed out")) {
+        if (lower.contains("connect") || lower.contains("unknownhost") || lower.contains("connection")
+                || lower.contains("404")) {
             return "BASE_URL";
         }
         return "OTHER";
+    }
+
+    private static boolean isModelNotFound(String lowerMessage) {
+        return lowerMessage.contains("model") && (lowerMessage.contains("not found")
+                || lowerMessage.contains("does not exist")
+                || lowerMessage.contains("invalid") || lowerMessage.contains("no such"));
+    }
+
+    /** 沿 cause 链提取 HTTP 响应体（模型不存在等细节常在响应体而非异常 message） */
+    private static String responseBodyOf(Throwable cause) {
+        Throwable current = cause;
+        while (current != null) {
+            if (current instanceof org.springframework.web.client.RestClientResponseException response) {
+                return response.getResponseBodyAsString();
+            }
+            if (current instanceof org.springframework.web.client.HttpStatusCodeException response) {
+                return response.getResponseBodyAsString();
+            }
+            Throwable next = current.getCause();
+            if (next == current) {
+                break;
+            }
+            current = next;
+        }
+        return "";
+    }
+
+    /** 沿 cause 链提取 HTTP 状态（Spring RestClient/HttpClientErrorException 等） */
+    private static Integer httpStatusOf(Throwable cause) {
+        Throwable current = cause;
+        while (current != null) {
+            if (current instanceof org.springframework.web.client.RestClientResponseException response) {
+                return response.getStatusCode().value();
+            }
+            if (current instanceof org.springframework.web.client.HttpStatusCodeException response) {
+                return response.getStatusCode().value();
+            }
+            Integer status = statusFromReflectiveMethod(current);
+            if (status != null) {
+                return status;
+            }
+            Throwable next = current.getCause();
+            if (next == current) {
+                break;
+            }
+            current = next;
+        }
+        return null;
+    }
+
+    /** 兼容 webflux/reactor-netty 等可选客户端异常（不强制引入编译期依赖） */
+    private static Integer statusFromReflectiveMethod(Throwable current) {
+        String className = current.getClass().getName();
+        if (!className.contains("WebClientResponseException")
+                && !className.contains("ResponseStatusException")) {
+            return null;
+        }
+        try {
+            java.lang.reflect.Method method = current.getClass().getMethod("getStatusCode");
+            Object value = method.invoke(current);
+            if (value instanceof org.springframework.http.HttpStatusCode statusCode) {
+                return statusCode.value();
+            }
+            if (value instanceof Integer code) {
+                return code;
+            }
+        } catch (ReflectiveOperationException ignored) {
+            // 非预期客户端异常形态：退回按消息分类
+        }
+        return null;
+    }
+
+    private static boolean isTimeout(Throwable cause) {
+        Throwable current = cause;
+        while (current != null) {
+            if (current instanceof java.util.concurrent.TimeoutException
+                    || current instanceof java.net.SocketTimeoutException) {
+                return true;
+            }
+            String simpleName = current.getClass().getSimpleName();
+            if (simpleName.contains("Timeout") && !(current instanceof org.springframework.web.client.ResourceAccessException)) {
+                return true;
+            }
+            Throwable next = current.getCause();
+            if (next == current) {
+                break;
+            }
+            current = next;
+        }
+        return false;
     }
 
     /** 错误信息脱敏：抹掉明文 Key、抹掉完整 URL（DEF-04：不回显内部出站地址），并截断。 */

@@ -379,4 +379,67 @@ class UserModelConfigServiceTest {
         assertFalse(result.message().contains("https://"), "不得回显 URL: " + result.message());
         assertTrue(result.message().contains("Connection refused"));
     }
+
+    @Test
+    void testConnectionClassifiesModelReadTimeoutAsTimeout() {
+        var testable = new TestableService(mapper, crypto, validator);
+        var model = mock(ChatModel.class);
+        when(model.call(any(Prompt.class))).thenThrow(new RuntimeException(
+                "Read timed out", new java.net.SocketTimeoutException("Read timed out")));
+        testable.stub = model;
+
+        var req = new com.linpj.novel.create.module.user.pojo.UserModelConfigTestRequest();
+        req.setBaseUrl("https://8.8.8.8/v1");
+        req.setApiKey("sk-draft");
+        req.setModel("m1");
+
+        var result = testable.testConnection(7L, req);
+
+        assertFalse(result.ok());
+        assertEquals("TIMEOUT", result.errorKind(), "模型内部读超时应归 TIMEOUT 而非 BASE_URL: " + result.message());
+    }
+
+    @Test
+    void testConnectionClassifiesAuthFromExceptionStatusCause() {
+        var testable = new TestableService(mapper, crypto, validator);
+        var model = mock(ChatModel.class);
+        var unauthorized = org.springframework.web.client.HttpClientErrorException.create(
+                org.springframework.http.HttpStatus.UNAUTHORIZED, "Denied",
+                org.springframework.http.HttpHeaders.EMPTY, new byte[0], java.nio.charset.StandardCharsets.UTF_8);
+        when(model.call(any(Prompt.class))).thenThrow(new RuntimeException("upstream failed", unauthorized));
+        testable.stub = model;
+
+        var req = new com.linpj.novel.create.module.user.pojo.UserModelConfigTestRequest();
+        req.setBaseUrl("https://8.8.8.8/v1");
+        req.setApiKey("sk-draft");
+        req.setModel("m1");
+
+        var result = testable.testConnection(7L, req);
+
+        assertFalse(result.ok());
+        assertEquals("AUTH", result.errorKind(), "应沿 cause 链按 HTTP 401 分类: " + result.message());
+    }
+
+    @Test
+    void testConnectionClassifiesModelNotFoundFromStatusCause() {
+        var testable = new TestableService(mapper, crypto, validator);
+        var model = mock(ChatModel.class);
+        var notFound = org.springframework.web.client.HttpClientErrorException.create(
+                org.springframework.http.HttpStatus.NOT_FOUND, "Not Found",
+                org.springframework.http.HttpHeaders.EMPTY,
+                "{\"error\":\"model m1 does not exist\"}".getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                java.nio.charset.StandardCharsets.UTF_8);
+        when(model.call(any(Prompt.class))).thenThrow(new RuntimeException("upstream failed", notFound));
+        testable.stub = model;
+
+        var req = new com.linpj.novel.create.module.user.pojo.UserModelConfigTestRequest();
+        req.setBaseUrl("https://8.8.8.8/v1");
+        req.setApiKey("sk-draft");
+        req.setModel("m1");
+
+        var result = testable.testConnection(7L, req);
+
+        assertFalse(result.ok());
+        assertEquals("MODEL", result.errorKind(), "应沿 cause 链按 404+模型名分类: " + result.message());
+    }
 }
