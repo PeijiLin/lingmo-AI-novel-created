@@ -41,6 +41,7 @@ class NovelAICreationServiceTest {
     private ChatClient.ChatClientRequestSpec spec;
     private ChatClient.StreamResponseSpec streamSpec;
     private NovelAICreationService service;
+    private com.linpj.novel.create.module.creation.agent.support.RagAdvisorFactory ragFactory;
     private final AtomicReference<Object> conversationIdHolder = new AtomicReference<>();
 
     @BeforeEach
@@ -70,8 +71,10 @@ class NovelAICreationServiceTest {
 
         CharacterCardsService cards = mock(CharacterCardsService.class);
         when(cards.getCharacterCardsByProjectId(anyLong())).thenReturn(List.of());
-        service = new NovelAICreationService(chatClient, cards, mock(PgVectorStore.class),
-                mock(CreateBookService.class), mock(BookInfoService.class));
+        ragFactory = new com.linpj.novel.create.module.creation.agent.support.RagAdvisorFactory(
+                mock(PgVectorStore.class), mock(com.linpj.novel.create.module.kb.retrieval.RetrievalRouter.class));
+        service = new NovelAICreationService(chatClient, cards,
+                mock(CreateBookService.class), mock(BookInfoService.class), ragFactory);
     }
 
     private AiChatRequest request(Long chapterId) {
@@ -84,7 +87,8 @@ class NovelAICreationServiceTest {
 
     @Test
     void withoutChapterIdAndEmbeddingUsesBookLevelConversationAndSkipsRagAdvisor() {
-        ReflectionTestUtils.setField(service, "embeddingApiKey", "sk-xxxx");
+        ReflectionTestUtils.setField(ragFactory, "ragEnabled", true);
+        ReflectionTestUtils.setField(ragFactory, "embeddingApiKey", "sk-xxxx");
 
         String out = service.createContent(request(null)).blockFirst();
 
@@ -95,7 +99,8 @@ class NovelAICreationServiceTest {
 
     @Test
     void withChapterIdAndEmbeddingKeepsRagAdvisor() {
-        ReflectionTestUtils.setField(service, "embeddingApiKey", "sk-real-key-123");
+        ReflectionTestUtils.setField(ragFactory, "ragEnabled", true);
+        ReflectionTestUtils.setField(ragFactory, "embeddingApiKey", "sk-real-key-123");
 
         String out = service.createContent(request(424L)).blockFirst();
 
@@ -106,7 +111,8 @@ class NovelAICreationServiceTest {
 
     @Test
     void withEmbeddingRagAdvisorDoesNotRefuseOnEmptyRetrieval() {
-        ReflectionTestUtils.setField(service, "embeddingApiKey", "sk-real-key-123");
+        ReflectionTestUtils.setField(ragFactory, "ragEnabled", true);
+        ReflectionTestUtils.setField(ragFactory, "embeddingApiKey", "sk-real-key-123");
 
         service.createContent(request(424L)).blockFirst();
 

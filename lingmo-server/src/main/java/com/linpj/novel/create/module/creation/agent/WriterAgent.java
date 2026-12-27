@@ -271,11 +271,8 @@ public class WriterAgent {
         // RAG（M4 检索路由版）：实体定位→锚点下钻→相似度兜底，证据带回指字段
         // （bookId 为空时跳过，与现有 FAST 链路一致）；召回数上限由编排器按预算档位注入
         if (!candidate && context.getBookId() != null) {
-            RetrievalAugmentationAdvisor ragAdvisor =
-                    ragAdvisorFactory.routedForBook(context.getBookId(), context.getRagTopLimit());
-            if (ragAdvisor != null) {
-                spec.advisors(ragAdvisor);
-            }
+            ragAdvisorFactory.routedForBook(context.getBookId(), context.getRagTopLimit())
+                    .ifPresent(advisor -> spec.advisors(advisor));
         }
 
         try {

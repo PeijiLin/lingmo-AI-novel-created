@@ -1,6 +1,7 @@
 package com.linpj.novel.create.module.creation.agent.support;
 
 import com.linpj.novel.create.module.kb.retrieval.RetrievalRouter;
+import com.linpj.novel.create.common.utils.AiKeyProbe;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.rag.Query;
 import org.springframework.ai.rag.advisor.RetrievalAugmentationAdvisor;
@@ -10,6 +11,7 @@ import org.springframework.ai.vectorstore.pgvector.PgVectorStore;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
+import java.util.Optional;
 import java.util.stream.Collectors;
 
 /**
@@ -34,15 +36,27 @@ public class RagAdvisorFactory {
     @Value("${novel.pipeline.rag.enabled:true}")
     private boolean ragEnabled;
 
+    /** 与 AiKeyProbe 同口径：embedding 未配置（占位/空）时 RAG 必然失败，门面统一关闭 */
+    @Value("${spring.ai.openai.embedding.api-key:}")
+    private String embeddingApiKey;
+
     public RagAdvisorFactory(PgVectorStore vectorStore, RetrievalRouter retrievalRouter) {
         this.vectorStore = vectorStore;
         this.retrievalRouter = retrievalRouter;
     }
 
     /**
+     * RAG 挂载门面（全仓唯一判断点）：开关开启且 embedding 已配置才启（
+     * 未配置 embedding 时检索必然失败，统一降级为纯聊天——与旧入口旧门面同口径）。
+     */
+    public boolean enabled() {
+        return ragEnabled && AiKeyProbe.isConfigured(embeddingApiKey);
+    }
+
+    /**
      * 构建按 bookId 过滤的检索增强 advisor（默认召回数，现状行为）
      */
-    public RetrievalAugmentationAdvisor forBook(Long bookId) {
+    public Optional<RetrievalAugmentationAdvisor> forBook(Long bookId) {
         return forBook(bookId, null);
     }
 
@@ -51,9 +65,9 @@ public class RagAdvisorFactory {
      *
      * @param topK 召回数上限（null = 检索器默认值，行为与单参重载完全一致）
      */
-    public RetrievalAugmentationAdvisor forBook(Long bookId, Integer topK) {
-        if (!ragEnabled) {
-            return null;
+    public Optional<RetrievalAugmentationAdvisor> forBook(Long bookId, Integer topK) {
+        if (!enabled()) {
+            return Optional.empty();
         }
         VectorStoreDocumentRetriever.Builder builder = VectorStoreDocumentRetriever.builder()
                 .vectorStore(vectorStore)
@@ -64,28 +78,28 @@ public class RagAdvisorFactory {
         if (topK != null && topK > 0) {
             builder.topK(topK);
         }
-        return RetrievalAugmentationAdvisor.builder()
+        return Optional.of(RetrievalAugmentationAdvisor.builder()
                 .documentRetriever(builder.build())
                 .queryAugmenter(RagAdvisorFactory::augmentQuery)
-                .build();
+                .build());
     }
 
     /**
      * M4 检索路由版 advisor：三段式（实体定位→锚点下钻→相似度兜底）取代单纯 kNN。
      * 检索证据带回指 metadata（chunkId/pageId/chapterNum），Critic 引文可回溯正典页。
      */
-    public RetrievalAugmentationAdvisor routedForBook(Long bookId, Integer topK) {
-        if (!ragEnabled) {
-            return null;
+    public Optional<RetrievalAugmentationAdvisor> routedForBook(Long bookId, Integer topK) {
+        if (!enabled()) {
+            return Optional.empty();
         }
-        return RetrievalAugmentationAdvisor.builder()
+        return Optional.of(RetrievalAugmentationAdvisor.builder()
                 .documentRetriever(query -> retrievalRouter
                         .retrieve(bookId, query.text(), topK)
                         .stream()
                         .map(RetrievalRouter::toDocument)
                         .toList())
                 .queryAugmenter(RagAdvisorFactory::augmentQuery)
-                .build();
+                .build());
     }
 
     /**

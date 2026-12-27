@@ -5,15 +5,9 @@ import com.linpj.novel.create.module.book.pojo.CharacterCardsVo;
 import com.linpj.novel.create.module.book.service.BookInfoService;
 import com.linpj.novel.create.module.book.service.CharacterCardsService;
 import com.linpj.novel.create.module.book.service.CreateBookService;
-import com.linpj.novel.create.common.utils.AiKeyProbe;
 import com.linpj.novel.create.module.creation.agent.support.RagAdvisorFactory;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.model.ChatResponse;
-import org.springframework.ai.rag.advisor.RetrievalAugmentationAdvisor;
-import org.springframework.ai.rag.retrieval.search.VectorStoreDocumentRetriever;
-import org.springframework.ai.vectorstore.filter.Filter;
-import org.springframework.ai.vectorstore.pgvector.PgVectorStore;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Flux;
 
@@ -32,23 +26,23 @@ public class NovelAICreationService {
     private final ChatClient chatClient;
     private final CharacterCardsService characterCardsService; // 注入人物卡服务
 
-    private final PgVectorStore vectorStore;
     private final CreateBookService createBookService;
 
     private final BookInfoService bookInfoService;
 
-    /** 仅决定是否挂载 RAG advisor（AiKeyProbe 同口径），永不回显 */
-    @Value("${spring.ai.openai.embedding.api-key:}")
-    private String embeddingApiKey;
+    /** RAG 挂载门面（开关 + embedding 已配置双条件统一在工厂内判断） */
+    private final RagAdvisorFactory ragAdvisorFactory;
 
 
-    public NovelAICreationService(ChatClient chatClient, CharacterCardsService characterCardsService, PgVectorStore vectorStore, CreateBookService createBookService, BookInfoService bookInfoService) { // 注入服务
+    public NovelAICreationService(ChatClient chatClient, CharacterCardsService characterCardsService,
+                                  CreateBookService createBookService, BookInfoService bookInfoService,
+                                  RagAdvisorFactory ragAdvisorFactory) { // 注入服务
         this.characterCardsService = characterCardsService;
         // 构建 ChatClient，整合 RAG 和对话记忆
         this.chatClient = chatClient;
-        this.vectorStore = vectorStore;
         this.createBookService = createBookService;
         this.bookInfoService = bookInfoService;
+        this.ragAdvisorFactory = ragAdvisorFactory;
     }
 
     /**
@@ -80,21 +74,11 @@ public class NovelAICreationService {
                 .system(systemPrompt)
                 .user(aiChatRequest.getUserInput())
                 .advisors(advisorSpec -> advisorSpec.param(CONVERSATION_ID, conversationId));
-        // RAG 增强仅在 embedding 已配置时挂载：未配置时检索顾问必然整流失败，
-        // 跳过它降级为纯聊天，与主流水线路由的降级语义一致。
-        if (AiKeyProbe.isConfigured(embeddingApiKey)) {
-            RetrievalAugmentationAdvisor retrievalAugmentationAdvisor = RetrievalAugmentationAdvisor.builder()
-                    .documentRetriever(VectorStoreDocumentRetriever.builder().vectorStore(vectorStore).filterExpression(() -> new Filter.Expression(
-                            Filter.ExpressionType.EQ,
-                            new Filter.Key("bookId"),
-                            new Filter.Value(aiChatRequest.getBookId())
-                    )).build())
-                    // 与主流水线同一语义：空检索保留原查询（默认 augmenter 会把查询改写为拒答指令），
-                    // 非空检索注入不可信数据边界模板
-                    .queryAugmenter(RagAdvisorFactory::augmentQuery)
-                    .build();
-            spec = spec.advisors(retrievalAugmentationAdvisor);
-        }
+        // RAG 挂载统一由 RagAdvisorFactory.enabled() 门面决定（开关 + embedding 已配置双条件），
+        // 未配置时降级为纯聊天——与主流水线同一语义（本类不再自建 advisor）；
+        // 空检索保真/注入边界模板由工厂的 augmentQuery 统一提供
+        ragAdvisorFactory.forBook(aiChatRequest.getBookId())
+                .ifPresent(advisor -> spec.advisors(advisor));
         return spec.stream().content();
     }
 

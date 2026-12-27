@@ -3,6 +3,8 @@ package com.linpj.novel.create.module.creation.agent.support;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.rag.Query;
+import org.springframework.ai.vectorstore.pgvector.PgVectorStore;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -89,6 +91,34 @@ class RagAdvisorFactoryTest {
         String text = result.text();
         assertTrue(text.contains("段落一\n---\n段落二\n---\n段落三"));
         assertEquals(2, countOccurrences(text, "\n---\n"));
+    }
+
+    @Test
+    void 门面关闭时挂载方法返回空() {
+        RagAdvisorFactory off = new RagAdvisorFactory(org.mockito.Mockito.mock(PgVectorStore.class),
+                org.mockito.Mockito.mock(com.linpj.novel.create.module.kb.retrieval.RetrievalRouter.class));
+        // 默认（未注入属性）：ragEnabled=false → 关闭
+        assertFalse(off.enabled());
+        assertTrue(off.forBook(1L).isEmpty());
+        assertTrue(off.routedForBook(1L, null).isEmpty());
+
+        // 开关开启但 embedding 仍是占位值 → 仍然关闭（门面双条件）
+        ReflectionTestUtils.setField(off, "ragEnabled", true);
+        ReflectionTestUtils.setField(off, "embeddingApiKey", "sk-xxxx");
+        assertFalse(off.enabled());
+        assertTrue(off.forBook(1L).isEmpty());
+    }
+
+    @Test
+    void 门面开启时返回顾问() {
+        RagAdvisorFactory on = new RagAdvisorFactory(org.mockito.Mockito.mock(PgVectorStore.class),
+                org.mockito.Mockito.mock(com.linpj.novel.create.module.kb.retrieval.RetrievalRouter.class));
+        ReflectionTestUtils.setField(on, "ragEnabled", true);
+        ReflectionTestUtils.setField(on, "embeddingApiKey", "sk-real-key-123");
+        assertTrue(on.enabled());
+        assertTrue(on.forBook(1L).isPresent());
+        assertTrue(on.forBook(1L, 3).isPresent());
+        assertTrue(on.routedForBook(1L, 5).isPresent());
     }
 
     private static int countOccurrences(String text, String token) {

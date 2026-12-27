@@ -179,11 +179,8 @@ public class CriticAgent {
                 .user(userPrompt);
         if (!candidate && context.getBookId() != null) {
             // M4 检索路由版：正典 SETTING 证据优先（实体定位→锚点下钻），相似度只兜底
-            RetrievalAugmentationAdvisor ragAdvisor =
-                    ragAdvisorFactory.routedForBook(context.getBookId(), null);
-            if (ragAdvisor != null) {
-                spec.advisors(ragAdvisor);
-            }
+            ragAdvisorFactory.routedForBook(context.getBookId(), null)
+                    .ifPresent(advisor -> spec.advisors(advisor));
         }
 
         ChatResponse response = Objects.requireNonNull(
