@@ -78,6 +78,7 @@ public class ReviewReport implements Serializable {
         return hasSeverity("MEDIUM");
     }
 
+    /** 判断是否拥有Severity */
     private boolean hasSeverity(String severity) {
         if (issues == null) {
             return false;

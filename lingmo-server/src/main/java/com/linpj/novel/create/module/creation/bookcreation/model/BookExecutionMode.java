@@ -5,10 +5,12 @@ import com.linpj.novel.create.common.exception.ErrorCode;
 
 import java.util.Locale;
 
+/** 书籍执行模式枚举 */
 public enum BookExecutionMode {
     WORKFLOW,
     AUTONOMOUS;
 
+    /** 由请求创建 */
     public static BookExecutionMode fromRequest(String value) {
         if (value == null) {
             return WORKFLOW;

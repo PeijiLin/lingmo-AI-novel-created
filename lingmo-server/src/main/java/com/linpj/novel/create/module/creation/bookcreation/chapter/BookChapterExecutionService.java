@@ -30,16 +30,25 @@ import com.linpj.novel.create.module.creation.bookcreation.model.BookModelFailur
 import com.linpj.novel.create.module.creation.bookcreation.model.BookModelRefResolver;
 import com.linpj.novel.create.module.creation.bookcreation.run.BookRunWakeup;
 
+/** 书籍章节执行服务 */
 @Service
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class BookChapterExecutionService {
+    /** KIND */
     static final CreationTaskKind KIND = CreationTaskKind.BOOK_CHAPTER;
+    /** 书籍章节执行数据访问接口 */
     private final BookChapterExecutionMapper storage;
+    /** 输入 */
     private final BookCreationContextService inputs;
+    /** 执行 */
     private final BookCreationExecution executions;
+    /** 唤醒 */
     private final BookRunWakeup wakeup;
+    /** 作者请求 */
     private final AuthorRequestService authorRequests;
+    /** 依赖 */
     private final com.linpj.novel.create.module.creation.mapper.BookDependencyMapper dependencies;
+    /** 成本账本服务 */
     private final com.linpj.novel.create.module.creation.service.CostLedgerService costLedgerService;
     /** 用户模型引用解析（setter 注入；缺位时台账按平台模型名记账，与改造前一致） */
     private BookModelRefResolver modelRefs;
@@ -63,7 +72,9 @@ public class BookChapterExecutionService {
         this.modelRefs = modelRefs;
     }
 
+    /** 绑定记录类 */
     public record Binding(long runId, UUID chapterKey, int attempt, long snapshotId, String fingerprint) {
+        /** 有效 */
         boolean valid() {
             return runId > 0 && chapterKey != null && attempt > 0 && snapshotId > 0
                     && fingerprint != null && fingerprint.matches("[a-f0-9]{64}");
@@ -104,10 +115,12 @@ public class BookChapterExecutionService {
         return taskId;
     }
 
+    /** 声明 */
     BookExecutionClaim claim(long taskId) {
         return executions.claim(taskId, KIND);
     }
 
+    /** 加载 */
     Work load(BookExecutionClaim claim) {
         var binding = parse(claim.params());
         if (!Objects.equals(claim.runId(), binding.runId())) {
@@ -127,6 +140,7 @@ public class BookChapterExecutionService {
         }
     }
 
+    /** 记录 */
     @Transactional
     public void record(Work work, StageCode stage, int round, Object artifact, long tokens, String checkedText,
                        String resumeInputHash) {
@@ -149,6 +163,7 @@ public class BookChapterExecutionService {
         }
     }
 
+    /** 检查点 */
     @Transactional
     public CandidateCheckpoint checkpoint(Work work, StageCode stage, int round, String inputHash) {
         if (work.claim().generation() <= 1) {
@@ -160,10 +175,12 @@ public class BookChapterExecutionService {
         return saved == null ? null : new CandidateCheckpoint(saved.artifact(), saved.checkedHash());
     }
 
+    /** 已记录令牌 */
     long recordedTokens(Work work) {
         return work.claim().generation() > 1 ? storage.recordedTokens(work.claim().taskId()) : 0L;
     }
 
+    /** 完成 */
     @Transactional
     public void finish(Work work, CandidateOutcome outcome) {
         lock(work);
@@ -223,6 +240,7 @@ public class BookChapterExecutionService {
         insertDependency(runId, ordinal, "PLAN", "plan:" + snapshot.planId() + ":" + snapshot.planVersion(), null, null);
     }
 
+    /** 插入依赖 */
     private void insertDependency(long runId, int ordinal, String sourceKind, String sourceId,
                                   Integer sourceOrdinal, String detail) {
         dependencies.insert(new com.linpj.novel.create.module.creation.mapper.BookDependencyMapper.NewDependency(
@@ -240,6 +258,7 @@ public class BookChapterExecutionService {
         executions.expireLease(claim);
     }
 
+    /** 拒绝 */
     @Transactional
     public void reject(Work work, String reason) {
         lock(work);
@@ -249,6 +268,7 @@ public class BookChapterExecutionService {
         authorRequests.consumeForTask(work.claim().taskId());
     }
 
+    /** 模型失败的 */
     @Transactional
     public void modelFailed(Work work, BookModelFailure failure) {
         lock(work);
@@ -264,6 +284,7 @@ public class BookChapterExecutionService {
         }
     }
 
+    /** 拒绝无效 */
     @Transactional
     public boolean rejectInvalid(BookExecutionClaim claim, String reason) {
         boolean failed = executions.fail(claim.taskId(), KIND, claim.generation(), reason);
@@ -274,6 +295,7 @@ public class BookChapterExecutionService {
         return failed;
     }
 
+    /** effective模式 */
     private CreationMode effectiveModeOf(Work work) {
         return work == null || work.snapshot() == null ? CreationMode.STANDARD : work.snapshot().effectiveMode();
     }
@@ -296,6 +318,7 @@ public class BookChapterExecutionService {
         costLedgerService.ledgerRun(claim.taskId(), mode.name(), claim.bookId(), null, ref);
     }
 
+    /** 锁定 */
     private void lock(Work work) {
         var claim = work.claim();
         var binding = work.binding();
@@ -341,6 +364,7 @@ public class BookChapterExecutionService {
         return latest.revision() + 1;
     }
 
+    /** 合并 */
     private static com.linpj.novel.create.module.creation.bookcreation.model.BookPlanContent.ChapterCard merge(
             com.linpj.novel.create.module.creation.bookcreation.model.BookPlanContent.ChapterCard card, com.google.gson.JsonObject patch) {
         return new com.linpj.novel.create.module.creation.bookcreation.model.BookPlanContent.ChapterCard(card.chapterKey(),
@@ -351,14 +375,17 @@ public class BookChapterExecutionService {
                 patchText(patch, "storyTime", card.storyTime()));
     }
 
+    /** 修补文本 */
     private static String patchText(com.google.gson.JsonObject patch, String field, String fallback) {
         return patch.has(field) ? patch.get(field).getAsString() : fallback;
     }
 
+    /** 空白 */
     private static boolean blank(String value) {
         return value == null || value.isBlank();
     }
 
+    /** 解析 */
     public static Binding parse(String json) {
         Binding binding;
         try {

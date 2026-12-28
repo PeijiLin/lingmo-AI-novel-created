@@ -28,11 +28,13 @@ import com.linpj.novel.create.module.creation.pipeline.stage.WriterRetryExecutor
  */
 public final class CandidateCheckpointStore {
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(CandidateCheckpointStore.class);
 
     /** 半截稿断点检查点轮次标记（避开正常轮次 1..3 与既有保留轮次；tokens 记 0 防重复计费） */
     public static final int PARTIAL_DRAFT_ROUND = 93;
 
+    /** 检查点服务 */
     private final NodeCheckpointService checkpointService;
 
     public CandidateCheckpointStore(NodeCheckpointService checkpointService) {
@@ -87,24 +89,30 @@ public final class CandidateCheckpointStore {
         }
     }
 
+    /** 确保候选评审预算 */
     public static void requireCandidateReviewBudget(ChapterBudget budget) {
         if (budget != null && budget.level().atLeast(BudgetLevel.L3)) {
             throw new CreationPipelineService.CandidateRejected("预算不足，无法完成候选审查");
         }
     }
 
+    /** 写作输入记录类 */
     private record WritingInput(String draft, ReviewReport review) {}
 
+    /** Saved写作记录类 */
     private record SavedWriting(String text) {}
 
+    /** 文本哈希 */
     public static String textHash(String draft) {
         return BookCreationSnapshot.fingerprint(JsonUtil.toJson(draft));
     }
 
+    /** 写作输入哈希 */
     public static String writingInputHash(String draft, ReviewReport review) {
         return BookCreationSnapshot.fingerprint(JsonUtil.toJson(new WritingInput(draft, review)));
     }
 
+    /** 恢复写作 */
     public String recoverWriting(CreationPipelineService.CandidateJournal journal, int round, String inputHash) {
         var saved = journal.recover(StageCode.WRITING, round, inputHash);
         if (saved == null) {
@@ -143,12 +151,14 @@ public final class CandidateCheckpointStore {
         }
     }
 
+    /** 保存候选写作 */
     public void saveCandidateWriting(CreationPipelineService.CandidateJournal journal, int round,
                                      WriterAgent.WriteResult result, String inputHash) {
         journal.write(StageCode.WRITING, round, Map.of("text", result.text()), result.tokens(),
                 result.text(), inputHash);
     }
 
+    /** 恢复评审 */
     public ReviewReport restoreReview(CreationPipelineService.CandidateCheckpoint saved, String inputHash) {
         if (saved == null || !inputHash.equals(saved.checkedHash())) {
             return null;

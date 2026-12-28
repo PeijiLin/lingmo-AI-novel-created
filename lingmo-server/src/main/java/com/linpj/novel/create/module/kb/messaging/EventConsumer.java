@@ -42,17 +42,22 @@ import java.util.stream.Collectors;
 @Component
 public class EventConsumer {
 
+    /** 文件工具类 */
     private final FileUtil fileUtil;
 
+    /** 日志器 */
     private static final Logger logger = LoggerFactory.getLogger(EventConsumer.class);
 
     /** 抽取文本上限（与同步上传 CustomizeKnowledgeBaseServiceImpl 同口径，切块/向量化全量物化须先截流） */
     static final int MAX_EXTRACTED_TEXT_CHARS = 2_000_000;
 
+    /** 知识基础服务 */
     private final KnowledgeBaseService knowledgeBaseService;
 
+    /** KB来源服务 */
     private final KbSourceService kbSourceService;
 
+    /** 嵌入向量索引服务 */
     private final EmbeddingIndexService embeddingIndexService;
 
     public EventConsumer(FileUtil fileUtil, KnowledgeBaseService knowledgeBaseService,
@@ -85,6 +90,7 @@ public class EventConsumer {
         }
     }
 
+    /** 处理事件 */
     private void processEvent(String event) {
         Type type = new TypeToken<Map<String, Object>>() {
         }.getType();
@@ -161,6 +167,7 @@ public class EventConsumer {
         }
     }
 
+    /** 提取文本 */
     private String extractText(InputStream inputStream, File tempFile) throws IOException {
         try (FileOutputStream outputStream = new FileOutputStream(tempFile)) {
             byte[] buffer = new byte[4096];

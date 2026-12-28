@@ -18,12 +18,17 @@ import java.util.Objects;
 import com.linpj.novel.create.module.creation.bookcreation.model.BookModelFailure;
 import com.linpj.novel.create.module.creation.bookcreation.outbox.CreationOutbox;
 
+/** 书籍创建执行类 */
 @Service
 public class BookCreationExecution {
+    /** 任务 */
     private final CreationTaskMapper tasks;
+    /** 发件箱 */
     private final CreationOutbox outbox;
+    /** 最大值章节 */
     private final int maxChapters;
 
+    /** 书籍创建执行 */
     public BookCreationExecution(CreationTaskMapper tasks, CreationOutbox outbox,
                                  @Value("${novel.book-creation.max-parallel-chapters:2}") int maxChapters) {
         this.tasks = tasks;
@@ -93,6 +98,7 @@ public class BookCreationExecution {
         return taskId;
     }
 
+    /** 声明 */
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public BookExecutionClaim claim(long taskId, CreationTaskKind kind) {
         requireBookTask(kind);
@@ -111,10 +117,12 @@ public class BookCreationExecution {
         return tasks.claimBookExecution(taskId, kind.name(), maxChapters);
     }
 
+    /** 锁定章节Admission */
     public void lockChapterAdmission() {
         tasks.lockBookChapterAdmission();
     }
 
+    /** 续租 */
     public void renew(BookExecutionClaim claim, CreationTaskKind kind) {
         requireBookTask(kind);
         if (tasks.renewBookExecution(claim.taskId(), kind.name(), claim.generation()) != 1) {
@@ -122,11 +130,13 @@ public class BookCreationExecution {
         }
     }
 
+    /** requeue */
     void requeue(long taskId, CreationTaskKind kind) {
         publish(taskId, kind);
         outbox.reopen("book-execution:" + taskId);
     }
 
+    /** requeue手动章节 */
     void requeueManualChapter(long taskId, long runVersion) {
         outbox.enqueue("book-step:" + taskId + ":" + runVersion, CreationTaskKind.BOOK_CHAPTER.name(),
                 String.valueOf(taskId), new Event(taskId));
@@ -138,6 +148,7 @@ public class BookCreationExecution {
         outbox.reopen("book-execution:" + taskId);
     }
 
+    /** 任务参数 */
     public String taskParams(long taskId) {
         return tasks.bookExecutionParams(taskId);
     }
@@ -149,10 +160,12 @@ public class BookCreationExecution {
         }
     }
 
+    /** 发布 */
     private void publish(long taskId, CreationTaskKind kind) {
         outbox.enqueue("book-execution:" + taskId, kind.name(), String.valueOf(taskId), new Event(taskId));
     }
 
+    /** 完成 */
     public void complete(long taskId, CreationTaskKind kind, long generation, Object result) {
         requireBookTask(kind);
         Objects.requireNonNull(result, "result");
@@ -161,15 +174,18 @@ public class BookCreationExecution {
         ThrowsUtils.throwIf(written != 1, ErrorCode.CONFLICT_ERROR, "整书执行租约已失效或任务已结束");
     }
 
+    /** 失败 */
     public boolean fail(long taskId, CreationTaskKind kind, long generation, String reason) {
         return fail(taskId, kind, generation, reason, null);
     }
 
+    /** 失败 */
     public boolean fail(long taskId, CreationTaskKind kind, long generation, String reason, String failureCode) {
         requireBookTask(kind);
         return tasks.failBookExecution(taskId, kind.name(), generation, reason, failureCode) == 1;
     }
 
+    /** defer */
     @Transactional
     public void defer(BookExecutionClaim claim, CreationTaskKind kind, BookModelFailure failure) {
         requireBookTask(kind);
@@ -181,11 +197,13 @@ public class BookCreationExecution {
                 Long.toString(claim.taskId()), new Event(claim.taskId()), failure.scheduledAt());
     }
 
+    /** 确保书籍任务 */
     private static void requireBookTask(CreationTaskKind kind) {
         ThrowsUtils.throwIf(kind == null || kind == CreationTaskKind.LEGACY_CHAPTER,
                 ErrorCode.PARAMS_ERROR, "任务类型无效");
     }
 
+    /** 事件记录类 */
     private record Event(long taskId) {
     }
 }

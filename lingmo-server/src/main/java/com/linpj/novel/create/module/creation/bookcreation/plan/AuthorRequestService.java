@@ -51,18 +51,30 @@ import com.linpj.novel.create.module.creation.bookcreation.run.ValidatedCreation
 @Service
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class AuthorRequestService {
+    /** QUESTION */
     public static final String QUESTION = "QUESTION";
+    /** REWRITEAUTHORIZATION */
     public static final String REWRITE_AUTHORIZATION = "REWRITE_AUTHORIZATION";
+    /** ANSWER */
     public static final String ANSWER = "ANSWER";
+    /** APPROVE */
     public static final String APPROVE = "APPROVE";
+    /** REJECT */
     public static final String REJECT = "REJECT";
+    /** MAXTEXT */
     private static final int MAX_TEXT = 2000;
+    /** MAXOPTIONID */
     private static final int MAX_OPTION_ID = 32;
 
+    /** 请求 */
     private final AuthorRequestMapper requests;
+    /** 书籍创建运行数据访问接口 */
     private final BookCreationRunMapper runs;
+    /** 执行 */
     private final BookCreationExecution executions;
+    /** 唤醒 */
     private final BookRunWakeup wakeup;
+    /** 消息 */
     private final DialogueMessageMapper messages;
 
     public AuthorRequestService(AuthorRequestMapper requests, BookCreationRunMapper runs,
@@ -83,6 +95,7 @@ public class AuthorRequestService {
         this.notificationService = notificationService;
     }
 
+    /** 通知作者Question */
     private void notifyAuthorQuestion(long bookId, String type, String question, String requestId) {
         if (notificationService == null) return;
         try {
@@ -220,6 +233,7 @@ public class AuthorRequestService {
         return "作者答复（" + row.replyType() + "）：" + Objects.toString(row.replyText(), "");
     }
 
+    /** consume任务 */
     public void consumeForTask(long taskId) {
         requests.markConsumedByTask(taskId);
     }
@@ -242,16 +256,19 @@ public class AuthorRequestService {
                 row.replyText(), row.replyOptionId(), chosen == null ? null : chosen.label());
     }
 
+    /** consume */
     @Transactional(propagation = Propagation.MANDATORY)
     public void consume(long runId) {
         requests.markConsumedByRun(runId);
     }
 
+    /** 过期 */
     @Transactional(propagation = Propagation.MANDATORY)
     public void expire(long runId) {
         requests.expire(runId);
     }
 
+    /** 列出 */
     public List<BookCreationAuthorRequestVo> list(long bookId, long runId, int limit) {
         if (limit < 1 || limit > 100) {
             throw invalid("作者请求列表数量必须在 1 到 100 之间");
@@ -262,6 +279,7 @@ public class AuthorRequestService {
         return requests.listByRun(runId, limit).stream().map(AuthorRequestService::view).toList();
     }
 
+    /** 确保有效 */
     private void requireActive(Run run, Row row) {
         // 导演回合停车（A7 真实复跑暴露）：请求虽带导演执行任务 ID，但运行态是 WAITING_CONFIRMATION；
         // 按 originRole 区分校验，否则导演问询永远无法答复。
@@ -319,6 +337,7 @@ public class AuthorRequestService {
         }
     }
 
+    /** 章节 */
     private com.linpj.novel.create.module.creation.mapper.BookCreationRunMapper.Chapter chapter(long runId, String chapterKey) {
         if (chapterKey == null) {
             return null;
@@ -326,6 +345,7 @@ public class AuthorRequestService {
         return runs.chapters(runId).stream().filter(ch -> chapterKey.equals(ch.chapterKey())).findFirst().orElse(null);
     }
 
+    /** 校验回复 */
     private static void validateReply(BookCreationAuthorRequestReply reply) {
         if (reply == null || reply.expectedVersion() <= 0 || reply.replyType() == null
                 || !List.of(ANSWER, APPROVE, REJECT).contains(reply.replyType())
@@ -335,6 +355,7 @@ public class AuthorRequestService {
         }
     }
 
+    /** 校验类型选项 */
     private static void validateTypeAndOption(Row row, BookCreationAuthorRequestReply reply,
                                               List<AuthorOption> options, String chosen) {
         if (QUESTION.equals(row.requestType())) {
@@ -363,6 +384,7 @@ public class AuthorRequestService {
         }
     }
 
+    /** 校验内容 */
     private static void validateContent(Row row, String merged, List<AuthorOption> options, String chosen) {
         if (!QUESTION.equals(row.requestType())) {
             return;
@@ -395,14 +417,17 @@ public class AuthorRequestService {
                 && Objects.equals(directText(row.replyText()), normalize(reply.text()));
     }
 
+    /** direct文本 */
     static String directText(String stored) {
         return DialogueService.directText(stored);
     }
 
+    /** 规范化 */
     private static String normalize(String value) {
         return value == null || value.isBlank() ? null : value;
     }
 
+    /** 文本 */
     private static String text(com.google.gson.JsonObject payload, String field) {
         if (payload == null || !payload.has(field) || payload.get(field).isJsonNull()
                 || !payload.get(field).isJsonPrimitive()) {
@@ -411,6 +436,7 @@ public class AuthorRequestService {
         return payload.get(field).getAsString();
     }
 
+    /** 布尔 */
     private static Boolean bool(com.google.gson.JsonObject payload, String field) {
         if (payload == null || !payload.has(field) || payload.get(field).isJsonNull()
                 || !payload.get(field).isJsonPrimitive() || !payload.get(field).getAsJsonPrimitive().isBoolean()) {
@@ -419,11 +445,13 @@ public class AuthorRequestService {
         return payload.get(field).getAsBoolean();
     }
 
+    /** 请求ID */
     static String requestId(long runId, int round, String type) {
         return UUID.nameUUIDFromBytes(("book-author:" + runId + ":" + round + ":" + type)
                 .getBytes(StandardCharsets.UTF_8)).toString();
     }
 
+    /** 视图 */
     public static BookCreationAuthorRequestVo view(Row row) {
         if (row == null) {
             return null;
@@ -436,10 +464,12 @@ public class AuthorRequestService {
                 row.replyOptionId());
     }
 
+    /** 无效 */
     private static BusinessException invalid(String message) {
         return new BusinessException(ErrorCode.PARAMS_ERROR, message);
     }
 
+    /** 缺失 */
     private static BusinessException missing(String message) {
         return new BusinessException(ErrorCode.NOT_FOUND_ERROR, message);
     }

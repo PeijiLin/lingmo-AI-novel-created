@@ -21,8 +21,10 @@ import java.io.IOException;
 @Component
 public class UploadSizeGuardFilter extends OncePerRequestFilter {
 
+    /** UPLOADPATHFRAGMENT */
     private static final String UPLOAD_PATH_FRAGMENT = "/customizeKnowledgeBase/upload/file";
 
+    /** 最大值请求大小 */
     private final DataSize maxRequestSize;
 
     public UploadSizeGuardFilter(
@@ -53,6 +55,7 @@ public class UploadSizeGuardFilter extends OncePerRequestFilter {
         chain.doFilter(request, response);
     }
 
+    /** 排空 */
     private void drainQuietly(HttpServletRequest request, long contentLength) {
         if (contentLength > maxRequestSize.toBytes() * 4) {
             return;

@@ -13,6 +13,7 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 public class KafkaConfig {
 
+    /** 文档上传主题 */
     @Bean
     public NewTopic documentUploadTopic() {
         return new NewTopic("document-upload", 10, (short) 1);

@@ -6,9 +6,11 @@ import java.util.List;
 public record VolumeReviewInput(int startOrdinal, int endOrdinal, boolean scopeComplete,
                                 List<ChapterDigest> chapters, List<String> deterministicHints) {
 
+    /** 章节概要记录类 */
     public record ChapterDigest(int ordinal, String title, String objective, String plotTurn,
                                 int targetWords, int actualWords, String storyTime, String summary,
                                 List<Fact> facts) {}
 
+    /** 事实记录类 */
     public record Fact(String kind, String subject, String detail) {}
 }

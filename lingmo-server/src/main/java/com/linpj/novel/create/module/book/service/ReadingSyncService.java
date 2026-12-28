@@ -16,16 +16,21 @@ import java.util.List;
  */
 public interface ReadingSyncService {
 
+    /** 获取进度 */
     ReadProgressVo getProgress(Long userId, Long bookId);
 
     /** 本人全部云端进度（按更新时间倒序，已删书籍跳过），供「继续阅读」合并列表。 */
     List<MyProgressVo> listMyProgress(Long userId);
 
+    /** 保存进度 */
     void saveProgress(Long userId, Long bookId, ReadProgressPutRequest request);
 
+    /** 列出注解 */
     List<AnnotationVo> listAnnotations(Long userId, Long bookId);
 
+    /** 插入或更新注解 */
     void upsertAnnotation(Long userId, Long bookId, AnnotationUpsertRequest request);
 
+    /** 删除注解 */
     void deleteAnnotation(Long userId, Long bookId, String clientId);
 }

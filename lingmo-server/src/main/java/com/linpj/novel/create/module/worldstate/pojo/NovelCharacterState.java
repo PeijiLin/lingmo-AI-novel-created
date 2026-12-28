@@ -21,11 +21,14 @@ import java.util.Date;
 @Data
 public class NovelCharacterState implements Serializable {
 
+    /** ID */
     @TableId(type = IdType.AUTO)
     private Long id;
 
+    /** 书籍ID */
     private Long bookId;
 
+    /** 角色ID */
     private Long characterId;
 
     /** 状态快照至哪章 */
@@ -35,5 +38,6 @@ public class NovelCharacterState implements Serializable {
     @TableField(typeHandler = JsonbTypeHandler.class)
     private Object state;
 
+    /** 更新于时间 */
     private Date updatedAt;
 }

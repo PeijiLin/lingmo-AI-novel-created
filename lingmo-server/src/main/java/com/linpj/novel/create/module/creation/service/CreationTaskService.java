@@ -24,6 +24,7 @@ public interface CreationTaskService extends IService<CreationTask> {
     void completeTask(Long taskId, boolean degraded, Integer totalTokens, Long elapsedMs,
                       PipelineFinalResult result);
 
+    /** 查找章节结果 */
     PipelineFinalResult findChapterResult(Long taskId);
 
     /**

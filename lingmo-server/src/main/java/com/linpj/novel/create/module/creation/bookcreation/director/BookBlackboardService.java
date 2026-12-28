@@ -29,9 +29,12 @@ import java.util.List;
 @Service
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class BookBlackboardService {
+    /** SUMMARYEXCERPT */
     private static final int SUMMARY_EXCERPT = 400;
 
+    /** 书籍创建运行数据访问接口 */
     private final BookCreationRunMapper runs;
+    /** 计划 */
     private final BookPlanMapper plans;
 
     @org.springframework.beans.factory.annotation.Autowired
@@ -45,6 +48,7 @@ public class BookBlackboardService {
         this(runs, null);
     }
 
+    /** Viewer角色枚举 */
     public enum ViewerRole { DIRECTOR, PLANNER, WRITER, CRITIC, AUTHOR }
 
     /** 黑板章节条目：候选层信息（未采用内容不透出全文，仅摘要）+ 计划层章卡摘要。chapterKey 供导演决策引用。 */
@@ -105,6 +109,7 @@ public class BookBlackboardService {
         }
     }
 
+    /** excerpt */
     private static String excerpt(Chapter chapter) {
         if (chapter.candidateId() == null || chapter.content() == null) {
             return null;
@@ -113,6 +118,7 @@ public class BookBlackboardService {
         return text.length() <= SUMMARY_EXCERPT ? text : text.substring(0, SUMMARY_EXCERPT);
     }
 
+    /** 冲突 */
     private static com.linpj.novel.create.common.exception.BusinessException conflict(String message) {
         return new com.linpj.novel.create.common.exception.BusinessException(
                 com.linpj.novel.create.common.exception.ErrorCode.CONFLICT_ERROR, message);

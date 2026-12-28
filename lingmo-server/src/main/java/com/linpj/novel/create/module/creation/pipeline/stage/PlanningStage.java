@@ -39,24 +39,37 @@ import com.linpj.novel.create.module.creation.pipeline.TaskCancellation;
  */
 public final class PlanningStage {
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(PlanningStage.class);
 
     /** 细纲预审回调：由服务类注入既有 runOutlineRuleCheck（规则执行簇留在服务类）。 */
     @FunctionalInterface
     public interface OutlineRuleCheck {
+        /** 运行 */
         void run(PipelineRequest request, Long taskId, ChapterOutline outline, Map<String, Boolean> features);
     }
 
+    /** 规划器智能体 */
     private final PlannerAgent plannerAgent;
+    /** 规划器L2网关 */
     private final PlannerL2Gateway plannerL2Gateway;
+    /** 自治配置属性 */
     private final AutonomyProperties autonomyProperties;
+    /** 创建任务服务 */
     private final CreationTaskService creationTaskService;
+    /** 检查点服务 */
     private final NodeCheckpointService checkpointService;
+    /** 大纲存储服务 */
     private final ChapterOutlineStoreService outlineStoreService;
+    /** 上下文装配服务 */
     private final ContextAssemblyService contextAssemblyService;
+    /** 产物存储 */
     private final StageArtifactStore artifactStore;
+    /** 检查点存储 */
     private final CandidateCheckpointStore checkpointStore;
+    /** 计划制定节点 */
     private final String planningNode;
+    /** 大纲规则检查 */
     private final OutlineRuleCheck outlineRuleCheck;
 
     public PlanningStage(PlannerAgent plannerAgent, PlannerL2Gateway plannerL2Gateway,
@@ -78,6 +91,7 @@ public final class PlanningStage {
         this.outlineRuleCheck = outlineRuleCheck;
     }
 
+    /** 计划候选大纲 */
     public ChapterOutline planCandidateOutline(BookCreationSnapshot snapshot, ChapterOutline cardOutline,
                                                CandidateSession candidate, StageUsage usage, ChapterBudget budget, long taskId) {
         TaskCancellation.check(creationTaskService, taskId); // 用户取消：阶段边界协作中止
@@ -123,6 +137,7 @@ public final class PlanningStage {
         return cardOutline;
     }
 
+    /** 运行计划制定 */
     public PlanOutcome runPlanning(PipelineRequest request, Long taskId, ProgressEmitter emitter,
                                    StageUsage usage, int total, Map<String, Boolean> features) {
         TaskCancellation.check(creationTaskService, taskId); // 用户取消：阶段边界协作中止

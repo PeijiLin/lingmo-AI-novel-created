@@ -30,16 +30,24 @@ import com.linpj.novel.create.module.creation.bookcreation.run.BookLeaseLost;
 import com.linpj.novel.create.module.creation.bookcreation.model.BookModelFailure;
 import com.linpj.novel.create.module.creation.bookcreation.run.BookRunWakeup;
 
+/** 书籍连续性服务 */
 @Service
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class BookContinuityService {
+    /** WAITING */
     public static final String WAITING = "CONTINUITY";
+    /** KIND */
     static final CreationTaskKind KIND = CreationTaskKind.BOOK_EXTRACTION;
 
+    /** 书籍连续性数据访问接口 */
     private final BookContinuityMapper storage;
+    /** 书籍创建运行数据访问接口 */
     private final BookCreationRunMapper runs;
+    /** 快照 */
     private final BookCreationContextService snapshots;
+    /** 执行 */
     private final BookCreationExecution executions;
+    /** 唤醒 */
     private final BookRunWakeup wakeup;
 
     public BookContinuityService(BookContinuityMapper storage, BookCreationRunMapper runs, BookCreationContextService snapshots,
@@ -52,8 +60,10 @@ public class BookContinuityService {
     }
 
     record Work(BookExecutionClaim claim, Current candidate, BookCreationSnapshot snapshot) {}
+    /** 绑定记录类 */
     private record Binding(long candidateId, long snapshotId, String fingerprint) {}
 
+    /** 确保 */
     @Transactional(propagation = Propagation.MANDATORY)
     public String ensure(Run run, String chapterKey, long candidateId) {
         var candidate = requireCandidate(run, chapterKey, candidateId);
@@ -70,6 +80,7 @@ public class BookContinuityService {
         return null;
     }
 
+    /** 重试 */
     @Transactional(propagation = Propagation.MANDATORY)
     public long retry(Run run, UUID chapterKey, long candidateId) {
         if (!"NEEDS_ATTENTION".equals(run.status()) || !WAITING.equals(run.waitingReason())) {
@@ -145,12 +156,16 @@ public class BookContinuityService {
         return applied;
     }
 
+    /** 项目记录类 */
     private record Item(String issueId, long candidateId, int candidateRevision, String reason) {}
 
+    /** Prepared记录类 */
     private record Prepared(Current candidate, BookContinuity.Report updated, int count) {}
 
+    /** Applied记录类 */
     private record Applied(long candidateId, Long extractionTaskId, boolean passed, int count) {}
 
+    /** 锁定运行 */
     private Run lockRun(long bookId, long runId, long expectedVersion) {
         var run = runs.lockOwned(bookId, runId);
         if (run == null) {
@@ -162,12 +177,14 @@ public class BookContinuityService {
         return run;
     }
 
+    /** 确保原因 */
     private static void requireReason(String reason) {
         if (reason == null || reason.isBlank() || reason.length() > 500) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "裁定理由不能为空且不超过 500 字");
         }
     }
 
+    /** prepare */
     private Prepared prepare(Run run, UUID chapterKey, List<Item> items) {
         var candidate = storage.chapter(run.id(), chapterKey.toString());
         if (candidate == null) {
@@ -209,10 +226,12 @@ public class BookContinuityService {
         return new Prepared(candidate, updated, count);
     }
 
+    /** 应用 */
     private Applied apply(Run run, UUID chapterKey, List<Item> items) {
         return write(prepare(run, chapterKey, items));
     }
 
+    /** 写入 */
     private Applied write(Prepared prepared) {
         var candidate = prepared.candidate();
         if (prepared.count() == 0) {
@@ -226,6 +245,7 @@ public class BookContinuityService {
         return new Applied(candidate.id(), candidate.extractionTaskId(), prepared.updated().passed(), prepared.count());
     }
 
+    /** wake */
     private void wake(Run run, List<Applied> passed) {
         if ("NEEDS_ATTENTION".equals(run.status()) && WAITING.equals(run.waitingReason())) {
             requireWrite(runs.transition(run.id(), run.version(), "QUEUED", null, null));
@@ -238,6 +258,7 @@ public class BookContinuityService {
         }
     }
 
+    /** 确保候选 */
     private Current requireCandidate(Run run, String chapterKey, long candidateId) {
         var candidate = storage.chapter(run.id(), chapterKey);
         if (candidate == null || candidate.id() != candidateId) {
@@ -246,6 +267,7 @@ public class BookContinuityService {
         return candidate;
     }
 
+    /** 入队 */
     private long enqueue(Run run, Current candidate) {
         String key = "book-extraction:" + candidate.id() + ":" + Objects.requireNonNullElse(candidate.extractionTaskId(), 0L);
         var binding = new Binding(candidate.id(), candidate.snapshotId(), candidate.fingerprint());
@@ -254,6 +276,7 @@ public class BookContinuityService {
         return taskId;
     }
 
+    /** 加载 */
     Work load(BookExecutionClaim claim) {
         var candidate = storage.execution(claim.taskId());
         Binding binding;
@@ -273,6 +296,7 @@ public class BookContinuityService {
         return new Work(claim, candidate, snapshot);
     }
 
+    /** 完成 */
     @Transactional
     public void finish(Work work, BookContinuity.Report report) {
         var claim = work.claim();
@@ -290,6 +314,7 @@ public class BookContinuityService {
         wakeup.afterContinuity(current.runId(), current.id(), claim.taskId());
     }
 
+    /** 失败 */
     @Transactional
     public void fail(BookExecutionClaim claim, String reason, BookModelFailure.Kind kind) {
         if (executions.fail(claim.taskId(), KIND, claim.generation(), reason, kind == null ? null : kind.name())) {
@@ -297,14 +322,17 @@ public class BookContinuityService {
         }
     }
 
+    /** 当前 */
     public Current current(long runId, String chapterKey) {
         return storage.chapter(runId, chapterKey);
     }
 
+    /** 章节 */
     public List<Current> chapters(long runId) {
         return storage.chapters(runId);
     }
 
+    /** 可重试的 */
     public boolean retryable(long runId) {
         return storage.retryable(runId);
     }

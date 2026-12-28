@@ -13,12 +13,14 @@ public record BookBibleContent(String synopsis, String worldSetting, String main
                                List<String> characterArcs, List<BibleCharacter> characters,
                                List<BibleSetting> settings) {
 
+    /** 设定集角色记录类 */
     public record BibleCharacter(String bibleKey, String name, String role, String gender, Integer age,
                                  String occupation, String personality, String appearance, String background,
                                  String abilities, String weaknesses, String goals, String arc,
                                  List<BibleRelationship> relationships) {
     }
 
+    /** 设定集Relationship记录类 */
     public record BibleRelationship(String toKey, String type, String description, Integer intensity) {
     }
 

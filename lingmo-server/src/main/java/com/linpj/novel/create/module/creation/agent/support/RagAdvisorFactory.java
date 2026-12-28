@@ -30,7 +30,9 @@ import java.util.stream.Collectors;
 @Component
 public class RagAdvisorFactory {
 
+    /** 向量存储 */
     private final PgVectorStore vectorStore;
+    /** 检索Router类 */
     private final RetrievalRouter retrievalRouter;
 
     /** 本地无 Embedding Key 时可关闭 RAG 检索，避免每次对话都调 embedding 失败（默认开启） */

@@ -19,25 +19,32 @@ import java.util.Date;
 @Data
 public class BookComment implements Serializable {
 
+    /** ID */
     @TableId(type = IdType.AUTO)
     private Long id;
 
+    /** 用户ID */
     private Long userId;
 
+    /** 书籍ID */
     private Long bookId;
 
     /** 章节评论的目标发布章节 id；整书评论为 null */
     private Long chapterId;
 
+    /** 内容 */
     private String content;
 
     /** 评分 1-5（仅整书评论），null 表示不评分 */
     private Integer score;
 
+    /** 创建时间 */
     private Date createTime;
 
+    /** 更新时间 */
     private Date updateTime;
 
+    /** 序列化版本号 */
     @TableField(exist = false)
     private static final long serialVersionUID = 1L;
 }

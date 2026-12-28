@@ -20,6 +20,7 @@ public final class ReviewDecisions {
     private ReviewDecisions() {
     }
 
+    /** 作者Feedback */
     public static ReviewReport authorFeedback(String text) {
         var issue = new Issue();
         issue.setSeverity("HIGH");
@@ -31,6 +32,7 @@ public final class ReviewDecisions {
         return report;
     }
 
+    /** 评分 */
     public static int scoreOf(ReviewReport report) {
         return report.getOverallScore() == null ? 0 : report.getOverallScore();
     }

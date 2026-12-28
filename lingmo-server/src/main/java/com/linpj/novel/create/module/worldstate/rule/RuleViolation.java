@@ -34,6 +34,7 @@ public class RuleViolation implements Serializable {
     /** 是否影子态产物（不阻塞，仅统计） */
     private boolean shadow;
 
+    /** of */
     public static RuleViolation of(String ruleId, RuleSeverity severity, RuleStage stage,
                                    String evidence, String suggestion, boolean shadow) {
         RuleViolation violation = new RuleViolation();

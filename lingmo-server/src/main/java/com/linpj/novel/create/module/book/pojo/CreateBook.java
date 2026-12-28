@@ -45,6 +45,7 @@ public class CreateBook implements Serializable {
      */
     private Integer wordCount;
 
+    /** 内容修订号 */
     @com.baomidou.mybatisplus.annotation.Version
     private Long contentRevision;
 
@@ -93,6 +94,7 @@ public class CreateBook implements Serializable {
      */
     private Date updatedTime;
 
+    /** 序列化版本号 */
     @TableField(exist = false)
     private static final long serialVersionUID = 1L;
 

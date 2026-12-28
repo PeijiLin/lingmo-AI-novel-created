@@ -10,13 +10,22 @@ import java.io.Serializable;
  */
 @Data
 public class MyProgressVo implements Serializable {
+    /** 书籍ID */
     private Long bookId;
+    /** 书籍名称 */
     private String bookName;
+    /** picURL */
     private String picUrl;
+    /** 作者名称 */
     private String authorName;
+    /** 章节ID */
     private Long chapterId;
+    /** 章节名称 */
     private String chapterName;
+    /** 章节数量 */
     private Integer chapterNum;
+    /** 已结束 */
     private Long finishedAt;
+    /** 更新于 */
     private Long updatedAt;
 }

@@ -32,10 +32,14 @@ import java.util.List;
 public class BookCommentServiceImpl extends ServiceImpl<BookCommentMapper, BookComment>
         implements BookCommentService {
 
+    /** MAXCONTENTLENGTH */
     private static final int MAX_CONTENT_LENGTH = 1000;
 
+    /** 书籍信息服务 */
     private final BookInfoService bookInfoService;
+    /** 用户信息服务 */
     private final UserInfoService userInfoService;
+    /** 书籍章节服务 */
     private final BookChapterService bookChapterService;
 
     public BookCommentServiceImpl(BookInfoService bookInfoService, UserInfoService userInfoService,
@@ -139,6 +143,7 @@ public class BookCommentServiceImpl extends ServiceImpl<BookCommentMapper, BookC
         return page;
     }
 
+    /** 创建评论 */
     private BookComment newComment(Long userId, Long bookId, Long chapterId, String content, Integer score, Date now) {
         BookComment comment = new BookComment();
         comment.setUserId(userId);
@@ -171,6 +176,7 @@ public class BookCommentServiceImpl extends ServiceImpl<BookCommentMapper, BookC
         bookInfoService.updateById(patch);
     }
 
+    /** 转换为VO */
     private BookCommentVo toVo(BookComment comment, Long currentUserId) {
         BookCommentVo vo = new BookCommentVo();
         vo.setId(comment.getId());

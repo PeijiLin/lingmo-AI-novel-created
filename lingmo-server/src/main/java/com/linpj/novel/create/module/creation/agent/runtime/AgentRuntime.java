@@ -57,15 +57,23 @@ import java.util.Set;
 @Service
 public class AgentRuntime {
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(AgentRuntime.class);
 
+    /** KINDTOOLCALL */
     static final String KIND_TOOL_CALL = "TOOL_CALL";
+    /** KINDTEXT */
     static final String KIND_TEXT = "TEXT";
+    /** KINDFINISH */
     static final String KIND_FINISH = "FINISH";
+    /** KINDASKHUMAN */
     static final String KIND_ASK_HUMAN = "ASK_HUMAN";
 
+    /** 步骤服务 */
     private final AgentStepService stepService;
+    /** 回执服务 */
     private final ToolReceiptService receiptService;
+    /** 工具Registry类 */
     private final ToolRegistry toolRegistry;
 
     /**
@@ -102,6 +110,7 @@ public class AgentRuntime {
         }
     }
 
+    /** 运行循环 */
     private AgentResult runLoop(AgentTask task) {
         List<NovelAgentStep> history = stepService.stepsOf(task.runId(), task.nodeId());
         long tokensUsed = sumTokens(history);
@@ -421,6 +430,7 @@ public class AgentRuntime {
         return callbacks;
     }
 
+    /** 加载回执 */
     private NovelToolReceipt loadReceipt(Long receiptId) {
         try {
             return receiptService.getById(receiptId);
@@ -429,12 +439,14 @@ public class AgentRuntime {
         }
     }
 
+    /** 发出步骤 */
     private void emitStep(AgentTask task, int step, String status) {
         if (task.emitter() != null) {
             task.emitter().emitAgent(AgentEvent.step(task.runId(), task.nodeId(), step, status, null));
         }
     }
 
+    /** 发出工具调用 */
     private void emitToolCall(AgentTask task, int step, AssistantMessage.ToolCall call) {
         if (task.emitter() != null) {
             Map<String, Object> payload = new LinkedHashMap<>();
@@ -445,6 +457,7 @@ public class AgentRuntime {
         }
     }
 
+    /** 发出工具结果 */
     private void emitToolResult(AgentTask task, int step, ToolRegistry.ToolExecution execution,
                                 AssistantMessage.ToolCall call) {
         if (task.emitter() != null) {
@@ -460,6 +473,7 @@ public class AgentRuntime {
         }
     }
 
+    /** 发出完成 */
     private void emitFinish(AgentTask task, int step, boolean ok, String violations) {
         if (task.emitter() != null) {
             task.emitter().emitAgent(AgentEvent.finishReport(
@@ -473,6 +487,7 @@ public class AgentRuntime {
     // 工具方法
     // ------------------------------------------------------------------
 
+    /** sum令牌 */
     private static long sumTokens(List<NovelAgentStep> steps) {
         return steps.stream()
                 .filter(s -> s != null && s.getTokens() != null)
@@ -480,6 +495,7 @@ public class AgentRuntime {
                 .sum();
     }
 
+    /** 最大值步骤无 */
     private static int maxStepNo(List<NovelAgentStep> steps) {
         return steps.stream()
                 .filter(s -> s != null && s.getStepNo() != null)
@@ -487,14 +503,17 @@ public class AgentRuntime {
                 .max().orElse(0);
     }
 
+    /** 令牌 */
     private static long tokensOf(ChatResponse response) {
         return WriterAgent.usageOf(response);
     }
 
+    /** nvl */
     private static String nvl(String value, String fallback) {
         return value == null ? fallback : value;
     }
 
+    /** 截断 */
     private static String truncate(String text, int max) {
         if (text == null) {
             return "";
@@ -502,6 +521,7 @@ public class AgentRuntime {
         return text.length() <= max ? text : text.substring(0, max) + "...";
     }
 
+    /** 完成决策 */
     private static Map<String, Object> finishDecision(String arguments, String callId, String violations) {
         Map<String, Object> decision = new LinkedHashMap<>();
         decision.put("args", nvl(arguments, "{}"));

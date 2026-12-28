@@ -42,12 +42,18 @@ import java.util.Map;
 @Service
 public class CostLedgerService extends ServiceImpl<NovelCostLedgerMapper, NovelCostLedger> {
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(CostLedgerService.class);
 
+    /** 产物映射器 */
     private final CreationStageArtifactMapper artifactMapper;
+    /** 创建任务映射器 */
     private final CreationTaskMapper creationTaskMapper;
+    /** 流水线Pricing配置属性类 */
     private final PipelinePricingProperties pricingProperties;
+    /** 评审模型配置属性 */
     private final PipelineCriticModelProperties criticModelProperties;
+    /** 主模型 */
     private final String mainModel;
 
     public CostLedgerService(CreationStageArtifactMapper artifactMapper,
@@ -145,6 +151,7 @@ public class CostLedgerService extends ServiceImpl<NovelCostLedgerMapper, NovelC
         return modelOfNode(node, null);
     }
 
+    /** 模型节点 */
     private String modelOfNode(String node, com.linpj.novel.create.module.creation.pipeline.model.ModelRef ref) {
         // 用户自配档位：全节点统一记用户模型名（该档运行时确无平台异源）
         if (ref != null && !ref.isPlatform() && ref.modelName() != null && !ref.modelName().isBlank()) {
@@ -204,6 +211,7 @@ public class CostLedgerService extends ServiceImpl<NovelCostLedgerMapper, NovelC
         return new ArrayList<>(grouped.values());
     }
 
+    /** 空空 */
     private static String nullToEmpty(String value) {
         return value == null ? "" : value;
     }

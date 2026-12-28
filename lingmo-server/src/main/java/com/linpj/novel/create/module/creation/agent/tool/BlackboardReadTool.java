@@ -18,8 +18,10 @@ import java.util.Map;
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class BlackboardReadTool implements AgentTool {
 
+    /** NAME */
     public static final String NAME = "blackboard.read";
 
+    /** 黑板 */
     private final BookBlackboardService blackboard;
 
     public BlackboardReadTool(BookBlackboardService blackboard) {
@@ -72,6 +74,7 @@ public class BlackboardReadTool implements AgentTool {
         }
     }
 
+    /** 角色 */
     private static BookBlackboardService.ViewerRole role(String value) {
         try {
             return value == null ? BookBlackboardService.ViewerRole.DIRECTOR
@@ -81,6 +84,7 @@ public class BlackboardReadTool implements AgentTool {
         }
     }
 
+    /** 长整数 */
     private static Long asLong(Object value) {
         if (value instanceof Number number) {
             return number.longValue();
@@ -95,6 +99,7 @@ public class BlackboardReadTool implements AgentTool {
         return null;
     }
 
+    /** 整数 */
     private static Integer asInteger(Object value) {
         if (value instanceof Number number) {
             return number.intValue();
@@ -109,6 +114,7 @@ public class BlackboardReadTool implements AgentTool {
         return null;
     }
 
+    /** 解析参数 */
     @SuppressWarnings("unchecked")
     private static Map<String, Object> parseArgs(String json) {
         if (json == null || json.isBlank()) {

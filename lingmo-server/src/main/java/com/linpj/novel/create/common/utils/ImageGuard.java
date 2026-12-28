@@ -94,6 +94,7 @@ public final class ImageGuard {
         return content;
     }
 
+    /** 开始 */
     private static boolean startsWith(byte[] content, byte[] magic) {
         if (content.length < magic.length) {
             return false;
@@ -106,6 +107,7 @@ public final class ImageGuard {
         return true;
     }
 
+    /** 不一致 */
     private static BusinessException mismatch() {
         return new BusinessException(ErrorCode.PARAMS_ERROR, "文件内容与扩展名不符或图片已损坏");
     }

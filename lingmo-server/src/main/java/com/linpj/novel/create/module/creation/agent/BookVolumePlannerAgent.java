@@ -29,9 +29,13 @@ import com.linpj.novel.create.module.creation.agent.support.ModelCallRecorder;
 @Component
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class BookVolumePlannerAgent {
+    /** 对话 */
     private final ChatClient chat;
+    /** 转换器 */
     private final BeanOutputConverter<VolumePlanContent> converter = new BeanOutputConverter<>(VolumePlanContent.class);
+    /** 网关 */
     private final LlmGateway gateway;
+    /** 日志 */
     private final ModelCallLog log;
 
     public BookVolumePlannerAgent(LlmGateway gateway, ModelCallLog log) {
@@ -48,10 +52,12 @@ public class BookVolumePlannerAgent {
         return ChatClientFactory.recorded(gateway.chatModel(ModelTask.BOOK_LEDGER, ref), "BOOK_VOLUME_PLANNING", log);
     }
 
+    /** 生成 */
     public VolumePlanContent generate(BookInfo book, BookPlanVo plan, VolumeSummary volume) {
         return generate(book, plan, volume, null);
     }
 
+    /** 生成 */
     public VolumePlanContent generate(BookInfo book, BookPlanVo plan, VolumeSummary volume, ModelRef ref) {
         var response = clientFor(ref).prompt()
                 .system(PromptLibrary.text("book.volume-planner.system"))
@@ -72,6 +78,7 @@ public class BookVolumePlannerAgent {
         return converter.convert(text);
     }
 
+    /** Material记录类 */
     private record Material(String title, String description, String worldSetting, Object intent,
                             String mainPlot, String endingDirection, VolumeSummary volume,
                             List<VolumeSummary> otherVolumes, List<BookPlanContent.ChapterCard> sampleChapters) {}

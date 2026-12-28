@@ -23,6 +23,7 @@ public final class GoldenEvaluator {
     public record Summary(int total, int passed, List<String> failedCaseIds) {
     }
 
+    /** 评估 */
     public EvaluationResult evaluate(GoldenCase goldenCase, ReviewReport report) {
         List<String> failures = new ArrayList<>();
         if (report == null) {
@@ -69,6 +70,7 @@ public final class GoldenEvaluator {
         return new EvaluationResult(goldenCase.id(), failures.isEmpty(), List.copyOf(failures));
     }
 
+    /** 评估全部 */
     public Summary evaluateAll(List<GoldenCase> cases, Map<String, ReviewReport> reportsByCaseId) {
         int passed = 0;
         List<String> failedIds = new ArrayList<>();

@@ -22,9 +22,11 @@ import java.util.Date;
 @Data
 public class NovelRuleExemption implements Serializable {
 
+    /** ID */
     @TableId(type = IdType.AUTO)
     private Long id;
 
+    /** 书籍ID */
     private Long bookId;
 
     /** 规则 ID（如 RC-12） */
@@ -42,5 +44,6 @@ public class NovelRuleExemption implements Serializable {
     /** 到期复核时间（为空 = 长期有效；过期后保护区失效、规则恢复拦截，由人审队列提醒续期） */
     private Date reviewAt;
 
+    /** 创建于时间 */
     private Date createdAt;
 }

@@ -11,6 +11,7 @@ import java.io.Serializable;
 @Data
 public class UserModelConfigUpsertRequest implements Serializable {
 
+    /** 序列化版本号 */
     private static final long serialVersionUID = 1L;
 
     /** 接口地址（OpenAI 兼容，不带末尾 /v1 亦可，服务端原样使用） */

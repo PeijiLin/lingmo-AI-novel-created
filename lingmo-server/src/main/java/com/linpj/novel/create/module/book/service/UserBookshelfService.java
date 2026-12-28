@@ -14,6 +14,7 @@ import com.baomidou.mybatisplus.extension.service.IService;
 */
 public interface UserBookshelfService extends IService<UserBookshelf> {
 
+    /** 添加书籍 */
     Long addBook(BookShelfAddRequest bookShelfAddRequest);
 
     /** 当前用户书架分页列表（按最近加入优先） */

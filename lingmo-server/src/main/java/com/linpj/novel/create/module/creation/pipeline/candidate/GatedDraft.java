@@ -15,6 +15,7 @@ import com.linpj.novel.create.module.creation.pipeline.PipelineOutcome;
  */
 public record GatedDraft(String text, boolean repaired, SafetyDisposition safetyDisposition) {
 
+    /** selected */
     public PipelineOutcome selected(StageCode stage, int round, ReviewReport review, boolean degraded) {
         String cleaned = DraftTextSanitizer.clean(text);
         if (cleaned == null || cleaned.isBlank()) {

@@ -30,6 +30,7 @@ import java.util.Set;
 public class CharacterStateServiceImpl extends ServiceImpl<NovelCharacterStateMapper, NovelCharacterState>
         implements CharacterStateService {
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(CharacterStateServiceImpl.class);
 
     @Override

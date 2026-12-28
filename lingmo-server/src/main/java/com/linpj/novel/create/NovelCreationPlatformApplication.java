@@ -12,6 +12,7 @@ import org.springframework.context.annotation.EnableAspectJAutoProxy;
 @SpringBootApplication
 public class NovelCreationPlatformApplication {
 
+    /** 程序入口方法 */
     public static void main(String[] args) {
         SpringApplication.run(NovelCreationPlatformApplication.class, args);
     }

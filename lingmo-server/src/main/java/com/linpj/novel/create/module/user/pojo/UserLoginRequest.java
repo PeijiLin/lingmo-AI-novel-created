@@ -11,8 +11,10 @@ import java.io.Serializable;
  */
 @Data
 public class UserLoginRequest implements Serializable {
+    /** 账户 */
     @JsonDeserialize(using = StrictStringDeserializer.class)
     private String account;
+    /** 密码 */
     @JsonDeserialize(using = StrictStringDeserializer.class)
     private String password;
 }

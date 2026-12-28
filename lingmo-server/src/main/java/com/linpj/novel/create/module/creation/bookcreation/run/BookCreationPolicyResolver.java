@@ -20,31 +20,37 @@ import java.util.EnumMap;
 import java.util.Objects;
 import java.util.Set;
 
+/** 书籍创建策略解析器 */
 @Component
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class BookCreationPolicyResolver {
+    /** POLICYKEY */
     private static final String POLICY_KEY = "executionPolicy";
     // 网关完成快照、代次与工具适配后，才由服务端登记对应角色。
     private static final Set<ChapterRole> ADAPTED_ROLES = Set.of();
 
+    /** 是否autonomous启用 */
     private final boolean autonomousEnabled;
 
     public BookCreationPolicyResolver(@Value("${novel.book-creation.autonomous-enabled:false}") boolean autonomousEnabled) {
         this.autonomousEnabled = autonomousEnabled;
     }
 
+    /** 解析新建运行 */
     public BookRunPolicy resolveForNewRun(BookExecutionMode executionMode, CreationMode mode) {
         BookExecutionMode actualMode = Objects.requireNonNullElse(executionMode, BookExecutionMode.WORKFLOW);
         requireModeAvailable(actualMode);
         return resolveChapterPolicy(actualMode, Objects.requireNonNullElse(mode, CreationMode.STANDARD), ADAPTED_ROLES);
     }
 
+    /** 确保模式Available */
     public void requireModeAvailable(BookExecutionMode mode) {
         if (mode == BookExecutionMode.AUTONOMOUS && !autonomousEnabled) {
             throw new BusinessException(ErrorCode.FORBIDDEN_ERROR, "整书自主创作未启用");
         }
     }
 
+    /** 读取Stored */
     public BookRunPolicy readStored(BookExecutionMode executionMode, CreationMode mode, JsonObject permissions) {
         BookExecutionMode storedMode = Objects.requireNonNullElse(executionMode, BookExecutionMode.WORKFLOW);
         if (permissions == null || !permissions.has(POLICY_KEY)) {
@@ -61,16 +67,19 @@ public class BookCreationPolicyResolver {
         throw new BusinessException(ErrorCode.CONFLICT_ERROR, "整书执行策略快照与任务不一致");
     }
 
+    /** 执行策略 */
     public static JsonObject withExecutionPolicy(JsonObject permissions, BookRunPolicy policy) {
         JsonObject result = permissions == null ? new JsonObject() : permissions.deepCopy();
         result.add(POLICY_KEY, JsonParser.parseString(JsonUtil.toJson(Objects.requireNonNull(policy))));
         return result;
     }
 
+    /** 解析章节策略 */
     static BookRunPolicy resolveChapterPolicy(BookExecutionMode executionMode, CreationMode mode, Set<ChapterRole> adapted) {
         return resolve(executionMode, mode, adapted, FallbackReason.ADAPTER_NOT_READY);
     }
 
+    /** 解析 */
     private static BookRunPolicy resolve(BookExecutionMode executionMode, CreationMode mode, Set<ChapterRole> adapted,
                                          FallbackReason fallback) {
         var roles = new EnumMap<ChapterRole, RolePolicy>(ChapterRole.class);
@@ -80,6 +89,7 @@ public class BookCreationPolicyResolver {
         return new BookRunPolicy(executionMode, mode, roles);
     }
 
+    /** 角色策略 */
     private static RolePolicy rolePolicy(BookExecutionMode executionMode, ChapterRole role, Set<ChapterRole> adapted,
                                          FallbackReason fallback) {
         if (executionMode == BookExecutionMode.WORKFLOW || role == ChapterRole.POLISHER) {

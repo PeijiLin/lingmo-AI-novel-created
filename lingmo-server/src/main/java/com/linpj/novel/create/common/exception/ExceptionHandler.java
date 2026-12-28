@@ -21,12 +21,14 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 @RestControllerAdvice
 @Slf4j
 public class ExceptionHandler {
+    /** 业务异常处理器 */
     @org.springframework.web.bind.annotation.ExceptionHandler(BusinessException.class)
     public BaseResponse<?> BusinessExceptionHandler(BusinessException e) {
         log.error("BusinessException", e);
         return ResultUtils.error(e.getCode(),e.getMessage());
     }
 
+    /** 业务异常处理器 */
     @org.springframework.web.bind.annotation.ExceptionHandler(RuntimeException.class)
     public BaseResponse<?> BusinessExceptionHandler(RuntimeException e) {
         // 未知异常一律脱敏：上游/DB/框架原文（SQL、约束名、堆栈语义）只进日志，绝不回给客户端

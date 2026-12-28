@@ -22,6 +22,7 @@ public class AESUtils {
     // AES加密算法，使用CBC模式，PKCS5Padding填充
     public static final String SALT = "student-system-123";
 
+    /** ALGORITHM */
     private static final String ALGORITHM = "AES/CBC/PKCS5Padding";
     // AES密钥长度可以是128, 192或256位(16, 24或32字节)
     private static final int KEY_SIZE = 128; // 128位 = 16字节
@@ -115,6 +116,7 @@ public class AESUtils {
         return new SecretKeySpec(tmp.getEncoded(), "AES");
     }
 
+    /** 程序入口方法 */
     public static void main(String[] args) {
         try {
             // 示例用法

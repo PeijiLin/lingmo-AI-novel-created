@@ -12,14 +12,19 @@ import org.springframework.stereotype.Component;
 @ConfigurationProperties(prefix = "novel.book-creation.director")
 public class BookDirectorProperties {
 
+    /** 最大值轮次章节 */
     private int maxRoundsPerChapter = 8;
 
+    /** 最大值轮次运行 */
     private int maxRoundsPerRun = 40;
 
+    /** 最大值步骤 */
     private int maxSteps = 6;
 
+    /** 令牌预算 */
     private long tokenBudget = 12_000;
 
+    /** wall时钟毫秒 */
     private long wallClockMs = 120_000;
 
     /**

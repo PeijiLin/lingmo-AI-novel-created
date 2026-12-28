@@ -13,15 +13,19 @@ import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
 
+/** 事件生产者 */
 @Component
 public class EventProducer {
 
+    /** Kafka模板 */
     @Resource
     private KafkaTemplate<String, String> kafkaTemplate;
 
+    /** 文件工具类 */
     @Resource
     private FileUtil fileUtil;
 
+    /** sent事件 */
     public void sentEvent(MultipartFile file, Long knowledgeBaseId, String topic) {
         if (file == null || file.isEmpty() || knowledgeBaseId == null || knowledgeBaseId <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "请求参数不能为空");

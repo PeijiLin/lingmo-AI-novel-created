@@ -56,7 +56,9 @@ public class DeadCharacterRule implements ConsistencyRule {
     /** 单次校验最多上报数（防长稿泛规则风暴） */
     private static final int MAX_VIOLATIONS = 3;
 
+    /** 角色状态服务 */
     private final CharacterStateService characterStateService;
+    /** 角色卡片服务 */
     private final CharacterCardsService characterCardsService;
 
     public DeadCharacterRule(CharacterStateService characterStateService,

@@ -25,12 +25,14 @@ import java.util.Map;
 @RequestMapping("/health")
 public class HealthDiagnosticsController {
 
+    /** 数据来源 */
     private final DataSource dataSource;
 
     public HealthDiagnosticsController(ObjectProvider<DataSource> dataSource) {
         this.dataSource = dataSource == null ? null : dataSource.getIfAvailable();
     }
 
+    /** diagnostics */
     @GetMapping("/diagnostics")
     public Map<String, Object> diagnostics() {
         Map<String, Object> result = new LinkedHashMap<>();

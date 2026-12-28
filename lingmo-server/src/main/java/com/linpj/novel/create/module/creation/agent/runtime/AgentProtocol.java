@@ -22,6 +22,7 @@ import java.util.List;
  */
 public final class AgentProtocol {
 
+    /** FINISHTOOL */
     public static final String FINISH_TOOL = "agent_finish";
 
     /** ask_human 元工具（R3：协议就位；仅 fence.allowAskHuman=true 时注册——围栏先于自主性） */
@@ -39,6 +40,7 @@ public final class AgentProtocol {
               "unresolved":{"type":"array","items":{"type":"string"}}
             },"required":["deliverable"]}""";
 
+    /** MAPPER */
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private AgentProtocol() {

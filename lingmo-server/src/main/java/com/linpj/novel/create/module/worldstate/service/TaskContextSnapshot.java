@@ -22,8 +22,10 @@ import java.util.function.Supplier;
  */
 public final class TaskContextSnapshot {
 
+    /** NULL */
     private static final Object NULL = new Object();
 
+    /** 值 */
     private final ConcurrentHashMap<String, Object> values = new ConcurrentHashMap<>();
 
     /**
@@ -61,6 +63,7 @@ public final class TaskContextSnapshot {
         }
     }
 
+    /** 可为空 */
     private static Object nullable(Object value) {
         return value == null ? NULL : value;
     }

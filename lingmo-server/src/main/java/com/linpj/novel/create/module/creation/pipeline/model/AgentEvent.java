@@ -29,12 +29,19 @@ import java.io.Serializable;
 @Data
 public class AgentEvent implements Serializable {
 
+    /** KINDSTEP */
     public static final String KIND_STEP = "STEP";
+    /** KINDTOOLCALL */
     public static final String KIND_TOOL_CALL = "TOOL_CALL";
+    /** KINDTOOLRESULT */
     public static final String KIND_TOOL_RESULT = "TOOL_RESULT";
+    /** KINDHYPOTHESIS */
     public static final String KIND_HYPOTHESIS = "HYPOTHESIS";
+    /** KINDCITATIONCHECK */
     public static final String KIND_CITATION_CHECK = "CITATION_CHECK";
+    /** KINDASKHUMAN */
     public static final String KIND_ASK_HUMAN = "ASK_HUMAN";
+    /** KINDFINISHREPORT */
     public static final String KIND_FINISH_REPORT = "FINISH_REPORT";
 
     /** 事件类别（七类之一） */

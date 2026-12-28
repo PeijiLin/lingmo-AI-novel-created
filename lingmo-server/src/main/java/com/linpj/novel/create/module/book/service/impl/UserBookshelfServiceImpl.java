@@ -32,8 +32,10 @@ import java.util.stream.Collectors;
 public class UserBookshelfServiceImpl extends ServiceImpl<UserBookshelfMapper, UserBookshelf>
     implements UserBookshelfService{
 
+    /** 书籍信息服务 */
     private final BookInfoService bookInfoService;
 
+    /** 用户信息服务 */
     private final UserInfoService userInfoService;
 
     public UserBookshelfServiceImpl(BookInfoService bookInfoService, UserInfoService userInfoService) {

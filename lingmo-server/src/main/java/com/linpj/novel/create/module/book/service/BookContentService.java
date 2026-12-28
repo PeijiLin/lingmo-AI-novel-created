@@ -12,5 +12,6 @@ import com.linpj.novel.create.module.book.pojo.BookContentVo;
 */
 public interface BookContentService extends IService<BookContent> {
 
+    /** 按ID查询书籍内容 */
     BookContentVo queryBookContentById(Long chapterId);
 }

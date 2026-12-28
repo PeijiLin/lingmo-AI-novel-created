@@ -12,13 +12,19 @@ import com.linpj.novel.create.module.creation.bookcreation.run.BookLeaseLost;
 import com.linpj.novel.create.module.creation.bookcreation.model.BookModelCalls;
 import com.linpj.novel.create.module.creation.bookcreation.model.BookModelFailure;
 
+/** 书籍连续性工作者类 */
 @Component
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class BookContinuityWorker {
+    /** 执行 */
     private final BookCreationExecution executions;
+    /** 连续性 */
     private final BookContinuityService continuity;
+    /** 心跳 */
     private final BookLeaseHeartbeat heartbeats;
+    /** 模型 */
     private final BookModelCalls model;
+    /** 提取智能体 */
     private final ExtractionAgent extractor;
 
     public BookContinuityWorker(BookCreationExecution executions, BookContinuityService continuity,
@@ -30,6 +36,7 @@ public class BookContinuityWorker {
         this.extractor = extractor;
     }
 
+    /** 处理 */
     public void process(long taskId) {
         if (taskId <= 0) {
             return;

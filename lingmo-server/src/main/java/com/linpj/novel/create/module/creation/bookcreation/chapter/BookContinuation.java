@@ -14,13 +14,16 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
+/** 书籍续写类 */
 public final class BookContinuation {
     private BookContinuation() {
     }
 
+    /** Inspection记录类 */
     public record Inspection(BookContinuationBaseline baseline, List<Excerpt> recentText) {
     }
 
+    /** inspect */
     public static Inspection inspect(List<CreateBook> drafts, int plannedCount) {
         List<DraftRef> prefix = new ArrayList<>();
         List<DraftRef> placeholders = new ArrayList<>();
@@ -63,10 +66,12 @@ public final class BookContinuation {
                 List.copyOf(placeholders)), List.copyOf(recent));
     }
 
+    /** 引用 */
     private static DraftRef reference(CreateBook draft) {
         return new DraftRef(draft.getId(), draft.getNumber(), draft.getContentRevision());
     }
 
+    /** 结束 */
     public static String endOf(String text) {
         int start = Math.max(0, text.length() - SummaryTreeService.CHAPTER_MAX_CHARS);
         if (start > 0 && Character.isLowSurrogate(text.charAt(start))) {

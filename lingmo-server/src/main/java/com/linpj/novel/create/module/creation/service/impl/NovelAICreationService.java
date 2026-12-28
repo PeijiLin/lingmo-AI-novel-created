@@ -24,11 +24,15 @@ import static org.springframework.ai.chat.memory.ChatMemory.CONVERSATION_ID;
 @Service
 public class NovelAICreationService {
 
+    /** 对话客户端 */
     private final ChatClient chatClient;
+    /** 角色卡片服务 */
     private final CharacterCardsService characterCardsService; // 注入人物卡服务
 
+    /** 创建书籍服务 */
     private final CreateBookService createBookService;
 
+    /** 书籍信息服务 */
     private final BookInfoService bookInfoService;
 
     /** RAG 挂载门面（开关 + embedding 已配置双条件统一在工厂内判断） */

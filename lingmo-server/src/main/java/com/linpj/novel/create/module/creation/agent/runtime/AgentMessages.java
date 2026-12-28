@@ -191,6 +191,7 @@ public final class AgentMessages {
      */
     static final class StepDecision {
 
+        /** 节点映射 */
         private final Map<String, Object> node;
 
         @SuppressWarnings("unchecked")
@@ -198,6 +199,7 @@ public final class AgentMessages {
             this.node = node == null ? Map.of() : node;
         }
 
+        /** 解析 */
         static StepDecision parse(Object decision) {
             if (decision == null) {
                 return null;
@@ -210,6 +212,7 @@ public final class AgentMessages {
             }
         }
 
+        /** 调用 */
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> calls() {
             Object raw = node.get("calls");
@@ -217,6 +220,7 @@ public final class AgentMessages {
                     ? (List<Map<String, Object>>) (List<?>) list : List.of();
         }
 
+        /** 回执 */
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> receipts() {
             Object raw = node.get("receipts");
@@ -224,26 +228,31 @@ public final class AgentMessages {
                     ? (List<Map<String, Object>>) (List<?>) list : List.of();
         }
 
+        /** 文本 */
         String text() {
             Object raw = node.get("text");
             return raw == null ? null : String.valueOf(raw);
         }
 
+        /** 完成参数 */
         String finishArguments() {
             Object raw = node.get("args");
             return raw == null ? null : String.valueOf(raw);
         }
 
+        /** 完成调用ID */
         String finishCallId() {
             Object raw = node.get("callId");
             return raw == null ? null : String.valueOf(raw);
         }
 
+        /** 违规 */
         String violations() {
             Object raw = node.get("violations");
             return raw == null ? null : String.valueOf(raw);
         }
 
+        /** 请求ID */
         String requestId() {
             Object raw = node.get("requestId");
             return raw == null ? null : String.valueOf(raw);

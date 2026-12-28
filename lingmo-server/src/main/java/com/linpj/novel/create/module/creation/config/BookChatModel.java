@@ -16,10 +16,12 @@ import java.time.Duration;
 
 /** The whole-book ledger owns retry policy and needs the original provider status and headers. */
 public record BookChatModel(ChatModel model) {
+    /** 创建 */
     public static ChatModel create(String baseUrl, String apiKey, String model) {
         return create(baseUrl, apiKey, model, Duration.ofSeconds(120));
     }
 
+    /** 创建 */
     public static ChatModel create(String baseUrl, String apiKey, String model, Duration readTimeout) {
         var http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
         var requests = new JdkClientHttpRequestFactory(http);

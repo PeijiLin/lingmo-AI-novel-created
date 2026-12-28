@@ -8,6 +8,7 @@ import com.linpj.novel.create.module.creation.pipeline.model.PipelineFinalResult
  */
 public record PipelineOutcome(PipelineFinalResult result, boolean degraded) {
 
+    /** Degradation */
     public PipelineOutcome withDegradation(boolean additionalDegradation) {
         return new PipelineOutcome(result, degraded || additionalDegradation);
     }

@@ -29,13 +29,20 @@ import java.util.Map;
 @Component
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class BookBibleConsumer {
+    /** LOG */
     private static final Logger LOG = LoggerFactory.getLogger(BookBibleConsumer.class);
+    /** KIND */
     private static final CreationTaskKind KIND = CreationTaskKind.BOOK_BIBLE;
 
+    /** 设定集 */
     private final BookBibleService bibles;
+    /** 智能体 */
     private final BookBibleAgent agent;
+    /** 执行 */
     private final BookCreationExecution executions;
+    /** 心跳 */
     private final BookLeaseHeartbeat heartbeats;
+    /** 模型调用 */
     private final BookModelCalls modelCalls;
 
     public BookBibleConsumer(BookBibleService bibles, BookBibleAgent agent, BookCreationExecution executions,
@@ -47,6 +54,7 @@ public class BookBibleConsumer {
         this.modelCalls = modelCalls;
     }
 
+    /** 消息 */
     @KafkaListener(topics = CreationTopics.BOOK_CREATION, groupId = "novel-book-bible",
             batch = "false", properties = {"max.poll.records=1", "max.poll.interval.ms=3600000"})
     public void onMessage(String json, Acknowledgment acknowledgment) {
@@ -63,6 +71,7 @@ public class BookBibleConsumer {
         acknowledgment.acknowledge();
     }
 
+    /** 处理 */
     private void process(long taskId) {
         if (taskId <= 0) {
             return;
@@ -104,6 +113,7 @@ public class BookBibleConsumer {
         }
     }
 
+    /** 解析上下文 */
     private static BookBibleService.BookBibleGenerationContext parseContext(BookExecutionClaim task) {
         var params = JsonUtil.fromJson(task.params(), Map.class);
         Object context = params == null ? null : params.get("context");
@@ -116,9 +126,11 @@ public class BookBibleConsumer {
         return new BookBibleService.BookBibleGenerationContext(null, null, null, null);
     }
 
+    /** 信封记录类 */
     private record Envelope(String eventType, Payload payload) {
     }
 
+    /** 载荷记录类 */
     private record Payload(long taskId) {
     }
 }

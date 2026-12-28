@@ -35,13 +35,19 @@ import java.util.concurrent.TimeUnit;
 @Component
 public class CreationTaskConsumer {
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(CreationTaskConsumer.class);
 
+    /** LOCKPREFIX */
     private static final String LOCK_PREFIX = "novel:creation-task:lock:";
 
+    /** 创建流水线服务 */
     private final CreationPipelineService creationPipelineService;
+    /** 创建任务服务 */
     private final CreationTaskService creationTaskService;
+    /** 创建事件生产者 */
     private final CreationEventProducer creationEventProducer;
+    /** Redisson客户端 */
     private final RedissonClient redissonClient;
 
     public CreationTaskConsumer(CreationPipelineService creationPipelineService,
@@ -54,6 +60,7 @@ public class CreationTaskConsumer {
         this.redissonClient = redissonClient;
     }
 
+    /** 创建任务 */
     @KafkaListener(topics = {CreationTopics.CREATION_TASK}, groupId = "novel-creation", concurrency = "3")
     public void onCreationTask(List<String> messages, Acknowledgment ack) {
         for (String message : messages) {
@@ -67,6 +74,7 @@ public class CreationTaskConsumer {
         ack.acknowledge();
     }
 
+    /** 处理 */
     private void process(AsyncCreationTaskMessage message) {
         if (message == null || message.getTaskId() == null) {
             return;

@@ -26,7 +26,9 @@ public final class GoldenEvaluationRunner {
         }
     }
 
+    /** GoldenEvaluator类 */
     private final GoldenEvaluator evaluator;
+    /** reviewer */
     private final Function<GoldenCase, ReviewReport> reviewer;
 
     public GoldenEvaluationRunner(GoldenEvaluator evaluator, Function<GoldenCase, ReviewReport> reviewer) {
@@ -34,6 +36,7 @@ public final class GoldenEvaluationRunner {
         this.reviewer = reviewer;
     }
 
+    /** 运行 */
     public BaselineReport run(List<GoldenCase> cases) {
         List<GoldenEvaluator.EvaluationResult> results = new ArrayList<>();
         List<String> badCaseLines = new ArrayList<>();

@@ -22,16 +22,20 @@ import com.linpj.novel.create.module.creation.agent.support.ModelCallRecorder;
 @Service
 public class WikiCuratorAgent {
 
+    /** 整理结果记录类 */
     public record CurateResult(WikiDelta delta, long tokens) {
     }
 
+    /** 对话客户端 */
     private final ChatClient chatClient;
+    /** 转换器 */
     private final BeanOutputConverter<WikiDelta> converter = new BeanOutputConverter<>(WikiDelta.class);
 
     public WikiCuratorAgent(LlmGateway gateway, ModelCallLog modelCallLog) {
         this.chatClient = ChatClientFactory.recorded(gateway.chatModel(ModelTask.PIPELINE), "WIKI_CURATOR", modelCallLog);
     }
 
+    /** 整理 */
     public CurateResult curate(Long bookId, String chapterTitle, Integer chapterNum, String content) {
         String system = PromptLibrary.text("book.wiki-curator.system");
         String user = "【第" + (chapterNum == null ? "?" : chapterNum) + "章 " + (chapterTitle == null ? "" : chapterTitle)

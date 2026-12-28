@@ -33,7 +33,9 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 public class ModelCallRecorder implements CallAdvisor, StreamAdvisor {
 
+    /** 智能体名称 */
     private final String agentName;
+    /** 调用日志 */
     private final ModelCallLog callLog;
 
     public ModelCallRecorder(String agentName, ModelCallLog callLog) {

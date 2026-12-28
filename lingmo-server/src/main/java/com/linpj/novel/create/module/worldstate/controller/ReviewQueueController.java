@@ -59,11 +59,17 @@ public class ReviewQueueController {
     /** M3-D6 轮次留账的固定轮次（与 CreationPipelineService.ADOPTED_ROUND 同值；跨类常量引用避免魔法数） */
     public static final int ADOPTED_ROUND = 96;
 
+    /** Wiki冲突服务 */
     private final WikiConflictService wikiConflictService;
+    /** 待处理断言服务 */
     private final PendingAssertionService pendingAssertionService;
+    /** 安全审计服务 */
     private final SafetyAuditService safetyAuditService;
+    /** 创建任务服务 */
     private final CreationTaskService creationTaskService;
+    /** 产物映射器 */
     private final CreationStageArtifactMapper artifactMapper;
+    /** 所有权 */
     private final BookOwnershipService ownership;
 
     public ReviewQueueController(WikiConflictService wikiConflictService,
@@ -275,6 +281,7 @@ public class ReviewQueueController {
         return unmets;
     }
 
+    /** 校验决策 */
     private static void validateDecision(ReviewDecision decision) {
         ThrowsUtils.throwIf(decision == null || decision.getAccept() == null,
                 ErrorCode.PARAMS_ERROR, "accept 不能为空（true=确认/放行，false=驳回/拒绝）");

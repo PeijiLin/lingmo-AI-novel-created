@@ -12,8 +12,10 @@ import java.util.regex.Pattern;
  */
 public final class DraftStreamSanitizer {
 
+    /** COMPLETECOMMENT */
     private static final Pattern COMPLETE_COMMENT = Pattern.compile("<!--.*?-->", Pattern.DOTALL);
 
+    /** 待处理 */
     private final StringBuilder pending = new StringBuilder();
 
     /** @return 本 chunk 可以安全转发的文本（可能为空） */
@@ -37,6 +39,7 @@ public final class DraftStreamSanitizer {
         return tail;
     }
 
+    /** hold索引 */
     private static int holdIndex(String text) {
         int start = text.lastIndexOf("<!--");
         if (start >= 0 && text.indexOf("-->", start) < 0) {

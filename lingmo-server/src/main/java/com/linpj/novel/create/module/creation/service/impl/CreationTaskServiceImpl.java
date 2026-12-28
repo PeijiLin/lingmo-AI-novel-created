@@ -155,6 +155,7 @@ public class CreationTaskServiceImpl extends ServiceImpl<CreationTaskMapper, Cre
         }
     }
 
+    /** 截断 */
     private static String truncate(String error) {
         if (error == null) {
             return null;

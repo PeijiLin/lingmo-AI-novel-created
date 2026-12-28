@@ -26,8 +26,10 @@ import java.io.IOException;
 @Order(Ordered.HIGHEST_PRECEDENCE + 20)
 public class SlowRequestLoggingFilter extends OncePerRequestFilter {
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(SlowRequestLoggingFilter.class);
 
+    /** 警告阈值毫秒 */
     private final long warnThresholdMs;
 
     public SlowRequestLoggingFilter(

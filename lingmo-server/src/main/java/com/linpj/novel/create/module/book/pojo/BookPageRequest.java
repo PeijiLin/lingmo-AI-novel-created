@@ -8,6 +8,7 @@ import org.springframework.data.domain.Sort;
 
 import java.io.Serializable;
 
+/** 书籍页面请求类 */
 @Getter
 public class BookPageRequest extends PageRequest implements Serializable {
     /**

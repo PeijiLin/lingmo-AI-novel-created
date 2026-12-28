@@ -20,9 +20,12 @@ import java.util.Map;
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class BookCreationCapabilitiesController {
 
+    /** MAXPLANEXTENSION */
     private static final int MAX_PLAN_EXTENSION = 30;
+    /** 所有权 */
     private final BookOwnershipService ownership;
 
+    /** 最大值章节运行 */
     @Value("${novel.book-creation.max-chapters-per-run:12}")
     private int maxChaptersPerRun = 12;
 
@@ -30,6 +33,7 @@ public class BookCreationCapabilitiesController {
         this.ownership = ownership;
     }
 
+    /** capabilities */
     @GetMapping("/capabilities")
     public BaseResponse<Map<String, Integer>> capabilities(@PathVariable long bookId) {
         ownership.requireOwnedBook(bookId);

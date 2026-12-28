@@ -42,11 +42,17 @@ import com.linpj.novel.create.module.creation.bookcreation.plan.BookVolumeReview
 @Service
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class BookDirectorContextService {
+    /** 书籍创建运行数据访问接口 */
     private final BookCreationRunMapper runs;
+    /** 策略 */
     private final BookCreationPolicyResolver policies;
+    /** 调用 */
     private final BookModelCallMapper calls;
+    /** 预算 */
     private final PipelineBudgetProperties budget;
+    /** 决策 */
     private final BookDirectorDecisionMapper decisions;
+    /** 评审 */
     private final BookVolumeReviewService reviews;
 
     public BookDirectorContextService(BookCreationRunMapper runs, BookCreationPolicyResolver policies,
@@ -60,10 +66,13 @@ public class BookDirectorContextService {
         this.reviews = reviews;
     }
 
+    /** 章节输入记录类 */
     public record ChapterInput(int ordinal, String status, int attempt, Long candidateId, boolean continuityReady) {}
 
+    /** 最后一项决策记录类 */
     public record LastDecision(long id, int round, String action, String status) {}
 
+    /** 作者请求记录类 */
     public record AuthorRequest(String requestId, String type, String optionId, String textHash) {}
 
     /** 输入指纹的业务依据；字段顺序变化由规范化 JSON 吸收。 */
@@ -72,6 +81,7 @@ public class BookDirectorContextService {
                                  int startOrdinal, int endOrdinal, String executionMode, String qualityMode,
                                  List<ChapterInput> chapters, LastDecision lastDecision, AuthorRequest authorRequest) {}
 
+    /** 组装 */
     public BookCreationDecisionContext assemble(Run run, BookExecutionClaim claim, AuthorReply reply) {
         BookRunPolicy policy = policies.readStored(BookExecutionMode.valueOf(run.executionMode()),
                 CreationMode.valueOf(run.qualityMode()), BookCreationRunService.permissions(run.permissions()));
@@ -96,6 +106,7 @@ public class BookDirectorContextService {
                 receipt(last, run.id()), reply, reviews.latestDigest(run.id()));
     }
 
+    /** 指纹 */
     public String fingerprint(Run run, List<Chapter> chapters, BookRunPolicy policy, Row last, AuthorReply reply) {
         var inputs = new DirectorInputs(run.bookId(), run.id(), run.planId(), run.planVersion(),
                 run.blackboardRevision(), run.status(), run.waitingReason(), run.trialEnabled(), run.trialConfirmed(),
@@ -121,10 +132,12 @@ public class BookDirectorContextService {
         }
     }
 
+    /** 下一项轮次 */
     public int nextRound(long runId) {
         return Math.addExact(decisions.maxRound(runId), 1);
     }
 
+    /** 最新决策 */
     public Row latestDecision(long runId) {
         return decisions.findLatest(runId);
     }
@@ -137,15 +150,18 @@ public class BookDirectorContextService {
         return targetChapterKey == null || decisions.countRoundsForTarget(runId, targetChapterKey) < maxPerChapter;
     }
 
+    /** 下一项章节 */
     public Chapter nextChapter(List<Chapter> chapters) {
         return chapters.stream().filter(chapter -> !ready(chapter)).findFirst().orElse(null);
     }
 
+    /** ready */
     static boolean ready(Chapter chapter) {
         return List.of("READY", "ADOPTED").contains(chapter.status()) && chapter.candidateId() != null
                 && !ChapterText.isEmpty(chapter.content());
     }
 
+    /** 阶段 */
     private static Phase phase(Run run, List<Chapter> chapters, Chapter next, boolean hardProblems) {
         if (hardProblems) {
             return Phase.BLOCKED;
@@ -164,6 +180,7 @@ public class BookDirectorContextService {
         return predecessorPending ? Phase.WAITING_PREDECESSOR : Phase.NEXT_CHAPTER;
     }
 
+    /** 回执 */
     private static ActionReceipt receipt(Row last, long runId) {
         if (last == null) {
             return null;
@@ -182,6 +199,7 @@ public class BookDirectorContextService {
                 status == ActionReceipt.Status.DISPATCHED ? last.childTaskId() : null, status);
     }
 
+    /** remaining令牌 */
     private Long remainingTokens(long bookId) {
         long ceiling = budget.getBook().getMaxTokens();
         if (ceiling <= 0) {

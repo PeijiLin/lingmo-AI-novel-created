@@ -13,16 +13,20 @@ import org.springframework.stereotype.Component;
 
 import java.time.Duration;
 
+/** 书籍连续性消费者 */
 @Component
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class BookContinuityConsumer {
+    /** LOG */
     private static final Logger LOG = LoggerFactory.getLogger(BookContinuityConsumer.class);
+    /** 工作者 */
     private final BookContinuityWorker worker;
 
     public BookContinuityConsumer(BookContinuityWorker worker) {
         this.worker = worker;
     }
 
+    /** 消息 */
     @KafkaListener(topics = CreationTopics.BOOK_CREATION, groupId = "novel-book-extraction", batch = "false",
             properties = {"max.poll.records=1", "max.poll.interval.ms=3600000"})
     public void onMessage(String json, Acknowledgment ack) {
@@ -45,6 +49,8 @@ public class BookContinuityConsumer {
         ack.acknowledge();
     }
 
+    /** 信封记录类 */
     private record Envelope(String eventType, Payload payload) {}
+    /** 载荷记录类 */
     private record Payload(long taskId) {}
 }

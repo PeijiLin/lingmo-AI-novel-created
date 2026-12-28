@@ -42,17 +42,28 @@ import com.linpj.novel.create.module.creation.bookcreation.run.ValidatedCreation
 @Service
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class BookDirectorRoundService {
+    /** KIND */
     static final CreationTaskKind KIND = CreationTaskKind.BOOK_DIRECTOR;
 
+    /** 书籍创建运行数据访问接口 */
     private final BookCreationRunMapper runs;
+    /** 决策 */
     private final BookDirectorDecisionMapper decisions;
+    /** 上下文 */
     private final BookDirectorContextService contexts;
+    /** 校验器 */
     private final BookCreationActionValidator validator;
+    /** 执行器 */
     private final BookCreationActionExecutor executor;
+    /** 执行 */
     private final BookCreationExecution executions;
+    /** 唤醒 */
     private final BookRunWakeup wakeup;
+    /** 作者请求 */
     private final AuthorRequestService authorRequests;
+    /** 计划提议 */
     private final PlanProposalService planProposals;
+    /** 进度 */
     private final BookDirectorProgressService progress;
 
     public BookDirectorRoundService(BookCreationRunMapper runs, BookDirectorDecisionMapper decisions,
@@ -72,6 +83,7 @@ public class BookDirectorRoundService {
         this.progress = progress;
     }
 
+    /** 结果记录类 */
     public record Outcome(long decisionId, String status, Long childTaskId) {}
 
     record Binding(int round, long blackboardRevision) {}
@@ -81,6 +93,7 @@ public class BookDirectorRoundService {
 
     record Discarded(String detail) {}
 
+    /** 绑定 */
     static Binding binding(String params) {
         try {
             var parsed = JsonUtil.fromJson(params, BookDirectorTaskParams.class);
@@ -93,6 +106,7 @@ public class BookDirectorRoundService {
         }
     }
 
+    /** commit */
     @Transactional(isolation = Isolation.REPEATABLE_READ)
     public Outcome commit(BookExecutionClaim claim, BookDirectorDecision proposal) {
         Objects.requireNonNull(proposal, "proposal");
@@ -178,6 +192,7 @@ public class BookDirectorRoundService {
         }
     }
 
+    /** 记录Obsolete */
     private Outcome recordObsolete(Run run, BookExecutionClaim claim, Binding binding,
                                    BookDirectorDecision proposal, String detail) {
         UUID actionId = actionId(run.id(), binding.round());
@@ -193,6 +208,7 @@ public class BookDirectorRoundService {
         return new Outcome(decisionId, "OBSOLETE", null);
     }
 
+    /** 记录已拒绝 */
     private Outcome recordRejected(Run run, BookExecutionClaim claim, Binding binding,
                                    BookDirectorDecision proposal, String message) {
         UUID actionId = actionId(run.id(), binding.round());
@@ -206,6 +222,7 @@ public class BookDirectorRoundService {
         return new Outcome(decisionId, "REJECTED", null);
     }
 
+    /** 应用 */
     private void apply(Run run, BookExecutionClaim claim, Binding binding, ValidatedCreationAction action,
                        ActionReceipt receipt, long decisionId, BookDirectorDecision proposal) {
         switch (receipt.status()) {
@@ -235,6 +252,7 @@ public class BookDirectorRoundService {
         }
     }
 
+    /** 插入决策 */
     private long insertDecision(BookExecutionClaim claim, Binding binding, UUID actionId,
                                 BookDirectorDecision proposal, ActionReceipt receipt, String status, String detail) {
         var usage = decisions.usageOfTask(claim.taskId());
@@ -259,6 +277,7 @@ public class BookDirectorRoundService {
         return existing.id();
     }
 
+    /** 插入Synthetic */
     private void insertSynthetic(BookExecutionClaim claim, Binding binding, String status, String detail) {
         var usage = decisions.usageOfTask(claim.taskId());
         decisions.insert(new NewDecision(claim.runId(), binding.round(), claim.taskId(),
@@ -268,18 +287,22 @@ public class BookDirectorRoundService {
                 usage == null ? null : usage.total(), detail));
     }
 
+    /** 动作ID */
     private static UUID actionId(long runId, int round) {
         return UUID.nameUUIDFromBytes(("book-director:" + runId + ":" + round).getBytes(StandardCharsets.UTF_8));
     }
 
+    /** 动作名称 */
     private static String actionName(BookDirectorDecision proposal) {
         return proposal.action() == null ? "UNKNOWN" : proposal.action().name();
     }
 
+    /** 目标键 */
     private static String targetKey(BookDirectorDecision proposal) {
         return proposal.targetChapterKey() == null ? null : proposal.targetChapterKey().toString();
     }
 
+    /** 等待中原因 */
     private static String waitingReason(BookCreationAction action) {
         return switch (action) {
             case REWRITE_CHAPTER -> "REWRITE_AUTHORIZATION";
@@ -290,6 +313,7 @@ public class BookDirectorRoundService {
         };
     }
 
+    /** 流转 */
     private void transition(Run run, String status, String reason, String detail) {
         requireWrite(runs.transition(run.id(), run.version(), status, reason, detail));
     }

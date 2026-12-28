@@ -24,11 +24,13 @@ import java.util.Map;
 @Component
 public class ProposalEmitTool implements AgentTool {
 
+    /** NAME */
     public static final String NAME = "proposal.emit";
 
     /** 工具上下文键：步号（步账 receipt 关联用；由 Gateway 注入，缺省 null） */
     public static final String CTX_STEP_NO = "l2StepNo";
 
+    /** 提议服务 */
     private final CanonProposalService proposalService;
 
     public ProposalEmitTool(CanonProposalService proposalService) {

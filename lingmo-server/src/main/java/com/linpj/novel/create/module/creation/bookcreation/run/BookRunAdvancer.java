@@ -40,6 +40,7 @@ import com.linpj.novel.create.module.creation.bookcreation.director.BookDirector
 import com.linpj.novel.create.module.creation.bookcreation.plan.BookVolumeReviewService;
 import com.linpj.novel.create.module.creation.bookcreation.chapter.ChapterSettlementRebuildGate;
 
+/** 书籍运行推进器 */
 @Slf4j
 @Service
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
@@ -52,19 +53,33 @@ public class BookRunAdvancer {
     public void setNotificationService(NotificationService notificationService) {
         this.notificationService = notificationService;
     }
+    /** 书籍创建运行数据访问接口 */
     private final BookCreationRunMapper runs;
+    /** Workflow策略 */
     private final WorkflowStrategy workflow;
+    /** 校验器 */
     private final BookCreationActionValidator validator;
+    /** 执行器 */
     private final BookCreationActionExecutor executor;
+    /** 策略 */
     private final BookCreationPolicyResolver policies;
+    /** 唤醒 */
     private final BookRunWakeup wakeup;
+    /** 输入 */
     private final BookCreationContextService inputs;
+    /** 连续性 */
     private final BookContinuityService continuity;
+    /** 执行 */
     private final BookCreationExecution executions;
+    /** 导演上下文 */
     private final BookDirectorContextService directorContexts;
+    /** 导演配置属性 */
     private final BookDirectorProperties directorProperties;
+    /** 导演进度 */
     private final BookDirectorProgressService directorProgress;
+    /** 结算 */
     private final BookSettlementMapper settlements;
+    /** 评审 */
     private final BookVolumeReviewService reviews;
 
     public BookRunAdvancer(BookCreationRunMapper runs, WorkflowStrategy workflow, BookCreationActionValidator validator,
@@ -104,6 +119,7 @@ public class BookRunAdvancer {
         }
     }
 
+    /** 推进Queued */
     private void advanceQueued(Run run) {
         // L2 跨卷接续：已采用正文前缀未完成正式结算时等待，不提前读取未定型的正式状态。
         if (!settled(run)) {
@@ -152,6 +168,7 @@ public class BookRunAdvancer {
         }
     }
 
+    /** await连续性 */
     private void awaitContinuity(Run run, Chapter candidate) {
         String failure;
         try {
@@ -166,6 +183,7 @@ public class BookRunAdvancer {
         }
     }
 
+    /** 校验已完成范围 */
     private void verifyCompletedRange(Run run, List<Chapter> chapters) {
         for (var chapter : chapters) {
             var item = inputs.lockConfirmedItem(run.id(), UUID.fromString(chapter.chapterKey()));
@@ -175,6 +193,7 @@ public class BookRunAdvancer {
         }
     }
 
+    /** 执行 */
     private void execute(Run run, Chapter chapter) {
         var policy = policies.readStored(BookExecutionMode.valueOf(run.executionMode()),
                 CreationMode.valueOf(run.qualityMode()), BookCreationRunService.permissions(run.permissions()));
@@ -226,6 +245,7 @@ public class BookRunAdvancer {
         transition(run, "RUNNING", "DECIDING", null);
     }
 
+    /** 结算子项 */
     private void settleChild(Run run) {
         if ("DECIDING".equals(run.waitingReason())) {
             if (runs.hasLiveDirectorTask(run.id())) {
@@ -286,6 +306,7 @@ public class BookRunAdvancer {
         }
     }
 
+    /** retain候选 */
     boolean retainCandidate(Run run, Chapter chapter) {
         if (!"COMPLETED".equals(chapter.taskStatus()) || chapter.taskId() == null || chapter.candidateId() == null
                 || ChapterText.isEmpty(chapter.content())) {
@@ -297,6 +318,7 @@ public class BookRunAdvancer {
         return true;
     }
 
+    /** 结算已取消子项 */
     private void settleCancelledChild(Run run) {
         boolean changed = false;
         for (var chapter : runs.chapters(run.id())) {
@@ -314,6 +336,7 @@ public class BookRunAdvancer {
         }
     }
 
+    /** 记录Block */
     @Transactional
     public void recordBlock(Blocked blocked) {
         Run run = runs.lock(blocked.runId);
@@ -353,11 +376,13 @@ public class BookRunAdvancer {
         return state.rebuildFromOrdinal() == null || state.rebuildFromOrdinal() > prefix;
     }
 
+    /** ready */
     private static boolean ready(Chapter chapter) {
         return List.of("READY", "ADOPTED").contains(chapter.status()) && chapter.candidateId() != null
                 && !ChapterText.isEmpty(chapter.content());
     }
 
+    /** 匹配范围 */
     private static boolean matchesRange(Run run, List<Chapter> chapters) {
         if (chapters.size() != (long) run.endOrdinal() - run.startOrdinal() + 1) {
             return false;
@@ -370,6 +395,7 @@ public class BookRunAdvancer {
         return true;
     }
 
+    /** 流转 */
     private void transition(Run run, String status, String reason, String detail) {
         requireWrite(runs.transition(run.id(), run.version(), status, reason, detail));
         notifyStateChanged(run, status, detail);
@@ -394,14 +420,18 @@ public class BookRunAdvancer {
         }
     }
 
+    /** 确保写入 */
     public static void requireWrite(int count) {
         if (count != 1) {
             throw conflict("整书任务状态已变化");
         }
     }
 
+    /** Blocked类 */
     public static final class Blocked extends RuntimeException {
+        /** 运行ID */
         private final long runId;
+        /** 版本 */
         private final long version;
 
         Blocked(long runId, long version, String reason) {

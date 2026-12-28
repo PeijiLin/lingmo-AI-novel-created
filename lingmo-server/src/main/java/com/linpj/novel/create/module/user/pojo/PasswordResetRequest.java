@@ -16,22 +16,28 @@ import java.util.Date;
 @TableName(value = "password_reset_request")
 public class PasswordResetRequest implements Serializable {
 
+    /** ID */
     @TableId(type = IdType.AUTO)
     private Long id;
 
     /** 申请编号（回显给申请人查询进度；不存在的账号也会得到随机编号，防枚举） */
     private String requestNo;
 
+    /** username */
     private String username;
 
     /** 申请人留的联系方式（自由文本，管理员据此回告临时密码） */
     private String contact;
 
+    /** 状态 */
     private String status;
 
+    /** 创建时间 */
     private Date createTime;
 
+    /** processed时间 */
     private Date processedAt;
 
+    /** 序列化版本号 */
     private static final long serialVersionUID = 1L;
 }

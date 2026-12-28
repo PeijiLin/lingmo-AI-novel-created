@@ -29,6 +29,7 @@ import java.util.concurrent.TimeUnit;
  */
 public class ProgressEmitter {
 
+    /** sink */
     private final Sinks.Many<ServerSentEvent<String>> sink;
 
     /** 可选正文过滤器（跨 chunk 的内部标记在出口被拦下） */

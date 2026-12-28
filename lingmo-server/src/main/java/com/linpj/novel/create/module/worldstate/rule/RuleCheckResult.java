@@ -16,23 +16,31 @@ import java.util.Set;
  */
 public class RuleCheckResult {
 
+    /** blocking列表 */
     private final List<RuleViolation> blocking = new ArrayList<>();
+    /** shadow列表 */
     private final List<RuleViolation> shadow = new ArrayList<>();
+    /** executed规则集合 */
     private final Set<String> executedRules = new LinkedHashSet<>();
+    /** 失败的规则集合 */
     private final Set<String> failedRules = new LinkedHashSet<>();
 
+    /** 添加Blocking */
     public void addBlocking(RuleViolation violation) {
         blocking.add(violation);
     }
 
+    /** 添加Shadow */
     public void addShadow(RuleViolation violation) {
         shadow.add(violation);
     }
 
+    /** 标记Executed */
     public void markExecuted(String ruleId) {
         executedRules.add(ruleId);
     }
 
+    /** 标记失败的 */
     public void markFailed(String ruleId) {
         failedRules.add(ruleId);
     }

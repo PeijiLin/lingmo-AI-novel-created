@@ -10,6 +10,7 @@ import java.lang.reflect.Type;
  */
 public class JsonUtil {
 
+    /** GSON */
     private static final Gson GSON = new Gson();
 
     /**

@@ -14,8 +14,11 @@ import org.springframework.stereotype.Service;
 /** Private creation resources are authorized against persisted ownership, never request author IDs. */
 @Service
 public class BookOwnershipService {
+    /** 书籍 */
     private final BookInfoMapper books;
+    /** 作者 */
     private final AuthorInfoMapper authors;
+    /** 章节 */
     private final CreateBookMapper chapters;
 
     public BookOwnershipService(BookInfoMapper books, AuthorInfoMapper authors, CreateBookMapper chapters) {
@@ -24,6 +27,7 @@ public class BookOwnershipService {
         this.chapters = chapters;
     }
 
+    /** 确保自有书籍 */
     public BookInfo requireOwnedBook(Long bookId) {
         return requireOwnedBook(bookId, requireCurrentUser());
     }
@@ -40,6 +44,7 @@ public class BookOwnershipService {
         return book;
     }
 
+    /** 确保自有章节 */
     public CreateBook requireOwnedChapter(Long chapterId) {
         ThrowsUtils.throwIf(chapterId == null || chapterId <= 0, ErrorCode.PARAMS_ERROR, "无效的章节ID");
         requireCurrentUser();
@@ -49,6 +54,7 @@ public class BookOwnershipService {
         return chapter;
     }
 
+    /** 确保章节书籍 */
     public void requireChapterInBook(Long bookId, Long chapterId) {
         CreateBook chapter = requireOwnedChapter(chapterId);
         ThrowsUtils.throwIf(!chapter.getBookId().equals(bookId), ErrorCode.FORBIDDEN_ERROR,
@@ -82,6 +88,7 @@ public class BookOwnershipService {
         return author != null && userId.equals(author.getUserId());
     }
 
+    /** 确保当前用户 */
     public Long requireCurrentUser() {
         Long userId = UserStatusContext.getCurrentUserId();
         ThrowsUtils.throwIf(userId == null || userId <= 0, ErrorCode.NOT_LOGIN_ERROR, "请先登录");

@@ -33,19 +33,29 @@ import java.util.regex.Pattern;
 @Service
 public class WikiCuratorService {
 
+    /** CANONLIMIT */
     static final int CANON_LIMIT = 4000;
+    /** KEEPRECENTCHAPTERS */
     private static final int KEEP_RECENT_CHAPTERS = 5;
+    /** CHAPTERLINE */
     private static final Pattern CHAPTER_LINE = Pattern.compile("^第(\\d+)章[:：]");
+    /** ENTITYTYPES集合 */
     private static final Set<String> ENTITY_TYPES =
             Set.of("CHARACTER", "LOCATION", "FACTION", "ITEM", "WORLD_RULE");
+    /** RELATIONTYPES集合 */
     private static final Set<String> RELATION_TYPES =
             Set.of("MENTOR", "FAMILY", "ALLY", "ENEMY", "SUBORDINATE", "ROMANCE", "OTHER");
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(WikiCuratorService.class);
 
+    /** 整理器智能体 */
     private final WikiCuratorAgent curatorAgent;
+    /** Wiki页面服务 */
     private final WikiPageService wikiPageService;
+    /** 边缘映射器 */
     private final NovelWikiEdgeMapper edgeMapper;
+    /** 嵌入向量索引服务 */
     private final EmbeddingIndexService embeddingIndexService;
 
     public WikiCuratorService(WikiCuratorAgent curatorAgent, WikiPageService wikiPageService,
@@ -109,16 +119,19 @@ public class WikiCuratorService {
         }
     }
 
+    /** 安全事实 */
     private static List<WikiDelta.Fact> safeFacts(WikiDelta delta) {
         return delta.getFacts() == null ? List.of() : delta.getFacts().stream()
                 .filter(java.util.Objects::nonNull).toList();
     }
 
+    /** 安全Relations */
     private static List<WikiDelta.Relation> safeRelations(WikiDelta delta) {
         return delta.getRelations() == null ? List.of() : delta.getRelations().stream()
                 .filter(java.util.Objects::nonNull).toList();
     }
 
+    /** 整理事实 */
     private Long curateFact(Long bookId, Long chapterId, Integer chapterNum, String content, WikiDelta.Fact fact) {
         String name = fact.getName() == null ? null : fact.getName().strip();
         String quote = fact.getQuote() == null ? null : fact.getQuote().strip();
@@ -186,6 +199,7 @@ public class WikiCuratorService {
         }
     }
 
+    /** reindex设置 */
     private void reindexSetting(Long bookId, Long pageId, String canonical) {
         if (embeddingIndexService == null) {
             return;
@@ -197,6 +211,7 @@ public class WikiCuratorService {
         }
     }
 
+    /** 插入或更新边缘 */
     private void upsertEdge(Long bookId, Long chapterId, Integer chapterNum, String content,
                             WikiDelta.Relation relation, Map<String, Long> entityPages) {
         String from = relation.getFrom() == null ? null : relation.getFrom().strip();
@@ -247,6 +262,7 @@ public class WikiCuratorService {
         }
     }
 
+    /** 页面ID */
     private Long pageIdOf(Long bookId, String name) {
         NovelWikiPage page = wikiPageService.locateByAlias(bookId, name);
         return page == null || "DEPRECATED".equals(page.getStatus()) ? null : page.getId();

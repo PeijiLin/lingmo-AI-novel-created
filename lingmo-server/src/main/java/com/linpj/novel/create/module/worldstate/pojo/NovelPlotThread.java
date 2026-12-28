@@ -21,9 +21,11 @@ import java.util.Date;
 @Data
 public class NovelPlotThread implements Serializable {
 
+    /** ID */
     @TableId(type = IdType.AUTO)
     private Long id;
 
+    /** 书籍ID */
     private Long bookId;
 
     /** 伏笔描述 */
@@ -60,7 +62,9 @@ public class NovelPlotThread implements Serializable {
      */
     private Integer deadlineOffset;
 
+    /** 创建于时间 */
     private Date createdAt;
 
+    /** 更新于时间 */
     private Date updatedAt;
 }

@@ -32,13 +32,20 @@ import java.util.List;
 @Service
 public class ReadingSyncServiceImpl implements ReadingSyncService {
 
+    /** MAXQUOTELENGTH */
     private static final int MAX_QUOTE_LENGTH = 500;
+    /** MAXNOTELENGTH */
     private static final int MAX_NOTE_LENGTH = 500;
+    /** MAXCLIENTIDLENGTH */
     private static final int MAX_CLIENT_ID_LENGTH = 64;
 
+    /** 进度映射器 */
     private final UserReadProgressMapper progressMapper;
+    /** 注解映射器 */
     private final UserAnnotationMapper annotationMapper;
+    /** 书籍信息服务 */
     private final BookInfoService bookInfoService;
+    /** 书籍章节服务 */
     private final BookChapterService bookChapterService;
 
     public ReadingSyncServiceImpl(UserReadProgressMapper progressMapper, UserAnnotationMapper annotationMapper,
@@ -49,6 +56,7 @@ public class ReadingSyncServiceImpl implements ReadingSyncService {
         this.bookChapterService = bookChapterService;
     }
 
+    /** 确保用户书籍 */
     private void requireUserAndBook(Long userId, Long bookId) {
         ThrowsUtils.throwIf(userId == null || userId <= 0, ErrorCode.NOT_LOGIN_ERROR, "请先登录");
         ThrowsUtils.throwIf(bookId == null || bookId <= 0, ErrorCode.PARAMS_ERROR, "无效的作品ID");
@@ -216,6 +224,7 @@ public class ReadingSyncServiceImpl implements ReadingSyncService {
                 .eq(UserAnnotation::getClientId, clientId.trim()));
     }
 
+    /** 进度查询 */
     private LambdaQueryWrapper<UserReadProgress> progressQuery(Long userId, Long bookId) {
         return new LambdaQueryWrapper<UserReadProgress>()
                 .eq(UserReadProgress::getUserId, userId)

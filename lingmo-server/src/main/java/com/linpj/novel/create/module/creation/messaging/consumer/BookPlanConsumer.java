@@ -25,18 +25,28 @@ import org.springframework.stereotype.Component;
 
 import java.time.Duration;
 
+/** 书籍计划消费者 */
 @Component
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class BookPlanConsumer {
+    /** LOG */
     private static final Logger LOG = LoggerFactory.getLogger(BookPlanConsumer.class);
+    /** KIND */
     private static final CreationTaskKind KIND = CreationTaskKind.BOOK_PLANNING;
+    /** EXTENSION */
     private static final CreationTaskKind EXTENSION = CreationTaskKind.BOOK_PLAN_EXTENSION;
 
+    /** 计划 */
     private final BookPlanService plans;
+    /** 规划器 */
     private final BookPlannerAgent planner;
+    /** 执行 */
     private final BookCreationExecution executions;
+    /** 书籍 */
     private final BookInfoMapper books;
+    /** 心跳 */
     private final BookLeaseHeartbeat heartbeats;
+    /** 模型调用 */
     private final BookModelCalls modelCalls;
     /** 用户模型引用解析（setter 注入；缺位保持平台路径） */
     private BookModelRefResolver modelRefs;
@@ -56,6 +66,7 @@ public class BookPlanConsumer {
         this.modelRefs = modelRefs;
     }
 
+    /** 消息 */
     @KafkaListener(topics = CreationTopics.BOOK_CREATION, groupId = "novel-book-planning",
             batch = "false", properties = {"max.poll.records=1", "max.poll.interval.ms=3600000"})
     public void onMessage(String json, Acknowledgment acknowledgment) {
@@ -81,6 +92,7 @@ public class BookPlanConsumer {
         acknowledgment.acknowledge();
     }
 
+    /** 处理 */
     private void process(long taskId, CreationTaskKind kind) {
         if (taskId <= 0) {
             return;
@@ -147,9 +159,11 @@ public class BookPlanConsumer {
         }
     }
 
+    /** 信封记录类 */
     private record Envelope(String eventType, Payload payload) {
     }
 
+    /** 载荷记录类 */
     private record Payload(long taskId) {
     }
 }

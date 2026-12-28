@@ -3,6 +3,7 @@ package com.linpj.novel.create.module.creation.pipeline.model;
 import java.util.Objects;
 import java.util.UUID;
 
+/** 动作回执记录类 */
 public record ActionReceipt(UUID actionId, long bookRunId, Long executionTaskId, Status status) {
     public ActionReceipt {
         Objects.requireNonNull(actionId, "actionId");

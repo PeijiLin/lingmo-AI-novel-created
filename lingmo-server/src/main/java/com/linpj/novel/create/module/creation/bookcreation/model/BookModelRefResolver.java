@@ -21,10 +21,14 @@ import org.springframework.stereotype.Component;
 @Component
 public class BookModelRefResolver {
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(BookModelRefResolver.class);
 
+    /** 配置 */
     private final UserModelConfigService configs;
+    /** 书籍 */
     private final BookInfoMapper books;
+    /** 作者 */
     private final AuthorInfoMapper authors;
 
     public BookModelRefResolver(UserModelConfigService configs, BookInfoMapper books, AuthorInfoMapper authors) {

@@ -28,5 +28,6 @@ public class NovelStoryDigest implements Serializable {
     /** 摘要覆盖到的最后章节 */
     private Long lastChapterId;
 
+    /** 更新于时间 */
     private Date updatedAt;
 }

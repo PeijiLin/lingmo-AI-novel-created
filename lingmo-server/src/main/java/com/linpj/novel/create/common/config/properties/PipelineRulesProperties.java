@@ -25,6 +25,7 @@ import java.util.Set;
 @ConfigurationProperties(prefix = "novel.pipeline.rules")
 public class PipelineRulesProperties {
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(PipelineRulesProperties.class);
 
     /** 规则状态表（key = 规则 ID；值不合法按 OFF 处理并告警——配置错误不得意外阻塞） */

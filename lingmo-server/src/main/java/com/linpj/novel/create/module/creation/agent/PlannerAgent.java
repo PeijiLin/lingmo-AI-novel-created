@@ -40,9 +40,13 @@ public class PlannerAgent {
     public record PlanResult(ChapterOutline outline, long tokens) {
     }
 
+    /** 对话客户端 */
     private final ChatClient chatClient;
+    /** 转换器 */
     private final BeanOutputConverter<ChapterOutline> converter = new BeanOutputConverter<>(ChapterOutline.class);
+    /** 网关 */
     private final LlmGateway gateway;
+    /** 模型调用日志 */
     private final ModelCallLog modelCallLog;
     /** 上下文装配器（null = 旧字符串拼接路径） */
     private final PromptAssembler assembler;
@@ -151,6 +155,7 @@ public class PlannerAgent {
         return sections;
     }
 
+    /** 构建系统提示词 */
     private String buildSystemPrompt() {
         return """
                 你是资深小说策划。基于世界观与前情摘要，为下一章产出结构化大纲（JSON Schema 已给定）。
@@ -184,6 +189,7 @@ public class PlannerAgent {
                 """;
     }
 
+    /** 构建用户提示词 */
     private String buildUserPrompt(PlannerContext context) {
         StringBuilder prompt = new StringBuilder();
         prompt.append("请为小说《").append(WriterAgent.nullSafe(context.getTitle(), "未命名")).append("》规划下一章大纲。\n\n");

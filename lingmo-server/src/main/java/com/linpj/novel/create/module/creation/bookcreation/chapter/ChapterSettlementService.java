@@ -24,15 +24,22 @@ import java.util.List;
 @Service
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class ChapterSettlementService {
+    /** MAXPROJECTIONATTEMPTS */
     static final int MAX_PROJECTION_ATTEMPTS = 8;
+    /** LOG */
     private static final Logger LOG = LoggerFactory.getLogger(ChapterSettlementService.class);
     /** 滚动前情摘要长度上限（超出按整行从最早章开始裁剪） */
     private static final int DIGEST_LIMIT = 6000;
 
+    /** 书籍结算数据访问接口 */
     private final BookSettlementMapper storage;
+    /** 核心 */
     private final ChapterSettlementCore core;
+    /** 嵌入向量 */
     private final EmbeddingIndexService embeddings;
+    /** Wiki */
     private final WikiCuratorService wiki;
+    /** 章节结算Rebuild门禁类 */
     private final ChapterSettlementRebuildGate rebuildGate;
 
     public ChapterSettlementService(BookSettlementMapper storage, ChapterSettlementCore core,
@@ -45,6 +52,7 @@ public class ChapterSettlementService {
         this.rebuildGate = rebuildGate;
     }
 
+    /** 处理 */
     public void process(long settlementId) {
         var row = storage.find(settlementId);
         if (row == null) {
@@ -147,6 +155,7 @@ public class ChapterSettlementService {
         }
     }
 
+    /** 清空RAG警告 */
     private void clearRagWarningQuietly(long bookId) {
         try {
             storage.clearRagWarning(bookId);
@@ -155,6 +164,7 @@ public class ChapterSettlementService {
         }
     }
 
+    /** 失败Projection */
     private void failProjection(long id, int attempts, String phase, RuntimeException cause) {
         Instant retryAt = backoff(attempts + 1);
         if ("RAG".equals(phase)) {
@@ -166,11 +176,13 @@ public class ChapterSettlementService {
                 cause.getClass().getSimpleName());
     }
 
+    /** backoff */
     static Instant backoff(int attempts) {
         long minutes = Math.min(1L << Math.min(attempts - 1, 5), 30L);
         return Instant.now().plusSeconds(minutes * 60);
     }
 
+    /** due */
     private static boolean due(String status, int attempts) {
         return "PENDING".equals(status) || ("FAILED".equals(status) && attempts < MAX_PROJECTION_ATTEMPTS);
     }

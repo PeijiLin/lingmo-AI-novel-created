@@ -14,6 +14,7 @@ import java.util.Date;
 */
 public interface CreateBookMapper extends BaseMapper<CreateBook> {
 
+    /** 记录发布记录 */
     int recordPublication(@Param("draftId") Long draftId, @Param("revision") Long revision,
                           @Param("publishedTime") Date publishedTime);
 }

@@ -14,6 +14,7 @@ import com.linpj.novel.create.module.book.pojo.CreateBookVo;
 */
 public interface CreateBookService extends IService<CreateBook> {
 
+    /** 按书籍ID创建书籍页面 */
     Page<CreateBookVo> createBookPageByBookId(CreateBookPageRequest createBookPageRequest);
 
     /**
@@ -23,6 +24,7 @@ public interface CreateBookService extends IService<CreateBook> {
      */
     CreateBookVo addCreateBook(CreateBookAddRequest createBookAddRequest);
 
+    /** 更新创建书籍 */
     void updateCreateBook(CreateBook createBook);
 
     /**

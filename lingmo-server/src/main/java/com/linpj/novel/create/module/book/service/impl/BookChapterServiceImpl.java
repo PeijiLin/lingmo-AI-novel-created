@@ -26,6 +26,7 @@ import java.util.stream.Collectors;
 public class BookChapterServiceImpl extends ServiceImpl<BookChapterMapper, BookChapter>
     implements BookChapterService {
 
+    /** Redis模板 */
     private final RedisTemplate<String, Object> redisTemplate;
 
     public BookChapterServiceImpl(RedisTemplate<String, Object> redisTemplate) {

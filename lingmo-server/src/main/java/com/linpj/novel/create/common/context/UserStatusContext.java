@@ -9,6 +9,7 @@ import java.util.Map;
  * @author HL
  */
 public class UserStatusContext {
+    /** Transmittable线程Local类 */
     private final static TransmittableThreadLocal<Map<String, Object>> THREAD_LOCAL = new TransmittableThreadLocal<>();
 
     //判断线程map是否为空，为空就添加一个map
@@ -52,6 +53,7 @@ public class UserStatusContext {
         return null;
     }
 
+    /** 清空 */
     public static void clear() {
         THREAD_LOCAL.remove();
     }

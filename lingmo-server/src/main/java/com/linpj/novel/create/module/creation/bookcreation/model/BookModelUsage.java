@@ -7,10 +7,12 @@ import java.util.function.Supplier;
 
 /** Captures the provider's usage even when validating its response subsequently fails. */
 public final class BookModelUsage {
+    /** CURRENT */
     private static final ThreadLocal<Capture> CURRENT = new ThreadLocal<>();
 
     private BookModelUsage() {}
 
+    /** 令牌记录类 */
     public record Tokens(Long input, Long output, long total) {}
 
     /**
@@ -20,8 +22,11 @@ public final class BookModelUsage {
      */
     public record Binding(long bookRunId, long planId, String chapterKey, long snapshotId, String fingerprint) {}
 
+    /** Capture类 */
     public static final class Capture {
+        /** 令牌 */
         private final AtomicReference<Tokens> tokens = new AtomicReference<>();
+        /** 绑定 */
         private final AtomicReference<Binding> binding = new AtomicReference<>();
 
         /** A3.4：整书调用链进入网关前由执行器登记快照绑定（单次整体写入） */
@@ -33,6 +38,7 @@ public final class BookModelUsage {
             return binding.get();
         }
 
+        /** 观察 */
         public void observe(ChatResponse response) {
             var usage = response == null ? null : response.getMetadata().getUsage();
             if (usage != null && usage.getTotalTokens() != null && usage.getTotalTokens() > 0) {
@@ -41,6 +47,7 @@ public final class BookModelUsage {
             }
         }
 
+        /** 数量 */
         private static Long number(Integer amount) {
             return amount == null || amount < 0 ? null : amount.longValue();
         }
@@ -50,6 +57,7 @@ public final class BookModelUsage {
         }
     }
 
+    /** 当前 */
     public static Capture current() {
         return CURRENT.get();
     }

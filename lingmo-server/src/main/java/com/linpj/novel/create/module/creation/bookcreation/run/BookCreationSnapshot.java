@@ -62,15 +62,22 @@ public record BookCreationSnapshot(int schemaVersion, long runId, long bookId, l
                 ruleFacts, evidence, similarityDegraded, rewriteSource, null);
     }
 
+    /** 重写来源记录类 */
     public record RewriteSource(long candidateId, String text, String feedback) {}
+    /** 书籍大纲记录类 */
     public record BookOutline(String mainPlot, List<String> characterArcs, String endingDirection) {}
+    /** Prior草稿记录类 */
     public record PriorDraft(long id, int ordinal, long revision, String title, String excerpt) {}
+    /** Wiki记录类 */
     public record Wiki(long id, int version, String title, String canonical) {}
+    /** Prior候选记录类 */
     public record PriorCandidate(long id, UUID chapterKey, int ordinal, int revision, long snapshotId,
                                  String excerpt, JsonElement continuity, String storyTime) {}
+    /** 证据记录类 */
     public record Evidence(String kind, long id, Integer seq, Long pageId, Long anchorId, Integer chapterOrdinal,
                            String sourceVersion, String text) {}
 
+    /** instruction */
     public String instruction() {
         return "第 " + ordinal + " 章。目标：" + card.objective() + "\n本章转折：" + card.plotTurn()
                 + "\n故事时间：" + card.storyTime() + "\n目标字数：" + card.targetWords()
@@ -80,6 +87,7 @@ public record BookCreationSnapshot(int schemaVersion, long runId, long bookId, l
                 + (rewriteSource == null ? "" : "\n作者对重写的反馈（同时遵守已锁定约束）：" + rewriteSource.feedback());
     }
 
+    /** 大纲提示词 */
     private String outlinePrompt() {
         if (bookOutline == null) {
             return "";
@@ -97,6 +105,7 @@ public record BookCreationSnapshot(int schemaVersion, long runId, long bookId, l
         return text.length() > 1200 ? text.substring(0, 1200) : text.toString();
     }
 
+    /** 大纲 */
     public ChapterOutline outline() {
         var outline = new ChapterOutline();
         outline.setChapterTitle(card.title());
@@ -115,6 +124,7 @@ public record BookCreationSnapshot(int schemaVersion, long runId, long bookId, l
                 ? quality : CreationMode.STANDARD;
     }
 
+    /** 请求 */
     public PipelineRequest request() {
         var request = new PipelineRequest();
         request.setBookId(bookId);
@@ -146,6 +156,7 @@ public record BookCreationSnapshot(int schemaVersion, long runId, long bookId, l
         return context;
     }
 
+    /** 写作者 */
     public WriterContext writer(ChapterOutline outline) {
         var context = new WriterContext();
         context.setBookId(bookId);
@@ -165,6 +176,7 @@ public record BookCreationSnapshot(int schemaVersion, long runId, long bookId, l
         return context;
     }
 
+    /** 评审 */
     public CriticContext critic(String draft, ChapterOutline outline) {
         var context = new CriticContext();
         context.setBookId(bookId);
@@ -201,6 +213,7 @@ public record BookCreationSnapshot(int schemaVersion, long runId, long bookId, l
         return s != null && !s.isBlank();
     }
 
+    /** 规则 */
     public RuleCheckContext rules(String draft, ChapterOutline outline) {
         var context = RuleCheckContext.of(RuleStage.DRAFT);
         context.setBookId(bookId);
@@ -215,6 +228,7 @@ public record BookCreationSnapshot(int schemaVersion, long runId, long bookId, l
         return context;
     }
 
+    /** 提取上下文 */
     public String extractionContext() {
         return continuityPrompt() + "\n【冻结设定与证据】\n" + java.util.Objects.toString(worldSetting, "")
                 + "\n" + evidencePrompt();
@@ -225,6 +239,7 @@ public record BookCreationSnapshot(int schemaVersion, long runId, long bookId, l
                 && !d.continuity().isJsonNull());
     }
 
+    /** 候选Precedes */
     private boolean candidatePrecedes(PriorCandidate draft) {
         if (BookContinuity.forwardRelative(card.storyTime())) {
             return priorCandidates.stream().filter(d -> d.ordinal() > draft.ordinal())
@@ -233,6 +248,7 @@ public record BookCreationSnapshot(int schemaVersion, long runId, long bookId, l
         return BookContinuity.reaches(card.storyTime(), draft.storyTime());
     }
 
+    /** 连续性提示词 */
     private String continuityPrompt() {
         StringBuilder text = new StringBuilder();
         if (BookContinuity.adoptedCanAnchor(card.storyTime(), priorCandidates)) {
@@ -261,6 +277,7 @@ public record BookCreationSnapshot(int schemaVersion, long runId, long bookId, l
         return text.toString();
     }
 
+    /** 证据提示词 */
     private String evidencePrompt() {
         boolean adopted = BookContinuity.adoptedCanAnchor(card.storyTime(), priorCandidates);
         return evidence.stream().filter(e -> !"DRAFT".equals(e.kind()) || adopted)
@@ -292,11 +309,13 @@ public record BookCreationSnapshot(int schemaVersion, long runId, long bookId, l
         return text.toString();
     }
 
+    /** 情节提示词 */
     private String plotPrompt() {
         return ruleFacts.activeThreads().stream().map(NovelPlotThread::getDescription)
                 .filter(java.util.Objects::nonNull).collect(Collectors.joining("\n"));
     }
 
+    /** 指纹 */
     public static String fingerprint(String json) {
         try {
             byte[] bytes = canonical(JsonParser.parseString(json)).toString().getBytes(StandardCharsets.UTF_8);
@@ -306,6 +325,7 @@ public record BookCreationSnapshot(int schemaVersion, long runId, long bookId, l
         }
     }
 
+    /** canonical */
     private static JsonElement canonical(JsonElement value) {
         if (value.isJsonObject()) {
             var object = new JsonObject();

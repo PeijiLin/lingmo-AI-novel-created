@@ -14,15 +14,21 @@ import java.time.Instant;
 import java.util.UUID;
 import com.linpj.novel.create.module.creation.bookcreation.run.BookLeaseLost;
 
+/** 书籍模型账本类 */
 @Service
 public class BookModelLedger {
     record Reservation(String id, long bookId, long failures) {}
 
+    /** 调用 */
     private final BookModelCallMapper calls;
+    /** 书籍 */
     private final BookPlanMapper books;
+    /** 预算 */
     private final PipelineBudgetProperties budget;
+    /** reservation令牌 */
     private final long reservationTokens;
 
+    /** 书籍模型账本 */
     public BookModelLedger(BookModelCallMapper calls, BookPlanMapper books, PipelineBudgetProperties budget,
                            @Value("${novel.book-creation.reserve-tokens-per-call:32000}") long reservationTokens) {
         if (reservationTokens < 1) {
@@ -34,6 +40,7 @@ public class BookModelLedger {
         this.reservationTokens = reservationTokens;
     }
 
+    /** reserve */
     @Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.READ_COMMITTED)
     public Reservation reserve(BookExecutionClaim claim, String node, Instant now) {
         if (books.lockBook(claim.bookId()) == null
@@ -60,6 +67,7 @@ public class BookModelLedger {
         return new Reservation(id, claim.bookId(), failures);
     }
 
+    /** 结算 */
     @Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.READ_COMMITTED)
     public void settle(Reservation call, BookModelUsage.Tokens tokens, BookModelFailure failure) {
         books.lockBook(call.bookId());

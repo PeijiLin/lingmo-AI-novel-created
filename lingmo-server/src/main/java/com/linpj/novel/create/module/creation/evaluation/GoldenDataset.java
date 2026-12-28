@@ -17,11 +17,13 @@ import java.util.List;
  */
 public final class GoldenDataset {
 
+    /** DEFAULTRESOURCE */
     public static final String DEFAULT_RESOURCE = "/evaluation/golden-cases.jsonl";
 
     private GoldenDataset() {
     }
 
+    /** 加载默认值 */
     public static List<GoldenCase> loadDefault() {
         InputStream in = GoldenDataset.class.getResourceAsStream(DEFAULT_RESOURCE);
         if (in == null) {
@@ -34,6 +36,7 @@ public final class GoldenDataset {
         }
     }
 
+    /** 加载 */
     public static List<GoldenCase> load(InputStream in) throws IOException {
         List<GoldenCase> cases = new ArrayList<>();
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {

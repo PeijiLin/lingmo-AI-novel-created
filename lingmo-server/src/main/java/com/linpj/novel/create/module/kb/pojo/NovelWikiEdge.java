@@ -17,29 +17,40 @@ import java.util.Date;
 @Data
 public class NovelWikiEdge implements Serializable {
 
+    /** ID */
     @TableId(type = IdType.AUTO)
     private Long id;
 
+    /** 书籍ID */
     private Long bookId;
 
+    /** 页面ID */
     private Long fromPageId;
 
+    /** 页面ID */
     private Long toPageId;
 
     /** MENTOR / FAMILY / ALLY / ENEMY / SUBORDINATE / ROMANCE / OTHER */
     private String relationType;
 
+    /** 描述 */
     private String description;
 
+    /** 来源章节ID */
     private Long sourceChapterId;
 
+    /** 章节数量 */
     private Integer chapterNum;
 
+    /** 置信度 */
     private Double confidence;
 
+    /** 状态 */
     private String status;
 
+    /** 创建于时间 */
     private Date createdAt;
 
+    /** 更新于时间 */
     private Date updatedAt;
 }

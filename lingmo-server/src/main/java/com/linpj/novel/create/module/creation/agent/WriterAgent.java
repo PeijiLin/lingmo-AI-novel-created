@@ -59,11 +59,17 @@ public class WriterAgent {
     /** Writer wall-clock 超时默认值（设计 4.4：180s；实例字段便于测试注入短超时） */
     static final Duration DEFAULT_WRITE_TIMEOUT = Duration.ofSeconds(180);
 
+    /** 对话客户端 */
     private final ChatClient chatClient;
+    /** 候选客户端 */
     private final ChatClient candidateClient;
+    /** RAG顾问工厂 */
     private final RagAdvisorFactory ragAdvisorFactory;
+    /** 网关 */
     private final LlmGateway gateway;
+    /** 对话记忆 */
     private final MessageWindowChatMemory chatMemory;
+    /** 写入超时 */
     private final Duration writeTimeout;
     /** 上下文装配器（null = 旧字符串拼接路径，与改造前逐字一致） */
     private final PromptAssembler assembler;
@@ -240,6 +246,7 @@ public class WriterAgent {
         return false;
     }
 
+    /** do写入 */
     private WriteResult doWrite(WriterContext context, String systemPrompt, String userPrompt,
                                  Consumer<String> onChunk, int variant, String memoryKey, WriteCapture capture) {
         StringBuilder aggregated = new StringBuilder();
@@ -316,6 +323,7 @@ public class WriterAgent {
         return new WriteResult(aggregated.toString(), totalTokens);
     }
 
+    /** conversationID */
     private String conversationId(WriterContext context) {
         // 记忆隔离：writer:{chapterId}；无章节场景用书级兜底
         if (context.getChapterId() != null) {
@@ -433,6 +441,7 @@ public class WriterAgent {
         return sections;
     }
 
+    /** 构建系统提示词 */
     private String buildSystemPrompt(WriterContext context) {
         StringBuilder prompt = new StringBuilder();
         prompt.append("你是一位专业的小说主笔，正在协助创作小说《").append(nullSafe(context.getTitle(), "未命名")).append("》。\n\n");
@@ -478,6 +487,7 @@ public class WriterAgent {
         return prompt.toString();
     }
 
+    /** 构建用户提示词 */
     private String buildUserPrompt(WriterContext context) {
         StringBuilder prompt = new StringBuilder();
         if (context.getOutline() != null) {
@@ -488,6 +498,7 @@ public class WriterAgent {
         return prompt.toString();
     }
 
+    /** 构建重写提示词 */
     private String buildRewritePrompt(WriterContext context, String draft, ReviewReport review, int round) {
         StringBuilder prompt = new StringBuilder();
         if (context.getOutline() != null) {
@@ -509,11 +520,13 @@ public class WriterAgent {
         return prompt.toString();
     }
 
+    /** 追加创建任务 */
     private void appendCreationTask(StringBuilder prompt, String creationType) {
         // 创作类型任务文本统一由 PromptLibrary 提供（与 FAST 入口共用同源，消除双份 switch 漂移）
         prompt.append("【任务】\n").append(PromptLibrary.taskInstruction(creationType));
     }
 
+    /** 渲染大纲 */
     private String renderOutline(ChapterOutline outline) {
         StringBuilder sb = new StringBuilder();
         sb.append("章节标题：").append(nullSafe(outline.getChapterTitle(), "待定")).append("\n");
@@ -547,6 +560,7 @@ public class WriterAgent {
     // 通用工具
     // ------------------------------------------------------------------
 
+    /** 提取文本 */
     public static String extractText(ChatResponse response) {
         if (response == null || response.getResult() == null || response.getResult().getOutput() == null) {
             return null;
@@ -589,10 +603,12 @@ public class WriterAgent {
         return text.length();
     }
 
+    /** 不空白 */
     static boolean notBlank(String s) {
         return s != null && !s.isBlank();
     }
 
+    /** 空安全 */
     static String nullSafe(String s, String defaultValue) {
         return s == null || s.isBlank() ? defaultValue : s;
     }

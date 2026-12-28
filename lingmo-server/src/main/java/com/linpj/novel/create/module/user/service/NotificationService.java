@@ -26,10 +26,14 @@ import java.util.List;
 @Service
 public class NotificationService {
 
+    /** MAXCONTENTLENGTH */
     private static final int MAX_CONTENT_LENGTH = 500;
 
+    /** 用户Notification数据访问接口 */
     private final UserNotificationMapper notificationMapper;
+    /** 书籍信息映射器 */
     private final BookInfoMapper bookInfoMapper;
+    /** 作者信息映射器 */
     private final AuthorInfoMapper authorInfoMapper;
 
     public NotificationService(UserNotificationMapper notificationMapper,
@@ -48,6 +52,7 @@ public class NotificationService {
         this.self = self;
     }
 
+    /** 委托 */
     private NotificationService delegate() {
         return self != null ? self : this;
     }
@@ -85,6 +90,7 @@ public class NotificationService {
         delegate().notify(author.getUserId(), type, title, content, link);
     }
 
+    /** 列出Mine */
     public List<UserNotification> listMine(Long userId, int limit) {
         int size = Math.min(Math.max(limit, 1), 50);
         return notificationMapper.selectList(new LambdaQueryWrapper<UserNotification>()
@@ -93,6 +99,7 @@ public class NotificationService {
                 .last("LIMIT " + size));
     }
 
+    /** unread数量 */
     public long unreadCount(Long userId) {
         return notificationMapper.selectCount(new LambdaQueryWrapper<UserNotification>()
                 .eq(UserNotification::getUserId, userId)
@@ -113,6 +120,7 @@ public class NotificationService {
         return updated == 1;
     }
 
+    /** 标记全部读取 */
     public long markAllRead(Long userId) {
         UserNotification patch = new UserNotification();
         patch.setIsRead(1);

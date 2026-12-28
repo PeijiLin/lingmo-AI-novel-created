@@ -20,6 +20,7 @@ import java.util.Date;
 @Data
 public class NovelNodeCheckpoint implements Serializable {
 
+    /** ID */
     @TableId(type = IdType.AUTO)
     private Long id;
 
@@ -38,14 +39,18 @@ public class NovelNodeCheckpoint implements Serializable {
     /** 该节点 token 用量（重复计费审计：续跑跳过节点 = 0 计费的凭证） */
     private Integer tokens;
 
+    /** 输入指纹 */
     private String inputFingerprint;
 
+    /** 执行生成 */
     private Long executionGeneration;
 
+    /** 恢复执行输入哈希 */
     private String resumeInputHash;
 
     /** 备注（如 resumed-from / precise-A / budget-L1） */
     private String note;
 
+    /** 创建于时间 */
     private Date createdAt;
 }

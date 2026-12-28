@@ -20,11 +20,14 @@ import java.util.Date;
 @Data
 public class NovelChapterOutline implements Serializable {
 
+    /** ID */
     @TableId(type = IdType.AUTO)
     private Long id;
 
+    /** 书籍ID */
     private Long bookId;
 
+    /** 章节ID */
     private Long chapterId;
 
     /** ChapterOutline 序列化（JSONB） */
@@ -34,5 +37,6 @@ public class NovelChapterOutline implements Serializable {
     /** 修订版本（同一章节重跑递增） */
     private Integer version;
 
+    /** 创建于时间 */
     private Date createdAt;
 }

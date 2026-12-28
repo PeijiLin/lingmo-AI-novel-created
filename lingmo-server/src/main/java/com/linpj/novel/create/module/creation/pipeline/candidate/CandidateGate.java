@@ -33,11 +33,17 @@ public final class CandidateGate {
     /** 空稿检查点轮次标记（与 PRECISE 落选稿轮次同值不同义，沿用既有编号） */
     static final int EMPTY_CANDIDATE_ROUND = 94;
 
+    /** 最终稿草稿门禁 */
     private final FinalDraftGate finalDraftGate;
+    /** 检查点存储 */
     private final CandidateCheckpointStore checkpointStore;
+    /** 写作者重试执行器 */
     private final WriterRetryExecutor writerRetryExecutor;
+    /** 帖子门禁轮次 */
     private final int postGateRound;
+    /** 写作者智能体 */
     private final WriterAgent writerAgent;
+    /** 是否partial恢复执行 */
     private final boolean partialResume;
 
     /** 构造安全关口簇（writerAgent 供跨代断点续写直调 continueDraft；partialResume 为部署开关值） */
@@ -52,6 +58,7 @@ public final class CandidateGate {
         this.partialResume = partialResume;
     }
 
+    /** 写入候选 */
     public WriterAgent.WriteResult writeCandidate(WriterContext context, ProgressEmitter emitter,
                                                   ReviewReport review, String draft, CandidateSession candidate,
                                                   int round, String inputHash) {
@@ -91,6 +98,7 @@ public final class CandidateGate {
         return new WriterAgent.WriteResult(text, written.tokens());
     }
 
+    /** 门禁候选 */
     public GatedDraft gateCandidate(String draft, ChapterOutline outline, CandidateSession candidate,
                                     ProgressEmitter emitter, StageUsage usage, ChapterBudget budget, long taskId) {
         candidate.journal.renew();
@@ -154,6 +162,7 @@ public final class CandidateGate {
         }
     }
 
+    /** scan候选 */
     public List<SensitiveTerms.Hit> scanCandidate(String text) {
         try {
             return finalDraftGate.scan(text);

@@ -64,8 +64,11 @@ public class AddressConsistencyRule implements ConsistencyRule {
     /** 单次校验最多上报数 */
     private static final int MAX_VIOLATIONS = 3;
 
+    /** 关系服务 */
     private final CharacterRelationshipsService relationshipsService;
+    /** 角色卡片服务 */
     private final CharacterCardsService characterCardsService;
+    /** 书籍章节服务 */
     private final BookChapterService bookChapterService;
 
     public AddressConsistencyRule(CharacterRelationshipsService relationshipsService,
@@ -239,6 +242,7 @@ public class AddressConsistencyRule implements ConsistencyRule {
         return null;
     }
 
+    /** 判断是否拥有间隔 */
     private static boolean hasInterval(CharacterRelationships edge) {
         return edge.getChapterFrom() != null || edge.getChapterTo() != null;
     }
@@ -250,6 +254,7 @@ public class AddressConsistencyRule implements ConsistencyRule {
         return afterFrom && beforeTo;
     }
 
+    /** pair键 */
     private static String pairKey(Long from, Long to) {
         return from < to ? from + "-" + to : to + "-" + from;
     }

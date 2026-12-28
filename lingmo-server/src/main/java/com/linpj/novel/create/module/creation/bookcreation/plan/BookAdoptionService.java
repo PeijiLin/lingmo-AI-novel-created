@@ -44,21 +44,34 @@ import com.linpj.novel.create.module.creation.bookcreation.run.BookCreationConte
 import com.linpj.novel.create.module.creation.bookcreation.run.BookCreationSnapshot;
 import com.linpj.novel.create.module.creation.bookcreation.outbox.CreationOutbox;
 
+/** 书籍采纳服务 */
 @Service
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class BookAdoptionService {
+    /** SETTLEMENTEVENT */
     public static final String SETTLEMENT_EVENT = "BOOK_CHAPTER_SETTLEMENT";
+    /** TRIAL */
     private static final String TRIAL = "TRIAL";
+    /** ADOPTABLE集合 */
     private static final Set<String> ADOPTABLE = Set.of("READY", "PAUSED", "NEEDS_ATTENTION", "CANCELLED");
 
+    /** 书籍 */
     private final BookPlanMapper books;
+    /** 书籍创建运行数据访问接口 */
     private final BookCreationRunMapper runs;
+    /** 修订号 */
     private final BookRunRevisionMapper revisions;
+    /** 草稿 */
     private final CreateBookMapper drafts;
+    /** 章节 */
     private final BookChapterExecutionMapper chapters;
+    /** 输入 */
     private final BookCreationContextService inputs;
+    /** 采纳 */
     private final BookAdoptionMapper adoption;
+    /** 所有权 */
     private final BookOwnershipService ownership;
+    /** 发件箱 */
     private final CreationOutbox outbox;
 
     public BookAdoptionService(BookPlanMapper books, BookCreationRunMapper runs, BookRunRevisionMapper revisions,
@@ -77,8 +90,10 @@ public class BookAdoptionService {
 
     record Ready(Selection selection, int ordinal, BookCreationRunMapper.Candidate candidate,
                  BookCreationSnapshot snapshot, CreateBook draft) {}
+    /** 结算事件记录类 */
     public record SettlementEvent(long settlementId, long bookId, long chapterId, long contentRevision, int ordinal) {}
 
+    /** 采纳 */
     @Transactional(isolation = Isolation.REPEATABLE_READ)
     public BookAdoptionVo adopt(long bookId, long runId, BookAdoptionRequest request) {
         if (request == null) {
@@ -142,8 +157,10 @@ public class BookAdoptionService {
         return response;
     }
 
+    /** 前缀记录类 */
     private record Prefix(long startOrdinal, String rebasedBaseline) {}
 
+    /** 校验前缀 */
     private Prefix verifyPrefix(Run run, Map<Integer, CreateBook> byNumber, Map<Integer, BookCreationRunMapper.Chapter> items) {
         var baseline = JsonUtil.fromJson(run.baseline(), BookContinuationBaseline.class);
         if (baseline == null || baseline.prefix() == null || baseline.startOrdinal() != run.startOrdinal()
@@ -178,6 +195,7 @@ public class BookAdoptionService {
         return new Prefix(ordinal, rebased);
     }
 
+    /** rebased基线 */
     private static String rebasedBaseline(BookContinuationBaseline baseline, List<DraftRef> refreshed) {
         if (refreshed.equals(baseline.prefix())) {
             return null;
@@ -186,6 +204,7 @@ public class BookAdoptionService {
                 baseline.placeholders() == null ? List.of() : baseline.placeholders()));
     }
 
+    /** 校验已记录草稿 */
     private static void verifyRecordedDraft(Run run, DraftRef reference, CreateBook actual, int ordinal, UUID key, boolean rebindPrior) {
         if (reference.ordinal() != ordinal || actual == null
                 || !Objects.equals(actual.getId(), reference.draftId())
@@ -197,6 +216,7 @@ public class BookAdoptionService {
         }
     }
 
+    /** 校验 */
     private Ready validate(Run run, Selection chosen, int ordinal, BookCreationRunMapper.Chapter item, CreateBook actual) {
         var key = chosen.chapterKey();
         if (item == null || !key.toString().equals(item.chapterKey())) {
@@ -237,6 +257,7 @@ public class BookAdoptionService {
         return new Ready(chosen, ordinal, candidate, snapshot, actual);
     }
 
+    /** 写入 */
     private Adopted write(Run run, Ready chapter, long authorId, long operatorId) {
         var selection = chapter.selection();
         String text = chapter.candidate().content();
@@ -271,14 +292,17 @@ public class BookAdoptionService {
                 draftId, version);
     }
 
+    /** 文档 */
     static String document(String text) {
         return JsonUtil.toJson(DraftMarkdown.document(text));
     }
 
+    /** 空 */
     private static boolean empty(CreateBook draft) {
         return ChapterText.isEmpty(ChapterText.plainText(draft.getContent()));
     }
 
+    /** 空占位符 */
     private static boolean emptyPlaceholder(CreateBook draft) {
         Object content = draft.getContent();
         if (content == null) {
@@ -303,6 +327,7 @@ public class BookAdoptionService {
         }
     }
 
+    /** inert */
     private static boolean inert(JsonElement node) {
         if (node.isJsonNull()) {
             return true;
@@ -331,15 +356,19 @@ public class BookAdoptionService {
         };
     }
 
+    /** 冲突 */
     private static Conflict conflict(Run run, String type, UUID key, Integer ordinal, CreateBook draft, String message) {
         var item = new BookAdoptionVo.Conflict(type, key, ordinal, draft == null ? null : draft.getId(),
                 draft == null ? null : draft.getContentRevision(), message);
         return new Conflict(run.version(), item);
     }
 
+    /** 冲突类 */
     public static final class Conflict extends BusinessException {
+        /** 结果 */
         private final BookAdoptionVo result;
 
+        /** 冲突 */
         Conflict(long version, BookAdoptionVo.Conflict conflict) {
             super(ErrorCode.CONFLICT_ERROR, conflict.message());
             result = new BookAdoptionVo(version, List.of(), List.of(conflict));

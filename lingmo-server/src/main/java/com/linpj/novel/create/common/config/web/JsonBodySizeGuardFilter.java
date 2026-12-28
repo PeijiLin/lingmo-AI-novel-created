@@ -23,8 +23,10 @@ import java.util.Set;
 @Component
 public class JsonBodySizeGuardFilter extends OncePerRequestFilter {
 
+    /** BODYMETHODS集合 */
     private static final Set<String> BODY_METHODS = Set.of("POST", "PUT", "PATCH", "DELETE");
 
+    /** 最大值JSON请求体大小 */
     private final DataSize maxJsonBodySize;
 
     public JsonBodySizeGuardFilter(
@@ -56,6 +58,7 @@ public class JsonBodySizeGuardFilter extends OncePerRequestFilter {
         chain.doFilter(request, response);
     }
 
+    /** 排空 */
     private void drainQuietly(HttpServletRequest request, long contentLength) {
         if (contentLength > maxJsonBodySize.toBytes() * 4) {
             return;

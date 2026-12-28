@@ -24,13 +24,17 @@ import java.util.Date;
 @Data
 public class NovelWikiConflict implements Serializable {
 
+    /** ID */
     @TableId(type = IdType.AUTO)
     private Long id;
 
+    /** 书籍ID */
     private Long bookId;
 
+    /** 章节ID */
     private Long chapterId;
 
+    /** 角色ID */
     private Long characterId;
 
     /** STATE_EVOLVE / RESURRECTION_REVIEW */
@@ -48,7 +52,9 @@ public class NovelWikiConflict implements Serializable {
     /** 备注（来源与证据描述） */
     private String note;
 
+    /** 创建于时间 */
     private Date createdAt;
 
+    /** 已解决时间 */
     private Date resolvedAt;
 }

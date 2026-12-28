@@ -25,6 +25,7 @@ import java.util.List;
 @Service
 public class StateHistoryService extends ServiceImpl<NovelStateFactMapper, NovelStateFact> {
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(StateHistoryService.class);
 
     /**

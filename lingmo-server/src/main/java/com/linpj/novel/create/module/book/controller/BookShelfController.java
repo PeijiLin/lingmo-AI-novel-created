@@ -26,6 +26,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/bookshelf")
 public class BookShelfController {
 
+    /** 用户Bookshelf服务 */
     private final UserBookshelfService userBookshelfService;
 
     public BookShelfController(UserBookshelfService userBookshelfService) {

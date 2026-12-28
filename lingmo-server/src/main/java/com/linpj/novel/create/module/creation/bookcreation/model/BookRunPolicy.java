@@ -5,6 +5,7 @@ import java.util.Objects;
 import java.util.Set;
 import com.linpj.novel.create.module.creation.pipeline.model.CreationMode;
 
+/** 书籍运行策略类 */
 public record BookRunPolicy(BookExecutionMode executionMode, CreationMode mode, Map<ChapterRole, RolePolicy> roles) {
     public BookRunPolicy {
         Objects.requireNonNull(executionMode, "executionMode");
@@ -21,9 +22,11 @@ public record BookRunPolicy(BookExecutionMode executionMode, CreationMode mode, 
         });
     }
 
+    /** 章节角色枚举 */
     public enum ChapterRole {
         PLANNER, WRITER, CRITIC, POLISHER;
 
+        /** 模式 */
         public static Set<ChapterRole> forMode(CreationMode mode) {
             return switch (mode) {
                 case FAST -> Set.of(WRITER);
@@ -33,10 +36,13 @@ public record BookRunPolicy(BookExecutionMode executionMode, CreationMode mode, 
         }
     }
 
+    /** 等级枚举 */
     public enum Level { L1, L2 }
 
+    /** 兜底原因枚举 */
     public enum FallbackReason { ADAPTER_NOT_READY, HISTORICAL_POLICY_MISSING }
 
+    /** 角色策略类 */
     public record RolePolicy(Level requestedLevel, Level actualLevel, FallbackReason fallbackReason, int maxSteps,
                              long tokenBudget) {
         public RolePolicy {

@@ -27,18 +27,29 @@ import static com.linpj.novel.create.module.creation.bookcreation.run.BookRunAdv
 import com.linpj.novel.create.module.creation.bookcreation.chapter.BookCandidateReuse;
 import com.linpj.novel.create.module.creation.bookcreation.chapter.BookContinuityService;
 
+/** 书籍运行修订号服务 */
 @Service
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class BookRunRevisionService {
+    /** 书籍创建运行数据访问接口 */
     private final BookCreationRunMapper runs;
+    /** 修订号 */
     private final BookRunRevisionMapper revisions;
+    /** 草稿 */
     private final CreateBookMapper drafts;
+    /** 执行 */
     private final BookCreationExecution executions;
+    /** 唤醒 */
     private final BookRunWakeup wakeup;
+    /** 复用 */
     private final BookCandidateReuse reuse;
+    /** 输入 */
     private final BookCreationContextService inputs;
+    /** 输入守卫 */
     private final InputGuard inputGuard;
+    /** 书籍依赖 */
     private final com.linpj.novel.create.module.creation.mapper.BookDependencyMapper bookDependencies;
+    /** Wiki页面 */
     private final WikiPageService wikiPages;
 
     public BookRunRevisionService(BookCreationRunMapper runs, BookRunRevisionMapper revisions, CreateBookMapper drafts,
@@ -58,10 +69,12 @@ public class BookRunRevisionService {
         this.wikiPages = wikiPages;
     }
 
+    /** 影响 */
     BookCreationRunVo.RewriteImpact impact(Run run, String chapterKey) {
         return impact(run, chapterKey, runs.chapters(run.id()));
     }
 
+    /** 影响 */
     private BookCreationRunVo.RewriteImpact impact(Run run, String chapterKey, List<BookCreationRunMapper.Chapter> chapters) {
         var target = chapters.stream().filter(ch -> chapterKey.equals(ch.chapterKey())).findFirst()
                 .orElseThrow(() -> conflict("章节不在整书任务范围内"));
@@ -148,6 +161,7 @@ public class BookRunRevisionService {
         return current == null || !expected.equals(String.valueOf(current));
     }
 
+    /** 加载Wiki版本 */
     private java.util.Map<Long, Integer> loadWikiVersions(long bookId,
             java.util.Map<Integer, List<com.linpj.novel.create.module.creation.mapper.BookDependencyMapper.Dependency>> byDependent) {
         boolean hasWiki = byDependent.values().stream().flatMap(List::stream)
@@ -169,6 +183,7 @@ public class BookRunRevisionService {
         }
     }
 
+    /** 已记录来源版本 */
     private static String recordedSourceVersion(String detail) {
         if (detail == null || detail.isBlank()) {
             return null;
@@ -182,6 +197,7 @@ public class BookRunRevisionService {
         }
     }
 
+    /** 解析页面ID */
     private static Long parsePageId(String sourceId) {
         try {
             return Long.parseLong(sourceId.substring("wiki:".length()));
@@ -190,6 +206,7 @@ public class BookRunRevisionService {
         }
     }
 
+    /** 重写 */
     @Transactional(propagation = Propagation.MANDATORY)
     void rewrite(Run run, String chapterKey, long candidateId, String feedback, boolean confirmImpact) {
         if (!List.of("READY", "PAUSED", "NEEDS_ATTENTION", "WAITING_CONFIRMATION").contains(run.status())
@@ -219,6 +236,7 @@ public class BookRunRevisionService {
         rewriteCore(run, chapterKey, candidateId, feedback, true);
     }
 
+    /** 重写核心 */
     private void rewriteCore(Run run, String chapterKey, long candidateId, String feedback, boolean confirmImpact) {
         var chapters = runs.chapters(run.id());
         var impact = impact(run, chapterKey, chapters);
@@ -255,6 +273,7 @@ public class BookRunRevisionService {
         }
     }
 
+    /** 重试步骤 */
     @Transactional(propagation = Propagation.MANDATORY)
     void retryStep(Run run, String chapterKey) {
         // PAUSED 同样可恢复：任务可在需处理时被暂停（章节面板按章节状态展示「重试本章」），
@@ -284,6 +303,7 @@ public class BookRunRevisionService {
         executions.requeueManualChapter(target.taskId(), run.version());
     }
 
+    /** 校验前缀 */
     private void verifyPrefix(Run run, List<BookCreationRunMapper.Chapter> chapters, int from) {
         for (var chapter : chapters) {
             if (chapter.ordinal() >= from) {
@@ -299,6 +319,7 @@ public class BookRunRevisionService {
         }
     }
 
+    /** seal */
     @Transactional(propagation = Propagation.MANDATORY)
     void seal(Run run) {
         if (!List.of("PAUSED", "READY").contains(run.status()) || revisions.hasLiveWork(run.id())
@@ -309,6 +330,7 @@ public class BookRunRevisionService {
         revisions.cancelSuffix(run.id(), run.startOrdinal());
     }
 
+    /** 完成Switch */
     @Transactional(propagation = Propagation.MANDATORY)
     void completeSwitch(Run source, long successor, long targetPlanId, int start, int end, boolean trial) {
         reuse.copyPrefix(source, successor, targetPlanId, start, end, trial);
@@ -316,10 +338,12 @@ public class BookRunRevisionService {
         requireWrite(revisions.linkSuccessor(source.id(), successor));
     }
 
+    /** 历史 */
     BookRunRevisionMapper.Historical historical(long runId, String chapterKey, long id) {
         return revisions.historical(runId, chapterKey, id);
     }
 
+    /** 历史 */
     List<BookCreationRunVo.CandidateVersion> history(long runId, String chapterKey) {
         return revisions.history(runId, chapterKey).stream().map(row -> new BookCreationRunVo.CandidateVersion(
                 row.id(), row.revision(), row.sourceCandidateId())).toList();

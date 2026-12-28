@@ -28,8 +28,11 @@ import java.util.stream.Collectors;
 @Component
 public class UserModelConfigValidator {
 
+    /** 是否允许Private基础URL */
     private final boolean allowPrivateBaseUrl;
+    /** 是否允许Loopback基础URL */
     private final boolean allowLoopbackBaseUrl;
+    /** loopbackAllowed端口集合 */
     private final Set<Integer> loopbackAllowedPorts;
 
     @Autowired
@@ -104,12 +107,14 @@ public class UserModelConfigValidator {
         }
     }
 
+    /** 校验API键 */
     public void validateApiKey(String apiKey) {
         if (apiKey == null || apiKey.isBlank() || apiKey.length() > 512 || containsWhitespaceOrControl(apiKey)) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "API Key 不合法");
         }
     }
 
+    /** 检查地址策略 */
     private void checkAddressPolicy(String scheme, String host, int port) {
         InetAddress[] addresses;
         try {
@@ -197,6 +202,7 @@ public class UserModelConfigValidator {
         return a == 100 && (b & 0xC0) == 0x40;
     }
 
+    /** 包含WhitespaceControl */
     private boolean containsWhitespaceOrControl(String value) {
         for (int i = 0; i < value.length(); i++) {
             char ch = value.charAt(i);

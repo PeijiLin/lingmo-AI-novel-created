@@ -138,6 +138,7 @@ public class InputGuard {
         return PrecheckVerdict.pass();
     }
 
+    /** 空空 */
     private static String nullToEmpty(String s) {
         return s == null ? "" : s;
     }

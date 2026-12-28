@@ -68,19 +68,29 @@ import com.linpj.novel.create.module.creation.agent.support.ModelCallRecorder;
 @Service
 public class CriticL2Gateway {
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(CriticL2Gateway.class);
 
     /** Critic L2 墙钟（单次 L2 运行；对齐 CriticAgent 60s 放宽至 240s——多步取证预算） */
     private static final long CRITIC_L2_WALL_CLOCK_MS = 240_000L;
 
+    /** 对话客户端 */
     private final ChatClient chatClient;
+    /** 网关 */
     private final LlmGateway gateway;
+    /** 模型调用日志 */
     private final ModelCallLog modelCallLog;
+    /** 智能体运行时 */
     private final AgentRuntime agentRuntime;
+    /** 自治配置属性 */
     private final AutonomyProperties autonomyProperties;
+    /** 评审智能体 */
     private final CriticAgent criticAgent;
+    /** 回执服务 */
     private final ToolReceiptService receiptService;
+    /** 引用关联服务 */
     private final CitationLinkService citationLinkService;
+    /** 待处理断言服务 */
     private final com.linpj.novel.create.module.worldstate.service.PendingAssertionService pendingAssertionService;
     /** 上下文装配器（null = 旧字符串拼接路径；setter 注入） */
     private PromptAssembler assembler;
@@ -374,6 +384,7 @@ public class CriticL2Gateway {
         }
     }
 
+    /** 加载回执 */
     private NovelToolReceipt loadReceiptQuietly(long receiptId) {
         try {
             return receiptService.getById(receiptId);
@@ -382,6 +393,7 @@ public class CriticL2Gateway {
         }
     }
 
+    /** 记录引用 */
     private void recordCitation(Long runId, String nodeId, int stepNo, String claimText,
                                 String evidenceId, long receiptId, int itemIndex, boolean ok, String violations) {
         try {

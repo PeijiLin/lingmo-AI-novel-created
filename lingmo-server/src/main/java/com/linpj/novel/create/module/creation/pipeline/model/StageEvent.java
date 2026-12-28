@@ -58,6 +58,7 @@ public class StageEvent implements Serializable {
     /** 断点续写标记（仅续写/恢复稿的 REVISION 携带 true，供前端区分续写与普通回锋；未标记为 null） */
     private Boolean resume;
 
+    /** started */
     public static StageEvent started(StageCode code, int index, int total) {
         StageEvent event = new StageEvent();
         event.setCode(code.name());
@@ -83,6 +84,7 @@ public class StageEvent implements Serializable {
         return event;
     }
 
+    /** 修订号 */
     public static StageEvent revision(StageCode code, int round) {
         return revision(code, round, false);
     }
@@ -99,10 +101,12 @@ public class StageEvent implements Serializable {
         return event;
     }
 
+    /** 已完成 */
     public static StageEvent completed(boolean degraded, StageUsage usage) {
         return completed(degraded, usage, null);
     }
 
+    /** 已完成 */
     public static StageEvent completed(boolean degraded, StageUsage usage, Long taskId) {
         StageEvent event = new StageEvent();
         event.setCode(StageCode.COMPLETED.name());
@@ -113,6 +117,7 @@ public class StageEvent implements Serializable {
         return event;
     }
 
+    /** 失败的 */
     public static StageEvent failed(String error) {
         StageEvent event = new StageEvent();
         event.setCode(StageCode.FAILED.name());

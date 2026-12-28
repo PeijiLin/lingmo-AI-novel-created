@@ -23,7 +23,9 @@ import java.util.Objects;
 @MappedJdbcTypes(JdbcType.OTHER)// JSONB对应JdbcType.OTHER
 public class JsonbTypeHandler extends JacksonTypeHandler {
 
+    /** JSONB */
     private static final String JSONB = "jsonb";
+    /** JSON */
     private static final String JSON = "json";
 
     public JsonbTypeHandler(Class<?> type) {

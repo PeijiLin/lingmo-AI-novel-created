@@ -13,10 +13,13 @@ import com.linpj.novel.create.module.book.pojo.BookInfoListVo;
  */
 @Data
 public class AuthorPublicVo implements Serializable {
+    /** 作者ID */
     private Long authorId;
     /** 作者本人用户 ID（前端据此判断「是不是自己」以隐藏关注按钮） */
     private Long userId;
+    /** pen名称 */
     private String penName;
+    /** workDirection */
     private String workDirection;
     /** 已发布作品总字数（T11 统计条） */
     private Long totalWordCount;
@@ -24,5 +27,6 @@ public class AuthorPublicVo implements Serializable {
     private Long totalVisits;
     /** 粉丝数（T11） */
     private Long followerCount;
+    /** 书籍列表 */
     private List<BookInfoListVo> books;
 }

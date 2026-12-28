@@ -14,9 +14,11 @@ import java.io.Serializable;
 public record ModelRef(Long userId, CreationMode mode, Long configId, Integer configVersion,
                        String modelName) implements Serializable {
 
+    /** 序列化版本号 */
     @Serial
     private static final long serialVersionUID = 1L;
 
+    /** platform */
     public static ModelRef platform(Long userId, CreationMode mode) {
         return new ModelRef(userId, mode == null ? CreationMode.FAST : mode, null, null, null);
     }

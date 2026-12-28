@@ -31,12 +31,15 @@ import java.util.regex.Pattern;
 public class PlotThreadServiceImpl extends ServiceImpl<NovelPlotThreadMapper, NovelPlotThread>
         implements PlotThreadService {
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(PlotThreadServiceImpl.class);
 
     /** 内联伏笔标记：<!--plot: 描述--> */
     private static final Pattern INLINE_PLOT_PATTERN = Pattern.compile("<!--plot:\\s*(.*?)\\s*-->", Pattern.DOTALL);
 
+    /** STATUSOPEN */
     private static final String STATUS_OPEN = "OPEN";
+    /** STATUSRESOLVED */
     private static final String STATUS_RESOLVED = "RESOLVED";
 
     /** 章号解析依赖（排期渲染的逾期判定用；未装配时排期降级为无逾期标注） */
@@ -167,6 +170,7 @@ public class PlotThreadServiceImpl extends ServiceImpl<NovelPlotThreadMapper, No
         }
     }
 
+    /** plant线程 */
     private void plantThread(Long bookId, Long chapterId, PlotOperation op) {
         if (op.getThreadId() != null) {
             // 引用既有伏笔再次声明：视为 ADVANCE，不重复入账
@@ -195,6 +199,7 @@ public class PlotThreadServiceImpl extends ServiceImpl<NovelPlotThreadMapper, No
                 bookId, thread.getId(), description, op.getWhoKnows(), op.getDeadlineIn());
     }
 
+    /** 解析线程 */
     private void resolveThread(Long bookId, Long chapterId, PlotOperation op) {
         Long threadId = op.getThreadId();
         if (threadId == null && trimToNull(op.getDescription()) != null) {
@@ -222,6 +227,7 @@ public class PlotThreadServiceImpl extends ServiceImpl<NovelPlotThreadMapper, No
         log.info("伏笔入账[RESOLVE]: bookId={}, threadId={}, chapterId={}", bookId, threadId, chapterId);
     }
 
+    /** 推进线程 */
     private void advanceThread(Long bookId, PlotOperation op) {
         if (op.getThreadId() == null) {
             return;
@@ -296,12 +302,14 @@ public class PlotThreadServiceImpl extends ServiceImpl<NovelPlotThreadMapper, No
         }
     }
 
+    /** 存在描述 */
     private boolean existsDescription(Long bookId, String description) {
         return this.count(new LambdaQueryWrapper<NovelPlotThread>()
                 .eq(NovelPlotThread::getBookId, bookId)
                 .eq(NovelPlotThread::getDescription, description)) > 0;
     }
 
+    /** 截断空 */
     private static String trimToNull(String s) {
         if (s == null) {
             return null;

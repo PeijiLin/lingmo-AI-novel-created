@@ -26,9 +26,13 @@ import com.linpj.novel.create.module.creation.pipeline.stage.ReviewDecisions;
  */
 public final class CandidateReviewer {
 
+    /** 评审智能体 */
     private final CriticAgent criticAgent;
+    /** 规则检查器 */
     private final RuleChecker ruleChecker;
+    /** 检查点存储 */
     private final CandidateCheckpointStore checkpointStore;
+    /** 规则检查轮次 */
     private final int ruleCheckRound;
 
     public CandidateReviewer(CriticAgent criticAgent, RuleChecker ruleChecker,
@@ -39,6 +43,7 @@ public final class CandidateReviewer {
         this.ruleCheckRound = ruleCheckRound;
     }
 
+    /** 评审候选 */
     public CriticAgent.ReviewResult reviewCandidate(String draft, ChapterOutline outline, int round,
                                                     CandidateSession candidate, StageUsage usage, ChapterBudget budget) {
         candidate.journal.renew();
@@ -83,6 +88,7 @@ public final class CandidateReviewer {
         return new CriticAgent.ReviewResult(report, review.tokens());
     }
 
+    /** 检查规则 */
     private com.linpj.novel.create.module.worldstate.rule.RuleCheckResult checkRules(CandidateSession candidate, String draft, ChapterOutline outline) {
         try {
             return ruleChecker.check(candidate.snapshot.rules(draft, outline));

@@ -12,14 +12,19 @@ import java.io.Serializable;
 @Data
 public class PlannerContext implements Serializable {
 
+    /** 书籍ID */
     private Long bookId;
 
+    /** 章节ID */
     private Long chapterId;
 
+    /** 用户输入 */
     private String userInput;
 
+    /** 标题 */
     private String title;
 
+    /** 世界设置 */
     private String worldSetting;
 
     /** 出场候选角色卡（含角色 ID，供大纲 characterIds 引用） */

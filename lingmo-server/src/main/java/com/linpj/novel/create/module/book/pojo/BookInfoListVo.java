@@ -13,6 +13,7 @@ import java.util.List;
 @Data
 public class BookInfoListVo implements Serializable {
 
+    /** ID */
     private Long id;
 
     /**
@@ -116,6 +117,7 @@ public class BookInfoListVo implements Serializable {
      */
     private Date createTime;
 
+    /** 标签列表 */
     private List<String> tags;
 
 }

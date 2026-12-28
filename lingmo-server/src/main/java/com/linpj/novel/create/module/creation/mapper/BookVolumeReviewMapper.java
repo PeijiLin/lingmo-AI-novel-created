@@ -30,32 +30,46 @@ public interface BookVolumeReviewMapper {
         public CandidateContinuity {}
     }
 
+    /** 插入 */
     Long insert(@Param("review") NewReview review);
 
+    /** 绑定任务 */
     int bindTask(@Param("id") long id, @Param("taskId") long taskId);
 
+    /** 按ID查找 */
     Row findById(@Param("id") long id);
 
+    /** 按ID锁定 */
     Row lockById(@Param("id") long id);
 
+    /** 查找最新 */
     Row findLatest(@Param("runId") long runId, @Param("start") int start, @Param("end") int end);
 
+    /** 按指纹查找完成 */
     Row findDoneByFingerprint(@Param("runId") long runId, @Param("start") int start, @Param("end") int end,
                               @Param("fingerprint") String fingerprint);
 
+    /** 查找Generating */
     Row findGenerating(@Param("runId") long runId);
 
+    /** 按运行列出 */
     List<Row> listByRun(@Param("runId") long runId, @Param("limit") int limit);
 
+    /** 最大值版本 */
     Integer maxVersion(@Param("runId") long runId, @Param("start") int start, @Param("end") int end);
 
+    /** 完成 */
     int finish(@Param("id") long id, @Param("report") String report);
 
+    /** 失败评审 */
     int failReview(@Param("id") long id, @Param("code") String code, @Param("reason") String reason);
 
+    /** 数量导演已结算 */
     long countDirectorSettled(@Param("runId") long runId);
 
+    /** 连续性 */
     CandidateContinuity continuityOf(@Param("candidateId") long candidateId);
 
+    /** 卡片JSON */
     String cardJson(@Param("planId") long planId, @Param("ordinal") int ordinal);
 }

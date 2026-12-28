@@ -16,10 +16,14 @@ import org.springframework.stereotype.Service;
 @Service
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class ChapterSettlementRecovery {
+    /** LOG */
     private static final Logger LOG = LoggerFactory.getLogger(ChapterSettlementRecovery.class);
+    /** BATCHLIMIT */
     private static final int BATCH_LIMIT = 20;
 
+    /** 书籍结算数据访问接口 */
     private final BookSettlementMapper storage;
+    /** 结算 */
     private final ChapterSettlementService settlements;
 
     public ChapterSettlementRecovery(BookSettlementMapper storage, ChapterSettlementService settlements) {
@@ -27,6 +31,7 @@ public class ChapterSettlementRecovery {
         this.settlements = settlements;
     }
 
+    /** compensate */
     @Scheduled(fixedDelay = 10_000)
     public void compensate() {
         for (long id : storage.due(BATCH_LIMIT)) {

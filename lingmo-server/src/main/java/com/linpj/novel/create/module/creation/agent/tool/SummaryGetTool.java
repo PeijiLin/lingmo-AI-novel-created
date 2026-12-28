@@ -18,8 +18,10 @@ import java.util.Map;
 @Component
 public class SummaryGetTool implements AgentTool {
 
+    /** NAME */
     public static final String NAME = "summary.get";
 
+    /** 摘要Tree服务 */
     private final SummaryTreeService summaryTreeService;
 
     public SummaryGetTool(SummaryTreeService summaryTreeService) {
@@ -99,6 +101,7 @@ public class SummaryGetTool implements AgentTool {
         }
     }
 
+    /** 解析参数 */
     @SuppressWarnings("unchecked")
     private static Map<String, Object> parseArgs(String json) {
         if (json == null || json.isBlank()) {
@@ -111,6 +114,7 @@ public class SummaryGetTool implements AgentTool {
         }
     }
 
+    /** 整数 */
     private static Integer asInteger(Object value) {
         if (value instanceof Number n) {
             return n.intValue();

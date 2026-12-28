@@ -22,9 +22,13 @@ import com.linpj.novel.create.module.creation.agent.support.ModelCallRecorder;
 @Component
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class BookBibleAgent {
+    /** 对话 */
     private final ChatClient chat;
+    /** 转换器 */
     private final BeanOutputConverter<BookBibleContent> converter = new BeanOutputConverter<>(BookBibleContent.class);
+    /** 网关 */
     private final LlmGateway gateway;
+    /** 日志 */
     private final ModelCallLog log;
 
     public BookBibleAgent(LlmGateway gateway, ModelCallLog log) {
@@ -33,10 +37,12 @@ public class BookBibleAgent {
         this.chat = ChatClientFactory.recorded(gateway.chatModel(ModelTask.BOOK_LEDGER), "BOOK_BIBLE", log);
     }
 
+    /** 生成 */
     public BookBibleContent generate(BookBibleGenerationContext context) {
         return generate(context, null);
     }
 
+    /** 生成 */
     public BookBibleContent generate(BookBibleGenerationContext context, ModelRef ref) {
         var response = clientFor(ref).prompt()
                 .system(PromptLibrary.text("book.bible.system"))
@@ -50,6 +56,7 @@ public class BookBibleAgent {
         return converter.convert(text);
     }
 
+    /** 客户端 */
     private ChatClient clientFor(ModelRef ref) {
         if (ref == null || ref.isPlatform()) {
             return chat;

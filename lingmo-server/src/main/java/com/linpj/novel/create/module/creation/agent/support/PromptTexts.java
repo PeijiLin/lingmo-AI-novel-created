@@ -33,6 +33,7 @@ final class PromptTexts {
         return textOf(prompt, MessageType.USER);
     }
 
+    /** 文本 */
     @Nullable
     private static String textOf(Prompt prompt, MessageType type) {
         if (prompt == null || prompt.getInstructions() == null || prompt.getInstructions().isEmpty()) {

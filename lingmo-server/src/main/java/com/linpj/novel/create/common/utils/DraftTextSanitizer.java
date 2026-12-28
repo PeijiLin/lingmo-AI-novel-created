@@ -13,12 +13,19 @@ import java.util.regex.Pattern;
  */
 public final class DraftTextSanitizer {
 
+    /** HTMLCOMMENT */
     private static final Pattern HTML_COMMENT = Pattern.compile("<!--.*?-->", Pattern.DOTALL);
+    /** HEADING */
     private static final Pattern HEADING = Pattern.compile("^\\s{0,3}#{1,6}\\s+");
+    /** QUOTE */
     private static final Pattern QUOTE = Pattern.compile("^\\s{0,3}>\\s?");
+    /** RULE */
     private static final Pattern RULE = Pattern.compile("^\\s{0,3}-{3,}\\s*$");
+    /** STRONG */
     private static final Pattern STRONG = Pattern.compile("\\*\\*([^*]+?)\\*\\*");
+    /** EMPHASISSTAR */
     private static final Pattern EMPHASIS_STAR = Pattern.compile("\\*([^*\\n]+?)\\*");
+    /** CHAPTERTITLE */
     private static final Pattern CHAPTER_TITLE =
             Pattern.compile("^第[一二三四五六七八九十百千零〇两0-9]+[章节回卷部篇].{0,30}$");
 
@@ -36,6 +43,7 @@ public final class DraftTextSanitizer {
         return WIKI_CITATION.matcher(text).replaceAll("");
     }
 
+    /** 清理 */
     public static String clean(String text) {
         if (text == null || text.isEmpty()) {
             return text;
@@ -69,6 +77,7 @@ public final class DraftTextSanitizer {
         return text;
     }
 
+    /** stripMarkdown */
     private static String stripMarkdown(String cleaned, String original) {
         String[] lines = cleaned.split("\\R", -1);
         StringBuilder sb = new StringBuilder();

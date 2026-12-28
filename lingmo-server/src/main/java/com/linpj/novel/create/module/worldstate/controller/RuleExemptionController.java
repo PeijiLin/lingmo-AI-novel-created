@@ -33,8 +33,11 @@ import java.util.List;
 @RequestMapping("/api/book/rule-exemption")
 public class RuleExemptionController {
 
+    /** 规则豁免服务 */
     private final RuleExemptionService ruleExemptionService;
+    /** 所有权 */
     private final BookOwnershipService ownership;
+    /** 规则检查器 */
     private final RuleChecker ruleChecker;
 
     public RuleExemptionController(RuleExemptionService ruleExemptionService, BookOwnershipService ownership,
@@ -47,8 +50,11 @@ public class RuleExemptionController {
     /** 误报标记 / 保护区声明请求体 */
     @Data
     public static class ExemptRequest implements Serializable {
+        /** 书籍ID */
         private Long bookId;
+        /** 规则ID */
         private String ruleId;
+        /** 原因 */
         private String reason;
         /** 保护区起始章（与 chapterTo 任一非空即按区间保护处理） */
         private Long chapterFrom;
@@ -61,6 +67,7 @@ public class RuleExemptionController {
     /** 复核时间请求体（reviewAt 为空 = 取消到期） */
     @Data
     public static class ReviewRequest implements Serializable {
+        /** 评审时间 */
         private Date reviewAt;
     }
 
@@ -129,6 +136,7 @@ public class RuleExemptionController {
         return doReview(bookId, ruleId, request);
     }
 
+    /** do评审 */
     private BaseResponse<Boolean> doReview(Long bookId, String ruleId, ReviewRequest request) {
         ThrowsUtils.throwIf(bookId == null || bookId <= 0, ErrorCode.PARAMS_ERROR);
         ThrowsUtils.throwIf(ruleId == null || ruleId.isBlank(), ErrorCode.PARAMS_ERROR);
@@ -152,6 +160,7 @@ public class RuleExemptionController {
         return doRevoke(bookId, ruleId);
     }
 
+    /** doRevoke */
     private BaseResponse<Boolean> doRevoke(Long bookId, String ruleId) {
         ThrowsUtils.throwIf(bookId == null || bookId <= 0, ErrorCode.PARAMS_ERROR);
         ThrowsUtils.throwIf(ruleId == null || ruleId.isBlank(), ErrorCode.PARAMS_ERROR);

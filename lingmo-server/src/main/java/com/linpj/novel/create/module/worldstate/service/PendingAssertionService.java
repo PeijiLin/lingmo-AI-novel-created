@@ -29,6 +29,7 @@ import java.util.List;
 @Service
 public class PendingAssertionService extends ServiceImpl<NovelPendingAssertionMapper, NovelPendingAssertion> {
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(PendingAssertionService.class);
 
     /** 升格所需的独立锚点证实数（v2.0 设计 2.3 定值） */
@@ -37,9 +38,13 @@ public class PendingAssertionService extends ServiceImpl<NovelPendingAssertionMa
     /** 待证实窗口：30 章 */
     public static final long EXPIRY_CHAPTERS = 30;
 
+    /** STATUSPENDING */
     private static final String STATUS_PENDING = "PENDING";
+    /** STATUSCONFIRMED */
     private static final String STATUS_CONFIRMED = "CONFIRMED";
+    /** STATUSEXPIRED */
     private static final String STATUS_EXPIRED = "EXPIRED";
+    /** STATUSREJECTED */
     private static final String STATUS_REJECTED = "REJECTED";
 
     /** 记录待证实断言（payload 为抽取快照；expiresChapter = 来源章 + 30） */

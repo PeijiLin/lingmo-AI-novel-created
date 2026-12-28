@@ -31,6 +31,7 @@ public enum CreationMode {
         return valueOf(value.trim().toUpperCase());
     }
 
+    /** 转换为值 */
     @JsonValue
     public String toValue() {
         return name();

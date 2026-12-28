@@ -38,7 +38,9 @@ public class PolisherAgent {
     /** Polisher wall-clock 超时（对齐 Writer 180s） */
     private static final Duration POLISH_TIMEOUT = Duration.ofSeconds(180);
 
+    /** 对话客户端 */
     private final ChatClient chatClient;
+    /** 网关 */
     private final LlmGateway gateway;
     /** 上下文装配器（null = 旧拼接路径；setter 注入。润色无 Context 载体，manifest 本期不落盘） */
     private PromptAssembler assembler;
@@ -111,6 +113,7 @@ public class PolisherAgent {
         return new PolishResult(aggregated.toString(), totalTokens);
     }
 
+    /** 构建系统提示词 */
     private String buildSystemPrompt(String style) {
         StringBuilder prompt = new StringBuilder();
         prompt.append("""
@@ -130,6 +133,7 @@ public class PolisherAgent {
         return prompt.toString();
     }
 
+    /** 构建用户提示词 */
     private String buildUserPrompt(String draft) {
         return "【待润色正文】\n" + draft;
     }

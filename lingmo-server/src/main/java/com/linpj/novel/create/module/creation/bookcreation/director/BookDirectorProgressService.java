@@ -25,11 +25,16 @@ import com.linpj.novel.create.module.creation.bookcreation.run.BookCreationSnaps
 @Service
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class BookDirectorProgressService {
+    /** FAILURELIMIT */
     static final int FAILURE_LIMIT = 2;
+    /** REPEATLIMIT */
     static final int REPEAT_LIMIT = 3;
 
+    /** 决策 */
     private final BookDirectorDecisionMapper decisions;
+    /** 调用 */
     private final BookModelCallMapper calls;
+    /** 配置属性 */
     private final BookDirectorProperties properties;
 
     public BookDirectorProgressService(BookDirectorDecisionMapper decisions, BookModelCallMapper calls,
@@ -65,6 +70,7 @@ public class BookDirectorProgressService {
         return null;
     }
 
+    /** 签名 */
     static String signature(Row row) {
         return row.action() + "|" + Objects.toString(row.targetChapterKey(), "") + "|"
                 + BookCreationSnapshot.fingerprint(Objects.toString(row.payload(), "null"));

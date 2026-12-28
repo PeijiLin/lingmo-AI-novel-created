@@ -21,9 +21,12 @@ import org.springframework.web.servlet.HandlerInterceptor;
 @Slf4j
 public class AuthInterceptor implements HandlerInterceptor {
 
+    /** BEARERPREFIX */
     private static final String BEARER_PREFIX = "Bearer ";
 
+    /** JWT工具类 */
     private final JwtUtils jwtUtils;
+    /** 字符串Redis模板 */
     private final StringRedisTemplate stringRedisTemplate;
 
     public AuthInterceptor(JwtUtils jwtUtils, StringRedisTemplate stringRedisTemplate) {

@@ -16,14 +16,19 @@ import java.time.LocalDate;
 @TableName(value = "book_visit_daily")
 public class BookVisitDaily implements Serializable {
 
+    /** ID */
     @TableId(type = IdType.AUTO)
     private Long id;
 
+    /** 书籍ID */
     private Long bookId;
 
+    /** stat日期 */
     private LocalDate statDate;
 
+    /** visit数量 */
     private Integer visitCount;
 
+    /** 序列化版本号 */
     private static final long serialVersionUID = 1L;
 }

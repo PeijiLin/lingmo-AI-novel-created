@@ -12,5 +12,6 @@ import java.io.Serializable;
 @EqualsAndHashCode(callSuper = true)
 @Data
 public class ChapterPageRequest extends PageRequest implements Serializable {
+    /** 书籍信息ID */
     private Long bookInfoId;
 }

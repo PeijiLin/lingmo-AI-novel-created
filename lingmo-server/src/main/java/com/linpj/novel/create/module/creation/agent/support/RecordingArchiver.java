@@ -33,9 +33,12 @@ import java.util.concurrent.atomic.AtomicBoolean;
 @Component
 public class RecordingArchiver {
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(RecordingArchiver.class);
 
+    /** Minio客户端 */
     private final MinioClient minioClient;
+    /** 配置属性 */
     private final PipelineRecordingProperties properties;
 
     /** 归档串行化：同步快照语义（后启覆盖先启，读到的对象恒为某次完整文件状态） */
@@ -112,6 +115,7 @@ public class RecordingArchiver {
         bucketReady.set(true);
     }
 
+    /** shutdown */
     @PreDestroy
     void shutdown() {
         executor.shutdownNow();

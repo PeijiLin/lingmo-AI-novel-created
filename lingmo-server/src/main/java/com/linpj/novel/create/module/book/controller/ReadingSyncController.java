@@ -31,28 +31,33 @@ import java.util.List;
 @RequestMapping("/book/{bookId}")
 public class ReadingSyncController {
 
+    /** 阅读同步服务 */
     private final ReadingSyncService readingSyncService;
 
     public ReadingSyncController(ReadingSyncService readingSyncService) {
         this.readingSyncService = readingSyncService;
     }
 
+    /** 确保当前用户ID */
     private Long requireCurrentUserId() {
         Long userId = UserStatusContext.getCurrentUserId();
         ThrowsUtils.throwIf(userId == null || userId <= 0, ErrorCode.NOT_LOGIN_ERROR, "请先登录");
         return userId;
     }
 
+    /** 确保有效书籍ID */
     private void requireValidBookId(Long bookId) {
         ThrowsUtils.throwIf(bookId == null || bookId <= 0, ErrorCode.PARAMS_ERROR, "无效的作品ID");
     }
 
+    /** 获取进度 */
     @GetMapping("/progress")
     public BaseResponse<ReadProgressVo> getProgress(@PathVariable("bookId") Long bookId) {
         requireValidBookId(bookId);
         return ResultUtils.success(readingSyncService.getProgress(requireCurrentUserId(), bookId));
     }
 
+    /** 保存进度 */
     @PutMapping("/progress")
     public BaseResponse<?> saveProgress(@PathVariable("bookId") Long bookId,
                                         @RequestBody ReadProgressPutRequest request) {
@@ -61,12 +66,14 @@ public class ReadingSyncController {
         return ResultUtils.success(null, "进度已保存");
     }
 
+    /** 列出注解 */
     @GetMapping("/annotations")
     public BaseResponse<List<AnnotationVo>> listAnnotations(@PathVariable("bookId") Long bookId) {
         requireValidBookId(bookId);
         return ResultUtils.success(readingSyncService.listAnnotations(requireCurrentUserId(), bookId));
     }
 
+    /** 插入或更新注解 */
     @PostMapping("/annotations")
     public BaseResponse<?> upsertAnnotation(@PathVariable("bookId") Long bookId,
                                             @Valid @RequestBody AnnotationUpsertRequest request) {
@@ -75,6 +82,7 @@ public class ReadingSyncController {
         return ResultUtils.success(null, "批注已同步");
     }
 
+    /** 删除注解 */
     @DeleteMapping("/annotations/{clientId}")
     public BaseResponse<?> deleteAnnotation(@PathVariable("bookId") Long bookId,
                                             @PathVariable("clientId") String clientId) {

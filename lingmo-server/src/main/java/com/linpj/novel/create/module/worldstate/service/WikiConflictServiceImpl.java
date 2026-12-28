@@ -20,10 +20,14 @@ import java.util.List;
 public class WikiConflictServiceImpl extends ServiceImpl<NovelWikiConflictMapper, NovelWikiConflict>
         implements WikiConflictService {
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(WikiConflictServiceImpl.class);
 
+    /** STATUSPENDING */
     private static final String STATUS_PENDING = "PENDING_REVIEW";
+    /** STATUSRESOLVED */
     private static final String STATUS_RESOLVED = "RESOLVED";
+    /** STATUSREJECTED */
     private static final String STATUS_REJECTED = "REJECTED";
 
     @Override

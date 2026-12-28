@@ -22,9 +22,11 @@ import java.util.Date;
 @Data
 public class NovelSafetyLog implements Serializable {
 
+    /** ID */
     @TableId(type = IdType.AUTO)
     private Long id;
 
+    /** 书籍ID */
     private Long bookId;
 
     /** PRE / STREAM / POST（前置/中置/后置） */
@@ -39,5 +41,6 @@ public class NovelSafetyLog implements Serializable {
     /** 转义留证（控制符剥离 + 截断，防日志二次注入——红线：日志系统不是新攻击面） */
     private String detail;
 
+    /** 创建于时间 */
     private Date createdAt;
 }

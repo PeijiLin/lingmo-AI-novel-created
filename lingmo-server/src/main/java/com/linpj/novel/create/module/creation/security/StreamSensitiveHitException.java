@@ -12,6 +12,7 @@ import java.util.List;
  */
 public class StreamSensitiveHitException extends RuntimeException {
 
+    /** hits列表 */
     private final List<SensitiveTerms.Hit> hits;
 
     /** 命中点之前已经下发给客户端的正文（截断点，可能为空串） */

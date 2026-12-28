@@ -13,6 +13,7 @@ import java.util.function.Function;
  */
 public final class CriticGoldenReviewer implements Function<GoldenCase, ReviewReport> {
 
+    /** 评审智能体 */
     private final CriticAgent criticAgent;
 
     public CriticGoldenReviewer(CriticAgent criticAgent) {

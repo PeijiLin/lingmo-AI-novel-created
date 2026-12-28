@@ -15,6 +15,7 @@ import org.apache.ibatis.annotations.AutomapConstructor;
 import java.util.List;
 import java.util.UUID;
 
+/** 书籍创建运行数据访问接口 */
 @Mapper
 public interface BookCreationRunMapper {
     record Run(long id, long bookId, long planId, long planVersion, Long sourceRunId, String executionMode,
@@ -61,16 +62,22 @@ public interface BookCreationRunMapper {
                   int startOrdinal, int endOrdinal, String baseline, String permissions, boolean trialEnabled,
                   String idempotencyKey, String fingerprint) {}
 
+    /** 查找 */
     Run find(@Param("bookId") long bookId, @Param("id") long id);
 
+    /** 锁定 */
     Run lock(long id);
 
+    /** 锁定自有 */
     Run lockOwned(@Param("bookId") long bookId, @Param("id") long id);
 
+    /** 列出 */
     List<Run> list(@Param("bookId") long bookId, @Param("limit") int limit);
 
+    /** 按键查找 */
     Run findByKey(@Param("bookId") long bookId, @Param("key") String key);
 
+    /** 判断是否拥有有效运行 */
     default boolean hasActiveRun(long bookId) {
         // Db.count(wrapper) 无法从无实体类的 LambdaQueryWrapper 推断实体（运行期抛错），走 SqlHelper 显式指定。
         var wrapper = new LambdaQueryWrapper<BookCreationRun>()
@@ -86,6 +93,7 @@ public interface BookCreationRunMapper {
     /** 扩展规划前置：存在进行中任务，或 READY/PAUSED 任务仍有未采用章节时阻塞。 */
     boolean hasExtensionBlockingRun(@Param("bookId") long bookId);
 
+    /** 最后一项序号 */
     default Integer lastOrdinal(long planId) {
         QueryWrapper<BookCreationPlanChapter> wrapper = new QueryWrapper<BookCreationPlanChapter>()
                 .select("MAX(ordinal)")
@@ -97,25 +105,34 @@ public interface BookCreationRunMapper {
         return ((Number) rows.get(0)).intValue();
     }
 
+    /** 插入 */
     Long insert(@Param("row") NewRun row);
 
+    /** 插入章节 */
     int insertChapters(@Param("runId") long runId, @Param("planId") long planId, @Param("start") int start,
                        @Param("end") int end);
 
+    /** 截断待处理范围 */
     int trimPendingRange(@Param("runId") long runId, @Param("end") int end);
 
+    /** 章节 */
     List<Chapter> chapters(long runId);
 
+    /** 候选 */
     Candidate candidate(@Param("runId") long runId, @Param("chapterKey") String chapterKey);
 
+    /** 流转 */
     int transition(@Param("id") long id, @Param("version") long version, @Param("status") String status,
                    @Param("reason") String reason, @Param("detail") String detail);
 
+    /** 更新基线 */
     int updateBaseline(@Param("runId") long runId, @Param("baseline") String baseline);
 
+    /** 确认尝试 */
     int confirmTrial(@Param("id") long id, @Param("version") long version, @Param("end") int end,
                      @Param("confirmed") boolean confirmed);
 
+    /** 命令指纹 */
     default String commandFingerprint(long id, long version) {
         LambdaQueryWrapper<BookCreationRunCommand> wrapper = new LambdaQueryWrapper<BookCreationRunCommand>()
                 .select(BookCreationRunCommand::getCommandFingerprint)
@@ -125,6 +142,7 @@ public interface BookCreationRunMapper {
         return row == null ? null : row.getCommandFingerprint();
     }
 
+    /** 记录命令 */
     default int recordCommand(long id, long version, String fingerprint) {
         BookCreationRunCommand row = new BookCreationRunCommand();
         row.setRunId(id);
@@ -133,6 +151,7 @@ public interface BookCreationRunMapper {
         return SqlHelper.execute(BookCreationRunCommand.class, m -> m.insert(row));
     }
 
+    /** 标记运行中 */
     default int markRunning(long runId, String chapterKey, long taskId) {
         LambdaUpdateWrapper<BookCreationRunItem> wrapper = new LambdaUpdateWrapper<BookCreationRunItem>()
                 .set(BookCreationRunItem::getStatus, "RUNNING")
@@ -143,6 +162,7 @@ public interface BookCreationRunMapper {
         return SqlHelper.execute(BookCreationRunItem.class, m -> m.update(null, wrapper));
     }
 
+    /** 选择候选 */
     default int selectCandidate(long runId, String chapterKey, long taskId, long candidateId) {
         LambdaUpdateWrapper<BookCreationRunItem> wrapper = new LambdaUpdateWrapper<BookCreationRunItem>()
                 .set(BookCreationRunItem::getStatus, "READY")
@@ -161,6 +181,7 @@ public interface BookCreationRunMapper {
     /** A3.2：黑板版本通用递增（状态结算、章卡细化、作者裁定等有效变化后调用） */
     int bumpBlackboard(@Param("runId") long runId);
 
+    /** 标记章节Blocked */
     default int markChapterBlocked(long runId, String chapterKey, long taskId) {
         LambdaUpdateWrapper<BookCreationRunItem> wrapper = new LambdaUpdateWrapper<BookCreationRunItem>()
                 .set(BookCreationRunItem::getStatus, "NEEDS_ATTENTION")
@@ -171,6 +192,7 @@ public interface BookCreationRunMapper {
         return SqlHelper.execute(BookCreationRunItem.class, m -> m.update(null, wrapper));
     }
 
+    /** 重置尝试 */
     default int resetTrial(long runId, String chapterKey, long candidateId) {
         LambdaUpdateWrapper<BookCreationRunItem> wrapper = new LambdaUpdateWrapper<BookCreationRunItem>()
                 .set(BookCreationRunItem::getStatus, "PENDING")
@@ -182,10 +204,13 @@ public interface BookCreationRunMapper {
         return SqlHelper.execute(BookCreationRunItem.class, m -> m.update(null, wrapper));
     }
 
+    /** 取消Undelivered */
     int cancelUndelivered(long runId);
 
+    /** 取消Unready */
     int cancelUnready(long runId);
 
+    /** 取消已结算章节 */
     default int cancelSettledChapter(long runId, String chapterKey) {
         LambdaUpdateWrapper<BookCreationRunItem> wrapper = new LambdaUpdateWrapper<BookCreationRunItem>()
                 .set(BookCreationRunItem::getStatus, "CANCELLED")

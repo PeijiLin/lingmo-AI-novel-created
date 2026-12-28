@@ -36,16 +36,25 @@ import com.linpj.novel.create.module.creation.pipeline.stage.WriterRetryExecutor
  */
 public final class CandidateRoundRunner {
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(CandidateRoundRunner.class);
 
+    /** Dual结果记录类 */
     private record DualOutcome(String text, ReviewReport review) {}
 
+    /** 候选门禁 */
     private final CandidateGate candidateGate;
+    /** 候选Reviewer类 */
     private final CandidateReviewer candidateReviewer;
+    /** 检查点存储 */
     private final CandidateCheckpointStore checkpointStore;
+    /** 写作者智能体 */
     private final WriterAgent writerAgent;
+    /** 精确已拒绝轮次 */
     private final int preciseRejectedRound;
+    /** 精确Winner轮次 */
     private final int preciseWinnerRound;
+    /** 是否partial恢复执行 */
     private final boolean partialResume;
 
     /** 构造轮次编排器（旧签名委托 partialResume=false，行为与改造前一致） */
@@ -69,6 +78,7 @@ public final class CandidateRoundRunner {
         this.partialResume = partialResume;
     }
 
+    /** 运行候选轮次 */
     public DraftOutcome runCandidateRounds(PipelineRequest request, long taskId, ProgressEmitter emitter,
                                            StageUsage usage, ChapterOutline outline, ChapterBudget budget,
                                            CandidateSession candidate, CreationMode mode) {
@@ -189,6 +199,7 @@ public final class CandidateRoundRunner {
         return new DualOutcome(selected.text(), (bWins ? reviewB : reviewA).report());
     }
 
+    /** 写入Variant候选 */
     private WriterAgent.WriteResult writeVariantCandidate(CandidateSession candidate, WriterContext writerContext,
                                                           int variant, String inputHash, ChapterBudget budget, long taskId) {
         String variantHash = inputHash + ":variant" + variant;

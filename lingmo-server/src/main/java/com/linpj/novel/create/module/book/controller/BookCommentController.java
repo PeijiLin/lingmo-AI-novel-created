@@ -31,12 +31,14 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/book")
 public class BookCommentController {
 
+    /** 书籍评论服务 */
     private final BookCommentService bookCommentService;
 
     public BookCommentController(BookCommentService bookCommentService) {
         this.bookCommentService = bookCommentService;
     }
 
+    /** 确保当前用户ID */
     private Long requireCurrentUserId() {
         Long userId = UserStatusContext.getCurrentUserId();
         ThrowsUtils.throwIf(userId == null || userId <= 0, ErrorCode.NOT_LOGIN_ERROR, "请先登录");
@@ -51,6 +53,7 @@ public class BookCommentController {
         this.jwtUtils = jwtUtils;
     }
 
+    /** 解析可选用户ID */
     private Long resolveOptionalUserId(HttpServletRequest request) {
         String header = request == null ? null : request.getHeader("Authorization");
         if (jwtUtils != null) {

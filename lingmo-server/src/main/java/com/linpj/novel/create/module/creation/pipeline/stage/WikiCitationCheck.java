@@ -16,6 +16,7 @@ import java.util.regex.Pattern;
  */
 public final class WikiCitationCheck {
 
+    /** CITATION */
     private static final Pattern CITATION = Pattern.compile("\\[wiki:(\\d+)\\]");
 
     private WikiCitationCheck() {
@@ -23,11 +24,13 @@ public final class WikiCitationCheck {
 
     /** cited：按出现顺序去重；invalid：不在上下文集合中的引用 id。 */
     public record Result(List<Long> cited, List<Long> invalid) {
+        /** ok */
         public boolean ok() {
             return invalid.isEmpty();
         }
     }
 
+    /** 检查 */
     public static Result check(String text, String... contextTexts) {
         LinkedHashSet<Long> cited = extract(text);
         if (cited.isEmpty()) {

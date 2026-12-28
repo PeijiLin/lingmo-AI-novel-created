@@ -21,6 +21,7 @@ public class StageUsage implements Serializable {
     /** 全程耗时（毫秒） */
     private long elapsedMs;
 
+    /** 添加令牌 */
     public void addTokens(long tokens) {
         this.totalTokens += Math.max(0, tokens);
     }

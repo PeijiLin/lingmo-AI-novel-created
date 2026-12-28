@@ -15,34 +15,46 @@ import java.util.Map;
 @Data
 public class AsyncCreationTaskMessage implements Serializable {
 
+    /** 任务ID */
     private Long taskId;
 
+    /** 书籍ID */
     private Long bookId;
 
+    /** 章节ID */
     private Long chapterId;
 
+    /** 用户输入 */
     private String userInput;
 
+    /** 创建类型 */
     private String creationType;
 
+    /** 标题 */
     private String title;
 
+    /** 世界设置 */
     private String worldSetting;
 
+    /** 样式 */
     private String style;
 
     /** CreationMode 名称 */
     private String mode;
 
+    /** 最大值重写轮次 */
     private Integer maxRewriteRounds;
 
     /** 机制开关/自主性覆盖与字数、视角约束：崩溃恢复时必须原样带走，否则重启后行为漂移。 */
     private Map<String, Boolean> features;
 
+    /** 自治Overrides映射 */
     private Map<String, String> autonomyOverrides;
 
+    /** 目标单词数量 */
     private Integer targetWordCount;
 
+    /** pov */
     private String pov;
 
     /** 章节作者判断（HITL）：崩溃重建管道时必须原样携带，否则作者决定丢失 */
@@ -54,8 +66,10 @@ public class AsyncCreationTaskMessage implements Serializable {
     /** 提交时的用户模型配置快照（只存 ID/版本/模型名）；configId 为空 = 平台默认 */
     private Long modelConfigId;
 
+    /** 模型配置版本 */
     private Integer modelConfigVersion;
 
+    /** 模型名称 */
     private String modelName;
 
     /**
@@ -64,6 +78,7 @@ public class AsyncCreationTaskMessage implements Serializable {
      */
     private Boolean modelPlatform;
 
+    /** of */
     public static AsyncCreationTaskMessage of(Long taskId, PipelineRequest request) {
         AsyncCreationTaskMessage message = new AsyncCreationTaskMessage();
         message.setTaskId(taskId);
@@ -93,6 +108,7 @@ public class AsyncCreationTaskMessage implements Serializable {
         return message;
     }
 
+    /** 转换为请求 */
     public PipelineRequest toRequest() {
         PipelineRequest request = new PipelineRequest();
         request.setBookId(bookId);

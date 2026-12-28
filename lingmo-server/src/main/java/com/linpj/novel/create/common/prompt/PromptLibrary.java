@@ -28,10 +28,12 @@ import java.util.Map;
  */
 public final class PromptLibrary {
 
+    /** FILES */
     private static final String[] FILES = {
             "prompts/pipeline.yaml", "prompts/book.yaml", "prompts/rag.yaml"
     };
 
+    /** TEXTS映射 */
     private static final Map<String, String> TEXTS = load();
 
     private PromptLibrary() {
@@ -63,6 +65,7 @@ public final class PromptLibrary {
         };
     }
 
+    /** 加载 */
     private static Map<String, String> load() {
         Map<String, String> merged = new HashMap<>();
         ClassLoader cl = PromptLibrary.class.getClassLoader();

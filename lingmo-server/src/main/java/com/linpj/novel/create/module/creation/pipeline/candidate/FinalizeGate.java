@@ -25,12 +25,18 @@ import com.linpj.novel.create.module.creation.pipeline.stage.StageArtifactStore;
  */
 public final class FinalizeGate {
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(FinalizeGate.class);
 
+    /** 最终稿草稿门禁 */
     private final FinalDraftGate finalDraftGate;
+    /** 写作者智能体 */
     private final WriterAgent writerAgent;
+    /** 上下文装配服务 */
     private final ContextAssemblyService contextAssemblyService;
+    /** 产物存储 */
     private final StageArtifactStore artifactStore;
+    /** 帖子门禁轮次 */
     private final int postGateRound;
 
     public FinalizeGate(FinalDraftGate finalDraftGate, WriterAgent writerAgent,

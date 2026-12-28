@@ -55,10 +55,12 @@ public class CriticAgent {
 
     /** 成对比较结果（ADR-6：选优用成对比较，绝对分只做门槛——跨调用绝对分漂移可达 1 分，不可用于比较） */
     public record CompareResult(String winner, String reason, long tokens) {
+        /** 获胜 */
         public boolean aWins() {
             return "A".equalsIgnoreCase(winner);
         }
 
+        /** b获胜 */
         public boolean bWins() {
             return "B".equalsIgnoreCase(winner);
         }
@@ -67,15 +69,22 @@ public class CriticAgent {
     /** Critic wall-clock 超时（设计 4.4：Critic 60s） */
     private static final long CRITIC_TIMEOUT_MILLIS = 60_000L;
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(CriticAgent.class);
 
+    /** 对话客户端 */
     private final ChatClient chatClient;
+    /** 候选客户端 */
     private final ChatClient candidateClient;
+    /** RAG顾问工厂 */
     private final RagAdvisorFactory ragAdvisorFactory;
+    /** 网关 */
     private final LlmGateway gateway;
+    /** 模型调用日志 */
     private final ModelCallLog modelCallLog;
     /** 上下文装配器（null = 旧字符串拼接路径） */
     private final PromptAssembler assembler;
+    /** 转换器 */
     private final BeanOutputConverter<ReviewReport> converter = new BeanOutputConverter<>(ReviewReport.class);
 
     /**
@@ -134,6 +143,7 @@ public class CriticAgent {
         return resolveCriticModel(primary, properties, mainApiKey, mainBaseUrl, false);
     }
 
+    /** 解析评审模型 */
     private static ChatModel resolveCriticModel(ChatModel primary, PipelineCriticModelProperties properties,
                                                 String mainApiKey, String mainBaseUrl, boolean singleAttempt) {
         if (properties == null || properties.getModel() == null || properties.getModel().isBlank()) {
@@ -317,6 +327,7 @@ public class CriticAgent {
     private record CompareVerdict(String winner, String reason) {
     }
 
+    /** 空安全 */
     private static String nullSafe(String s) {
         return s == null ? "" : s;
     }
@@ -408,6 +419,7 @@ public class CriticAgent {
         return sb.toString();
     }
 
+    /** 大纲 */
     private String outlineOf(CriticContext context) {
         // 大纲渲染复用 Writer 的口径（标题+场景列表），避免两套渲染漂移
         return renderOutlineBrief(context.getOutline());
@@ -469,6 +481,7 @@ public class CriticAgent {
                 """;
     }
 
+    /** 构建系统提示词 */
     private String buildSystemPrompt() {
         return reviewRulePrompt() + """
 
@@ -477,6 +490,7 @@ public class CriticAgent {
                 """;
     }
 
+    /** 构建用户提示词 */
     private String buildUserPrompt(CriticContext context) {
         StringBuilder prompt = new StringBuilder();
         prompt.append("请审查以下小说正文：\n\n【待审正文】\n").append(context.getDraft()).append("\n\n");
@@ -525,6 +539,7 @@ public class CriticAgent {
         }
     }
 
+    /** 解析裁决 */
     private <T> T parseVerdict(BeanOutputConverter<T> outputConverter, String json) {
         try {
             return outputConverter.convert(Objects.requireNonNullElse(json, ""));
@@ -534,6 +549,7 @@ public class CriticAgent {
         }
     }
 
+    /** 规范化 */
     private void normalize(ReviewReport report) {
         if (report.getIssues() == null) {
             report.setIssues(new java.util.ArrayList<>());

@@ -13,6 +13,7 @@ import java.util.regex.Pattern;
  */
 public final class TraceContext {
 
+    /** TRACEIDKEY */
     public static final String TRACE_ID_KEY = "traceId";
 
     /** 仅允许短标识字符，防止日志注入与超长头污染。 */
@@ -21,6 +22,7 @@ public final class TraceContext {
     private TraceContext() {
     }
 
+    /** 当前TraceID */
     public static String currentTraceId() {
         return MDC.get(TRACE_ID_KEY);
     }
@@ -33,10 +35,12 @@ public final class TraceContext {
         }
     }
 
+    /** 清空 */
     public static void clear() {
         MDC.remove(TRACE_ID_KEY);
     }
 
+    /** 判断是否有效 */
     public static boolean isValid(String traceId) {
         return traceId != null && VALID.matcher(traceId).matches();
     }

@@ -11,8 +11,12 @@ import java.util.List;
  */
 @Data
 public class RuleCatalogVo implements Serializable {
+    /** ID */
     private String id;
+    /** 描述 */
     private String description;
+    /** severity */
     private String severity;
+    /** 阶段列表 */
     private List<String> stages;
 }

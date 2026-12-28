@@ -17,6 +17,7 @@ import java.util.List;
 @Configuration
 public class CrossOrigin implements WebMvcConfigurer {
 
+    /** allowed来源Patterns */
     private final String allowedOriginPatterns;
 
     public CrossOrigin(@org.springframework.beans.factory.annotation.Value(
@@ -24,6 +25,7 @@ public class CrossOrigin implements WebMvcConfigurer {
         this.allowedOriginPatterns = allowedOriginPatterns;
     }
 
+    /** 添加CorsMappings */
     public void addCorsMappings(CorsRegistry registry) {
 
         String[] origins = Arrays.stream(allowedOriginPatterns.split(","))

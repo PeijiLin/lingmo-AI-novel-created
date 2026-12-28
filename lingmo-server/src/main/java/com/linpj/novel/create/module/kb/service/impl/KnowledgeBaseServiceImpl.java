@@ -31,10 +31,14 @@ import java.util.List;
 @Service
 public class KnowledgeBaseServiceImpl extends ServiceImpl<KnowledgeBaseMapper, KnowledgeBase>
         implements KnowledgeBaseService {
+    /** 日志器 */
     private static final Logger logger = LoggerFactory.getLogger(KnowledgeBaseServiceImpl.class);
 
+    /** KB来源服务 */
     private final KbSourceService kbSourceService;
+    /** 嵌入向量索引服务 */
     private final EmbeddingIndexService embeddingIndexService;
+    /** 所有权 */
     private final BookOwnershipService ownership;
 
     public KnowledgeBaseServiceImpl(KbSourceService kbSourceService,

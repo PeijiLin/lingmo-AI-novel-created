@@ -25,8 +25,10 @@ import java.util.Map;
 @Component
 public class WikiGetTool implements AgentTool {
 
+    /** NAME */
     public static final String NAME = "wiki.get";
 
+    /** Wiki页面服务 */
     private final WikiPageService wikiPageService;
 
     public WikiGetTool(WikiPageService wikiPageService) {
@@ -93,6 +95,7 @@ public class WikiGetTool implements AgentTool {
         return List.of(entry);
     }
 
+    /** 解析页面 */
     private NovelWikiPage resolvePage(Long bookId, Map<String, Object> args) {
         Long pageId = asLong(args.get("pageId"));
         if (pageId != null) {
@@ -109,6 +112,7 @@ public class WikiGetTool implements AgentTool {
         return null;
     }
 
+    /** 解析参数 */
     @SuppressWarnings("unchecked")
     private static Map<String, Object> parseArgs(String json) {
         if (json == null || json.isBlank()) {
@@ -121,6 +125,7 @@ public class WikiGetTool implements AgentTool {
         }
     }
 
+    /** 长整数 */
     private static Long asLong(Object value) {
         return value instanceof Number n ? n.longValue()
                 : value instanceof String s && !s.isBlank() ? Long.parseLong(s.trim()) : null;

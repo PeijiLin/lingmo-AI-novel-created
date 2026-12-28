@@ -10,11 +10,13 @@ import com.linpj.novel.create.module.creation.bookcreation.model.BookModelUsage;
  * 同一请求只注入一次；未绑定（旧单章路径/测试）时保持原占位文本。
  */
 public final class BookAuthorReplyContext {
+    /** CURRENT */
     private static final ThreadLocal<Function<String, String>> CURRENT = new ThreadLocal<>();
 
     private BookAuthorReplyContext() {
     }
 
+    /** 当前 */
     public static Function<String, String> current() {
         return CURRENT.get();
     }
@@ -25,6 +27,7 @@ public final class BookAuthorReplyContext {
         void close();
     }
 
+    /** 作用域 */
     public static Scope scope(Function<String, String> loader) {
         Function<String, String> outer = CURRENT.get();
         CURRENT.set(loader);

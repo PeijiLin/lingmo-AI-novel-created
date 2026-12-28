@@ -42,8 +42,10 @@ public class BookChapter implements Serializable {
      */
     private Integer wordCount;
 
+    /** 来源草稿ID */
     private Long sourceDraftId;
 
+    /** 来源内容修订号 */
     private Long sourceContentRevision;
 
     /**
@@ -61,6 +63,7 @@ public class BookChapter implements Serializable {
      */
     private Date updateTime;
 
+    /** 序列化版本号 */
     @TableField(exist = false)
     private static final long serialVersionUID = 1L;
 

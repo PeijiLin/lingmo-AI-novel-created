@@ -21,11 +21,14 @@ public final class BookAgentStrictOutcomes {
     /** 整书严格模式下的终态分类 */
     public enum Outcome { DELIVERED, BUDGET_FALLBACK, NEEDS_AUTHOR, CONTRACT_FAILED }
 
+    /** Strict结果记录类 */
     public record StrictOutcome(Outcome outcome, AgentResult source, String reason) {
+        /** delivered */
         public static StrictOutcome delivered(AgentResult source) {
             return new StrictOutcome(Outcome.DELIVERED, source, null);
         }
 
+        /** 预算兜底 */
         public static StrictOutcome budgetFallback(AgentResult source, String reason) {
             return new StrictOutcome(Outcome.BUDGET_FALLBACK, source, reason);
         }
@@ -44,10 +47,15 @@ public final class BookAgentStrictOutcomes {
      * <p>A4 携带稳定请求 ID 与来源节点/步骤；旧构造器保持兼容。
      */
     public static final class WaitingAuthorException extends RuntimeException {
+        /** question */
         private final String question;
+        /** 请求ID */
         private final String requestId;
+        /** 来源角色 */
         private final String originRole;
+        /** 节点ID */
         private final String nodeId;
+        /** 步骤无 */
         private final int stepNo;
 
         public WaitingAuthorException(String question) {

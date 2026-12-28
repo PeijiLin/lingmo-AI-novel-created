@@ -18,6 +18,7 @@ import java.util.Map;
 */
 public interface UserInfoService extends IService<UserInfo> {
 
+    /** 用户登录 */
     Map<String, Object> userLogin(UserLoginRequest userLoginRequest);
 
     /**
@@ -27,8 +28,10 @@ public interface UserInfoService extends IService<UserInfo> {
      */
     Long userRegister(UserRegisterRequest userRegisterRequest);
 
+    /** 刷新令牌 */
     Map<String, String> refreshToken(Map<String, String> payload);
 
+    /** 退出登录 */
     void logout(String authHeader);
 
     /**

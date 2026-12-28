@@ -15,5 +15,6 @@ import java.util.Map;
 */
 public interface BookCategoryService extends IService<BookCategory> {
 
+    /** 查询书籍分类 */
     Map<String, List<BookCategoryVo>> queryBookCategories();
 }

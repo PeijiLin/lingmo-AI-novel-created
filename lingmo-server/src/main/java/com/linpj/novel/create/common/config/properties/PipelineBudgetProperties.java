@@ -28,7 +28,9 @@ import org.springframework.stereotype.Component;
 @ConfigurationProperties(prefix = "novel.pipeline.budget")
 public class PipelineBudgetProperties {
 
+    /** 章节 */
     private final Chapter chapter = new Chapter();
+    /** 书籍 */
     private final Book book = new Book();
 
     public Chapter getChapter() {

@@ -29,11 +29,16 @@ import java.util.List;
 @Component
 public class ChapterFinalizedConsumer {
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(ChapterFinalizedConsumer.class);
 
+    /** 章节定稿服务 */
     private final ChapterFinalizeService chapterFinalizeService;
+    /** 嵌入向量索引服务 */
     private final EmbeddingIndexService embeddingIndexService;
+    /** 创建书籍服务 */
     private final CreateBookService createBookService;
+    /** Wiki整理器服务 */
     private final WikiCuratorService wikiCuratorService;
 
     public ChapterFinalizedConsumer(ChapterFinalizeService chapterFinalizeService,

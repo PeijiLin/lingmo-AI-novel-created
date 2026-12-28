@@ -26,6 +26,7 @@ import java.util.List;
 @Service
 public class CitationLinkService extends ServiceImpl<NovelCitationLinkMapper, NovelCitationLink> {
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(CitationLinkService.class);
 
     /**
@@ -80,6 +81,7 @@ public class CitationLinkService extends ServiceImpl<NovelCitationLinkMapper, No
         }
     }
 
+    /** 判断是否存在 */
     private boolean exists(Long runId, String nodeId, int stepNo, String evidenceId) {
         return this.count(new LambdaQueryWrapper<NovelCitationLink>()
                 .eq(NovelCitationLink::getRunId, runId)
@@ -88,6 +90,7 @@ public class CitationLinkService extends ServiceImpl<NovelCitationLinkMapper, No
                 .eq(NovelCitationLink::getEvidenceId, evidenceId)) > 0;
     }
 
+    /** 截断 */
     private static String truncate(String text, int max) {
         if (text == null) {
             return null;

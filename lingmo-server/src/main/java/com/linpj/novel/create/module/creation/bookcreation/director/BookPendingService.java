@@ -12,7 +12,9 @@ import com.linpj.novel.create.module.creation.bookcreation.plan.PlanProposalServ
 /** A4：任务取消/封存时统一作废待处理作者请求与规划提案。 */
 @Service
 public class BookPendingService {
+    /** 请求 */
     private final AuthorRequestMapper requests;
+    /** 提议 */
     private final PlanProposalMapper proposals;
 
     public BookPendingService(AuthorRequestMapper requests, PlanProposalMapper proposals) {
@@ -20,6 +22,7 @@ public class BookPendingService {
         this.proposals = proposals;
     }
 
+    /** 过期 */
     @Transactional(propagation = Propagation.MANDATORY)
     public void expire(long runId) {
         requests.expire(runId);

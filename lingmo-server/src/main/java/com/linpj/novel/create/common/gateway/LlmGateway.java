@@ -13,6 +13,7 @@ import org.springframework.ai.embedding.EmbeddingModel;
  */
 public interface LlmGateway {
 
+    /** 对话模型 */
     ChatModel chatModel(ModelTask task);
 
     /**
@@ -23,5 +24,6 @@ public interface LlmGateway {
         return chatModel(task);
     }
 
+    /** 嵌入向量模型 */
     EmbeddingModel embeddingModel();
 }

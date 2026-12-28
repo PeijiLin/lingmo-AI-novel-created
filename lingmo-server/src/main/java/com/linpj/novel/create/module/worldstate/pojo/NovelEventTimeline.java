@@ -29,9 +29,11 @@ import java.util.Date;
 @Data
 public class NovelEventTimeline implements Serializable {
 
+    /** ID */
     @TableId(type = IdType.AUTO)
     private Long id;
 
+    /** 书籍ID */
     private Long bookId;
 
     /** T_narr：章节 */
@@ -55,6 +57,7 @@ public class NovelEventTimeline implements Serializable {
     /** 事件描述（"林砚与顾昭王都论剑"） */
     private String eventDesc;
 
+    /** 位置 */
     private String location;
 
     /** 参与角色 ID 列表（JSONB） */
@@ -70,5 +73,6 @@ public class NovelEventTimeline implements Serializable {
      */
     private Long causedBy;
 
+    /** 创建于时间 */
     private Date createdAt;
 }

@@ -18,9 +18,12 @@ import com.linpj.novel.create.module.creation.pipeline.CreationPipelineService;
  */
 public final class BudgetGuard {
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(BudgetGuard.class);
 
+    /** 创建任务服务 */
     private final CreationTaskService creationTaskService;
+    /** 预算配置属性 */
     private final PipelineBudgetProperties budgetProperties;
 
     public BudgetGuard(CreationTaskService creationTaskService, PipelineBudgetProperties budgetProperties) {

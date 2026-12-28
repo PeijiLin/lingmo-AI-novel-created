@@ -38,6 +38,7 @@ public class UuidTypeHandler extends BaseTypeHandler<UUID> {
         return convert(cs.getObject(columnIndex));
     }
 
+    /** 转换 */
     private UUID convert(Object value) {
         if (value == null) {
             return null;

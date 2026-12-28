@@ -12,11 +12,14 @@ public final class ToolAccessPolicy {
     private ToolAccessPolicy() {
     }
 
+    /** 决策记录类 */
     public record Decision(boolean allowed, String reason) {
+        /** 允许 */
         public static Decision allow() {
             return new Decision(true, null);
         }
 
+        /** deny */
         public static Decision deny(String reason) {
             return new Decision(false, reason);
         }

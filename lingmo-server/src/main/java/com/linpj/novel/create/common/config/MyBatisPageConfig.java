@@ -12,9 +12,11 @@ import org.springframework.context.annotation.Configuration;
  * @author HL
  */
 
+/** MyBatis页面配置类 */
 @Configuration
 public class MyBatisPageConfig {
 
+    /** paginationInner拦截器 */
     @Bean
     public PaginationInnerInterceptor paginationInnerInterceptor() {
         PaginationInnerInterceptor paginationInnerInterceptor = new PaginationInnerInterceptor();
@@ -25,6 +27,7 @@ public class MyBatisPageConfig {
         return paginationInnerInterceptor;
     }
 
+    /** mybatisPlus拦截器 */
     @Bean
     public MybatisPlusInterceptor mybatisPlusInterceptor() {
         MybatisPlusInterceptor mybatisPlusInterceptor = new MybatisPlusInterceptor();

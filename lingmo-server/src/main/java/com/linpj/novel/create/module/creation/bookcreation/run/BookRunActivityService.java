@@ -42,9 +42,12 @@ import java.util.Map;
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class BookRunActivityService {
 
+    /** MAXLIMIT */
     private static final int MAX_LIMIT = 200;
 
+    /** 书籍创建运行数据访问接口 */
     private final BookCreationRunMapper runs;
+    /** 书籍运行Activity数据访问接口 */
     private final BookRunActivityMapper activity;
 
     public BookRunActivityService(BookCreationRunMapper runs, BookRunActivityMapper activity) {
@@ -52,6 +55,7 @@ public class BookRunActivityService {
         this.activity = activity;
     }
 
+    /** 获取 */
     public BookRunActivityVo get(long bookId, long runId, int limit, Integer chapterOrdinal) {
         ThrowsUtils.throwIf(limit < 1 || limit > MAX_LIMIT, ErrorCode.PARAMS_ERROR, "活动条数必须在 1 到 200 之间");
         Run run = runs.find(bookId, runId);
@@ -91,6 +95,7 @@ public class BookRunActivityService {
         return new BookRunActivityVo(current, progress, filtered);
     }
 
+    /** 当前 */
     private static Current current(Run run, CurrentRow row, ActiveCallRow activeCall) {
         if (row == null) {
             return new Current(run.status(), run.waitingReason(), null, null, null, null,
@@ -105,10 +110,12 @@ public class BookRunActivityService {
                 node, startedAt, active(activeCall));
     }
 
+    /** 有效 */
     private static ActiveModelCall active(ActiveCallRow row) {
         return row == null ? null : new ActiveModelCall(row.node(), row.reservedTokens(), row.startedAt());
     }
 
+    /** 阶段事件 */
     private static Event stageEvent(StageRow row) {
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("stage", row.stage());
@@ -119,6 +126,7 @@ public class BookRunActivityService {
                 stageLabel(row.stage(), row.round()), null, data);
     }
 
+    /** 工具事件 */
     private static Event toolEvent(ToolRow row) {
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("tool", row.tool());
@@ -129,6 +137,7 @@ public class BookRunActivityService {
                 toolLabel(row.tool()), row.nodeId(), data);
     }
 
+    /** 决策事件 */
     private static Event decisionEvent(DecisionRow row) {
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("action", row.action());
@@ -141,6 +150,7 @@ public class BookRunActivityService {
                 decisionLabel(row.action()), row.reason(), data);
     }
 
+    /** 结算事件 */
     private static Event settlementEvent(SettlementRow row) {
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("core", row.core());
@@ -150,6 +160,7 @@ public class BookRunActivityService {
                 "第 " + row.ordinal() + " 章正典结算", null, data);
     }
 
+    /** 正典事件 */
     private static Event canonEvent(CanonRow row) {
         List<Map<String, Object>> pages = parseWiki(row.wikiJson());
         Map<String, Object> data = new LinkedHashMap<>();
@@ -163,6 +174,7 @@ public class BookRunActivityService {
                 label, null, data);
     }
 
+    /** 解析Wiki */
     private static List<Map<String, Object>> parseWiki(String json) {
         if (json == null || json.isBlank()) {
             return List.of();
@@ -191,6 +203,7 @@ public class BookRunActivityService {
         }
     }
 
+    /** 数量 */
     private static Long number(com.google.gson.JsonObject object, String key) {
         try {
             return object.has(key) && !object.get(key).isJsonNull() ? object.get(key).getAsLong() : null;
@@ -199,6 +212,7 @@ public class BookRunActivityService {
         }
     }
 
+    /** 文本 */
     private static String text(com.google.gson.JsonObject object, String key) {
         try {
             return object.has(key) && !object.get(key).isJsonNull() ? object.get(key).getAsString() : null;
@@ -207,6 +221,7 @@ public class BookRunActivityService {
         }
     }
 
+    /** 阶段标签 */
     static String stageLabel(String stage, Integer round) {
         if (stage == null) {
             return "准备中";
@@ -220,10 +235,12 @@ public class BookRunActivityService {
         };
     }
 
+    /** 轮次标签 */
     private static String roundLabel(Integer round) {
         return round == null || round <= 0 ? "" : "第 " + round + " 轮";
     }
 
+    /** 角色 */
     static String roleOf(String stage) {
         if (stage == null) {
             return null;
@@ -237,6 +254,7 @@ public class BookRunActivityService {
         };
     }
 
+    /** 工具标签 */
     static String toolLabel(String tool) {
         if (tool == null) {
             return "工具调用";
@@ -253,6 +271,7 @@ public class BookRunActivityService {
         };
     }
 
+    /** 决策标签 */
     static String decisionLabel(String action) {
         if (action == null) {
             return "导演决策";
@@ -269,6 +288,7 @@ public class BookRunActivityService {
         };
     }
 
+    /** 安全 */
     private static <T> List<T> safe(List<T> rows) {
         return rows == null ? List.of() : rows;
     }

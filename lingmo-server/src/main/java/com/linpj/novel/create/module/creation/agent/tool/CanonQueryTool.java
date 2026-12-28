@@ -29,9 +29,12 @@ import java.util.Map;
 @Component
 public class CanonQueryTool implements AgentTool {
 
+    /** NAME */
     public static final String NAME = "canon.query";
 
+    /** 状态历史服务 */
     private final StateHistoryService stateHistoryService;
+    /** 事件时间线服务 */
     private final EventTimelineService eventTimelineService;
 
     public CanonQueryTool(StateHistoryService stateHistoryService,
@@ -109,6 +112,7 @@ public class CanonQueryTool implements AgentTool {
         }
     }
 
+    /** 解析参数 */
     @SuppressWarnings("unchecked")
     private static Map<String, Object> parseArgs(String json) {
         if (json == null || json.isBlank()) {
@@ -121,11 +125,13 @@ public class CanonQueryTool implements AgentTool {
         }
     }
 
+    /** 长整数 */
     private static Long asLong(Object value) {
         return value instanceof Number n ? n.longValue()
                 : value instanceof String s && !s.isBlank() ? Long.parseLong(s.trim()) : null;
     }
 
+    /** 整数 */
     private static int asInt(Object value, int fallback) {
         Long parsed = asLong(value);
         return parsed == null ? fallback : Math.toIntExact(parsed);

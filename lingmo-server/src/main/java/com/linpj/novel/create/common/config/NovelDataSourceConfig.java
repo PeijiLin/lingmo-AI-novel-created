@@ -18,6 +18,7 @@ import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 
 import javax.sql.DataSource;
 
+/** 小说数据来源配置类 */
 @Configuration
 @MapperScan(basePackages = {
         "com.linpj.novel.create.module.user.mapper",
@@ -28,6 +29,7 @@ import javax.sql.DataSource;
 }, sqlSessionTemplateRef = "novelSqlSessionTemplate")
 public class NovelDataSourceConfig {
 
+    /** 小说数据来源 */
     @Bean
     @Primary
     @ConfigurationProperties("spring.datasource.novel-system")
@@ -35,6 +37,7 @@ public class NovelDataSourceConfig {
         return DataSourceBuilder.create().build();
     }
 
+    /** 小说SQL会话工厂 */
     @Bean
     @Primary
     public SqlSessionFactory novelSqlSessionFactory(@Qualifier("novelDataSource") DataSource dataSource,
@@ -60,6 +63,7 @@ public class NovelDataSourceConfig {
         return bean.getObject();
     }
 
+    /** 小说SQL会话模板 */
     @Bean
     @Primary
     public SqlSessionTemplate novelSqlSessionTemplate(@Qualifier("novelSqlSessionFactory") SqlSessionFactory sqlSessionFactory) {

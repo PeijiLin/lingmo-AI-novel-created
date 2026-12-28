@@ -24,6 +24,7 @@ import java.util.List;
 public class CharacterRelationshipsServiceImpl extends ServiceImpl<CharacterRelationshipsMapper, CharacterRelationships>
     implements CharacterRelationshipsService {
 
+    /** 角色卡片映射器 */
     private final CharacterCardsMapper characterCardsMapper;
 
     public CharacterRelationshipsServiceImpl(CharacterCardsMapper characterCardsMapper) {

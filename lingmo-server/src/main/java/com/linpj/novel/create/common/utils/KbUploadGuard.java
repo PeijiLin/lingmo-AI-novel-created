@@ -17,6 +17,7 @@ import java.util.Set;
  */
 public final class KbUploadGuard {
 
+    /** ALLOWEDEXTENSIONS集合 */
     private static final Set<String> ALLOWED_EXTENSIONS = Set.of("txt", "md", "pdf", "doc", "docx");
 
     /** 文件名任一点分段命中即拒绝（含双扩展名中间段与最终段） */
@@ -59,6 +60,7 @@ public final class KbUploadGuard {
         }
     }
 
+    /** 确保Magic */
     private static void requireMagic(byte[] head, byte[] magic) {
         if (head.length < magic.length) {
             throw mismatch();
@@ -84,6 +86,7 @@ public final class KbUploadGuard {
         }
     }
 
+    /** 不一致 */
     private static BusinessException mismatch() {
         return new BusinessException(ErrorCode.PARAMS_ERROR, "文件内容与扩展名不符或无法解析");
     }

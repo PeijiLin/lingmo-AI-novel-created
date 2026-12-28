@@ -42,8 +42,10 @@ public class RuleCheckContext implements Serializable {
     /** 当前章节（v2.0 M4-E5：区间保护/叙诡保护区按章判定；N3 可空 = 未知章节不做区间保护） */
     private Long chapterId;
 
+    /** 章节序号 */
     private Integer chapterOrdinal;
 
+    /** 冻结事实 */
     private FrozenRuleFacts frozenFacts;
 
     /** 区间内受保护的规则 ID（E5：命中只落 shadow 不阻塞，区间外照常拦截） */
@@ -52,6 +54,7 @@ public class RuleCheckContext implements Serializable {
     /** 本章是否处于叙诡保护区（大纲存在作者显式声明的 UNRELIABLE 场景） */
     private boolean unreliableZone;
 
+    /** of */
     public static RuleCheckContext of(RuleStage stage) {
         RuleCheckContext context = new RuleCheckContext();
         context.setStage(stage);

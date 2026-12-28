@@ -21,12 +21,14 @@ import java.util.List;
 @RequestMapping("/book/progress")
 public class MyReadingProgressController {
 
+    /** 阅读同步服务 */
     private final ReadingSyncService readingSyncService;
 
     public MyReadingProgressController(ReadingSyncService readingSyncService) {
         this.readingSyncService = readingSyncService;
     }
 
+    /** 列出My进度 */
     @GetMapping("/my")
     public BaseResponse<List<MyProgressVo>> listMyProgress() {
         Long userId = UserStatusContext.getCurrentUserId();

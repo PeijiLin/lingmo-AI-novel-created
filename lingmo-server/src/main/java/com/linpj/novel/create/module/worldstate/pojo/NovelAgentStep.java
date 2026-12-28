@@ -27,6 +27,7 @@ import java.util.Date;
 @Data
 public class NovelAgentStep implements Serializable {
 
+    /** ID */
     @TableId(type = IdType.AUTO)
     private Long id;
 
@@ -61,5 +62,6 @@ public class NovelAgentStep implements Serializable {
     /** 备注（如 contract-failed / resumed） */
     private String note;
 
+    /** 创建于时间 */
     private Date createdAt;
 }

@@ -18,14 +18,22 @@ public class ReviewDigest implements Serializable {
     /** 前端墨评横条的朱砂阈值（0-5 分制，低于 3 视为需关注） */
     public static final int LOW_SCORE_THRESHOLD = 3;
 
+    /** 是否已批准 */
     private boolean approved;
+    /** overall评分 */
     private Integer overallScore;
+    /** 读取评分 */
     private Integer readOnScore;
+    /** 摘要 */
     private String summary;
+    /** 评分映射 */
     private Map<String, Integer> scores = new LinkedHashMap<>();
+    /** lowDimensions列表 */
     private List<String> lowDimensions = new ArrayList<>();
+    /** 问题列表 */
     private List<Issue> issues = new ArrayList<>();
 
+    /** from */
     public static ReviewDigest from(ReviewReport report) {
         ReviewDigest digest = new ReviewDigest();
         if (report == null) {

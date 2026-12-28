@@ -25,9 +25,12 @@ import com.linpj.novel.create.module.creation.bookcreation.run.BookCreationSnaps
 @Service
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class SnapshotEvidenceSearcher {
+    /** DEFAULTTOPK */
     static final int DEFAULT_TOP_K = 4;
+    /** MAXTOPK */
     static final int MAX_TOP_K = 8;
 
+    /** Hit记录类 */
     public record Hit(Evidence evidence, int score) {}
 
     /**
@@ -115,6 +118,7 @@ public class SnapshotEvidenceSearcher {
         return tokens;
     }
 
+    /** 判断是否Cjk */
     private static boolean isCjk(char c) {
         return c >= 0x3400 && c <= 0x9fff;
     }

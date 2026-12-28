@@ -17,11 +17,15 @@ import org.springframework.stereotype.Component;
 import java.util.UUID;
 import com.linpj.novel.create.module.creation.bookcreation.plan.AuthorOptions;
 
+/** 书籍创建动作校验器 */
 @Component
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class BookCreationActionValidator {
+    /** 策略 */
     private final BookCreationPolicyResolver policies;
+    /** 书籍创建运行数据访问接口 */
     private final com.linpj.novel.create.module.creation.mapper.BookCreationRunMapper runs;
+    /** 卡片 */
     private final com.linpj.novel.create.module.creation.mapper.BookChapterExecutionMapper cards;
 
     public BookCreationActionValidator(BookCreationPolicyResolver policies,
@@ -32,6 +36,7 @@ public class BookCreationActionValidator {
         this.cards = cards;
     }
 
+    /** 校验 */
     public ValidatedCreationAction validate(BookCreationDecisionContext current, BookDirectorDecision proposal,
                                             UUID serverActionId) {
         if (proposal == null || proposal.action() == null || serverActionId == null
@@ -71,6 +76,7 @@ public class BookCreationActionValidator {
         return new ApprovedAction(serverActionId, current.bookRunId(), proposal, chapter);
     }
 
+    /** 校验生成 */
     private static ChapterSlot validateGeneration(BookCreationDecisionContext current, BookDirectorDecision proposal) {
         requireEmptyPayload(proposal);
         ChapterSlot next = current.nextChapter();
@@ -85,6 +91,7 @@ public class BookCreationActionValidator {
         return next;
     }
 
+    /** 校验完成 */
     private static void validateFinish(BookCreationDecisionContext current, BookDirectorDecision proposal) {
         requireEmptyPayload(proposal);
         if (proposal.targetChapterKey() != null || !current.targetRange().equals(proposal.targetRange())
@@ -93,6 +100,7 @@ public class BookCreationActionValidator {
         }
     }
 
+    /** 校验精修 */
     private ChapterSlot validateRefine(BookCreationDecisionContext current, BookDirectorDecision proposal) {
         requireDirector(current);
         ChapterSlot next = current.nextChapter();
@@ -111,6 +119,7 @@ public class BookCreationActionValidator {
         return next;
     }
 
+    /** 校验重写 */
     private static void validateRewrite(BookCreationDecisionContext current, BookDirectorDecision proposal) {
         requireDirector(current);
         if (proposal.targetChapterKey() == null || proposal.targetRange() != null
@@ -120,6 +129,7 @@ public class BookCreationActionValidator {
         }
     }
 
+    /** 校验评审 */
     private void validateReview(BookCreationDecisionContext current, BookDirectorDecision proposal) {
         requireDirector(current);
         OrdinalRange range = proposal.targetRange();
@@ -145,6 +155,7 @@ public class BookCreationActionValidator {
         }
     }
 
+    /** 校验提议 */
     private static void validateProposal(BookCreationDecisionContext current, BookDirectorDecision proposal) {
         requireDirector(current);
         if (proposal.targetChapterKey() != null || proposal.targetRange() != null
@@ -153,6 +164,7 @@ public class BookCreationActionValidator {
         }
     }
 
+    /** 校验询问 */
     private static void validateAsk(BookCreationDecisionContext current, BookDirectorDecision proposal) {
         requireDirector(current);
         if (proposal.targetChapterKey() != null || proposal.targetRange() != null
@@ -178,12 +190,14 @@ public class BookCreationActionValidator {
         }
     }
 
+    /** 确保导演 */
     private static void requireDirector(BookCreationDecisionContext current) {
         if (current.role() != DecisionRole.DIRECTOR) {
             throw new BusinessException(ErrorCode.OPERATION_ERROR, "该整书动作仅由导演策略产生");
         }
     }
 
+    /** 判断是否卡片修补 */
     private static boolean isCardPatch(JsonObject payload) {
         for (String field : new String[]{"title", "objective", "plotTurn", "storyTime"}) {
             if (payload.has(field)) {
@@ -202,25 +216,36 @@ public class BookCreationActionValidator {
         return true;
     }
 
+    /** 判断是否拥有文本 */
     private static boolean hasText(JsonObject payload, String field) {
         return payload != null && payload.has(field) && payload.get(field).isJsonPrimitive()
                 && !payload.get(field).getAsString().isBlank();
     }
 
+    /** 确保空载荷 */
     private static void requireEmptyPayload(BookDirectorDecision proposal) {
         if (proposal.hasPayload() || proposal.candidateRevision() != null) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "该整书动作不接收额外载荷或候选版本");
         }
     }
 
+    /** 已批准动作类 */
     public static final class ApprovedAction implements ValidatedCreationAction {
+        /** 动作ID */
         private final UUID actionId;
+        /** 书籍运行ID */
         private final long bookRunId;
+        /** 动作 */
         private final BookCreationAction action;
+        /** 章节 */
         private final ChapterSlot chapter;
+        /** 目标章节键 */
         private final UUID targetChapterKey;
+        /** 目标范围 */
         private final OrdinalRange targetRange;
+        /** 候选修订号 */
         private final Integer candidateRevision;
+        /** 载荷 */
         private final JsonObject payload;
 
         private ApprovedAction(UUID actionId, long bookRunId, BookDirectorDecision proposal, ChapterSlot chapter) {

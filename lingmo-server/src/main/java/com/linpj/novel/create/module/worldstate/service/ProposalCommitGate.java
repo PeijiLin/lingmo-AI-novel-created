@@ -30,10 +30,14 @@ import java.util.Map;
 @Service
 public class ProposalCommitGate {
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(ProposalCommitGate.class);
 
+    /** 提议服务 */
     private final CanonProposalService proposalService;
+    /** 状态历史服务 */
     private final StateHistoryService stateHistoryService;
+    /** Wiki冲突服务 */
     private final WikiConflictService wikiConflictService;
 
     public ProposalCommitGate(CanonProposalService proposalService,
@@ -153,6 +157,7 @@ public class ProposalCommitGate {
         return "DEAD".equalsIgnoreCase(from) && "ALIVE".equalsIgnoreCase(to);
     }
 
+    /** 解析提议 */
     @SuppressWarnings("unchecked")
     private static Map<String, Object> parseProposal(Object proposal) {
         if (proposal == null) {

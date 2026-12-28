@@ -23,6 +23,7 @@ import java.util.Date;
 @Data
 public class NovelCanonProposal implements Serializable {
 
+    /** ID */
     @TableId(type = IdType.AUTO)
     private Long id;
 
@@ -48,5 +49,6 @@ public class NovelCanonProposal implements Serializable {
     /** PENDING（暂存）→ ADOPTED / REJECTED（R3 提交门裁定） */
     private String status;
 
+    /** 创建于时间 */
     private Date createdAt;
 }

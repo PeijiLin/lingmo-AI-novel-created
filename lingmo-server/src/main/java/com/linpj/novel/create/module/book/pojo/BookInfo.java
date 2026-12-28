@@ -143,6 +143,7 @@ public class BookInfo implements Serializable {
     private Integer isTest;
 
 
+    /** 序列化版本号 */
     @TableField(exist = false)
     private static final long serialVersionUID = 1L;
 

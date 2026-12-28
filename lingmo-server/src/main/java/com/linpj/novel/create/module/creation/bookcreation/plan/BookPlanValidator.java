@@ -12,10 +12,12 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.UUID;
 
+/** 书籍计划校验器 */
 final class BookPlanValidator {
     private BookPlanValidator() {
     }
 
+    /** 规范化 */
     static Intent normalize(Intent intent) {
         ThrowsUtils.throwIf(intent == null || StringUtils.isBlank(intent.synopsis())
                         || !positive(intent.targetTotalWords()),
@@ -50,6 +52,7 @@ final class BookPlanValidator {
         return List.copyOf(requested);
     }
 
+    /** 问题 */
     static List<String> issues(Intent intent, BookPlanContent content) {
         if (content == null) {
             return List.of("规划正文尚未生成");
@@ -109,10 +112,12 @@ final class BookPlanValidator {
         return List.copyOf(issues);
     }
 
+    /** positive */
     static boolean positive(Integer value) {
         return value != null && value > 0;
     }
 
+    /** 清理 */
     private static List<String> clean(List<String> values) {
         return values == null ? List.of() : values.stream().filter(StringUtils::isNotBlank).map(String::strip).toList();
     }

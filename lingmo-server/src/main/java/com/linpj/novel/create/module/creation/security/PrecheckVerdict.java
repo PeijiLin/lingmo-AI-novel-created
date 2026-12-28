@@ -14,6 +14,7 @@ import java.io.Serializable;
 public record PrecheckVerdict(boolean blocked, boolean flagged, String category, String reason,
                               String suggestion) implements Serializable {
 
+    /** pass */
     public static PrecheckVerdict pass() {
         return new PrecheckVerdict(false, false, null, null, null);
     }

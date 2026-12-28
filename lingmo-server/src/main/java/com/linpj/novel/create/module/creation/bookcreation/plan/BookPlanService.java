@@ -44,21 +44,32 @@ import com.linpj.novel.create.module.creation.bookcreation.chapter.BookContinuat
 import com.linpj.novel.create.module.creation.bookcreation.run.BookCreationExecution;
 import com.linpj.novel.create.module.creation.bookcreation.model.BookModelFailure;
 
+/** 书籍计划服务 */
 @Service
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class BookPlanService {
+    /** CARDLIST列表 */
     private static final Type CARD_LIST = new TypeToken<List<ChapterCard>>() {}.getType();
+    /** KIND */
     private static final CreationTaskKind KIND = CreationTaskKind.BOOK_PLANNING;
     /** DEF-17：GENERATING 超过该时长视为卡死（正常规划 1-3 分钟；Kafka 消费挂起可持朝 1 小时） */
     private static final long GENERATING_STALLED_AFTER_MS = java.time.Duration.ofMinutes(15).toMillis();
 
+    /** 计划 */
     private final BookPlanMapper plans;
+    /** 草稿 */
     private final CreateBookMapper drafts;
+    /** Wiki */
     private final WikiPageService wiki;
+    /** 执行 */
     private final BookCreationExecution executions;
+    /** 输入守卫 */
     private final InputGuard inputGuard;
+    /** 审计 */
     private final SafetyAuditService audit;
+    /** 使用量 */
     private final BookModelCallMapper usage;
+    /** 书籍创建运行数据访问接口 */
     private final BookCreationRunMapper runs;
 
     public BookPlanService(BookPlanMapper plans, CreateBookMapper drafts, WikiPageService wiki,
@@ -74,6 +85,7 @@ public class BookPlanService {
         this.runs = runs;
     }
 
+    /** 校验Intent */
     public Intent validateIntent(long bookId, Intent input) {
         Intent intent = BookPlanValidator.normalize(input);
         AiChatRequest guardRequest = new AiChatRequest();
@@ -90,6 +102,7 @@ public class BookPlanService {
         return intent;
     }
 
+    /** 创建 */
     @Transactional
     public BookPlanVo create(long bookId, Long sourcePlanId, Intent intent) {
         ThrowsUtils.throwIf(plans.lockBook(bookId) == null, ErrorCode.NOT_FOUND_ERROR, "作品不存在");
@@ -107,6 +120,7 @@ public class BookPlanService {
         return get(bookId, planId);
     }
 
+    /** 获取 */
     public BookPlanVo get(long bookId, long planId) {
         var plan = requirePlan(plans.find(bookId, planId));
         var wait = "GENERATING".equals(plan.status()) || "FAILED".equals(plan.status())
@@ -212,11 +226,13 @@ public class BookPlanService {
         executions.complete(task.taskId(), CreationTaskKind.BOOK_PLAN_EXTENSION, task.generation(), prepared);
     }
 
+    /** 失败扩展 */
     @Transactional
     public void failExtension(BookExecutionClaim task, String reason) {
         failExtension(task, reason, null);
     }
 
+    /** 失败扩展 */
     @Transactional
     public void failExtension(BookExecutionClaim task, String reason, BookModelFailure.Kind failure) {
         var plan = plans.lock(task.bookId(), task.planId());
@@ -230,6 +246,7 @@ public class BookPlanService {
         }
     }
 
+    /** retained词语 */
     private static int retainedWords(BookPlanVo source, int from, int to) {
         if (from > to || source.content() == null || source.content().chapters() == null) {
             return 0;
@@ -248,6 +265,7 @@ public class BookPlanService {
         return words;
     }
 
+    /** 卷数量扩展 */
     private static List<Integer> volumeCountsForExtension(BookPlanVo source, int retainFrom, int sourceEnd,
                                                           int appendFrom, int appendTo, int chapterCount) {
         List<Integer> counts = new ArrayList<>();
@@ -281,6 +299,7 @@ public class BookPlanService {
         return List.copyOf(counts);
     }
 
+    /** edit */
     @Transactional
     public BookPlanVo edit(long bookId, long planId, Long expectedVersion, BookPlanContent content) {
         var current = editable(bookId, planId, expectedVersion);
@@ -331,6 +350,7 @@ public class BookPlanService {
                 incoming.chapters() != null ? incoming.chapters() : current.chapters());
     }
 
+    /** 确认 */
     @Transactional
     public BookPlanVo confirm(long bookId, long planId, Long expectedVersion) {
         ThrowsUtils.throwIf(plans.lockBook(bookId) == null, ErrorCode.NOT_FOUND_ERROR, "作品不存在");
@@ -379,6 +399,7 @@ public class BookPlanService {
         return get(bookId, derived);
     }
 
+    /** derive卷草稿 */
     private long deriveVolumeDraft(long bookId, BookPlanVo source) {
         long derived = plans.insert(bookId, source.id(), JsonUtil.toJson(source.intent()),
                 JsonUtil.toJson(source.continuation()));
@@ -426,6 +447,7 @@ public class BookPlanService {
         executions.complete(task.taskId(), CreationTaskKind.BOOK_VOLUME_PLANNING, task.generation(), content);
     }
 
+    /** 失败卷Refinement */
     @Transactional
     public void failVolumeRefinement(BookExecutionClaim task, String reason) {
         var plan = plans.lock(task.bookId(), task.planId());
@@ -435,6 +457,7 @@ public class BookPlanService {
         }
     }
 
+    /** 完成生成 */
     @Transactional
     public void finishGeneration(BookExecutionClaim task, BookPlanContent content) {
         var current = toView(requirePlan(plans.lock(task.bookId(), task.planId())));
@@ -450,11 +473,13 @@ public class BookPlanService {
         persistDraft(current, generated);
     }
 
+    /** 失败生成 */
     @Transactional
     public void failGeneration(BookExecutionClaim task, String reason) {
         failGeneration(task, reason, null);
     }
 
+    /** 失败生成 */
     @Transactional
     public void failGeneration(BookExecutionClaim task, String reason, BookModelFailure.Kind failure) {
         // 与成功回写路径按相同顺序加锁。
@@ -468,6 +493,7 @@ public class BookPlanService {
         }
     }
 
+    /** editable */
     private BookPlanVo editable(long bookId, long planId, Long expectedVersion) {
         var current = toView(requirePlan(plans.lock(bookId, planId)));
         ThrowsUtils.throwIf(!"DRAFT".equals(current.status()) || !Objects.equals(expectedVersion, current.version()),
@@ -475,10 +501,12 @@ public class BookPlanService {
         return current;
     }
 
+    /** 持久化草稿 */
     private void persistDraft(BookPlanVo current, BookPlanContent content) {
         persistDraft(current, content, current.intent());
     }
 
+    /** 持久化草稿 */
     private void persistDraft(BookPlanVo current, BookPlanContent content, Intent intent) {
         String outline = JsonUtil.toJson(content.withChapters(null));
         if (plans.saveDraft(current.id(), current.version(), current.status(), outline) != 1) {
@@ -526,6 +554,7 @@ public class BookPlanService {
         return plans.listVolumes(planId);
     }
 
+    /** 读取续写 */
     private BookContinuation.Inspection readContinuation(long bookId, int plannedCount, boolean lockDrafts) {
         var query = new LambdaQueryWrapper<CreateBook>().eq(CreateBook::getBookId, bookId)
                 .orderByAsc(CreateBook::getNumber);
@@ -541,6 +570,7 @@ public class BookPlanService {
         return quality == CreationMode.REFINED || quality == CreationMode.PRECISE ? card : card.withQuality(null);
     }
 
+    /** prepare卡片 */
     private static BookPlanContent prepareCards(BookPlanContent content, Set<UUID> allowedKeys, boolean generated) {
         ThrowsUtils.throwIf(content == null, ErrorCode.PARAMS_ERROR, "规划正文不能为空");
         Set<UUID> usedKeys = new HashSet<>();
@@ -560,24 +590,29 @@ public class BookPlanService {
         return content.withChapters(List.copyOf(result));
     }
 
+    /** 章节键 */
     private static Set<UUID> chapterKeys(BookPlanContent content) {
         return content == null ? Set.of()
                 : content.chapters().stream().map(ChapterCard::chapterKey).collect(Collectors.toSet());
     }
 
+    /** 确保有效 */
     private static void requireValid(List<String> issues) {
         ThrowsUtils.throwIf(!issues.isEmpty(), ErrorCode.PARAMS_ERROR, String.join("。", issues));
     }
 
+    /** 确保计划 */
     private static BookPlanRow requirePlan(BookPlanRow plan) {
         ThrowsUtils.throwIf(plan == null, ErrorCode.NOT_FOUND_ERROR, "规划不存在");
         return plan;
     }
 
+    /** 转换为视图 */
     private BookPlanVo toView(BookPlanRow row) {
         return toView(row, null);
     }
 
+    /** 转换为视图 */
     private BookPlanVo toView(BookPlanRow row, BookModelCallMapper.TaskWait wait) {
         Intent intent = JsonUtil.fromJson(row.intent(), Intent.class);
         BookPlanContent outline = JsonUtil.fromJson(row.outline(), BookPlanContent.class);
@@ -600,6 +635,7 @@ public class BookPlanService {
                 wait == null ? null : wait.retryAt(), stalled, generatingMs);
     }
 
+    /** 卷摘要 */
     private static BookPlanContent.VolumeSummary volumeSummary(BookPlanMapper.Volume volume) {
         return new BookPlanContent.VolumeSummary(
                 volume.volumeKey() == null ? null : UUID.fromString(volume.volumeKey()),

@@ -27,9 +27,12 @@ import java.util.Set;
 @Service
 public class RuleChecker {
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(RuleChecker.class);
 
+    /** 规则列表 */
     private final List<ConsistencyRule> rules;
+    /** 配置属性 */
     private final PipelineRulesProperties properties;
 
     public RuleChecker(List<ConsistencyRule> rules, PipelineRulesProperties properties) {
@@ -37,6 +40,7 @@ public class RuleChecker {
         this.properties = properties;
     }
 
+    /** 校验配置 */
     @PostConstruct
     void validateConfig() {
         Set<String> registered = new LinkedHashSet<>();
@@ -117,11 +121,13 @@ public class RuleChecker {
         return context.getBookId() != null && context.getBookId() % 2 == 0;
     }
 
+    /** 应用 */
     private static boolean applies(ConsistencyRule rule, RuleCheckContext context) {
         return context.getStage() != null && rule.stages() != null
                 && rule.stages().contains(context.getStage());
     }
 
+    /** 判断是否Exempted */
     private static boolean isExempted(String ruleId, RuleCheckContext context) {
         return context.getExemptedRules() != null && context.getExemptedRules().contains(ruleId);
     }

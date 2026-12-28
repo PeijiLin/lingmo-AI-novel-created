@@ -25,6 +25,7 @@ import com.linpj.novel.create.module.creation.agent.WriterAgent;
  */
 public class ReplayChatModel implements ChatModel {
 
+    /** 模型Replay类 */
     private final ModelReplay replay;
 
     public ReplayChatModel(ModelReplay replay) {
@@ -52,6 +53,7 @@ public class ReplayChatModel implements ChatModel {
         return Flux.just(call(prompt));
     }
 
+    /** head */
     private static String head(String text) {
         if (text == null || text.isEmpty()) {
             return "(empty)";

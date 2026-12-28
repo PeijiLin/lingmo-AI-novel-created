@@ -30,8 +30,11 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/author")
 public class AuthorProfileController {
 
+    /** 作者信息服务 */
     private final AuthorInfoService authorInfoService;
+    /** 书籍信息服务 */
     private final BookInfoService bookInfoService;
+    /** 作者Follow服务 */
     private final AuthorFollowService authorFollowService;
 
     public AuthorProfileController(AuthorInfoService authorInfoService, BookInfoService bookInfoService,
@@ -41,6 +44,7 @@ public class AuthorProfileController {
         this.authorFollowService = authorFollowService;
     }
 
+    /** 确保当前用户ID */
     private Long requireCurrentUserId() {
         Long userId = UserStatusContext.getCurrentUserId();
         ThrowsUtils.throwIf(userId == null || userId <= 0, ErrorCode.NOT_LOGIN_ERROR, "请先登录");

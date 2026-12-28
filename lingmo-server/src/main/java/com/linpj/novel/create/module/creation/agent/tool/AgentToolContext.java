@@ -12,10 +12,12 @@ import java.util.Map;
  */
 public record AgentToolContext(Long runId, String nodeId, Map<String, Object> data) {
 
+    /** of */
     public static AgentToolContext of(Long runId, String nodeId, Map<String, Object> data) {
         return new AgentToolContext(runId, nodeId, data == null ? Map.of() : data);
     }
 
+    /** 转换为智能体上下文 */
     public AgentTool.AgentContext toAgentContext() {
         return new AgentTool.AgentContext(runId, nodeId, data);
     }

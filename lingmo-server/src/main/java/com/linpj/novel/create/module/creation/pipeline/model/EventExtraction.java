@@ -22,6 +22,7 @@ public class EventExtraction implements Serializable {
     /** 事件描述（必填） */
     private String eventDesc;
 
+    /** 位置 */
     private String location;
 
     /** 参与角色 ID 列表（从角色清单选择；可空数组） */
@@ -45,5 +46,6 @@ public class EventExtraction implements Serializable {
      */
     private Long causedByEventId;
 
+    /** 置信度 */
     private Double confidence;
 }

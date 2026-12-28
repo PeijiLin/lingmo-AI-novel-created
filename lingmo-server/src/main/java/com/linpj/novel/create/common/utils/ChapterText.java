@@ -9,20 +9,25 @@ import java.util.regex.Pattern;
 
 /** 章节正文的服务端解析、判空和字数口径。 */
 public final class ChapterText {
+    /** WORD */
     private static final Pattern WORD = Pattern.compile("[\u3400-\u4dbf\u4e00-\u9fff]|[a-zA-Z0-9]+");
+    /** EMPTY */
     private static final Pattern EMPTY = Pattern.compile("[\\p{IsWhite_Space}\u200b\ufeff]*");
 
     private ChapterText() {
     }
 
+    /** 数量词语 */
     public static int countWords(String text) {
         return text == null ? 0 : (int) WORD.matcher(text).results().count();
     }
 
+    /** 判断是否空 */
     public static boolean isEmpty(String text) {
         return text == null || EMPTY.matcher(text).matches();
     }
 
+    /** 普通文本 */
     public static String plainText(Object content) {
         if (content instanceof PGobject json) {
             content = json.getValue();
@@ -47,6 +52,7 @@ public final class ChapterText {
         return DraftTextSanitizer.stripCitations(DraftTextSanitizer.clean(text.toString())).strip();
     }
 
+    /** 追加文本 */
     private static void appendText(Object node, StringBuilder text) {
         if (node instanceof List<?> children) {
             children.forEach(child -> appendText(child, text));

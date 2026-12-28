@@ -19,8 +19,10 @@ import java.util.List;
 */
 public interface KnowledgeBaseService extends IService<KnowledgeBase> {
 
+    /** 添加知识基础 */
     Long addKnowledgeBase(KnowledgeBaseDto knowledgeBaseDto);
 
+    /** 页面知识基础 */
     Page<KnowledgeBaseVo> pageKnowledgeBase(KnowledgeBasePageRequest pageRequest);
 
     /** 本书素材来源清单（novel_kb_source，M2） */

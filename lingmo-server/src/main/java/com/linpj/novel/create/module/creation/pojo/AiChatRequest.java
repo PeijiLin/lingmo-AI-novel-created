@@ -11,12 +11,19 @@ import java.util.Map;
  */
 @Data
 public class AiChatRequest implements Serializable {
+    /** 书籍ID */
     Long bookId;
+    /** 用户输入 */
     String userInput;
+    /** 章节ID */
     Long chapterId;
+    /** 创建类型 */
     String creationType;
+    /** 标题 */
     String title;
+    /** 世界设置 */
     String worldSetting;
+    /** 样式 */
     String style;
 
     /**

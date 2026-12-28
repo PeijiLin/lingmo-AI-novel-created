@@ -5,6 +5,7 @@ import org.apache.ibatis.reflection.MetaObject;
 import org.springframework.stereotype.Component;
 import java.time.LocalDateTime;
 
+/** MyMeta对象处理器 */
 @Component
 public class MyMetaObjectHandler implements MetaObjectHandler {
 

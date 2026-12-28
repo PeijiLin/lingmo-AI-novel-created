@@ -44,13 +44,21 @@ public class ContextAssemblyService {
 
     // 长度预算常量与裁剪实现统一收敛于 ContextFieldTrimmer（整书快照路径共用同一裁剪序）
 
+    /** 角色卡片服务 */
     private final CharacterCardsService characterCardsService;
+    /** 书籍信息服务 */
     private final BookInfoService bookInfoService;
+    /** 故事概要服务 */
     private final StoryDigestService storyDigestService;
+    /** 情节线程服务 */
     private final PlotThreadService plotThreadService;
+    /** 角色状态服务 */
     private final CharacterStateService characterStateService;
+    /** 角色关系服务 */
     private final CharacterRelationshipsService characterRelationshipsService;
+    /** 书籍章节服务 */
     private final BookChapterService bookChapterService;
+    /** Wiki页面服务 */
     private final WikiPageService wikiPageService;
     /** 特性开关（setter 注入；缺位时目录化恒关，与改造前一致） */
     private com.linpj.novel.create.common.config.properties.PipelineFeatures pipelineFeatures;
@@ -134,6 +142,7 @@ public class ContextAssemblyService {
     // Critic 上下文
     // ------------------------------------------------------------------
 
+    /** 组装评审上下文 */
     public CriticContext assembleCriticContext(PipelineRequest request, String draft, ChapterOutline outline) {
         TaskContextSnapshot snapshot = snapshotOf(request);
         CriticContext context = new CriticContext();
@@ -172,6 +181,7 @@ public class ContextAssemblyService {
     // Planner 上下文
     // ------------------------------------------------------------------
 
+    /** 组装规划器上下文 */
     public PlannerContext assemblePlannerContext(PipelineRequest request) {
         TaskContextSnapshot snapshot = snapshotOf(request);
         PlannerContext context = new PlannerContext();
@@ -269,6 +279,7 @@ public class ContextAssemblyService {
     // 角色卡 + 动态状态
     // ------------------------------------------------------------------
 
+    /** castID */
     private List<Long> castIds(ChapterOutline outline) {
         return outline != null && outline.getCharacterIds() != null
                 && !outline.getCharacterIds().isEmpty() ? outline.getCharacterIds() : null;
@@ -356,6 +367,7 @@ public class ContextAssemblyService {
         return "";
     }
 
+    /** 渲染Wiki页面 */
     private String renderWikiPages(PipelineRequest request, List<Long> castIds, boolean catalog, TaskContextSnapshot snapshot) {
         if (request.getBookId() == null) {
             return null;
@@ -458,6 +470,7 @@ public class ContextAssemblyService {
         return sb.toString();
     }
 
+    /** 解析章节数量 */
     private Integer resolveChapterNum(Long chapterId) {
         if (chapterId == null) {
             return null;
@@ -470,6 +483,7 @@ public class ContextAssemblyService {
         }
     }
 
+    /** 名称 */
     private static String nameOf(Map<Long, String> names, Long id) {
         if (id == null) {
             return "未知角色";
@@ -478,6 +492,7 @@ public class ContextAssemblyService {
         return name == null ? "角色#" + id : name;
     }
 
+    /** 截断 */
     private static String truncate(String text, int max) {
         if (text == null || text.length() <= max) {
             return text;
@@ -545,10 +560,12 @@ public class ContextAssemblyService {
         return ContextFieldTrimmer.wikiAwareHardCap(worldSetting);
     }
 
+    /** len */
     private static int len(String s) {
         return s == null ? 0 : s.length();
     }
 
+    /** 不空白 */
     private static boolean notBlank(String s) {
         return s != null && !s.isBlank();
     }

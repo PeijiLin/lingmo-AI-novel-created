@@ -28,6 +28,7 @@ import java.util.List;
 @Service
 public class AgentStepService extends ServiceImpl<NovelAgentStepMapper, NovelAgentStep> {
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(AgentStepService.class);
 
     /** 步骤状态：落盘即占位（崩溃残留，续跑重做覆盖） */

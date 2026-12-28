@@ -67,11 +67,13 @@ public final class PasswordPolicy {
         }
     }
 
+    /** weak */
     private static BusinessException weak() {
         return new BusinessException(ErrorCode.PARAMS_ERROR,
                 "密码过于简单：不能使用常见弱口令、纯数字、连续或重复字符，也不能与用户名相同");
     }
 
+    /** 判断是否全部Digits */
     private static boolean isAllDigits(String value) {
         for (int i = 0; i < value.length(); i++) {
             char c = value.charAt(i);
@@ -127,6 +129,7 @@ public final class PasswordPolicy {
         return false;
     }
 
+    /** 相同Class */
     private static boolean sameClass(char a, char b) {
         boolean aDigit = a >= '0' && a <= '9';
         boolean bDigit = b >= '0' && b <= '9';

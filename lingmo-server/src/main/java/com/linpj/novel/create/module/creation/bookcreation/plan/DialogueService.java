@@ -34,18 +34,30 @@ import static com.linpj.novel.create.module.creation.bookcreation.run.BookCreati
 @Service
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class DialogueService {
+    /** MESSAGE */
     public static final String MESSAGE = "MESSAGE";
+    /** AUTHORREQUEST */
     public static final String AUTHOR_REQUEST = "AUTHOR_REQUEST";
+    /** PLANPROPOSAL */
     public static final String PLAN_PROPOSAL = "PLAN_PROPOSAL";
+    /** AUTHOR */
     public static final String AUTHOR = "AUTHOR";
+    /** DIALOGUELINE */
     public static final String DIALOGUE_LINE = "对话补充：";
+    /** DIALOGUESEPARATOR */
     static final String DIALOGUE_SEPARATOR = "\n" + DIALOGUE_LINE;
+    /** MAXCONTENT */
     private static final int MAX_CONTENT = 2000;
+    /** MAXLIMIT */
     private static final int MAX_LIMIT = 200;
 
+    /** 书籍创建运行数据访问接口 */
     private final BookCreationRunMapper runs;
+    /** 请求 */
     private final AuthorRequestMapper requests;
+    /** 提议 */
     private final PlanProposalMapper proposals;
+    /** 消息 */
     private final DialogueMessageMapper messages;
 
     public DialogueService(BookCreationRunMapper runs, AuthorRequestMapper requests,
@@ -190,6 +202,7 @@ public class DialogueService {
         messages.insert(new NewMessage(runId, UUID.randomUUID().toString(), AUTHOR, content, null, authorId, true));
     }
 
+    /** 类别顺序 */
     private static int kindOrder(String kind) {
         return switch (kind) {
             case MESSAGE -> 0;
@@ -199,15 +212,18 @@ public class DialogueService {
         };
     }
 
+    /** 视图 */
     static BookCreationDialogueMessageVo view(DialogueMessageMapper.Row row) {
         return new BookCreationDialogueMessageVo(row.id(), row.messageId(), row.runId(), row.sender(),
                 row.content(), row.deliveredAt(), row.createdAt());
     }
 
+    /** 无效 */
     private static BusinessException invalid(String message) {
         return new BusinessException(ErrorCode.PARAMS_ERROR, message);
     }
 
+    /** 缺失 */
     private static BusinessException missing(String message) {
         return new BusinessException(ErrorCode.NOT_FOUND_ERROR, message);
     }

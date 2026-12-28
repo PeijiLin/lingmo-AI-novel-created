@@ -18,7 +18,9 @@ import java.util.List;
 @RequestMapping("/api/character-card")
 public class CharacterCardController {
 
+    /** 角色卡片服务 */
     private final CharacterCardsService characterCardService;
+    /** 所有权 */
     private final BookOwnershipService ownership;
 
     public CharacterCardController(CharacterCardsService characterCardService, BookOwnershipService ownership) {

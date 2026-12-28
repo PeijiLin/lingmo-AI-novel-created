@@ -30,6 +30,7 @@ import java.util.Date;
 @Data
 public class NovelToolReceipt implements Serializable {
 
+    /** ID */
     @TableId(type = IdType.AUTO)
     private Long id;
 
@@ -61,5 +62,6 @@ public class NovelToolReceipt implements Serializable {
     /** 执行耗时（毫秒） */
     private Long costMs;
 
+    /** 创建于时间 */
     private Date createdAt;
 }

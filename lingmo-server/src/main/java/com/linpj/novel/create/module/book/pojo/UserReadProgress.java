@@ -19,23 +19,32 @@ import java.util.Date;
 @Data
 public class UserReadProgress implements Serializable {
 
+    /** ID */
     @TableId(type = IdType.AUTO)
     private Long id;
 
+    /** 用户ID */
     private Long userId;
 
+    /** 书籍ID */
     private Long bookId;
 
+    /** 章节ID */
     private Long chapterId;
 
+    /** 滚动Y */
     private Long scrollY;
 
+    /** 已结束时间 */
     private Date finishedAt;
 
+    /** 创建时间 */
     private Date createTime;
 
+    /** 更新时间 */
     private Date updateTime;
 
+    /** 序列化版本号 */
     @TableField(exist = false)
     private static final long serialVersionUID = 1L;
 }

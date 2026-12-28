@@ -18,8 +18,11 @@ import java.util.List;
 @Configuration
 public class WebMvcConfig implements WebMvcConfigurer {
 
+    /** 认证拦截器 */
     private final AuthInterceptor authInterceptor;
+    /** 环境 */
     private final Environment environment;
+    /** 是否文档公开Access */
     private final boolean docsPublicAccess;
 
     public WebMvcConfig(AuthInterceptor authInterceptor, Environment environment,
@@ -36,6 +39,7 @@ public class WebMvcConfig implements WebMvcConfigurer {
         return docExclusions(prod, false);
     }
 
+    /** 文档Exclusions */
     static List<String> docExclusions(boolean prod, boolean publicAccess) {
         if (prod || !publicAccess) {
             return List.of();

@@ -40,6 +40,7 @@ import java.util.concurrent.TimeoutException;
 @Service
 public class UserModelConfigService {
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(UserModelConfigService.class);
 
     /** 测试连接专用有界执行器（守护线程）：不占用 ForkJoin 公共池，避免阻塞调用耗尽全 JVM 并行度。 */
@@ -53,10 +54,15 @@ public class UserModelConfigService {
     /** 同用户每分钟测试连接上限（防出站探测滥用；与并发信号量叠加）。 */
     private static final long TEST_LIMIT_PER_MINUTE = 10;
 
+    /** 映射器 */
     private final UserModelConfigMapper mapper;
+    /** 加密 */
     private final UserModelCrypto crypto;
+    /** 校验器 */
     private final UserModelConfigValidator validator;
+    /** 测试超时 */
     private final Duration testTimeout;
+    /** Redis模板 */
     private final StringRedisTemplate redisTemplate;
     /** 按用户互斥测试连接：同用户同时在途上限 1，其余快速拒绝（防探测面与线程堆积）。 */
     private final java.util.concurrent.ConcurrentHashMap<Long, java.util.concurrent.Semaphore> testPermits =
@@ -314,16 +320,19 @@ public class UserModelConfigService {
     public record FeatureStatus(boolean selfConfigEnabled, boolean allowLoopback) {
     }
 
+    /** feature状态 */
     public FeatureStatus featureStatus() {
         return new FeatureStatus(crypto.isConfigured(), validator.isLoopbackAllowed());
     }
 
+    /** 查找 */
     private UserModelConfig find(Long userId, String tier) {
         return mapper.selectOne(new LambdaQueryWrapper<UserModelConfig>()
                 .eq(UserModelConfig::getUserId, userId)
                 .eq(UserModelConfig::getTier, tier));
     }
 
+    /** 解析Tier */
     private String parseTier(String tierText) {
         try {
             return CreationMode.fromValue(tierText).name();
@@ -332,10 +341,12 @@ public class UserModelConfigService {
         }
     }
 
+    /** 确保用户 */
     private void requireUser(Long userId) {
         ThrowsUtils.throwIf(userId == null || userId <= 0, ErrorCode.NOT_LOGIN_ERROR, "请先登录");
     }
 
+    /** 确保加密写入 */
     private void requireCryptoForWrite() {
         if (!crypto.isConfigured()) {
             // DEF-03：归类为配置类错误（50001），不向用户暴露环境变量名（运维提示进日志）
@@ -345,6 +356,7 @@ public class UserModelConfigService {
         }
     }
 
+    /** classify */
     private String classify(Throwable cause, String message) {
         Integer httpStatus = httpStatusOf(cause);
         if (httpStatus != null && (httpStatus == 401 || httpStatus == 403)) {
@@ -378,6 +390,7 @@ public class UserModelConfigService {
         return "OTHER";
     }
 
+    /** 判断是否模型不Found */
     private static boolean isModelNotFound(String lowerMessage) {
         return lowerMessage.contains("model") && (lowerMessage.contains("not found")
                 || lowerMessage.contains("does not exist")
@@ -448,6 +461,7 @@ public class UserModelConfigService {
         return null;
     }
 
+    /** 判断是否超时 */
     private static boolean isTimeout(Throwable cause) {
         Throwable current = cause;
         while (current != null) {

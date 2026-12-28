@@ -32,8 +32,11 @@ import java.util.List;
 @RequestMapping("/api/character-relationship")
 public class CharacterRelationshipController {
 
+    /** 关系服务 */
     private final CharacterRelationshipsService relationshipsService;
+    /** 角色卡片服务 */
     private final CharacterCardsService characterCardsService;
+    /** 所有权 */
     private final BookOwnershipService ownership;
 
     public CharacterRelationshipController(CharacterRelationshipsService relationshipsService,
@@ -61,6 +64,7 @@ public class CharacterRelationshipController {
         return ResultUtils.success(relationshipsService.listActive(bookId, chapterNum));
     }
 
+    /** 添加 */
     @PostMapping("/add")
     public BaseResponse<Long> add(@RequestBody CharacterRelationships edge) {
         validate(edge);
@@ -86,6 +90,7 @@ public class CharacterRelationshipController {
         return ResultUtils.success(edge.getId());
     }
 
+    /** modify */
     @PutMapping("/modify")
     public BaseResponse<Boolean> modify(@RequestBody CharacterRelationships edge) {
         ThrowsUtils.throwIf(edge == null || edge.getId() == null || edge.getId() <= 0,
@@ -101,6 +106,7 @@ public class CharacterRelationshipController {
         return ResultUtils.success(relationshipsService.updateById(edge));
     }
 
+    /** 删除 */
     @DeleteMapping("/{id}")
     public BaseResponse<Boolean> delete(@PathVariable Long id) {
         ThrowsUtils.throwIf(id == null || id <= 0, ErrorCode.PARAMS_ERROR, "无效的关系ID");
@@ -110,6 +116,7 @@ public class CharacterRelationshipController {
         return ResultUtils.success(relationshipsService.removeById(id));
     }
 
+    /** 校验 */
     private static void validate(CharacterRelationships edge) {
         ThrowsUtils.throwIf(edge == null, ErrorCode.PARAMS_ERROR);
         ThrowsUtils.throwIf(edge.getBookId() == null || edge.getBookId() <= 0, ErrorCode.PARAMS_ERROR, "书籍ID不能为空");
@@ -121,6 +128,7 @@ public class CharacterRelationshipController {
                 ErrorCode.PARAMS_ERROR, "关系强度须为 0-9");
     }
 
+    /** 确保角色书籍 */
     private void requireCharacterInBook(Long characterId, Long bookId) {
         CharacterCardsVo card = characterCardsService.getCharacterCardById(characterId);
         ThrowsUtils.throwIf(card == null || !bookId.equals(card.getBookId()),

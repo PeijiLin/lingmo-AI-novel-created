@@ -20,9 +20,11 @@ import java.util.Date;
 @Data
 public class NovelSummaryTree implements Serializable {
 
+    /** ID */
     @TableId(type = IdType.AUTO)
     private Long id;
 
+    /** 书籍ID */
     private Long bookId;
 
     /** CHAPTER / SEGMENT / BOOK */
@@ -44,5 +46,6 @@ public class NovelSummaryTree implements Serializable {
     /** 更新版本（每次重算 +1，幂等重建可对账） */
     private Integer version;
 
+    /** 更新于时间 */
     private Date updatedAt;
 }

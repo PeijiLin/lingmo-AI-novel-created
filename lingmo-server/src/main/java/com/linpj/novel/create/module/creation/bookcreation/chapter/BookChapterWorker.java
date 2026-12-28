@@ -27,15 +27,23 @@ import com.linpj.novel.create.module.creation.bookcreation.model.BookModelFailur
 import com.linpj.novel.create.module.creation.bookcreation.model.BookModelRefResolver;
 import com.linpj.novel.create.module.creation.bookcreation.model.BookModelUsage;
 
+/** 书籍章节工作者类 */
 @Component
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class BookChapterWorker {
+    /** 执行 */
     private final BookChapterExecutionService execution;
+    /** 流水线 */
     private final CreationPipelineService pipeline;
+    /** 守卫 */
     private final InputGuard guard;
+    /** 审计 */
     private final SafetyAuditService audit;
+    /** 心跳 */
     private final BookLeaseHeartbeat heartbeats;
+    /** 模型调用 */
     private final BookModelCalls modelCalls;
+    /** 作者请求 */
     private final AuthorRequestService authorRequests;
     /** 用户模型引用解析（setter 注入；未注入/手工装配时保持平台模型路径） */
     private BookModelRefResolver modelRefs;
@@ -57,6 +65,7 @@ public class BookChapterWorker {
         this.modelRefs = modelRefs;
     }
 
+    /** 处理 */
     public void process(long taskId) {
         if (taskId <= 0) {
             return;
@@ -103,6 +112,7 @@ public class BookChapterWorker {
         }
     }
 
+    /** precheck */
     private void precheck(BookCreationSnapshot snapshot) {
         var input = new AiChatRequest();
         input.setBookId(snapshot.bookId());
@@ -119,6 +129,7 @@ public class BookChapterWorker {
         }
     }
 
+    /** journal */
     private CandidateJournal journal(BookChapterExecutionService.Work work, BookLeaseHeartbeat.Watch watch) {
         return new CandidateJournal() {
             @Override

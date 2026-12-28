@@ -34,9 +34,12 @@ import java.util.List;
 public class CharacterCardsServiceImpl extends ServiceImpl<CharacterCardsMapper, CharacterCards>
     implements CharacterCardsService {
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(CharacterCardsServiceImpl.class);
 
+    /** 角色卡片映射器 */
     private final CharacterCardsMapper characterCardsMapper;
+    /** 角色关系服务 */
     private final CharacterRelationshipsService characterRelationshipsService;
 
     public CharacterCardsServiceImpl(CharacterCardsMapper characterCardsMapper,
@@ -191,6 +194,7 @@ public class CharacterCardsServiceImpl extends ServiceImpl<CharacterCardsMapper,
         }
     }
 
+    /** 转换为VO */
     private CharacterCardsVo toVo(CharacterCards characterCards) {        if (characterCards == null) {
             return null;
         }

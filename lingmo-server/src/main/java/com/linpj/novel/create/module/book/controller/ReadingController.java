@@ -28,17 +28,24 @@ import org.springframework.web.multipart.MultipartFile;
 import java.util.List;
 import java.util.Map;
 
+/** 阅读控制器 */
 @RestController
 @RequestMapping("/book")
 public class ReadingController {
 
+    /** 书籍分类服务 */
     private final BookCategoryService bookCategoryService;
 
+    /** 书籍信息服务 */
     private final BookInfoService bookInfoService;
 
+    /** 书籍内容服务 */
     private final BookContentService bookContentService;
+    /** 书籍章节服务 */
     private final BookChapterService bookChapterService;
+    /** 所有权 */
     private final BookOwnershipService ownership;
+    /** JWT工具类 */
     private final JwtUtils jwtUtils;
 
     public ReadingController(BookCategoryService bookCategoryService, BookInfoService bookInfoService,
@@ -227,6 +234,7 @@ public class ReadingController {
         return ResultUtils.success(bookInfoService.queryRanking(n, period, categoryId));
     }
 
+    /** 转换为长整数 */
     private Long toLong(Object value) {
         if (value == null) {
             return null;

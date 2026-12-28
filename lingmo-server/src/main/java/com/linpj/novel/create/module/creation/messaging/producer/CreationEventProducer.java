@@ -17,6 +17,7 @@ import com.linpj.novel.create.module.kb.messaging.EventProducer;
 @Component
 public class CreationEventProducer {
 
+    /** Kafka模板 */
     @Resource
     private KafkaTemplate<String, String> kafkaTemplate;
 

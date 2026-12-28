@@ -15,14 +15,19 @@ import java.util.Date;
 @TableName(value = "author_follow")
 public class AuthorFollow implements Serializable {
 
+    /** ID */
     @TableId(type = IdType.AUTO)
     private Long id;
 
+    /** follower用户ID */
     private Long followerUserId;
 
+    /** 作者ID */
     private Long authorId;
 
+    /** 创建时间 */
     private Date createTime;
 
+    /** 序列化版本号 */
     private static final long serialVersionUID = 1L;
 }

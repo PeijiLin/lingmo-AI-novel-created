@@ -21,10 +21,15 @@ import com.linpj.novel.create.module.creation.bookcreation.plan.BookVolumeReview
 @Service
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class BookCreationActionExecutor {
+    /** 章节 */
     private final BookChapterExecutionService chapters;
+    /** 修订号 */
     private final BookRunRevisionService revisions;
+    /** 作者请求 */
     private final AuthorRequestService authorRequests;
+    /** 书籍创建运行数据访问接口 */
     private final BookCreationRunMapper runs;
+    /** 评审 */
     private final BookVolumeReviewService reviews;
 
     public BookCreationActionExecutor(BookChapterExecutionService chapters, BookRunRevisionService revisions,
@@ -37,6 +42,7 @@ public class BookCreationActionExecutor {
         this.reviews = reviews;
     }
 
+    /** 执行 */
     @Transactional(propagation = Propagation.MANDATORY)
     public ActionReceipt execute(ValidatedCreationAction action) {
         return switch (action.action()) {

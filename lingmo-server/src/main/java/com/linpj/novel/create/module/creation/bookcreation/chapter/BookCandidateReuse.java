@@ -26,13 +26,17 @@ import static com.linpj.novel.create.module.creation.bookcreation.run.BookRunAdv
 import com.linpj.novel.create.module.creation.bookcreation.run.BookCreationContextService;
 import com.linpj.novel.create.module.creation.bookcreation.run.BookCreationSnapshot;
 
+/** 书籍候选复用类 */
 @Service
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class BookCandidateReuse {
     record SourceVersion(long id, int revision, long snapshotId) {}
 
+    /** 书籍创建运行数据访问接口 */
     private final BookCreationRunMapper runs;
+    /** 修订号 */
     private final BookRunRevisionMapper revisions;
+    /** 输入 */
     private final BookCreationContextService inputs;
 
     public BookCandidateReuse(BookCreationRunMapper runs, BookRunRevisionMapper revisions, BookCreationContextService inputs) {
@@ -41,6 +45,7 @@ public class BookCandidateReuse {
         this.inputs = inputs;
     }
 
+    /** 复制前缀 */
     @Transactional(propagation = Propagation.MANDATORY)
     public int copyPrefix(Run original, long successor, long targetPlanId, int start, int end, boolean trialEnabled) {
         var previous = runs.chapters(original.id()).stream()
@@ -87,6 +92,7 @@ public class BookCandidateReuse {
         return linked.size();
     }
 
+    /** 相同输入 */
     static boolean sameInputs(String original, String successor, Map<Long, SourceVersion> linked) {
         var left = comparable(original);
         var right = comparable(successor);
@@ -190,15 +196,18 @@ public class BookCandidateReuse {
         return result;
     }
 
+    /** 文本 */
     private static String text(JsonObject object, String field) {
         return object.has(field) && object.get(field).isJsonPrimitive()
                 ? object.get(field).getAsString() : null;
     }
 
+    /** 规范化文本 */
     private static String normalizeText(String value) {
         return value == null ? "" : value.trim().replaceAll("\\s+", " ");
     }
 
+    /** comparable */
     private static JsonObject comparable(String json) {
         var snapshot = JsonParser.parseString(json).getAsJsonObject();
         snapshot.remove("runId");

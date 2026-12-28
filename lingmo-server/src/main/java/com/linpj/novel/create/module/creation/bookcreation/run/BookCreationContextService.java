@@ -47,21 +47,34 @@ import com.linpj.novel.create.module.creation.bookcreation.chapter.BookChapterEx
 import com.linpj.novel.create.module.creation.bookcreation.chapter.BookContinuation;
 import com.linpj.novel.create.module.creation.bookcreation.chapter.BookContinuity;
 
+/** 书籍创建上下文服务 */
 @Service
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class BookCreationContextService {
+    /** EVIDENCELIMIT */
     private static final int EVIDENCE_LIMIT = 4;
 
+    /** 书籍章节执行数据访问接口 */
     private final BookChapterExecutionMapper storage;
+    /** 书籍 */
     private final BookInfoMapper books;
+    /** 草稿 */
     private final CreateBookMapper drafts;
+    /** Wiki */
     private final WikiPageService wiki;
+    /** 检索 */
     private final RetrievalRouter retrieval;
+    /** 块 */
     private final NovelRagChunkMapper chunks;
+    /** 来源 */
     private final NovelKbSourceMapper sources;
+    /** 规则 */
     private final BookRuleFactsReader rules;
+    /** Chunking服务 */
     private final ChunkingService chunking;
+    /** 修订号 */
     private final BookRunRevisionMapper revisions;
+    /** 计划 */
     private final BookPlanMapper plans;
     /** 设定集消费（P1）：写作快照的人物简报来源于最新 CONFIRMED 设定集（可空）。 */
     private final BookBibleService bibles;
@@ -84,20 +97,25 @@ public class BookCreationContextService {
         this.bibles = bibles;
     }
 
+    /** 冻结记录类 */
     public record Frozen(long id, String fingerprint) {}
 
+    /** 锁定已确认项目 */
     public BookChapterExecutionMapper.Item lockConfirmedItem(long runId, UUID chapterKey) {
         return storage.lockItem(runId, chapterKey.toString());
     }
 
+    /** 卡片 */
     List<BookChapterExecutionMapper.Card> cards(long runId, UUID chapterKey) {
         return storage.cards(runId, chapterKey.toString());
     }
 
+    /** 已采纳草稿 */
     List<BookContinuationBaseline.DraftRef> adoptedDrafts(long runId, int through) {
         return storage.adoptedDrafts(runId, through);
     }
 
+    /** 匹配执行 */
     boolean matchesExecution(long runId, UUID chapterKey, long taskId) {
         var item = lockConfirmedItem(runId, chapterKey);
         if (item == null || !Objects.equals(item.executionTaskId(), taskId)) {
@@ -111,6 +129,7 @@ public class BookCreationContextService {
         return current.id() == bound.snapshotId() && current.fingerprint().equals(bound.fingerprint());
     }
 
+    /** freeze */
     @Transactional(propagation = Propagation.MANDATORY)
     public Frozen freeze(BookChapterExecutionMapper.Item item) {
         return freeze(item, false);
@@ -125,6 +144,7 @@ public class BookCreationContextService {
         return freeze(item, true);
     }
 
+    /** freeze */
     private Frozen freeze(BookChapterExecutionMapper.Item item, boolean allowPriorRebind) {
         var executionCard = storage.latestCard(item.runId(), item.chapterKey());
         if (executionCard == null) {
@@ -175,10 +195,12 @@ public class BookCreationContextService {
         return new Frozen(id, fingerprint);
     }
 
+    /** 加载 */
     public BookCreationSnapshot load(long id, String fingerprint, long runId, UUID chapterKey, long bookId, long planId) {
         return decode(storage.findSnapshot(id), fingerprint, runId, chapterKey, bookId, planId);
     }
 
+    /** 解码 */
     private static BookCreationSnapshot decode(BookChapterExecutionMapper.Snapshot row, String fingerprint, long runId,
                                                UUID chapterKey, long bookId, long planId) {
         if (row == null || row.runId() != runId || !chapterKey.toString().equals(row.chapterKey())
@@ -202,6 +224,7 @@ public class BookCreationContextService {
         return snapshot;
     }
 
+    /** 计划大纲 */
     private BookOutline planOutline(BookChapterExecutionMapper.Item item) {
         // 优先用最新 CONFIRMED 设定集的大纲（作者确认过的世界观/主线/结局）；
         // 无设定集时回退规划自身的大纲字段。
@@ -233,10 +256,12 @@ public class BookCreationContextService {
         return new BookOutline(mainPlot, arcs, ending);
     }
 
+    /** Else */
     private static String orElse(String primary, String fallback) {
         return primary != null && !primary.isBlank() ? primary : fallback;
     }
 
+    /** 校验草稿 */
     private List<PriorDraft> verifyDrafts(BookChapterExecutionMapper.Item item, boolean allowPriorRebind) {
         var baseline = JsonUtil.fromJson(item.baseline(), BookContinuationBaseline.class);
         var confirmed = JsonUtil.fromJson(item.continuation(), BookContinuationBaseline.class);
@@ -338,6 +363,7 @@ public class BookCreationContextService {
         return result;
     }
 
+    /** 读取候选 */
     private List<PriorCandidate> readCandidates(BookChapterExecutionMapper.Item item, List<PriorDraft> previous) {
         int from = previous.size() + 1;
         if (from == item.ordinal()) {
@@ -376,10 +402,12 @@ public class BookCreationContextService {
         return List.copyOf(result);
     }
 
+    /** 草稿版本 */
     private static BookContinuationBaseline.DraftRef draftVersion(PriorDraft draft) {
         return new BookContinuationBaseline.DraftRef(draft.id(), draft.ordinal(), draft.revision());
     }
 
+    /** 校验证据 */
     private List<Evidence> verifyEvidence(long bookId, RetrievalRouter.Retrieval recall,
                                           List<NovelWikiPage> pages, List<PriorDraft> previous) {
         var pagesById = pages.stream().collect(Collectors.toMap(NovelWikiPage::getId, Function.identity()));
@@ -411,6 +439,7 @@ public class BookCreationContextService {
         return List.copyOf(selected);
     }
 
+    /** 校验块 */
     private List<Evidence> verifyChunks(long bookId, List<RetrievalRouter.Evidence> recalled,
                                        Map<Long, NovelWikiPage> pagesById) {
         List<Evidence> verified = new ArrayList<>();
@@ -446,6 +475,7 @@ public class BookCreationContextService {
         return List.copyOf(verified);
     }
 
+    /** 冲突 */
     public static BusinessException conflict(String message) {
         return new BusinessException(ErrorCode.CONFLICT_ERROR, message);
     }

@@ -8,8 +8,10 @@ import java.io.IOException;
  * @author HL
  */
 public interface CustomizeKnowledgeBaseService {
+    /** 上传文件 */
     void uploadFile(MultipartFile multipartFile, Long knowledgeBaseId) throws IOException;
 
+    /** 上传内容 */
     void uploadContent(String content, Long knowledgeBaseId);
 
 

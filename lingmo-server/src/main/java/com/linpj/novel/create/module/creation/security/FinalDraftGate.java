@@ -30,18 +30,24 @@ public class FinalDraftGate {
     /** 后置层标识（novel_safety_log.layer） */
     public static final String LAYER = "POST";
 
+    /** ACTIONPASS */
     public static final String ACTION_PASS = "PASS";
+    /** ACTIONREWRITE */
     public static final String ACTION_REWRITE = "REWRITE";
+    /** ACTIONMANUALREVIEW */
     public static final String ACTION_MANUAL_REVIEW = "MANUAL_REVIEW";
 
     /** 无命中（正常章）的分类，保证拦截率有分母 */
     static final String CATEGORY_CLEAN = "CLEAN";
+    /** CATEGORYPREFIX */
     static final String CATEGORY_PREFIX = "WORDLIST_";
 
     /** 修复式改写的问题类型（并入 Critic Issue 契约，供 Writer 定向修订） */
     static final String ISSUE_TYPE = "SAFETY_TERM";
 
+    /** 术语 */
     private final SensitiveTerms terms;
+    /** 审计 */
     private final SafetyAuditService audit;
 
     /** audit 允许为 null（单测/轻量装配：只判定不落库） */
@@ -116,6 +122,7 @@ public class FinalDraftGate {
         return CATEGORY_PREFIX + hits.get(0).category();
     }
 
+    /** 记录 */
     private void record(Long bookId, String category, String action, Long chapterId,
                         List<SensitiveTerms.Hit> hits, int length) {
         if (audit == null) {

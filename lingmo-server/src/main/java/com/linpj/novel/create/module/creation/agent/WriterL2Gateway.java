@@ -66,6 +66,7 @@ import com.linpj.novel.create.module.creation.agent.support.ModelCallRecorder;
 @Service
 public class WriterL2Gateway {
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(WriterL2Gateway.class);
 
     /** Writer L2 墙钟（多步起草+取证，对齐单稿 180s 放宽） */
@@ -74,14 +75,23 @@ public class WriterL2Gateway {
     /** 正文长度下限（结构校验用；S 系实验按 targetWordCount 比例校准） */
     static final int MIN_DRAFT_LENGTH = 200;
 
+    /** 对话客户端 */
     private final ChatClient chatClient;
+    /** 网关 */
     private final LlmGateway gateway;
+    /** 模型调用日志 */
     private final ModelCallLog modelCallLog;
+    /** 智能体运行时 */
     private final AgentRuntime agentRuntime;
+    /** 自治配置属性 */
     private final AutonomyProperties autonomyProperties;
+    /** 写作者智能体 */
     private final WriterAgent writerAgent;
+    /** 回执服务 */
     private final ToolReceiptService receiptService;
+    /** 引用关联服务 */
     private final CitationLinkService citationLinkService;
+    /** 待处理断言服务 */
     private final com.linpj.novel.create.module.worldstate.service.PendingAssertionService pendingAssertionService;
     /** 上下文装配器（null = 旧字符串拼接路径；setter 注入） */
     private PromptAssembler assembler;
@@ -240,6 +250,7 @@ public class WriterL2Gateway {
         }
     }
 
+    /** sink */
     private static java.util.function.Consumer<String> sinkOf(
             com.linpj.novel.create.module.creation.pipeline.ProgressEmitter emitter) {
         return emitter == null ? s -> { } : emitter::emitContent;
@@ -354,6 +365,7 @@ public class WriterL2Gateway {
         }
     }
 
+    /** 加载回执 */
     private NovelToolReceipt loadReceiptQuietly(long receiptId) {
         try {
             return receiptService.getById(receiptId);
@@ -362,6 +374,7 @@ public class WriterL2Gateway {
         }
     }
 
+    /** 记录引用 */
     private void recordCitation(Long runId, String nodeId, int stepNo, String claimText,
                                 String evidenceId, long receiptId, int itemIndex,
                                 boolean ok, String violations) {
@@ -430,6 +443,7 @@ public class WriterL2Gateway {
         return assembled;
     }
 
+    /** 系统提示词 */
     static String systemPrompt() {
         return """
                 你是小说正文写作 Agent。按本章大纲的场景节拍完成正文，并在写作过程中主动查证需要的正典事实。
@@ -483,6 +497,7 @@ public class WriterL2Gateway {
         return prompt.toString();
     }
 
+    /** 工具上下文 */
     private static Map<String, Object> toolContext(PipelineRequest request) {
         Map<String, Object> ctx = new LinkedHashMap<>();
         ctx.put("role", "WRITER");
@@ -549,6 +564,7 @@ public class WriterL2Gateway {
         return deliverable == null ? null : String.valueOf(deliverable.getOrDefault("text", null));
     }
 
+    /** 解析映射为 */
     static Map<String, Object> parseMap(String json) {
         if (json == null || json.isBlank()) {
             return null;
@@ -560,6 +576,7 @@ public class WriterL2Gateway {
         }
     }
 
+    /** 缺失键 */
     static String missingKeys(Map<String, Object> map, String... keys) {
         for (String key : keys) {
             if (!map.containsKey(key)) {

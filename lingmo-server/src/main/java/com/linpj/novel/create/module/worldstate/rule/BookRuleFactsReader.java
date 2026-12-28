@@ -28,16 +28,25 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import com.linpj.novel.create.module.worldstate.service.RuleExemptionService;
 
+/** 书籍规则事实Reader类 */
 @Component
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class BookRuleFactsReader {
+    /** 章节 */
     private final BookChapterMapper chapters;
+    /** 卡片 */
     private final CharacterCardsService cards;
+    /** 状态 */
     private final CharacterStateService states;
+    /** 关系 */
     private final CharacterRelationshipsService relationships;
+    /** 线程 */
     private final PlotThreadService threads;
+    /** 事件 */
     private final EventTimelineService events;
+    /** 豁免 */
     private final RuleExemptionService exemptions;
+    /** 配置 */
     private final PipelineRulesProperties configuration;
 
     public BookRuleFactsReader(BookChapterMapper chapters, CharacterCardsService cards,
@@ -54,6 +63,7 @@ public class BookRuleFactsReader {
         this.configuration = configuration;
     }
 
+    /** 读取 */
     public FrozenRuleFacts read(long bookId, int ordinal, List<PriorDraft> verifiedPrefix, List<NovelWikiPage> pages) {
         var numbers = publishedDraftNumbers(bookId, verifiedPrefix);
         var characters = cards.getCharacterCardsByProjectId(bookId).stream()
@@ -80,6 +90,7 @@ public class BookRuleFactsReader {
                 new TreeSet<>(exemptions.listProtectedRules(bookId, (long) ordinal)), statuses);
     }
 
+    /** 已发布草稿数量 */
     private Map<Long, Integer> publishedDraftNumbers(long bookId, List<PriorDraft> verifiedPrefix) {
         if (verifiedPrefix.isEmpty()) {
             return Map.of();
@@ -100,6 +111,7 @@ public class BookRuleFactsReader {
         return result;
     }
 
+    /** 身份 */
     private static CharacterCardsVo identity(CharacterCardsVo card) {
         var result = new CharacterCardsVo();
         result.setId(card.getId());
@@ -107,11 +119,13 @@ public class BookRuleFactsReader {
         return result;
     }
 
+    /** available */
     private static boolean available(NovelPlotThread thread, Map<Long, Integer> numbers) {
         return inPrefix(numbers, thread.getPlantedChapterId())
                 && (thread.getResolvedChapterId() == null || inPrefix(numbers, thread.getResolvedChapterId()));
     }
 
+    /** 前缀 */
     private static boolean inPrefix(Map<Long, Integer> numbers, Long chapterId) {
         return chapterId != null && numbers.containsKey(chapterId);
     }

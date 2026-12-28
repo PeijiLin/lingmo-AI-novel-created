@@ -21,13 +21,20 @@ import java.util.regex.Pattern;
  */
 public final class DraftMarkdown {
 
+    /** HEADING */
     private static final Pattern HEADING = Pattern.compile("^\\s{0,3}#{1,6}\\s+(.*)$");
+    /** QUOTE */
     private static final Pattern QUOTE = Pattern.compile("^\\s{0,3}>\\s?(.*)$");
+    /** RULE */
     private static final Pattern RULE = Pattern.compile("^\\s{0,3}-{3,}\\s*$");
+    /** CHAPTERTITLE */
     private static final Pattern CHAPTER_TITLE =
             Pattern.compile("^第[一二三四五六七八九十百千零〇两0-9]+[章节回卷部篇].{0,30}$");
+    /** HEADINGMARK */
     private static final Pattern HEADING_MARK = Pattern.compile("^\\s{0,3}#{1,6}\\s+");
+    /** STRONG */
     private static final Pattern STRONG = Pattern.compile("\\*\\*([^*]+?)\\*\\*");
+    /** EMPHASIS */
     private static final Pattern EMPHASIS = Pattern.compile("\\*([^*\\n]+?)\\*");
 
     private DraftMarkdown() {
@@ -132,6 +139,7 @@ public final class DraftMarkdown {
         return nodes;
     }
 
+    /** 查找Closing */
     private static int findClosing(String text, int from, boolean bold) {
         for (int i = from; i < text.length(); i++) {
             if (text.charAt(i) != '*') {
@@ -151,6 +159,7 @@ public final class DraftMarkdown {
         return -1;
     }
 
+    /** 标记 */
     @SuppressWarnings("unchecked")
     private static Map<String, Object> withMark(Map<String, Object> child, Map<String, Object> mark) {
         Map<String, Object> copy = new LinkedHashMap<>(child);
@@ -170,6 +179,7 @@ public final class DraftMarkdown {
         return copy;
     }
 
+    /** flush */
     private static void flush(StringBuilder buffer, List<Map<String, Object>> nodes) {
         if (buffer.length() == 0) {
             return;
@@ -178,6 +188,7 @@ public final class DraftMarkdown {
         buffer.setLength(0);
     }
 
+    /** 段落 */
     private static Map<String, Object> paragraph(List<Map<String, Object>> content) {
         Map<String, Object> node = new LinkedHashMap<>();
         node.put("type", "paragraph");
@@ -185,6 +196,7 @@ public final class DraftMarkdown {
         return node;
     }
 
+    /** blockquote */
     private static Map<String, Object> blockquote(List<Map<String, Object>> content) {
         Map<String, Object> node = new LinkedHashMap<>();
         node.put("type", "blockquote");
@@ -192,6 +204,7 @@ public final class DraftMarkdown {
         return node;
     }
 
+    /** 普通行 */
     private static String plainLine(String line) {
         String out = line.replaceFirst("^\\s{0,3}>\\s?", "");
         out = HEADING_MARK.matcher(out).replaceFirst("");

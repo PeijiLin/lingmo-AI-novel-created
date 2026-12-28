@@ -9,6 +9,8 @@ import java.io.Serializable;
  */
 @Data
 public class BookShelfAddRequest implements Serializable {
+    /** 书籍ID */
     private Long bookId;
+    /** 用户ID */
     private Long userId;
 }

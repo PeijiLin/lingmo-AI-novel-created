@@ -10,6 +10,7 @@ import java.util.Date;
  */
 @Data
 public class BookContentVo implements Serializable {
+    /** ID */
     private Long id;
 
     /**
@@ -21,5 +22,6 @@ public class BookContentVo implements Serializable {
      *
      */
     private String content;
+    /** 创建时间 */
     private Date createTime;
 }

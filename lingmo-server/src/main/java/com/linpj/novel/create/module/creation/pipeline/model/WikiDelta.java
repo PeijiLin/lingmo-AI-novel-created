@@ -13,9 +13,12 @@ import java.util.List;
 @Data
 public class WikiDelta implements Serializable {
 
+    /** 事实列表 */
     private List<Fact> facts = new ArrayList<>();
+    /** relations列表 */
     private List<Relation> relations = new ArrayList<>();
 
+    /** 事实类 */
     @Data
     public static class Fact implements Serializable {
         /** CHARACTER / LOCATION / FACTION / ITEM / WORLD_RULE */
@@ -28,16 +31,22 @@ public class WikiDelta implements Serializable {
         private String quote;
         /** 0-1，缺省 0.8 */
         private Double confidence;
+        /** 别名列表 */
         private List<String> aliases = new ArrayList<>();
     }
 
+    /** Relation类 */
     @Data
     public static class Relation implements Serializable {
+        /** from */
         private String from;
+        /** to */
         private String to;
         /** MENTOR / FAMILY / ALLY / ENEMY / SUBORDINATE / ROMANCE / OTHER */
         private String relationType;
+        /** 描述 */
         private String description;
+        /** 置信度 */
         private Double confidence;
     }
 }

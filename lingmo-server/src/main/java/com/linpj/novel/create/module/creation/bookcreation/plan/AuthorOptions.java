@@ -22,12 +22,19 @@ import java.util.regex.Pattern;
  * <p>导演载荷、落库 JSON 与前端回传共用这一套校验，避免模型输出与作者选择各校验一份。
  */
 public final class AuthorOptions {
+    /** MIN */
     public static final int MIN = 2;
+    /** MAX */
     public static final int MAX = 4;
+    /** MAXLABEL */
     public static final int MAX_LABEL = 80;
+    /** MAXDESCRIPTION */
     public static final int MAX_DESCRIPTION = 200;
+    /** OTHER */
     public static final String OTHER = "other";
+    /** ID */
     private static final Pattern ID = Pattern.compile("^[a-z][a-z0-9_]{0,31}$");
+    /** LIST列表 */
     private static final Type LIST = new TypeToken<List<AuthorOption>>() {}.getType();
 
     private AuthorOptions() {}
@@ -92,6 +99,7 @@ public final class AuthorOptions {
         }
     }
 
+    /** 查找 */
     public static AuthorOption find(List<AuthorOption> options, String id) {
         if (options == null || id == null) {
             return null;
@@ -99,6 +107,7 @@ public final class AuthorOptions {
         return options.stream().filter(option -> id.equals(option.id())).findFirst().orElse(null);
     }
 
+    /** 字符串 */
     private static String string(JsonObject object, String field) {
         if (!object.has(field) || object.get(field).isJsonNull()) {
             return null;
@@ -107,6 +116,7 @@ public final class AuthorOptions {
         return value.isJsonPrimitive() ? value.getAsString() : null;
     }
 
+    /** 布尔 */
     private static Boolean bool(JsonObject object, String field) {
         if (!object.has(field) || object.get(field).isJsonNull()) {
             return null;
@@ -115,6 +125,7 @@ public final class AuthorOptions {
         return value.isJsonPrimitive() && value.getAsJsonPrimitive().isBoolean() ? value.getAsBoolean() : null;
     }
 
+    /** 无效 */
     private static BusinessException invalid(String message) {
         return new BusinessException(ErrorCode.PARAMS_ERROR, message);
     }

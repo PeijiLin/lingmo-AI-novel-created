@@ -12,7 +12,10 @@ import java.io.Serializable;
  */
 @Data
 public class ReadProgressPutRequest implements Serializable {
+    /** 章节ID */
     private Long chapterId;
+    /** 滚动Y */
     private Long scrollY;
+    /** 是否已结束 */
     private Boolean finished;
 }

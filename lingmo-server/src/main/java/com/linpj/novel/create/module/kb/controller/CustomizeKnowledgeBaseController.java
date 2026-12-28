@@ -21,6 +21,7 @@ import java.util.Map;
 @RestController
 @RequestMapping("/customizeKnowledgeBase")
 public class CustomizeKnowledgeBaseController {
+    /** Customize知识基础服务 */
     private final CustomizeKnowledgeBaseService customizeKnowledgeBaseService;
 
     public CustomizeKnowledgeBaseController(CustomizeKnowledgeBaseService customizeKnowledgeBaseService) {
@@ -70,6 +71,7 @@ public class CustomizeKnowledgeBaseController {
         return ResultUtils.success();
     }
 
+    /** 转换为长整数 */
     private Long toLong(Object value) {
         if (value == null) {
             return null;

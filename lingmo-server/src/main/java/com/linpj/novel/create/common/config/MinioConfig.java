@@ -14,10 +14,14 @@ import org.springframework.context.annotation.Configuration;
 @Data
 @ConfigurationProperties(prefix = "minio")
 public class MinioConfig {
+    /** 端点 */
     private String endpoint;
+    /** access键 */
     private String accessKey;
+    /** 密钥键 */
     private String secretKey;
 
+    /** Minio客户端 */
     @Bean
     public MinioClient minioClient(){
         MinioClient minioClient = MinioClient.builder()

@@ -18,12 +18,17 @@ import org.springframework.stereotype.Component;
 import com.linpj.novel.create.module.creation.agent.support.ModelCallLog;
 import com.linpj.novel.create.module.creation.agent.support.ModelCallRecorder;
 
+/** 书籍规划器智能体 */
 @Component
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class BookPlannerAgent {
+    /** 对话 */
     private final ChatClient chat;
+    /** 转换器 */
     private final BeanOutputConverter<BookPlanContent> converter = new BeanOutputConverter<>(BookPlanContent.class);
+    /** 网关 */
     private final LlmGateway gateway;
+    /** 日志 */
     private final ModelCallLog log;
 
     public BookPlannerAgent(LlmGateway gateway, ModelCallLog log) {
@@ -40,10 +45,12 @@ public class BookPlannerAgent {
         return ChatClientFactory.recorded(gateway.chatModel(ModelTask.BOOK_LEDGER, ref), "BOOK_PLANNING", log);
     }
 
+    /** 生成 */
     public BookPlanContent generate(BookInfo book, Intent intent, BookPlanContent source, BookPlanningContext context) {
         return generate(book, intent, source, context, null);
     }
 
+    /** 生成 */
     public BookPlanContent generate(BookInfo book, Intent intent, BookPlanContent source, BookPlanningContext context,
                                     ModelRef ref) {
         var response = clientFor(ref).prompt()
@@ -59,6 +66,7 @@ public class BookPlannerAgent {
         return converter.convert(text);
     }
 
+    /** 计划制定上下文记录类 */
     private record PlanningContext(String title, String description, String worldSetting, Intent intent,
                                    BookPlanContent sourcePlan, BookPlanningContext continuity) {
     }
@@ -82,6 +90,7 @@ public class BookPlannerAgent {
         return converter.convert(text);
     }
 
+    /** 扩展计划制定上下文记录类 */
     private record ExtensionPlanningContext(String title, String description, String worldSetting, Intent intent,
                                             BookPlanContent sourcePlan, BookPlanExtensionContext extension, int count) {
     }

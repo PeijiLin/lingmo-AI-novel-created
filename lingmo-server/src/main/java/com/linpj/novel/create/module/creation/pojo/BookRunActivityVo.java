@@ -12,14 +12,17 @@ import java.util.Map;
  */
 public record BookRunActivityVo(Current current, Progress progress, List<Event> events) {
 
+    /** 当前记录类 */
     public record Current(String runStatus, String waitingReason, Integer chapterOrdinal, String chapterKey,
                           String stage, Integer round, String node, Instant startedAt,
                           ActiveModelCall activeModelCall) {
     }
 
+    /** 有效模型调用记录类 */
     public record ActiveModelCall(String node, Long reservedTokens, Instant startedAt) {
     }
 
+    /** 进度记录类 */
     public record Progress(int adopted, int ready, int running, int pending, int total) {
     }
 

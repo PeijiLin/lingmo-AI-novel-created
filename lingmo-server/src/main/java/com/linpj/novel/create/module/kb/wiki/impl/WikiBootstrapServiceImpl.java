@@ -32,11 +32,16 @@ import java.util.Map;
 @Service
 public class WikiBootstrapServiceImpl implements WikiBootstrapService {
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(WikiBootstrapServiceImpl.class);
 
+    /** Wiki页面服务 */
     private final WikiPageService wikiPageService;
+    /** 角色卡片服务 */
     private final CharacterCardsService characterCardsService;
+    /** 书籍信息服务 */
     private final BookInfoService bookInfoService;
+    /** 嵌入向量索引服务 */
     private final EmbeddingIndexService embeddingIndexService;
 
     /** 仅判断 embedding 是否可用（AiKeyProbe 同口径），永不回显 */
@@ -84,6 +89,7 @@ public class WikiBootstrapServiceImpl implements WikiBootstrapService {
     // 角色卡 → CHARACTER 页
     // ------------------------------------------------------------------
 
+    /** 启动初始化角色页面 */
     private int bootstrapCharacterPages(Long bookId) {
         List<CharacterCardsVo> cards;
         try {
@@ -117,6 +123,7 @@ public class WikiBootstrapServiceImpl implements WikiBootstrapService {
         return created;
     }
 
+    /** 渲染角色Canonical */
     private static String renderCharacterCanonical(CharacterCardsVo card) {
         StringBuilder sb = new StringBuilder();
         appendIfPresent(sb, "描述", card.getDescription());
@@ -144,6 +151,7 @@ public class WikiBootstrapServiceImpl implements WikiBootstrapService {
         return attrs.isEmpty() ? null : attrs;
     }
 
+    /** 追加Present */
     private static void appendIfPresent(StringBuilder sb, String label, String value) {
         if (value == null || value.isBlank()) {
             return;
@@ -158,6 +166,7 @@ public class WikiBootstrapServiceImpl implements WikiBootstrapService {
     // 世界观 → WORLD_RULE 页
     // ------------------------------------------------------------------
 
+    /** 启动初始化世界设置页面 */
     private int bootstrapWorldSettingPage(Long bookId) {
         BookInfo book;
         try {

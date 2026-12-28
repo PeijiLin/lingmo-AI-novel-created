@@ -7,6 +7,7 @@ import org.apache.ibatis.annotations.Param;
 import java.time.Instant;
 import java.util.List;
 
+/** 计划提议数据访问接口 */
 @Mapper
 public interface PlanProposalMapper {
 
@@ -29,20 +30,27 @@ public interface PlanProposalMapper {
         }
     }
 
+    /** 插入 */
     Long insert(@Param("proposal") NewProposal proposal);
 
+    /** 按提议ID查找 */
     Row findByProposalId(@Param("proposalId") String proposalId);
 
+    /** 查找待处理 */
     Row findPending(@Param("runId") long runId);
 
+    /** 锁定待处理 */
     Row lockPending(@Param("bookId") long bookId, @Param("runId") long runId,
                     @Param("proposalId") String proposalId);
 
+    /** 解析 */
     int resolve(@Param("id") long id, @Param("version") long version, @Param("status") String status,
                 @Param("resolvedBy") Long resolvedBy, @Param("successorPlanId") Long successorPlanId,
                 @Param("successorRunId") Long successorRunId, @Param("resolutionNote") String resolutionNote);
 
+    /** 按运行列出 */
     List<Row> listByRun(@Param("runId") long runId, @Param("limit") int limit);
 
+    /** 过期 */
     int expire(@Param("runId") long runId);
 }

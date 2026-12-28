@@ -21,7 +21,9 @@ import java.util.Map;
 @RequestMapping("/api/book/create/ai")
 public class NovelAICreationController {
 
+    /** AI创建服务 */
     private final NovelAICreationService aiCreationService;
+    /** 所有权 */
     private final BookOwnershipService ownership;
 
     public NovelAICreationController(NovelAICreationService aiCreationService, BookOwnershipService ownership) {
@@ -30,6 +32,7 @@ public class NovelAICreationController {
     }
 
 
+    /** 润色内容 */
     @PostMapping(value = "/polish", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public Flux<String> polishContent(@RequestBody AiChatRequest aiChatRequest) {
         ThrowsUtils.throwIf(aiChatRequest == null, ErrorCode.PARAMS_ERROR);
@@ -39,6 +42,7 @@ public class NovelAICreationController {
         return createForOwnedBook(aiChatRequest);
     }
 
+    /** 激活Inspiration */
     @PostMapping(value = "/activate", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public Flux<String> activateInspiration(@RequestBody AiChatRequest aiChatRequest) {
         ThrowsUtils.throwIf(aiChatRequest == null, ErrorCode.PARAMS_ERROR);
@@ -79,6 +83,7 @@ public class NovelAICreationController {
         return createForOwnedBook(aiChatRequest);
     }
 
+    /** 创建自有书籍 */
     private Flux<String> createForOwnedBook(AiChatRequest request) {
         if (request.getChapterId() == null) {
             ownership.requireOwnedBook(request.getBookId());

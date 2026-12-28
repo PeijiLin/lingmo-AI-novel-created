@@ -52,17 +52,25 @@ import com.linpj.novel.create.module.creation.agent.support.ModelCallRecorder;
 @Service
 public class PlannerL2Gateway {
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(PlannerL2Gateway.class);
 
     /** Planner L2 墙钟（多轮草案-验-修，对齐单次大纲 90s 放宽） */
     private static final long PLANNER_L2_WALL_CLOCK_MS = 240_000L;
 
+    /** 对话客户端 */
     private final ChatClient chatClient;
+    /** 网关 */
     private final LlmGateway gateway;
+    /** 模型调用日志 */
     private final ModelCallLog modelCallLog;
+    /** 智能体运行时 */
     private final AgentRuntime agentRuntime;
+    /** 自治配置属性 */
     private final AutonomyProperties autonomyProperties;
+    /** 规划器智能体 */
     private final PlannerAgent plannerAgent;
+    /** 待处理断言服务 */
     private final com.linpj.novel.create.module.worldstate.service.PendingAssertionService pendingAssertionService;
     /** 上下文装配器（null = 旧字符串拼接路径；setter 注入） */
     private PromptAssembler assembler;
@@ -280,6 +288,7 @@ public class PlannerL2Gateway {
         return assembled;
     }
 
+    /** 系统提示词 */
     static String systemPrompt() {
         return """
                 你是小说大纲规划 Agent。产出本章大纲（chapterTitle + scenes），并主动验证其可行性。
@@ -314,6 +323,7 @@ public class PlannerL2Gateway {
         return prompt.toString();
     }
 
+    /** 工具上下文 */
     private static Map<String, Object> toolContext(PipelineRequest request) {
         Map<String, Object> ctx = new LinkedHashMap<>();
         ctx.put("role", "PLANNER");
@@ -327,6 +337,7 @@ public class PlannerL2Gateway {
         return ctx;
     }
 
+    /** 解析大纲 */
     static ChapterOutline parseOutline(String deliverableJson) {
         if (deliverableJson == null || deliverableJson.isBlank()) {
             return null;
@@ -338,6 +349,7 @@ public class PlannerL2Gateway {
         }
     }
 
+    /** 解析映射为 */
     static Map<String, Object> parseMap(String json) {
         if (json == null || json.isBlank()) {
             return null;

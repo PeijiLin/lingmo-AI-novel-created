@@ -19,6 +19,7 @@ import java.util.List;
  */
 public final class BadCaseFileStore {
 
+    /** 文件 */
     private final Path file;
 
     public BadCaseFileStore(Path file) {
@@ -81,6 +82,7 @@ public final class BadCaseFileStore {
         }
     }
 
+    /** 追加行 */
     private void appendLine(String line) {
         try {
             if (file.getParent() != null) {

@@ -33,9 +33,13 @@ import com.linpj.novel.create.module.creation.bookcreation.run.BookRunWakeup;
 public class ChapterSettlementCore {
     enum Outcome {DONE, ALREADY_DONE, BLOCKED, SUPERSEDED, FAILED, MISSING}
 
+    /** 书籍结算数据访问接口 */
     private final BookSettlementMapper storage;
+    /** 概要 */
     private final StoryDigestService digests;
+    /** 事件 */
     private final EventTimelineService events;
+    /** 唤醒 */
     private final BookRunWakeup wakeup;
 
     public ChapterSettlementCore(BookSettlementMapper storage, StoryDigestService digests,
@@ -46,6 +50,7 @@ public class ChapterSettlementCore {
         this.wakeup = wakeup;
     }
 
+    /** 结算 */
     @Transactional
     public Outcome settle(long settlementId) {
         var row = storage.lock(settlementId);
@@ -99,6 +104,7 @@ public class ChapterSettlementCore {
         return Outcome.DONE;
     }
 
+    /** 解码 */
     private static BookContinuity.State decode(String extraction) {
         if (extraction == null || extraction.isBlank()) {
             throw new IllegalArgumentException("结算记录缺少候选抽取结果");

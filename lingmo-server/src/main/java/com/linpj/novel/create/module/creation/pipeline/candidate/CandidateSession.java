@@ -11,10 +11,13 @@ import com.linpj.novel.create.module.creation.pipeline.CreationPipelineService;
  */
 public final class CandidateSession {
 
+    /** 快照 */
     public final BookCreationSnapshot snapshot;
+    /** 候选Journal类 */
     public final CreationPipelineService.CandidateJournal journal;
     /** 本次候选生成的模型引用（组装每个 Agent 上下文时盖上）；null = 平台默认 */
     public final ModelRef modelRef;
+    /** 是否blocked */
     public boolean blocked;
 
     public CandidateSession(BookCreationSnapshot snapshot, CreationPipelineService.CandidateJournal journal) {

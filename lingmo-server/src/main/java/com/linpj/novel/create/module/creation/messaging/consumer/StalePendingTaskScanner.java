@@ -26,13 +26,17 @@ import java.util.List;
 @Component
 public class StalePendingTaskScanner {
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(StalePendingTaskScanner.class);
 
     /** 任务创建超过此时长仍为 PENDING 才视为发送丢失（正常队列积压不受影响） */
     static final long STALE_AFTER_MS = 2 * 60_000L;
+    /** MAXROUND */
     private static final int MAX_PER_ROUND = 50;
 
+    /** 创建任务服务 */
     private final CreationTaskService creationTaskService;
+    /** 创建事件生产者 */
     private final CreationEventProducer creationEventProducer;
 
     public StalePendingTaskScanner(CreationTaskService creationTaskService,
@@ -41,6 +45,7 @@ public class StalePendingTaskScanner {
         this.creationEventProducer = creationEventProducer;
     }
 
+    /** resendStale待处理任务 */
     @Scheduled(fixedDelay = 60_000)
     public void resendStalePendingTasks() {
         Date cutoff = new Date(System.currentTimeMillis() - STALE_AFTER_MS);

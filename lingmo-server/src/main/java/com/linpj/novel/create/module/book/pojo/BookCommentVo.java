@@ -12,13 +12,22 @@ import java.util.Date;
  */
 @Data
 public class BookCommentVo implements Serializable {
+    /** ID */
     private Long id;
+    /** 用户ID */
     private Long userId;
+    /** 作者名称 */
     private String authorName;
+    /** 书籍ID */
     private Long bookId;
+    /** 章节ID */
     private Long chapterId;
+    /** 内容 */
     private String content;
+    /** 评分 */
     private Integer score;
+    /** 创建时间 */
     private Date createTime;
+    /** 是否mine */
     private Boolean mine;
 }

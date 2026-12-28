@@ -15,9 +15,12 @@ import com.linpj.novel.create.module.creation.pipeline.CreationPipelineService;
  */
 public final class LedgerSettler {
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(LedgerSettler.class);
 
+    /** 情节线程服务 */
     private final PlotThreadService plotThreadService;
+    /** 提议Commit门禁类 */
     private final ProposalCommitGate proposalCommitGate;
 
     public LedgerSettler(PlotThreadService plotThreadService, ProposalCommitGate proposalCommitGate) {

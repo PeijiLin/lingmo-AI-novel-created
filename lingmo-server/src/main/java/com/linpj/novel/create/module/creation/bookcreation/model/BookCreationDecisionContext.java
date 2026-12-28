@@ -51,6 +51,7 @@ public record BookCreationDecisionContext(long bookId, long bookRunId, Execution
         }
     }
 
+    /** 判断是否可以生成下一项 */
     public boolean canGenerateNext() {
         if (progress.unresolvedHardProblems() || nextChapter == null || !targetRange.contains(nextChapter.ordinal())
                 || (remainingTokens != null && remainingTokens == 0)) {
@@ -63,11 +64,13 @@ public record BookCreationDecisionContext(long bookId, long bookRunId, Execution
         };
     }
 
+    /** 判断是否可以完成 */
     public boolean canFinish() {
         return progress.phase() == Phase.RANGE_COMPLETE && progress.allCandidatesValid()
                 && progress.allContinuityReady() && !progress.unresolvedHardProblems();
     }
 
+    /** 决策角色枚举 */
     public enum DecisionRole { WORKFLOW, DIRECTOR }
 
     /** NEXT_CHAPTER 由协调器在前序连续性和试写确认均符合要求时装配。 */
@@ -75,12 +78,14 @@ public record BookCreationDecisionContext(long bookId, long bookRunId, Execution
         FIRST_TRIAL, NEXT_CHAPTER, WAITING_TRIAL_CONFIRMATION, WAITING_PREDECESSOR, WAITING_CHILD, RANGE_COMPLETE, BLOCKED
     }
 
+    /** 进度记录类 */
     public record Progress(Phase phase, boolean allCandidatesValid, boolean allContinuityReady, boolean unresolvedHardProblems) {
         public Progress {
             Objects.requireNonNull(phase, "phase");
         }
     }
 
+    /** 序号范围记录类 */
     public record OrdinalRange(int start, int end) {
         public OrdinalRange {
             if (start <= 0 || end < start) {
@@ -88,11 +93,13 @@ public record BookCreationDecisionContext(long bookId, long bookRunId, Execution
             }
         }
 
+        /** 包含 */
         public boolean contains(int ordinal) {
             return ordinal >= start && ordinal <= end;
         }
     }
 
+    /** 章节槽位记录类 */
     public record ChapterSlot(UUID chapterKey, int ordinal, int nextAttempt) {
         public ChapterSlot {
             Objects.requireNonNull(chapterKey, "chapterKey");
@@ -102,6 +109,7 @@ public record BookCreationDecisionContext(long bookId, long bookRunId, Execution
         }
     }
 
+    /** 执行身份记录类 */
     public record ExecutionIdentity(long taskId, long bookRunId, CreationTaskKind kind, long generation) {
         public ExecutionIdentity {
             Objects.requireNonNull(kind, "kind");
@@ -111,6 +119,7 @@ public record BookCreationDecisionContext(long bookId, long bookRunId, Execution
         }
     }
 
+    /** 作者回复记录类 */
     public record AuthorReply(UUID requestId, ReplyType type, String text, String optionId, String optionLabel) {
         public AuthorReply {
             Objects.requireNonNull(requestId, "requestId");
@@ -123,6 +132,7 @@ public record BookCreationDecisionContext(long bookId, long bookRunId, Execution
         }
     }
 
+    /** 回复类型枚举 */
     public enum ReplyType { ANSWER, APPROVE, REJECT }
 
     /** L5：最近一次卷末审查的摘要（服务端装配；无审查时为 null）。 */

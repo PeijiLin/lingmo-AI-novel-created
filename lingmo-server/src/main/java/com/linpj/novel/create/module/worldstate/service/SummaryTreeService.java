@@ -29,10 +29,14 @@ import java.util.List;
 @Service
 public class SummaryTreeService extends ServiceImpl<NovelSummaryTreeMapper, NovelSummaryTree> {
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(SummaryTreeService.class);
 
+    /** LEVELCHAPTER */
     public static final String LEVEL_CHAPTER = "CHAPTER";
+    /** LEVELSEGMENT */
     public static final String LEVEL_SEGMENT = "SEGMENT";
+    /** LEVELBOOK */
     public static final String LEVEL_BOOK = "BOOK";
 
     /** 区段跨度（章）：D-3 决策取区段节点而非 Volume 实体——最小实现 */
@@ -43,9 +47,12 @@ public class SummaryTreeService extends ServiceImpl<NovelSummaryTreeMapper, Nove
 
     /** 定长上限（字符≈token 1:1 折算，与装配器同款口径） */
     public static final int CHAPTER_MAX_CHARS = 500;
+    /** SEGMENTMAXCHARS */
     public static final int SEGMENT_MAX_CHARS = 600;
+    /** BOOKMAXCHARS */
     public static final int BOOK_MAX_CHARS = 300;
 
+    /** 创建书籍服务 */
     private final CreateBookService createBookService;
 
     /** 兼容构造（无章号解析依赖：测试/离线装配用，chapterId 解析将降级） */
@@ -88,6 +95,7 @@ public class SummaryTreeService extends ServiceImpl<NovelSummaryTreeMapper, Nove
         upsertNode(bookId, level, seq, content, null);
     }
 
+    /** 插入或更新节点 */
     private void upsertNode(Long bookId, String level, Integer seq, String content, Long chapterId) {
         NovelSummaryTree existing = findNode(bookId, level, seq);
         NovelSummaryTree node = existing != null ? existing : new NovelSummaryTree();
@@ -112,6 +120,7 @@ public class SummaryTreeService extends ServiceImpl<NovelSummaryTreeMapper, Nove
         markStale(bookId, LEVEL_BOOK, 0);
     }
 
+    /** 标记Stale */
     private void markStale(Long bookId, String level, Integer seq) {
         NovelSummaryTree node = findNode(bookId, level, seq);
         if (node != null && !Boolean.TRUE.equals(node.getIsStale())) {
@@ -224,12 +233,14 @@ public class SummaryTreeService extends ServiceImpl<NovelSummaryTreeMapper, Nove
         return this.getOne(nodeQuery(bookId, level).eq(NovelSummaryTree::getSeq, seq), false);
     }
 
+    /** 节点查询 */
     private static LambdaQueryWrapper<NovelSummaryTree> nodeQuery(Long bookId, String level) {
         return new LambdaQueryWrapper<NovelSummaryTree>()
                 .eq(NovelSummaryTree::getBookId, bookId)
                 .eq(NovelSummaryTree::getLevel, level);
     }
 
+    /** 概要文本 */
     private static List<String> digestTexts(List<NovelSummaryTree> nodes) {
         List<String> texts = new ArrayList<>();
         if (nodes == null) {

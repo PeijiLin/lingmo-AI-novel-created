@@ -45,18 +45,28 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 import java.util.UUID;
 
+/** 书籍创建运行控制器 */
 @RestController
 @RequestMapping("/books/{bookId}/creation/runs")
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class BookCreationRunController {
+    /** 书籍创建运行服务 */
     private final BookCreationRunService runs;
+    /** 所有权 */
     private final BookOwnershipService ownership;
+    /** 采纳 */
     private final BookAdoptionService adoption;
+    /** 作者请求 */
     private final AuthorRequestService authorRequests;
+    /** 计划提议 */
     private final PlanProposalService planProposals;
+    /** 评审 */
     private final BookVolumeReviewService reviews;
+    /** 连续性 */
     private final BookContinuityService continuity;
+    /** 书籍运行Activity服务 */
     private final BookRunActivityService activity;
+    /** 对话 */
     private final DialogueService dialogue;
 
     public BookCreationRunController(BookCreationRunService runs, BookOwnershipService ownership,
@@ -75,6 +85,7 @@ public class BookCreationRunController {
         this.dialogue = dialogue;
     }
 
+    /** 创建 */
     @PostMapping
     public BaseResponse<BookCreationRunVo.Summary> create(@PathVariable long bookId,
                                                          @RequestBody BookCreationRunRequest request) {
@@ -82,6 +93,7 @@ public class BookCreationRunController {
         return ResultUtils.success(runs.create(bookId, request));
     }
 
+    /** 列出 */
     @GetMapping
     public BaseResponse<List<BookCreationRunVo.Summary>> list(@PathVariable long bookId,
                                                              @RequestParam(defaultValue = "50") int limit) {
@@ -89,12 +101,14 @@ public class BookCreationRunController {
         return ResultUtils.success(runs.list(bookId, limit));
     }
 
+    /** 获取 */
     @GetMapping("/{runId}")
     public BaseResponse<BookCreationRunVo> get(@PathVariable long bookId, @PathVariable long runId) {
         ownership.requireOwnedBook(bookId);
         return ResultUtils.success(runs.get(bookId, runId));
     }
 
+    /** 决策 */
     @GetMapping("/{runId}/decisions")
     public BaseResponse<List<BookCreationDirectorDecisionVo>> decisions(@PathVariable long bookId,
                                                                         @PathVariable long runId,
@@ -112,6 +126,7 @@ public class BookCreationRunController {
         return ResultUtils.success(activity.get(bookId, runId, limit, chapterOrdinal));
     }
 
+    /** 采纳 */
     @PostMapping("/{runId}/adopt")
     public BaseResponse<BookAdoptionVo> adopt(@PathVariable long bookId, @PathVariable long runId,
                                              @RequestBody BookAdoptionRequest request) {
@@ -131,6 +146,7 @@ public class BookCreationRunController {
         }
     }
 
+    /** 候选 */
     @GetMapping("/{runId}/chapters/{chapterKey}")
     public BaseResponse<BookCreationRunVo.Candidate> candidate(@PathVariable long bookId, @PathVariable long runId,
                                                               @PathVariable UUID chapterKey) {
@@ -138,6 +154,7 @@ public class BookCreationRunController {
         return ResultUtils.success(runs.candidate(bookId, runId, chapterKey));
     }
 
+    /** 重试章节 */
     @PostMapping("/{runId}/chapters/{chapterKey}/retry")
     public BaseResponse<BookCreationRunVo.Summary> retryChapter(@PathVariable long bookId, @PathVariable long runId,
                                                                   @PathVariable UUID chapterKey,
@@ -146,6 +163,7 @@ public class BookCreationRunController {
         return ResultUtils.success(runs.retryChapter(bookId, runId, chapterKey, request));
     }
 
+    /** 重写影响 */
     @GetMapping("/{runId}/chapters/{chapterKey}/rewrite-impact")
     public BaseResponse<BookCreationRunVo.RewriteImpact> rewriteImpact(@PathVariable long bookId, @PathVariable long runId,
                                                                       @PathVariable UUID chapterKey) {
@@ -153,6 +171,7 @@ public class BookCreationRunController {
         return ResultUtils.success(runs.rewriteImpact(bookId, runId, chapterKey));
     }
 
+    /** 卡片 */
     @GetMapping("/{runId}/chapters/{chapterKey}/cards")
     public BaseResponse<List<BookCreationRunVo.ExecutionCard>> cards(@PathVariable long bookId,
                                                                      @PathVariable long runId,
@@ -161,6 +180,7 @@ public class BookCreationRunController {
         return ResultUtils.success(runs.cards(bookId, runId, chapterKey));
     }
 
+    /** 历史 */
     @GetMapping("/{runId}/chapters/{chapterKey}/candidates")
     public BaseResponse<List<BookCreationRunVo.CandidateVersion>> history(@PathVariable long bookId, @PathVariable long runId,
                                                                           @PathVariable UUID chapterKey) {
@@ -168,6 +188,7 @@ public class BookCreationRunController {
         return ResultUtils.success(runs.history(bookId, runId, chapterKey));
     }
 
+    /** 历史候选 */
     @GetMapping("/{runId}/chapters/{chapterKey}/candidates/{candidateId}")
     public BaseResponse<BookCreationRunVo.Candidate> historicalCandidate(@PathVariable long bookId, @PathVariable long runId,
                                                                         @PathVariable UUID chapterKey,
@@ -176,6 +197,7 @@ public class BookCreationRunController {
         return ResultUtils.success(runs.historicalCandidate(bookId, runId, chapterKey, candidateId));
     }
 
+    /** 作者请求 */
     @GetMapping("/{runId}/author-requests")
     public BaseResponse<List<BookCreationAuthorRequestVo>> authorRequests(@PathVariable long bookId,
                                                                           @PathVariable long runId,
@@ -184,6 +206,7 @@ public class BookCreationRunController {
         return ResultUtils.success(authorRequests.list(bookId, runId, limit));
     }
 
+    /** respond */
     @PostMapping("/{runId}/author-requests/{requestId}/respond")
     public BaseResponse<BookCreationAuthorRequestVo> respond(@PathVariable long bookId, @PathVariable long runId,
                                                              @PathVariable UUID requestId,
@@ -192,6 +215,7 @@ public class BookCreationRunController {
         return ResultUtils.success(authorRequests.respond(bookId, runId, requestId, reply));
     }
 
+    /** 对话 */
     @GetMapping("/{runId}/dialogue")
     public BaseResponse<BookCreationDialogueVo> dialogue(@PathVariable long bookId, @PathVariable long runId,
                                                         @RequestParam(defaultValue = "100") int limit) {
@@ -199,6 +223,7 @@ public class BookCreationRunController {
         return ResultUtils.success(dialogue.get(bookId, runId, limit));
     }
 
+    /** 帖子对话消息 */
     @PostMapping("/{runId}/dialogue/messages")
     public BaseResponse<BookCreationDialogueMessageVo> postDialogueMessage(@PathVariable long bookId,
                                                                            @PathVariable long runId,
@@ -207,6 +232,7 @@ public class BookCreationRunController {
         return ResultUtils.success(dialogue.postMessage(bookId, runId, request));
     }
 
+    /** 提议 */
     @GetMapping("/{runId}/proposals")
     public BaseResponse<List<BookCreationPlanProposalVo>> proposals(@PathVariable long bookId,
                                                                     @PathVariable long runId,
@@ -215,6 +241,7 @@ public class BookCreationRunController {
         return ResultUtils.success(planProposals.list(bookId, runId, limit));
     }
 
+    /** 解析 */
     @PostMapping("/{runId}/proposals/{proposalId}/resolve")
     public BaseResponse<BookCreationPlanProposalVo> resolve(@PathVariable long bookId, @PathVariable long runId,
                                                             @PathVariable UUID proposalId,
@@ -223,6 +250,7 @@ public class BookCreationRunController {
         return ResultUtils.success(planProposals.resolve(bookId, runId, proposalId, request));
     }
 
+    /** 解析问题 */
     @PostMapping("/{runId}/chapters/{chapterKey}/issues/{issueId}/resolve")
     public BaseResponse<Void> resolveIssue(@PathVariable long bookId, @PathVariable long runId,
                                            @PathVariable UUID chapterKey, @PathVariable String issueId,
@@ -232,6 +260,7 @@ public class BookCreationRunController {
         return ResultUtils.success(null);
     }
 
+    /** 解析问题 */
     @PostMapping("/{runId}/issues/resolve")
     public BaseResponse<Integer> resolveIssues(@PathVariable long bookId, @PathVariable long runId,
                                                @RequestBody com.linpj.novel.create.module.creation.pojo.BookCreationIssueBatchResolveRequest request) {
@@ -239,6 +268,7 @@ public class BookCreationRunController {
         return ResultUtils.success(continuity.adjudicateBatch(bookId, runId, request));
     }
 
+    /** 创建评审 */
     @PostMapping("/{runId}/review")
     public BaseResponse<BookVolumeReviewVo> createReview(@PathVariable long bookId, @PathVariable long runId,
                                                          @RequestBody(required = false) BookVolumeReviewRequest request) {
@@ -246,30 +276,35 @@ public class BookCreationRunController {
         return ResultUtils.success(reviews.createManual(bookId, runId, request).review());
     }
 
+    /** 评审 */
     @GetMapping("/{runId}/review")
     public BaseResponse<BookVolumeReviewVo> review(@PathVariable long bookId, @PathVariable long runId) {
         ownership.requireOwnedBook(bookId);
         return ResultUtils.success(reviews.latest(runId));
     }
 
+    /** 暂停 */
     @PostMapping("/{runId}/pause")
     public BaseResponse<BookCreationRunVo.Summary> pause(@PathVariable long bookId, @PathVariable long runId,
                                                          @RequestBody Transition request) {
         return change(bookId, runId, Operation.PAUSE, request);
     }
 
+    /** 恢复执行 */
     @PostMapping("/{runId}/resume")
     public BaseResponse<BookCreationRunVo.Summary> resume(@PathVariable long bookId, @PathVariable long runId,
                                                           @RequestBody Transition request) {
         return change(bookId, runId, Operation.RESUME, request);
     }
 
+    /** 取消 */
     @PostMapping("/{runId}/cancel")
     public BaseResponse<BookCreationRunVo.Summary> cancel(@PathVariable long bookId, @PathVariable long runId,
                                                           @RequestBody Transition request) {
         return change(bookId, runId, Operation.CANCEL, request);
     }
 
+    /** 变更 */
     private BaseResponse<BookCreationRunVo.Summary> change(long bookId, long runId, Operation operation, Transition request) {
         ownership.requireOwnedBook(bookId);
         for (int attempt = 0; ; attempt++) {

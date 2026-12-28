@@ -46,13 +46,21 @@ import java.util.Map;
 @RequestMapping("/wiki")
 public class WikiPageController {
 
+    /** Wiki页面服务 */
     private final WikiPageService wikiPageService;
+    /** Wiki启动初始化服务 */
     private final WikiBootstrapService wikiBootstrapService;
+    /** 检索Router类 */
     private final RetrievalRouter retrievalRouter;
+    /** WikiGraph服务 */
     private final WikiGraphService wikiGraphService;
+    /** 书籍信息服务 */
     private final BookInfoService bookInfoService;
+    /** 作者信息服务 */
     private final AuthorInfoService authorInfoService;
+    /** 书籍章节映射器 */
     private final BookChapterMapper bookChapterMapper;
+    /** 书籍章节服务 */
     private final BookChapterService bookChapterService;
 
     /** 兼容既有单测的构造（无可读章节服务时回退到章节行数判定）。 */
@@ -269,10 +277,12 @@ public class WikiPageController {
         return ResultUtils.success(wikiBootstrapService.bootstrap(bookId));
     }
 
+    /** str */
     private static String str(Object value) {
         return value == null ? null : String.valueOf(value);
     }
 
+    /** 字符串列出 */
     private static List<String> stringList(Object value) {
         if (value instanceof Collection<?> collection) {
             return collection.stream().filter(java.util.Objects::nonNull).map(String::valueOf).toList();

@@ -27,9 +27,13 @@ import java.util.Set;
 @Service
 public class WikiGraphServiceImpl implements WikiGraphService {
 
+    /** 页面映射器 */
     private final NovelWikiPageMapper pageMapper;
+    /** 边缘映射器 */
     private final NovelWikiEdgeMapper edgeMapper;
+    /** 关系服务 */
     private final CharacterRelationshipsService relationshipsService;
+    /** 创建书籍映射器 */
     private final CreateBookMapper createBookMapper;
 
     public WikiGraphServiceImpl(NovelWikiPageMapper pageMapper,
@@ -108,6 +112,7 @@ public class WikiGraphServiceImpl implements WikiGraphService {
         return result;
     }
 
+    /** 最大值章节 */
     private Integer maxChapter(Long bookId) {
         CreateBook last = createBookMapper.selectOne(new LambdaQueryWrapper<CreateBook>()
                 .eq(CreateBook::getBookId, bookId)
@@ -116,10 +121,12 @@ public class WikiGraphServiceImpl implements WikiGraphService {
         return last == null ? null : last.getNumber();
     }
 
+    /** 键 */
     private static String key(Long from, Long to, String relation) {
         return from + "|" + to + "|" + (relation == null ? "OTHER" : relation.toUpperCase(Locale.ROOT));
     }
 
+    /** 边缘 */
     private static Map<String, Object> edge(Long from, Long to, String relation, String description,
                                             Integer chapterNum, Double confidence, String source) {
         Map<String, Object> item = new LinkedHashMap<>();

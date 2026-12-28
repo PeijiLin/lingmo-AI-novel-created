@@ -15,8 +15,10 @@ import java.util.List;
 */
 public interface BookChapterMapper extends BaseMapper<BookChapter> {
 
+    /** 选择可读页面 */
     List<BookChapter> selectReadablePage(Page<BookChapter> page, @Param("bookId") Long bookId);
 
+    /** 选择可读 */
     List<BookChapter> selectReadable(@Param("bookId") Long bookId);
 }
 

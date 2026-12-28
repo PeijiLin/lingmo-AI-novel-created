@@ -27,10 +27,14 @@ import java.util.List;
 @Service
 public class CanonProposalService extends ServiceImpl<NovelCanonProposalMapper, NovelCanonProposal> {
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(CanonProposalService.class);
 
+    /** STATUSPENDING */
     public static final String STATUS_PENDING = "PENDING";
+    /** STATUSADOPTED */
     public static final String STATUS_ADOPTED = "ADOPTED";
+    /** STATUSREJECTED */
     public static final String STATUS_REJECTED = "REJECTED";
 
     /**
@@ -105,6 +109,7 @@ public class CanonProposalService extends ServiceImpl<NovelCanonProposalMapper, 
         }
     }
 
+    /** 按哈希存在 */
     private boolean existsByHash(Long runId, String nodeId, String hash) {
         return this.count(new LambdaQueryWrapper<NovelCanonProposal>()
                 .eq(NovelCanonProposal::getRunId, runId)
@@ -112,6 +117,7 @@ public class CanonProposalService extends ServiceImpl<NovelCanonProposalMapper, 
                 .eq(NovelCanonProposal::getProposalHash, hash)) > 0;
     }
 
+    /** SHA256 */
     static String sha256(String text) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");

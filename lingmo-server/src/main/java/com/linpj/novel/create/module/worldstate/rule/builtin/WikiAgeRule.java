@@ -42,8 +42,10 @@ public class WikiAgeRule implements ConsistencyRule {
     /** 名字前直连窗口（"三十五岁的林澈"——含"的"直连判定） */
     private static final int BEFORE_WINDOW = 8;
 
+    /** AGEPATTERN */
     private static final Pattern AGE_PATTERN = Pattern.compile("([0-9一二三四五六七八九十百零两]{1,7})岁");
 
+    /** Wiki页面服务 */
     private final WikiPageService wikiPageService;
 
     public WikiAgeRule(WikiPageService wikiPageService) {
@@ -145,10 +147,12 @@ public class WikiAgeRule implements ConsistencyRule {
         return null;
     }
 
+    /** 判断是否Terminator */
     private static boolean isTerminator(char c) {
         return c == '。' || c == '！' || c == '？' || c == '；' || c == '\n' || c == '，';
     }
 
+    /** 年龄 */
     private static Integer ageOf(NovelWikiPage page) {
         Object attrs = page.getAttrs();
         if (attrs instanceof Map<?, ?> map) {
@@ -210,6 +214,7 @@ public class WikiAgeRule implements ConsistencyRule {
         return result + current;
     }
 
+    /** clip */
     private static String clip(String text, int idx, String name) {
         int start = Math.max(0, idx - 10);
         int end = Math.min(text.length(), idx + name.length() + 18);

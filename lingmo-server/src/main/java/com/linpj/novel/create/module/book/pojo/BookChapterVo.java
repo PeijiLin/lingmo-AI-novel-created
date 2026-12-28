@@ -10,6 +10,7 @@ import java.util.Date;
  */
 @Data
 public class BookChapterVo implements Serializable {
+    /** ID */
     private Long id;
 
     /**

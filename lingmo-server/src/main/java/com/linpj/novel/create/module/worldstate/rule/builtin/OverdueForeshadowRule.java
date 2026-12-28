@@ -43,7 +43,9 @@ public class OverdueForeshadowRule implements ConsistencyRule {
     /** 单次校验最多上报数 */
     private static final int MAX_VIOLATIONS = 5;
 
+    /** 情节线程服务 */
     private final PlotThreadService plotThreadService;
+    /** 书籍章节服务 */
     private final BookChapterService bookChapterService;
 
     public OverdueForeshadowRule(PlotThreadService plotThreadService,
@@ -144,6 +146,7 @@ public class OverdueForeshadowRule implements ConsistencyRule {
                 .collect(Collectors.toSet());
     }
 
+    /** 解析章节数量 */
     private Integer resolveChapterNum(Long chapterId) {
         try {
             BookChapter chapter = bookChapterService.getById(chapterId);
@@ -153,6 +156,7 @@ public class OverdueForeshadowRule implements ConsistencyRule {
         }
     }
 
+    /** 截断描述 */
     private static String trimDescription(String description) {
         if (description == null) {
             return "";

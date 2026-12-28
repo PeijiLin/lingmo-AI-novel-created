@@ -21,14 +21,17 @@ import java.util.Date;
 @Data
 public class NovelCostLedger implements Serializable {
 
+    /** ID */
     @TableId(type = IdType.AUTO)
     private Long id;
 
     /** run = 创作任务（creation_task.id） */
     private Long runId;
 
+    /** 书籍ID */
     private Long bookId;
 
+    /** 章节ID */
     private Long chapterId;
 
     /** 任务模式（FAST/STANDARD/REFINED/PRECISE） */
@@ -52,5 +55,6 @@ public class NovelCostLedger implements Serializable {
     /** 成本（total_tokens/1000 × 价目；未配价目记 0，导出报告标注未计价部分） */
     private BigDecimal cost;
 
+    /** 创建于时间 */
     private Date createdAt;
 }

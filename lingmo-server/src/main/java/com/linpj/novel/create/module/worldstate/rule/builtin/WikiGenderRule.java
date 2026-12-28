@@ -33,6 +33,7 @@ public class WikiGenderRule implements ConsistencyRule {
     /** 单次校验最多上报数（防长稿泛规则风暴） */
     private static final int MAX_VIOLATIONS = 3;
 
+    /** Wiki页面服务 */
     private final WikiPageService wikiPageService;
 
     public WikiGenderRule(WikiPageService wikiPageService) {
@@ -108,6 +109,7 @@ public class WikiGenderRule implements ConsistencyRule {
         return build(violations, context);
     }
 
+    /** 性别 */
     private static String genderOf(NovelWikiPage page) {
         Object attrs = page.getAttrs();
         if (attrs instanceof Map<?, ?> map) {
@@ -143,6 +145,7 @@ public class WikiGenderRule implements ConsistencyRule {
         return hits;
     }
 
+    /** 句子开始 */
     private static int sentenceStart(String text, int idx) {
         for (int i = idx; i > 0; i--) {
             char c = text.charAt(i - 1);
@@ -153,6 +156,7 @@ public class WikiGenderRule implements ConsistencyRule {
         return 0;
     }
 
+    /** 句子结束 */
     private static int sentenceEnd(String text, int idx) {
         for (int i = idx; i < text.length(); i++) {
             char c = text.charAt(i);
@@ -163,6 +167,7 @@ public class WikiGenderRule implements ConsistencyRule {
         return text.length();
     }
 
+    /** 数量Known名称 */
     private static int countKnownNames(String sentence, List<String> names) {
         int count = 0;
         for (String name : names) {
@@ -173,6 +178,7 @@ public class WikiGenderRule implements ConsistencyRule {
         return count;
     }
 
+    /** clip */
     private static String clip(String sentence, String name) {
         int idx = sentence.indexOf(name);
         int start = Math.max(0, idx - 12);
@@ -180,6 +186,7 @@ public class WikiGenderRule implements ConsistencyRule {
         return sentence.substring(start, end);
     }
 
+    /** 构建 */
     private List<RuleViolation> build(List<String> violations, RuleCheckContext context) {
         return violations.stream()
                 .map(text -> RuleViolation.of(id(), severity(), RuleStage.DRAFT,

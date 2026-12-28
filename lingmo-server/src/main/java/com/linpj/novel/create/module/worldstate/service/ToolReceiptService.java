@@ -30,6 +30,7 @@ import java.util.List;
 @Service
 public class ToolReceiptService extends ServiceImpl<NovelToolReceiptMapper, NovelToolReceipt> {
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(ToolReceiptService.class);
 
     /**
@@ -117,6 +118,7 @@ public class ToolReceiptService extends ServiceImpl<NovelToolReceiptMapper, Nove
         }
     }
 
+    /** 按工具键查找 */
     private List<NovelToolReceipt> findByToolKey(Long runId, String nodeId, String tool, String argsHash) {
         List<NovelToolReceipt> records = this.list(new LambdaQueryWrapper<NovelToolReceipt>()
                 .eq(NovelToolReceipt::getRunId, runId)
@@ -126,6 +128,7 @@ public class ToolReceiptService extends ServiceImpl<NovelToolReceiptMapper, Nove
         return records == null ? List.of() : records;
     }
 
+    /** 按键查找 */
     private NovelToolReceipt findByKey(Long runId, String nodeId, String tool, String argsHash, int attempt) {
         List<NovelToolReceipt> records = findByToolKey(runId, nodeId, tool, argsHash);
         return records.stream()
@@ -134,6 +137,7 @@ public class ToolReceiptService extends ServiceImpl<NovelToolReceiptMapper, Nove
                 .orElse(null);
     }
 
+    /** 按键空查找 */
     private NovelToolReceipt findByKeyOrNull(Long runId, String nodeId, String tool, String argsHash, int attempt) {
         try {
             return findByKey(runId, nodeId, tool, argsHash, attempt);

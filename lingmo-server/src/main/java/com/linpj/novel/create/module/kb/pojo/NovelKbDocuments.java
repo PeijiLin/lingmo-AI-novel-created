@@ -45,6 +45,7 @@ public class NovelKbDocuments implements Serializable {
      */
     private Object metadata;
 
+    /** 序列化版本号 */
     @TableField(exist = false)
     private static final long serialVersionUID = 1L;
 

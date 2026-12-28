@@ -31,6 +31,7 @@ import com.linpj.novel.create.module.worldstate.rule.RuleExemptionScope;
 @Service
 public class RuleExemptionService extends ServiceImpl<NovelRuleExemptionMapper, NovelRuleExemption> {
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(RuleExemptionService.class);
 
     /** 作者标记误报（整本豁免，幂等：同书同规则已豁免则跳过） */
@@ -124,6 +125,7 @@ public class RuleExemptionService extends ServiceImpl<NovelRuleExemptionMapper, 
                 .eq(NovelRuleExemption::getRuleId, ruleId));
     }
 
+    /** 判断是否Exempted */
     public boolean isExempted(Long bookId, String ruleId) {
         return this.count(new LambdaQueryWrapper<NovelRuleExemption>()
                 .eq(NovelRuleExemption::getBookId, bookId)
@@ -193,6 +195,7 @@ public class RuleExemptionService extends ServiceImpl<NovelRuleExemptionMapper, 
                 .orderByAsc(NovelRuleExemption::getId));
     }
 
+    /** 查找One */
     private NovelRuleExemption findOne(Long bookId, String ruleId) {
         return this.getOne(new LambdaQueryWrapper<NovelRuleExemption>()
                 .eq(NovelRuleExemption::getBookId, bookId)

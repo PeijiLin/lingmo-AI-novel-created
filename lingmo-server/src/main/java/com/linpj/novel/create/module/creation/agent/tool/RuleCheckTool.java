@@ -28,8 +28,10 @@ import java.util.Map;
 @Component
 public class RuleCheckTool implements AgentTool {
 
+    /** NAME */
     public static final String NAME = "rulecheck.run";
 
+    /** 规则检查器 */
     private final RuleChecker ruleChecker;
 
     public RuleCheckTool(RuleChecker ruleChecker) {

@@ -32,7 +32,9 @@ import java.util.List;
 @RequestMapping("/api/book/cost")
 public class CostLedgerController {
 
+    /** 成本账本服务 */
     private final CostLedgerService costLedgerService;
+    /** 所有权 */
     private final BookOwnershipService ownership;
 
     public CostLedgerController(CostLedgerService costLedgerService, BookOwnershipService ownership) {

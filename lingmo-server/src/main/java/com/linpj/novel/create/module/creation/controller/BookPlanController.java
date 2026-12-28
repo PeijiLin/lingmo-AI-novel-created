@@ -18,11 +18,14 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+/** 书籍计划控制器 */
 @RestController
 @RequestMapping("/books/{bookId}/creation/plans")
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class BookPlanController {
+    /** 计划 */
     private final BookPlanService plans;
+    /** 所有权 */
     private final BookOwnershipService ownership;
 
     public BookPlanController(BookPlanService plans, BookOwnershipService ownership) {
@@ -30,6 +33,7 @@ public class BookPlanController {
         this.ownership = ownership;
     }
 
+    /** 创建 */
     @PostMapping
     public BaseResponse<BookPlanVo> create(@PathVariable long bookId, @RequestBody BookPlanRequest request) {
         ownership.requireOwnedBook(bookId);
@@ -38,6 +42,7 @@ public class BookPlanController {
         return ResultUtils.success(plans.create(bookId, request.sourcePlanId(), intent));
     }
 
+    /** 获取 */
     @GetMapping("/{planId}")
     public BaseResponse<BookPlanVo> get(@PathVariable long bookId, @PathVariable long planId) {
         ownership.requireOwnedBook(bookId);
@@ -52,6 +57,7 @@ public class BookPlanController {
         return ResultUtils.success(plans.list(bookId, limit));
     }
 
+    /** edit */
     @PutMapping("/{planId}")
     public BaseResponse<BookPlanVo> edit(@PathVariable long bookId, @PathVariable long planId,
                                       @RequestBody BookPlanRequest.Edit request) {
@@ -60,6 +66,7 @@ public class BookPlanController {
         return ResultUtils.success(plans.edit(bookId, planId, request.expectedVersion(), request.content()));
     }
 
+    /** 精修卷 */
     @PostMapping("/{planId}/volumes/{volumeKey}/refine")
     public BaseResponse<BookPlanVo> refineVolume(@PathVariable long bookId, @PathVariable long planId,
                                                  @PathVariable java.util.UUID volumeKey) {
@@ -75,6 +82,7 @@ public class BookPlanController {
         return ResultUtils.success(plans.extend(bookId, planId, request));
     }
 
+    /** 确认 */
     @PostMapping("/{planId}/confirm")
     public BaseResponse<BookPlanVo> confirm(@PathVariable long bookId, @PathVariable long planId,
                                          @RequestBody BookPlanRequest.Confirm request) {

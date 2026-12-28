@@ -32,13 +32,20 @@ import java.util.Set;
 @Service
 public class WikiPageServiceImpl implements WikiPageService {
 
+    /** STATUSDRAFT */
     private static final String STATUS_DRAFT = "DRAFT";
+    /** STATUSCANON */
     private static final String STATUS_CANON = "CANON";
+    /** STATUSDEPRECATED */
     private static final String STATUS_DEPRECATED = "DEPRECATED";
 
+    /** 页面映射器 */
     private final NovelWikiPageMapper pageMapper;
+    /** 别名映射器 */
     private final NovelWikiAliasMapper aliasMapper;
+    /** 锚点映射器 */
     private final NovelWikiAnchorMapper anchorMapper;
+    /** 边缘映射器 */
     private final com.linpj.novel.create.module.kb.mapper.NovelWikiEdgeMapper edgeMapper;
 
     public WikiPageServiceImpl(NovelWikiPageMapper pageMapper,
@@ -87,6 +94,7 @@ public class WikiPageServiceImpl implements WikiPageService {
         return page;
     }
 
+    /** 查找Existing */
     private NovelWikiPage findExisting(NovelWikiPage page) {
         return pageMapper.selectOne(new LambdaQueryWrapper<NovelWikiPage>()
                 .eq(NovelWikiPage::getBookId, page.getBookId())
@@ -114,6 +122,7 @@ public class WikiPageServiceImpl implements WikiPageService {
         return upsertPage(seed, aliases);
     }
 
+    /** 默认值实体键 */
     private static String defaultEntityKey(String entityType, String title) {
         String prefix = switch (entityType.toUpperCase(java.util.Locale.ROOT)) {
             case "LOCATION" -> "loc";
@@ -391,6 +400,7 @@ public class WikiPageServiceImpl implements WikiPageService {
     // 内部
     // ------------------------------------------------------------------
 
+    /** 锚点DedupeWrapper */
     private static LambdaQueryWrapper<NovelWikiAnchor> anchorDedupeWrapper(NovelWikiAnchor a) {
         LambdaQueryWrapper<NovelWikiAnchor> wrapper = new LambdaQueryWrapper<NovelWikiAnchor>()
                 .eq(NovelWikiAnchor::getPageId, a.getPageId())
@@ -402,6 +412,7 @@ public class WikiPageServiceImpl implements WikiPageService {
         return wrapper.last("limit 1");
     }
 
+    /** 确保页面 */
     private NovelWikiPage requirePage(Long pageId) {
         ThrowsUtils.throwIf(pageId == null || pageId <= 0, ErrorCode.PARAMS_ERROR, "无效的页ID");
         NovelWikiPage page = pageMapper.selectById(pageId);
@@ -409,6 +420,7 @@ public class WikiPageServiceImpl implements WikiPageService {
         return page;
     }
 
+    /** 校验 */
     private static void validate(NovelWikiPage page) {
         ThrowsUtils.throwIf(page == null, ErrorCode.PARAMS_ERROR);
         ThrowsUtils.throwIf(page.getBookId() == null || page.getBookId() <= 0,
@@ -463,11 +475,13 @@ public class WikiPageServiceImpl implements WikiPageService {
         return sb.toString();
     }
 
+    /** 序列化Attrs */
     private static String serializeAttrs(Object attrs) {
         String json = attrs instanceof String s ? s : JsonUtil.toJson(attrs);
         return truncate(json, 200);
     }
 
+    /** 截断 */
     private static String truncate(String text, int max) {
         if (text == null || text.length() <= max) {
             return text;

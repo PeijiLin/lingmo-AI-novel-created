@@ -55,18 +55,29 @@ import com.linpj.novel.create.module.creation.bookcreation.run.BookRunWakeup;
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class BookVolumeReviewService {
 
+    /** KIND */
     private static final CreationTaskKind KIND = CreationTaskKind.BOOK_REVIEW;
+    /** MANUALSTATES集合 */
     private static final Set<String> MANUAL_STATES = Set.of("READY", "PAUSED", "NEEDS_ATTENTION", "WAITING_CONFIRMATION");
+    /** ISSUEKINDS集合 */
     private static final Set<String> ISSUE_KINDS = Set.of("CONFLICT", "FORESHADOW", "CHARACTER_ARC",
             "TIMELINE", "PLAN_DEVIATION", "OTHER");
+    /** SEVERITIES集合 */
     private static final Set<String> SEVERITIES = Set.of("BLOCKING", "WARNING", "INFO");
+    /** WORDDEVIATIONLIMIT */
     private static final double WORD_DEVIATION_LIMIT = 0.30;
 
+    /** 评审 */
     private final BookVolumeReviewMapper reviews;
+    /** 书籍创建运行数据访问接口 */
     private final BookCreationRunMapper runs;
+    /** 计划 */
     private final BookPlanMapper plans;
+    /** 草稿 */
     private final CreateBookMapper drafts;
+    /** 执行 */
     private final BookCreationExecution executions;
+    /** 唤醒 */
     private final BookRunWakeup wakeup;
 
     public BookVolumeReviewService(BookVolumeReviewMapper reviews, BookCreationRunMapper runs,
@@ -87,8 +98,10 @@ public class BookVolumeReviewService {
 
     record Scope(UUID volumeKey, int start, int end, boolean scopeComplete) {}
 
+    /** 创建结果记录类 */
     public record CreateResult(BookVolumeReviewVo review, Long executionTaskId, boolean reused) {}
 
+    /** 创建手动 */
     @Transactional
     public CreateResult createManual(long bookId, long runId, BookVolumeReviewRequest request) {
         var run = runs.lockOwned(bookId, runId);
@@ -102,12 +115,14 @@ public class BookVolumeReviewService {
         return create0(run, scope, "AUTHOR", null);
     }
 
+    /** 创建导演 */
     @Transactional(propagation = Propagation.MANDATORY)
     public CreateResult createForDirector(Run run, OrdinalRange range, String actionId) {
         var scope = scopeOf(run, range.start(), range.end());
         return create0(run, scope, "DIRECTOR", actionId);
     }
 
+    /** 解析作用域 */
     private Scope resolveScope(Run run, BookVolumeReviewRequest request) {
         if (request == null) {
             return scopeOf(run, run.startOrdinal(), run.endOrdinal());
@@ -134,6 +149,7 @@ public class BookVolumeReviewService {
         return scopeOf(run, run.startOrdinal(), run.endOrdinal());
     }
 
+    /** 作用域 */
     private Scope scopeOf(Run run, int start, int end) {
         var volume = plans.listVolumes(run.planId()).stream()
                 .filter(item -> start >= item.startOrdinal() && end <= item.endOrdinal())
@@ -141,6 +157,7 @@ public class BookVolumeReviewService {
         return scopeOf(run, start, end, volume);
     }
 
+    /** 作用域 */
     private Scope scopeOf(Run run, int start, int end, BookPlanMapper.Volume volume) {
         if (start < run.startOrdinal() || end > run.endOrdinal() || start > end) {
             throw new BusinessException(ErrorCode.CONFLICT_ERROR, "审查范围必须在本次任务范围内");
@@ -150,6 +167,7 @@ public class BookVolumeReviewService {
         return new Scope(key, start, end, complete);
     }
 
+    /** 创建0 */
     private CreateResult create0(Run run, Scope scope, String initiator, String actionId) {
         if (reviews.findGenerating(run.id()) != null) {
             throw new BusinessException(ErrorCode.CONFLICT_ERROR, "已有卷末审查正在生成");
@@ -224,6 +242,7 @@ public class BookVolumeReviewService {
         return List.copyOf(result);
     }
 
+    /** 指纹 */
     private static String fingerprint(List<ChapterInput> digest) {
         record FingerprintPart(int ordinal, Long candidateId, Integer candidateRevision,
                                Long adoptedDraftId, Long adoptedRevision, String stateJson) {}
@@ -254,6 +273,7 @@ public class BookVolumeReviewService {
         wakeup.afterChild(row.runId(), claim.taskId());
     }
 
+    /** 失败 */
     @Transactional
     public void fail(BookExecutionClaim claim, long reviewId, String code, String reason) {
         var row = reviews.findById(reviewId);
@@ -289,6 +309,7 @@ public class BookVolumeReviewService {
         return new VolumeReviewInput(row.startOrdinal(), row.endOrdinal(), row.scopeComplete(), chapters, hints);
     }
 
+    /** 加载Generating */
     public Row loadGenerating(long reviewId) {
         var row = reviews.findById(reviewId);
         if (row == null || !"GENERATING".equals(row.status())) {
@@ -297,23 +318,28 @@ public class BookVolumeReviewService {
         return row;
     }
 
+    /** 判断是否拥有Live评审 */
     public boolean hasLiveReview(long runId) {
         return reviews.findGenerating(runId) != null;
     }
 
+    /** 导演评审已结算 */
     public boolean directorReviewSettled(long runId) {
         return reviews.countDirectorSettled(runId) > 0;
     }
 
+    /** 最新 */
     public BookVolumeReviewVo latest(long runId) {
         var rows = reviews.listByRun(runId, 1);
         return rows.isEmpty() ? null : toVo(rows.get(0));
     }
 
+    /** 列出 */
     public List<BookVolumeReviewVo> list(long runId, int limit) {
         return reviews.listByRun(runId, Math.max(1, Math.min(limit, 50))).stream().map(this::toVo).toList();
     }
 
+    /** 最新概要 */
     public ReviewDigest latestDigest(long runId) {
         var rows = reviews.listByRun(runId, 1);
         if (rows.isEmpty()) {
@@ -333,6 +359,7 @@ public class BookVolumeReviewService {
                 row.inputFingerprint());
     }
 
+    /** 转换为VO */
     public BookVolumeReviewVo toVo(Row row) {
         BookVolumeReviewVo.Report report = row.report() == null ? null
                 : JsonUtil.fromJson(row.report(), BookVolumeReviewVo.Report.class);
@@ -343,6 +370,7 @@ public class BookVolumeReviewService {
 
     // ---------- 确定性预检与模型结果校验 ----------
 
+    /** deterministic问题 */
     public static List<BookVolumeReviewVo.Issue> deterministicIssues(Row row, List<ChapterInput> digest) {
         var issues = new ArrayList<BookVolumeReviewVo.Issue>();
         Map<String, Integer> openForeshadows = new LinkedHashMap<>();
@@ -405,6 +433,7 @@ public class BookVolumeReviewService {
         return issues;
     }
 
+    /** 校验模型问题 */
     static List<BookVolumeReviewVo.Issue> validateModelIssues(Row row, List<ChapterInput> digest,
                                                                VolumeReviewContent content) {
         if (content == null || content.issues() == null) {
@@ -442,6 +471,7 @@ public class BookVolumeReviewService {
         return result;
     }
 
+    /** 问题 */
     private static BookVolumeReviewVo.Issue issue(String source, String kind, String severity, ChapterInput chapter,
                                                     List<Integer> related, String description) {
         return new BookVolumeReviewVo.Issue(source, kind, severity, chapter.ordinal(),
@@ -449,15 +479,18 @@ public class BookVolumeReviewService {
                 null, false, description);
     }
 
+    /** 数量Severity */
     private static int countSeverity(List<BookVolumeReviewVo.Issue> a, List<BookVolumeReviewVo.Issue> b, String severity) {
         return (int) (a.stream().filter(i -> severity.equals(i.severity())).count()
                 + b.stream().filter(i -> severity.equals(i.severity())).count());
     }
 
+    /** 解析概要 */
     private static List<ChapterInput> parseDigest(Row row) {
         return JsonUtil.fromJson(row.inputDigest(), new TypeToken<List<ChapterInput>>() {}.getType());
     }
 
+    /** 解析状态 */
     static BookContinuity.State parseState(String stateJson) {
         if (stateJson == null || stateJson.isBlank()) {
             return null;
@@ -470,10 +503,12 @@ public class BookVolumeReviewService {
         }
     }
 
+    /** 规范化Spaces */
     private static String normalizeSpaces(String text) {
         return text == null ? "" : text.replaceAll("\\s+", " ").strip();
     }
 
+    /** 截断 */
     private static String truncate(String text, int limit) {
         if (text == null || text.length() <= limit) {
             return text;

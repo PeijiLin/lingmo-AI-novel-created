@@ -24,11 +24,16 @@ import com.linpj.novel.create.module.creation.pipeline.CreationPipelineService;
  */
 public final class RuleCheckStage {
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(RuleCheckStage.class);
 
+    /** 规则检查器 */
     private final RuleChecker ruleChecker;
+    /** 规则豁免服务 */
     private final RuleExemptionService ruleExemptionService;
+    /** 产物存储 */
     private final StageArtifactStore artifactStore;
+    /** 规则检查轮次 */
     private final int ruleCheckRound;
 
     public RuleCheckStage(RuleChecker ruleChecker, RuleExemptionService ruleExemptionService,

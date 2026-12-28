@@ -11,14 +11,18 @@ import java.io.Serializable;
 @Data
 public class UserModelConfigTestRequest implements Serializable {
 
+    /** 序列化版本号 */
     private static final long serialVersionUID = 1L;
 
     /** 创作档位名（FAST/STANDARD/REFINED/PRECISE），可空 */
     private String tier;
 
+    /** 基础URL */
     private String baseUrl;
 
+    /** API键 */
     private String apiKey;
 
+    /** 模型 */
     private String model;
 }

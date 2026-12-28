@@ -13,12 +13,16 @@ import org.springframework.stereotype.Component;
 
 import java.util.concurrent.TimeUnit;
 
+/** 创建发件箱Relay类 */
 @Component
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class CreationOutboxRelay {
+    /** LOG */
     private static final Logger LOG = LoggerFactory.getLogger(CreationOutboxRelay.class);
 
+    /** 映射器 */
     private final CreationOutboxMapper mapper;
+    /** Kafka */
     private final KafkaTemplate<String, String> kafka;
 
     public CreationOutboxRelay(CreationOutboxMapper mapper, KafkaTemplate<String, String> kafka) {
@@ -26,6 +30,7 @@ public class CreationOutboxRelay {
         this.kafka = kafka;
     }
 
+    /** deliver下一项 */
     @Scheduled(fixedDelay = 500)
     public void deliverNext() {
         var entry = mapper.claimNext();

@@ -42,6 +42,7 @@ public class SensitiveTerms {
     /** 展平检索表（配置变更后重建；词表很小，无需前缀树） */
     private volatile List<Entry> index;
 
+    /** 条目记录类 */
     private record Entry(String term, String category) {
     }
 

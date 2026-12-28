@@ -18,12 +18,16 @@ import org.springframework.context.annotation.Configuration;
 @ConfigurationProperties(prefix = "spring.data.redis")
 public class RedissonConfig {
 
+    /** 端口 */
     private String port;
 
+    /** 主机 */
     private String host;
 
+    /** 密码 */
     private String password;
 
+    /** redisson客户端 */
     @Bean
     public RedissonClient redissonClient() {
         Config config = new Config();

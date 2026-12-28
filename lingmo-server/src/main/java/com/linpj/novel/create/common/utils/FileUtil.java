@@ -27,10 +27,13 @@ import java.util.*;
 @Component
 public class FileUtil {
 
+    /** 端点 */
     @Value("${minio.endpoint}")
     private String endpoint;
+    /** Minio客户端 */
     private final MinioClient minioClient;
 
+    /** bucket文件名称 */
     @Value("${minio.bucketFileName}")
     private String bucketFileName;
 
@@ -252,6 +255,7 @@ public class FileUtil {
         }
     }
 
+    /** 生成参数 */
     public Map<String, String> generateParams(String fileUrl) {
         String bucketName = null;
         String objectName = null;

@@ -26,6 +26,7 @@ import java.util.List;
 @RequestMapping("/user/model-configs")
 public class UserModelConfigController {
 
+    /** 服务 */
     private final UserModelConfigService service;
 
     public UserModelConfigController(UserModelConfigService service) {
@@ -64,6 +65,7 @@ public class UserModelConfigController {
         return ResultUtils.success(service.testConnection(currentUserId(), request));
     }
 
+    /** 当前用户ID */
     private Long currentUserId() {
         return UserStatusContext.getCurrentUserId();
     }

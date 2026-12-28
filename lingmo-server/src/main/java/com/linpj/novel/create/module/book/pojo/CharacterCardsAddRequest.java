@@ -8,6 +8,7 @@ import lombok.Setter;
 import java.io.Serializable;
 import java.util.List;
 
+/** 角色卡片添加请求类 */
 @Getter
 public class CharacterCardsAddRequest implements Serializable {
 

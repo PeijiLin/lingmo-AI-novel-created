@@ -14,11 +14,13 @@ import java.io.Serializable;
 @Data
 public class ChapterFinalizedMessage implements Serializable {
 
+    /** 书籍ID */
     private Long bookId;
 
     /** 章节记录 ID（create_book.id） */
     private Long chapterId;
 
+    /** 标题 */
     private String title;
 
     /** 定稿正文 */

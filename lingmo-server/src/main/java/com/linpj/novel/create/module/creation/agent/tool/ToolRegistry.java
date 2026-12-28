@@ -45,6 +45,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 @Service
 public class ToolRegistry {
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(ToolRegistry.class);
 
     /** 工具执行硬超时（毫秒）——正典查询应远低于此值，超时视为失败回执 */
@@ -53,6 +54,7 @@ public class ToolRegistry {
     /** 工具执行专用池大小：与公共 ForkJoinPool 隔离，避免阻塞 IO 污染公共池（J-7） */
     private static final int TOOL_POOL_SIZE = 4;
 
+    /** Atomic整数类 */
     private static final AtomicInteger THREAD_SEQ = new AtomicInteger();
 
     /** 专用小池 + 具名守护线程；池随 bean 生命周期关闭 */
@@ -62,11 +64,13 @@ public class ToolRegistry {
         return thread;
     });
 
+    /** shutdown工具执行器 */
     @PreDestroy
     public void shutdownToolExecutor() {
         toolExecutor.shutdownNow();
     }
 
+    /** 工具映射 */
     private final Map<String, AgentTool> tools = new ConcurrentHashMap<>();
     /** 真实执行计数（幂等重放/拒绝不计）——红线测试断言依据 */
     private final Map<String, AtomicInteger> executionCounts = new ConcurrentHashMap<>();
@@ -83,6 +87,7 @@ public class ToolRegistry {
     public ToolRegistry() {
     }
 
+    /** 注册 */
     public void register(AgentTool tool) {
         if (tool == null || tool.name() == null || tool.name().isBlank()) {
             return;
@@ -90,6 +95,7 @@ public class ToolRegistry {
         tools.put(tool.name(), tool);
     }
 
+    /** 判断是否拥有 */
     public boolean has(String name) {
         return name != null && tools.containsKey(name);
     }

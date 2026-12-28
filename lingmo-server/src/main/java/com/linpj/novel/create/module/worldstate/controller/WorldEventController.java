@@ -29,9 +29,13 @@ import java.util.stream.Collectors;
 @RequestMapping("/world")
 public class WorldEventController {
 
+    /** 事件时间线服务 */
     private final EventTimelineService eventTimelineService;
+    /** 创建书籍映射器 */
     private final CreateBookMapper createBookMapper;
+    /** 角色卡片映射器 */
     private final CharacterCardsMapper characterCardsMapper;
+    /** 所有权 */
     private final BookOwnershipService ownership;
 
     public WorldEventController(EventTimelineService eventTimelineService,
@@ -44,6 +48,7 @@ public class WorldEventController {
         this.ownership = ownership;
     }
 
+    /** 事件 */
     @GetMapping("/{bookId}/events")
     public BaseResponse<List<WorldEventVo>> events(@PathVariable Long bookId) {
         // 世界状态账本属作者创作内容：仅作品作者可读（前端唯一调用方为 WikiView）

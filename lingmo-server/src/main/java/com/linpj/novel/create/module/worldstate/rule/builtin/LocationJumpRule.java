@@ -49,7 +49,9 @@ public class LocationJumpRule implements ConsistencyRule {
     /** 单次校验最多上报数 */
     private static final int MAX_VIOLATIONS = 3;
 
+    /** 角色状态服务 */
     private final CharacterStateService characterStateService;
+    /** 角色卡片服务 */
     private final CharacterCardsService characterCardsService;
 
     public LocationJumpRule(CharacterStateService characterStateService,
@@ -215,6 +217,7 @@ public class LocationJumpRule implements ConsistencyRule {
         return left.equals(right) || left.contains(right) || right.contains(left);
     }
 
+    /** 判断是否空白 */
     private static boolean isBlank(String s) {
         return s == null || s.isBlank();
     }

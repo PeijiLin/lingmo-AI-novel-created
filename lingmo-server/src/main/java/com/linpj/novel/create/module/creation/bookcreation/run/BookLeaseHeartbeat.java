@@ -16,6 +16,7 @@ import java.util.concurrent.atomic.AtomicReference;
 @Component
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class BookLeaseHeartbeat {
+    /** 调度器 */
     private final ScheduledExecutorService scheduler;
 
     /** 按配置建心跳池（默认 8 线程，最小钳 2）：池太小且续约慢时会互相饿死致租约过期 */
@@ -40,6 +41,7 @@ public class BookLeaseHeartbeat {
         return executor;
     }
 
+    /** 开始 */
     public Watch start(Runnable renew) {
         renew.run();
         var failure = new AtomicReference<RuntimeException>();
@@ -55,13 +57,17 @@ public class BookLeaseHeartbeat {
         return new Watch(future, failure);
     }
 
+    /** 停止 */
     @PreDestroy
     void stop() {
         scheduler.shutdownNow();
     }
 
+    /** 监听类 */
     public static final class Watch implements AutoCloseable {
+        /** 已调度Future类 */
         private final ScheduledFuture<?> future;
+        /** 失败 */
         private final AtomicReference<RuntimeException> failure;
 
         private Watch(ScheduledFuture<?> future, AtomicReference<RuntimeException> failure) {
@@ -69,6 +75,7 @@ public class BookLeaseHeartbeat {
             this.failure = failure;
         }
 
+        /** 检查 */
         public void check() {
             var error = failure.get();
             if (error != null) {

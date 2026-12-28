@@ -18,6 +18,7 @@ import java.util.Date;
 @TableName(value = "novel_kb_source")
 @Data
 public class NovelKbSource implements Serializable {
+    /** ID */
     @TableId(type = IdType.AUTO)
     private Long id;
 
@@ -30,6 +31,7 @@ public class NovelKbSource implements Serializable {
     /** 素材名（手工文本默认截取首句/时间戳） */
     private String name;
 
+    /** 描述 */
     private String description;
 
     /** UPLOAD / MANUAL / URL */
@@ -47,9 +49,11 @@ public class NovelKbSource implements Serializable {
     /** PARSING / READY / FAILED */
     private String status;
 
+    /** 创建于时间 */
     @TableField("created_at")
     private Date createdAt;
 
+    /** 更新于时间 */
     @TableField("updated_at")
     private Date updatedAt;
 
@@ -57,6 +61,7 @@ public class NovelKbSource implements Serializable {
     @TableField(exist = false)
     private boolean newlyCreated;
 
+    /** 序列化版本号 */
     @TableField(exist = false)
     private static final long serialVersionUID = 1L;
 }

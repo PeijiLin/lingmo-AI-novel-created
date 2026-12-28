@@ -26,13 +26,20 @@ import com.linpj.novel.create.module.creation.bookcreation.plan.BookVolumeReview
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class BookReviewWorker {
 
+    /** LOG */
     private static final Logger LOG = LoggerFactory.getLogger(BookReviewWorker.class);
+    /** KIND */
     private static final CreationTaskKind KIND = CreationTaskKind.BOOK_REVIEW;
 
+    /** 执行 */
     private final BookCreationExecution executions;
+    /** 评审 */
     private final BookVolumeReviewService reviews;
+    /** 智能体 */
     private final BookReviewAgent agent;
+    /** 心跳 */
     private final BookLeaseHeartbeat heartbeats;
+    /** 模型调用 */
     private final BookModelCalls modelCalls;
     /** 用户模型引用解析（setter 注入；缺位保持平台路径） */
     private BookModelRefResolver modelRefs;
@@ -51,6 +58,7 @@ public class BookReviewWorker {
         this.modelRefs = modelRefs;
     }
 
+    /** 处理 */
     public void process(long taskId) {
         if (taskId <= 0) {
             return;

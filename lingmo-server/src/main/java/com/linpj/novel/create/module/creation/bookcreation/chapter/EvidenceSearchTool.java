@@ -30,9 +30,12 @@ import com.linpj.novel.create.module.creation.bookcreation.run.BookCreationSnaps
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class EvidenceSearchTool implements AgentTool {
 
+    /** NAME */
     public static final String NAME = "evidence.search";
 
+    /** 快照 */
     private final BookCreationContextService snapshots;
+    /** 快照证据Searcher类 */
     private final SnapshotEvidenceSearcher searcher;
 
     public EvidenceSearchTool(BookCreationContextService snapshots, SnapshotEvidenceSearcher searcher) {
@@ -124,6 +127,7 @@ public class EvidenceSearchTool implements AgentTool {
     /** 快照绑定信息由服务端上下文注入（bookRunId/chapterKey/fingerprint/planId） */
     private record Binding(long runId, UUID chapterKey, String fingerprint, long planId) {}
 
+    /** 快照绑定 */
     private static Binding snapshotBinding(AgentTool.AgentContext ctx) {
         Long runId = numeric(ctx.get("bookRunId"));
         Long planId = numeric(ctx.get("planId"));
@@ -139,10 +143,12 @@ public class EvidenceSearchTool implements AgentTool {
         }
     }
 
+    /** numeric */
     private static Long numeric(Object value) {
         return value instanceof Number n ? n.longValue() : null;
     }
 
+    /** 解析参数 */
     private static Map<String, Object> parseArgs(String argumentsJson) {
         if (argumentsJson == null || argumentsJson.isBlank()) {
             return Map.of();

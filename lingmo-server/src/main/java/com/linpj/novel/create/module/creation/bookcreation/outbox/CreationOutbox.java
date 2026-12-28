@@ -9,19 +9,23 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import java.time.Instant;
 
+/** 创建发件箱类 */
 @Service
 public class CreationOutbox {
+    /** 映射器 */
     private final CreationOutboxMapper mapper;
 
     public CreationOutbox(CreationOutboxMapper mapper) {
         this.mapper = mapper;
     }
 
+    /** 入队 */
     @Transactional(propagation = Propagation.MANDATORY)
     public void enqueue(String businessKey, String eventType, String partitionKey, Object event) {
         schedule(businessKey, eventType, partitionKey, event, null);
     }
 
+    /** schedule */
     @Transactional(propagation = Propagation.MANDATORY)
     public void schedule(String businessKey, String eventType, String partitionKey, Object event, Instant availableAt) {
         String payload = JsonUtil.toJson(event);
@@ -31,6 +35,7 @@ public class CreationOutbox {
         }
     }
 
+    /** 重开 */
     @Transactional(propagation = Propagation.MANDATORY)
     public void reopen(String key) {
         mapper.reopen(key);

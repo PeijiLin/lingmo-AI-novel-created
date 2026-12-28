@@ -25,8 +25,10 @@ import java.util.Set;
 @Service
 public class NodeCheckpointService extends ServiceImpl<NovelNodeCheckpointMapper, NovelNodeCheckpoint> {
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(NodeCheckpointService.class);
 
+    /** STATUSSUCCEEDED */
     private static final String STATUS_SUCCEEDED = "SUCCEEDED";
 
     /**

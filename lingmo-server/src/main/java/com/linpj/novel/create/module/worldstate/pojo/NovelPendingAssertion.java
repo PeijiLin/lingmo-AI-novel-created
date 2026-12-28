@@ -25,13 +25,17 @@ import java.util.Date;
 @Data
 public class NovelPendingAssertion implements Serializable {
 
+    /** ID */
     @TableId(type = IdType.AUTO)
     private Long id;
 
+    /** 书籍ID */
     private Long bookId;
 
+    /** 章节ID */
     private Long chapterId;
 
+    /** 角色ID */
     private Long characterId;
 
     /** HYPOTHETICAL / HEARSAY / DREAM / LIE（FACT 不入本表） */
@@ -50,7 +54,9 @@ public class NovelPendingAssertion implements Serializable {
     /** 过期边界章（chapterId + 30）：当前章超过此值仍未证实即 EXPIRED */
     private Long expiresChapter;
 
+    /** 创建于时间 */
     private Date createdAt;
 
+    /** 已解决时间 */
     private Date resolvedAt;
 }

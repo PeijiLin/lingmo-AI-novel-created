@@ -35,6 +35,7 @@ import com.linpj.novel.create.module.creation.pipeline.ProgressEmitter;
  */
 public final class WriterRetryExecutor {
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(WriterRetryExecutor.class);
 
     /** 中置流式拦截的最大重生成次数（一次为限，避免"拦截-重生成"死循环烧钱） */
@@ -49,7 +50,9 @@ public final class WriterRetryExecutor {
         public static final ResumeOptions DISABLED = new ResumeOptions(false, null);
     }
 
+    /** 写作者智能体 */
     private final WriterAgent writerAgent;
+    /** 流安全门禁 */
     private final StreamSafetyGate streamSafetyGate;
 
     /** 构造执行器（streamSafetyGate 可空） */

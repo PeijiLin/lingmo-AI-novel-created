@@ -26,12 +26,18 @@ import java.util.List;
 @Service
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class BookCreationRecovery {
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(BookCreationRecovery.class);
 
+    /** 映射器 */
     private final BookCreationRecoveryMapper mapper;
+    /** 执行 */
     private final BookCreationExecution execution;
+    /** 唤醒 */
     private final BookRunWakeup wakeup;
+    /** 调用 */
     private final BookModelCallMapper calls;
+    /** Transaction操作类 */
     private final TransactionOperations transactions;
 
     public BookCreationRecovery(BookCreationRecoveryMapper mapper, BookCreationExecution execution, BookRunWakeup wakeup,
@@ -43,6 +49,7 @@ public class BookCreationRecovery {
         this.transactions = transactions;
     }
 
+    /** 恢复 */
     @Scheduled(fixedDelay = 10_000)
     public void recover() {
         for (var task : nullToEmpty(mapper.claimable())) {
@@ -79,6 +86,7 @@ public class BookCreationRecovery {
         }
     }
 
+    /** 空空 */
     private static <T> List<T> nullToEmpty(List<T> list) {
         return list == null ? List.of() : list;
     }

@@ -51,25 +51,33 @@ public class UserInfoServiceImpl extends ServiceImpl<UserInfoMapper, UserInfo>
 
     /** 登录失败限流：15 分钟窗口内失败满 5 次后锁定（Redis 故障时放行，登录主链路不依赖限流可用性） */
     private static final int MAX_LOGIN_FAILURES = 5;
+    /** LOGINFAILWINDOWMINUTES */
     private static final long LOGIN_FAIL_WINDOW_MINUTES = 15;
+    /** LOGINFAILKEYPREFIX */
     private static final String LOGIN_FAIL_KEY_PREFIX = "loginfail:";
 
 
+    /** Redis模板 */
     @Resource
     private RedisTemplate<String, Object> redisTemplate;
 
+    /** 文件工具类 */
     @Resource
     private FileUtil fileUtil;
 
+    /** 作者信息映射器 */
     @Resource
     private AuthorInfoMapper authorInfoMapper;
 
     /** C5 头像上限：2MB（与封面同款） */
     private static final long MAX_AVATAR_BYTES = 2L * 1024 * 1024;
+    /** AVATAREXTENSIONS集合 */
     private static final java.util.Set<String> AVATAR_EXTENSIONS = java.util.Set.of("jpg", "jpeg", "png", "webp");
+    /** AVATARCONTENTTYPES集合 */
     private static final java.util.Set<String> AVATAR_CONTENT_TYPES =
             java.util.Set.of("image/jpeg", "image/png", "image/webp");
 
+    /** JWT工具类 */
     private final JwtUtils jwtUtils;
 
     public UserInfoServiceImpl(JwtUtils jwtUtils) {
@@ -404,6 +412,7 @@ public class UserInfoServiceImpl extends ServiceImpl<UserInfoMapper, UserInfo>
         return toProfileVo(user);
     }
 
+    /** 删除头像对象 */
     private void deleteAvatarObjectQuietly(String url) {
         try {
             fileUtil.deleteByUrl(url);

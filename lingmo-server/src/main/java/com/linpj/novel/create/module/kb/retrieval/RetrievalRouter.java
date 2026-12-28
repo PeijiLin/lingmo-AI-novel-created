@@ -41,6 +41,7 @@ import java.util.Set;
 @Service
 public class RetrievalRouter {
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(RetrievalRouter.class);
 
     /** topK 服务层钳制上限：调用方（控制器透传）传超大值也不放大下钻/相似度通道 */
@@ -50,6 +51,7 @@ public class RetrievalRouter {
     public record Evidence(Long chunkId, Long pageId, Long anchorId, Integer chapterNum,
                            String kind, String content, Double score) {
 
+        /** metadata */
         Map<String, Object> metadata() {
             Map<String, Object> meta = new LinkedHashMap<>();
             meta.put("chunkId", chunkId);
@@ -66,6 +68,7 @@ public class RetrievalRouter {
             return meta;
         }
 
+        /** 转换为文档 */
         Document toDocument() {
             return new Document(content, metadata());
         }
@@ -76,11 +79,16 @@ public class RetrievalRouter {
         return evidence.toDocument();
     }
 
+    /** Wiki页面服务 */
     private final WikiPageService wikiPageService;
+    /** 块映射器 */
     private final NovelRagChunkMapper chunkMapper;
+    /** 向量存储 */
     private final PgVectorStore vectorStore;
+    /** 结算 */
     private final BookSettlementMapper settlements;
 
+    /** 是否RAG启用 */
     @Value("${novel.pipeline.rag.enabled:true}")
     private boolean ragEnabled;
 
@@ -104,6 +112,7 @@ public class RetrievalRouter {
         return retrieveWithStatus(bookId, query, topK).evidence();
     }
 
+    /** 检索记录类 */
     public record Retrieval(List<Evidence> evidence, List<Long> locatedPageIds, boolean similarityDegraded) {}
 
     // 不设 readOnly：相似度鉴权失败时需在同事务登记书级警告（工作台显式提示）
@@ -183,6 +192,7 @@ public class RetrievalRouter {
     /** Embedding 鉴权失败冷却窗：窗内跳过相似度兜底直接降级，窗外放行探针（Key 修复后自愈）。 */
     private static final java.time.Duration AUTH_WARNING_COOLDOWN = java.time.Duration.ofMinutes(10);
 
+    /** 相似度CoolingDown */
     private boolean similarityCoolingDown(Long bookId) {
         if (settlements == null || bookId == null) {
             return false;
@@ -211,6 +221,7 @@ public class RetrievalRouter {
         }
     }
 
+    /** 清空RAG警告 */
     private void clearRagWarningQuietly(Long bookId) {
         if (settlements == null || bookId == null) {
             return;
@@ -258,6 +269,7 @@ public class RetrievalRouter {
         return located;
     }
 
+    /** 长整数 */
     private static Long longOf(Object value) {
         if (value instanceof Number n) {
             return n.longValue();
@@ -272,6 +284,7 @@ public class RetrievalRouter {
         return null;
     }
 
+    /** 整数 */
     private static Integer intOf(Object value) {
         if (value instanceof Number n) {
             return n.intValue();
@@ -286,6 +299,7 @@ public class RetrievalRouter {
         return null;
     }
 
+    /** str */
     private static String strOf(Object value) {
         return value == null ? null : String.valueOf(value);
     }

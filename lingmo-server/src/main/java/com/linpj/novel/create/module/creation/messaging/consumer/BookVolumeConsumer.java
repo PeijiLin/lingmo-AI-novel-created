@@ -17,14 +17,18 @@ import java.time.Duration;
 @Component
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class BookVolumeConsumer {
+    /** LOG */
     private static final Logger LOG = LoggerFactory.getLogger(BookVolumeConsumer.class);
+    /** RETRYDELAY */
     private static final Duration RETRY_DELAY = Duration.ofSeconds(15);
+    /** 工作者 */
     private final BookVolumeWorker worker;
 
     public BookVolumeConsumer(BookVolumeWorker worker) {
         this.worker = worker;
     }
 
+    /** 消息 */
     @KafkaListener(topics = CreationTopics.BOOK_CREATION, groupId = "novel-book-volume", batch = "false",
             properties = {"max.poll.records=1", "max.poll.interval.ms=3600000"})
     public void onMessage(String json, Acknowledgment acknowledgment) {
@@ -50,6 +54,8 @@ public class BookVolumeConsumer {
         acknowledgment.acknowledge();
     }
 
+    /** 信封记录类 */
     private record Envelope(String eventType, Payload payload) {}
+    /** 载荷记录类 */
     private record Payload(long taskId) {}
 }

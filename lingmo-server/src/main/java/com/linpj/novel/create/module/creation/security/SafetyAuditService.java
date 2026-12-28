@@ -22,11 +22,13 @@ import java.util.Date;
 @Service
 public class SafetyAuditService extends ServiceImpl<NovelSafetyLogMapper, NovelSafetyLog> {
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(SafetyAuditService.class);
 
     /** 留证长度上限（超长截断；操纵载荷没有必要完整入库） */
     static final int MAX_DETAIL_LENGTH = 500;
 
+    /** 记录 */
     public void record(Long bookId, String layer, String category, String action, String rawDetail) {
         if (layer == null || category == null || action == null) {
             return;

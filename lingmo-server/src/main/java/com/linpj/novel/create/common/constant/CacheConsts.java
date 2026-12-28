@@ -37,6 +37,7 @@ public class CacheConsts {
      */
     public static final String BOOK_CHAPTER_LIST_CACHE_KEY = "book:chapter:list:v2";
 
+    /** BOOKCONTENTCACHEKEY */
     public static final String BOOK_CONTENT_CACHE_KEY = REDIS_CACHE_PREFIX + "content:v2:";
 
     /**

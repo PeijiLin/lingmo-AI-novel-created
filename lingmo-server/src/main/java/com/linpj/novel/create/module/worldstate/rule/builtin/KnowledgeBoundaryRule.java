@@ -49,7 +49,9 @@ public class KnowledgeBoundaryRule implements ConsistencyRule {
     /** 单次校验最多上报数 */
     private static final int MAX_VIOLATIONS = 3;
 
+    /** 情节线程服务 */
     private final PlotThreadService plotThreadService;
+    /** 角色卡片服务 */
     private final CharacterCardsService characterCardsService;
 
     public KnowledgeBoundaryRule(PlotThreadService plotThreadService,
@@ -137,6 +139,7 @@ public class KnowledgeBoundaryRule implements ConsistencyRule {
         return violations;
     }
 
+    /** 角色名称 */
     private Map<String, Long> characterNames(RuleCheckContext context) {
         Map<String, Long> idByName = new LinkedHashMap<>();
         try {
@@ -175,6 +178,7 @@ public class KnowledgeBoundaryRule implements ConsistencyRule {
         return speaker;
     }
 
+    /** 名称 */
     private static String nameOf(Map<String, Long> idByName, Long id) {
         return idByName.entrySet().stream()
                 .filter(entry -> id.equals(entry.getValue()))

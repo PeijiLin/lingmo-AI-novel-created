@@ -13,8 +13,10 @@ import java.io.Serializable;
 @Data
 public class WriterContext implements Serializable {
 
+    /** 书籍ID */
     private Long bookId;
 
+    /** 章节ID */
     private Long chapterId;
 
     /** 用户输入（续写指令/草稿/关键词） */
@@ -23,6 +25,7 @@ public class WriterContext implements Serializable {
     /** 创作类型：续写 / 对话 / 情节 / 描写 / 润色 / 灵感 */
     private String creationType;
 
+    /** 标题 */
     private String title;
 
     /** 世界观设定（阶段2起：服务端 book_info.world_setting 为唯一事实源，前端值仅覆盖提示） */

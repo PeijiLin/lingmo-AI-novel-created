@@ -6,6 +6,7 @@ import org.apache.ibatis.annotations.Param;
 import java.time.Instant;
 import java.util.List;
 
+/** 书籍连续性数据访问接口 */
 @Mapper
 public interface BookContinuityMapper {
     record Current(long id, long runId, long bookId, long planId, String chapterKey, int revision,
@@ -22,16 +23,22 @@ public interface BookContinuityMapper {
         }
     }
 
+    /** 章节 */
     Current chapter(@Param("runId") long runId, @Param("chapterKey") String chapterKey);
 
+    /** 执行 */
     Current execution(long taskId);
 
+    /** 章节 */
     List<Current> chapters(long runId);
 
+    /** 可重试的 */
     boolean retryable(long runId);
 
+    /** 附加 */
     int attach(@Param("id") long id, @Param("previous") Long previous, @Param("taskId") long taskId);
 
+    /** 保存 */
     int save(@Param("id") long id, @Param("taskId") long taskId, @Param("generation") long generation,
              @Param("state") String state, @Param("report") String report);
 

@@ -22,7 +22,9 @@ public enum ErrorCode {
     PASSWORD_ERROR(50002, "密码错误"),
     TOO_MANY_REQUESTS(42900, "请求过于频繁");
 
+    /** 编码 */
     private final int code;
+    /** 消息 */
     private final String message;
 
     ErrorCode(int code, String message) {

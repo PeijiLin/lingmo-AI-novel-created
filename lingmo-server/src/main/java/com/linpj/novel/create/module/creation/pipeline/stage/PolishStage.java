@@ -41,17 +41,28 @@ import com.linpj.novel.create.module.creation.pipeline.TaskCancellation;
  */
 public final class PolishStage {
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(PolishStage.class);
 
+    /** 润色器智能体 */
     private final PolisherAgent polisherAgent;
+    /** 评审智能体 */
     private final CriticAgent criticAgent;
+    /** 上下文装配服务 */
     private final ContextAssemblyService contextAssemblyService;
+    /** 创建任务服务 */
     private final CreationTaskService creationTaskService;
+    /** 流安全门禁 */
     private final StreamSafetyGate streamSafetyGate;
+    /** 产物存储 */
     private final StageArtifactStore artifactStore;
+    /** 检查点存储 */
     private final CandidateCheckpointStore checkpointStore;
+    /** 定稿门禁 */
     private final FinalizeGate finalizeGate;
+    /** 润色校验轮次 */
     private final int polishVerifyRound;
+    /** polishing节点 */
     private final String polishingNode;
 
     public PolishStage(PolisherAgent polisherAgent, CriticAgent criticAgent,
@@ -71,6 +82,7 @@ public final class PolishStage {
         this.polishingNode = polishingNode;
     }
 
+    /** 运行Polishing */
     public PipelineOutcome runPolishing(PipelineRequest request, Long taskId, ProgressEmitter emitter,
                                         StageUsage usage, ChapterOutline outline, DraftOutcome original, ChapterBudget budget) {
         TaskCancellation.check(creationTaskService, taskId); // 用户取消：阶段边界协作中止

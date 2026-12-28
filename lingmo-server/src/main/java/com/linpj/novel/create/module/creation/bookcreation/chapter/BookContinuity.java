@@ -16,27 +16,43 @@ import java.util.Set;
 import java.util.regex.Pattern;
 import com.linpj.novel.create.module.creation.bookcreation.run.BookCreationSnapshot;
 
+/** 书籍连续性类 */
 public final class BookContinuity {
+    /** VERSION */
     private static final int VERSION = 1;
+    /** NUMBER */
     private static final String NUMBER = "[0-9零〇一二两三四五六七八九十百]+";
+    /** REVEAL */
     private static final Pattern REVEAL = Pattern.compile("第\\s*(" + NUMBER
             + ")\\s*章(\\s*(?:才|方可|才能|首次|正式|必须|要)?\\s*)(?:揭晓|揭示|揭露|公开)");
+    /** DAY */
     private static final Pattern DAY = Pattern.compile("第\\s*(" + NUMBER + ")\\s*[天日]");
+    /** FORWARD */
     private static final Pattern FORWARD = Pattern.compile("^(次日|翌日|次晨|翌晨|随后|翌晚|当天)(?:$|[，,白天傍晚早上午中下夜].*)");
+    /** FACTKINDS集合 */
     private static final Set<String> FACT_KINDS = Set.of(
             "LOCATION", "KNOWLEDGE", "EVENT", "FORESHADOW_OPEN", "FORESHADOW_ADVANCE", "FORESHADOW_RESOLVED");
 
     private BookContinuity() {}
 
+    /** 类别枚举 */
     public enum Kind { LOCKED, REVEAL, REQUIRED_EVENT, PRIOR_STATE }
+    /** 裁决枚举 */
     public enum Verdict { PASS, CONFLICT, UNKNOWN }
 
+    /** 检查记录类 */
     public record Check(String id, Kind kind, String description, Integer revealOrdinal, boolean requiredAtReveal) {}
+    /** 草稿记录类 */
     public record Draft(String summary, List<Fact> facts, List<Judgment> judgments) {}
+    /** 事实记录类 */
     public record Fact(String kind, String subject, String detail, String quote) {}
+    /** Judgment记录类 */
     public record Judgment(String checkId, String observation, String reason, String quote) {}
+    /** 证据记录类 */
     public record Evidence(int paragraph, int start, int end, String quote) {}
+    /** 已校验事实记录类 */
     public record VerifiedFact(String kind, String subject, String detail, Evidence evidence) {}
+    /** Finding记录类 */
     public record Finding(String checkId, Kind kind, String description, Verdict verdict, String reason, Evidence evidence,
                           boolean adjudicated, String adjudicationReason) {
 
@@ -50,22 +66,28 @@ public final class BookContinuity {
             return new Finding(checkId, kind, description, verdict, reason, evidence, true, reason);
         }
     }
+    /** 状态记录类 */
     public record State(int schemaVersion, String storyTime, String summary, List<VerifiedFact> facts) {}
+    /** Report记录类 */
     public record Report(String storyTime, String summary, List<VerifiedFact> facts,
                          List<Finding> checks, List<String> warnings) {
+        /** 已通过 */
         public boolean passed() {
             return checks.stream().allMatch(check -> check.verdict() == Verdict.PASS || check.adjudicated());
         }
 
+        /** 状态 */
         public State state() {
             return new State(VERSION, storyTime, summary, facts);
         }
     }
 
+    /** 检查 */
     public static List<Check> checks(ChapterCard card, List<String> locked) {
         return checks(card, locked, false);
     }
 
+    /** 检查 */
     public static List<Check> checks(ChapterCard card, List<String> locked, boolean hasPriorState) {
         Map<String, Check> checks = new LinkedHashMap<>();
         for (String text : locked) {
@@ -93,11 +115,13 @@ public final class BookContinuity {
         return List.copyOf(checks.values());
     }
 
+    /** put */
     private static void put(Map<String, Check> checks, Kind kind, String text, Integer ordinal, boolean required) {
         String id = BookCreationSnapshot.fingerprint(JsonUtil.toJson(List.of(kind.name(), text)));
         checks.putIfAbsent(id, new Check(id, kind, text, ordinal, required));
     }
 
+    /** 校验 */
     public static Report validate(int ordinal, ChapterCard card, List<Check> checks, String body, Draft draft) {
         if (draft == null || !hasText(draft.summary()) || draft.facts() == null || draft.summary().length() > 3000) {
             throw new IllegalArgumentException("连续性结果缺少有效摘要或状态列表");
@@ -127,6 +151,7 @@ public final class BookContinuity {
         return new Report(card.storyTime(), draft.summary().strip(), List.copyOf(facts), findings, warnings);
     }
 
+    /** finding */
     private static Finding finding(int ordinal, Check check, String body, List<Judgment> matches) {
         if (matches.size() != 1 || matches.get(0).observation() == null) {
             return unresolved(check);
@@ -158,6 +183,7 @@ public final class BookContinuity {
                 : new Finding(check.id(), check.kind(), check.description(), verdict, result.reason(), evidence);
     }
 
+    /** unresolved */
     private static Finding unresolved(Check check) {
         return new Finding(check.id(), check.kind(), check.description(), Verdict.UNKNOWN, "缺少可核验的约束判定", null);
     }
@@ -172,6 +198,7 @@ public final class BookContinuity {
                 List.of(), findings, List.of("连续性抽取结果无法核验：" + reason));
     }
 
+    /** 证据 */
     private static Evidence evidence(String body, String quote) {
         if (!hasText(quote)) {
             return null;
@@ -207,6 +234,7 @@ public final class BookContinuity {
         return new Evidence(paragraph, start, start + normalizedQuote.length(), exact);
     }
 
+    /** reaches */
     public static boolean reaches(String current, String earlier) {
         if (!hasText(current) && !hasText(earlier)) {
             return true;
@@ -231,15 +259,18 @@ public final class BookContinuity {
         }
     }
 
+    /** forwardRelative */
     public static boolean forwardRelative(String current) {
         return hasText(current) && FORWARD.matcher(current.strip()).matches();
     }
 
+    /** 已采纳是否可以锚点 */
     public static boolean adoptedCanAnchor(String current, List<BookCreationSnapshot.PriorCandidate> candidates) {
         return !hasText(current) || (forwardRelative(current) && candidates.stream()
                 .allMatch(d -> !hasText(d.storyTime()) || forwardRelative(d.storyTime())));
     }
 
+    /** 故事Position */
     public static Long storyPosition(String current, String prior) {
         if (!hasText(current) || !hasText(prior)) {
             return null;
@@ -256,10 +287,12 @@ public final class BookContinuity {
         }
     }
 
+    /** 日期时间 */
     private static LocalDateTime dateTime(String value) {
         return value.length() == 10 ? LocalDate.parse(value).atStartOfDay() : LocalDateTime.parse(value);
     }
 
+    /** 序号 */
     private static int ordinal(String text) {
         if (text.matches("[0-9]{1,4}")) {
             return Integer.parseInt(text);
@@ -280,6 +313,7 @@ public final class BookContinuity {
         return total + digit;
     }
 
+    /** 判断是否拥有文本 */
     private static boolean hasText(String value) {
         return value != null && !value.isBlank();
     }

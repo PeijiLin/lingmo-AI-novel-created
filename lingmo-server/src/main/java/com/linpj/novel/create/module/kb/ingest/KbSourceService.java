@@ -24,7 +24,9 @@ import java.util.HexFormat;
 @Service
 public class KbSourceService {
 
+    /** 来源映射器 */
     private final NovelKbSourceMapper sourceMapper;
+    /** 嵌入向量索引服务 */
     private final EmbeddingIndexService embeddingIndexService;
 
     public KbSourceService(NovelKbSourceMapper sourceMapper, EmbeddingIndexService embeddingIndexService) {
@@ -108,6 +110,7 @@ public class KbSourceService {
         sourceMapper.updateById(source);
     }
 
+    /** 按ID获取 */
     public NovelKbSource getById(Long id) {
         NovelKbSource source = sourceMapper.selectById(id);
         if (source == null) {
@@ -116,6 +119,7 @@ public class KbSourceService {
         return source;
     }
 
+    /** 按书籍列出 */
     public List<NovelKbSource> listByBook(Long bookId) {
         return sourceMapper.selectList(new LambdaQueryWrapper<NovelKbSource>()
                 .eq(NovelKbSource::getBookId, bookId)
@@ -133,12 +137,14 @@ public class KbSourceService {
         sourceMapper.deleteById(sourceId);
     }
 
+    /** 名称 */
     private static String nameOf(String content) {
         String firstLine = content == null ? "" : content.strip().split("\n", 2)[0].strip();
         String base = firstLine.isEmpty() ? "文本素材" : firstLine;
         return base.length() > 40 ? base.substring(0, 40) + "…" : base;
     }
 
+    /** SHA256 */
     static String sha256(String content) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");

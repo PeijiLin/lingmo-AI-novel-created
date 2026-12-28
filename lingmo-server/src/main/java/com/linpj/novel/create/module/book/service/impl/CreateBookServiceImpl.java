@@ -45,12 +45,16 @@ import java.util.Set;
 public class CreateBookServiceImpl extends ServiceImpl<CreateBookMapper, CreateBook>
     implements CreateBookService{
 
+    /** Redis模板 */
     private final RedisTemplate<String, Object> redisTemplate;
 
+    /** 书籍信息服务 */
     private final BookInfoService bookInfoService;
 
+    /** 创建事件生产者 */
     private final CreationEventProducer creationEventProducer;
 
+    /** 书籍章节服务 */
     private final BookChapterService bookChapterService;
 
     public CreateBookServiceImpl(RedisTemplate<String, Object> redisTemplate, BookInfoService bookInfoService,
@@ -324,6 +328,7 @@ public class CreateBookServiceImpl extends ServiceImpl<CreateBookMapper, CreateB
         }
     }
 
+    /** 转换VO */
     public CreateBookVo convertToVo(CreateBook createBook) {
         CreateBookVo createBookVo = new CreateBookVo();
         createBookVo.setId(createBook.getId());

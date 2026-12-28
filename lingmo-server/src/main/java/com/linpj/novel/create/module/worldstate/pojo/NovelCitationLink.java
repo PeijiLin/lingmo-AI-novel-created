@@ -20,6 +20,7 @@ import java.util.Date;
 @Data
 public class NovelCitationLink implements Serializable {
 
+    /** ID */
     @TableId(type = IdType.AUTO)
     private Long id;
 
@@ -50,5 +51,6 @@ public class NovelCitationLink implements Serializable {
     /** 具体失败原因（格式非法/回执不存在/越界/文本不一致） */
     private String violations;
 
+    /** 创建于时间 */
     private Date createdAt;
 }

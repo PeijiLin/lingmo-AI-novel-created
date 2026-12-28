@@ -23,6 +23,7 @@ import com.linpj.novel.create.common.context.TraceContext;
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public class TraceIdFilter extends OncePerRequestFilter {
 
+    /** HEADER */
     public static final String HEADER = "X-Trace-Id";
 
     @Override

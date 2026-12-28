@@ -24,6 +24,7 @@ public record BookPlanContent(String mainPlot, List<String> characterArcs, Strin
     public record VolumeSummary(UUID volumeKey, Integer volumeNo, Integer startOrdinal, Integer endOrdinal,
                                 String goal, String mainConflict, String turn, String endChange,
                                 String nextCondition, String status) {
+        /** 键 */
         public VolumeSummary withKey(UUID key) {
             return new VolumeSummary(key, volumeNo, startOrdinal, endOrdinal, goal, mainConflict, turn,
                     endChange, nextCondition, status);
@@ -43,19 +44,23 @@ public record BookPlanContent(String mainPlot, List<String> characterArcs, Strin
             this(chapterKey, title, objective, plotTurn, targetWords, storyTime, null);
         }
 
+        /** 键 */
         public ChapterCard withKey(UUID key) {
             return new ChapterCard(key, title, objective, plotTurn, targetWords, storyTime, qualityMode);
         }
 
+        /** Quality */
         public ChapterCard withQuality(CreationMode quality) {
             return new ChapterCard(chapterKey, title, objective, plotTurn, targetWords, storyTime, quality);
         }
     }
 
+    /** 章节 */
     public BookPlanContent withChapters(List<ChapterCard> cards) {
         return new BookPlanContent(mainPlot, characterArcs, endingDirection, volumes, cards);
     }
 
+    /** 卷 */
     public BookPlanContent withVolumes(List<VolumeSummary> volumeSummaries) {
         return new BookPlanContent(mainPlot, characterArcs, endingDirection, volumeSummaries, chapters);
     }

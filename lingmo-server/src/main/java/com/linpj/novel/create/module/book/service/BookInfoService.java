@@ -21,10 +21,13 @@ import java.util.List;
 */
 public interface BookInfoService extends IService<BookInfo> {
 
+    /** 页面书籍列出 */
     Page<BookInfoListVo> pageBookList(BookPageRequest bookPageRequest);
 
+    /** 按作者ID查询书籍列出 */
     List<BookInfoListVo> queryBookListByAuthorId(Long userId);
 
+    /** 按ID查询书籍信息 */
     BookInfoListVo queryBookInfoById(Long bookId);
 
     /**
@@ -71,6 +74,7 @@ public interface BookInfoService extends IService<BookInfo> {
      */
     void publishBook(Long bookId);
 
+    /** 发布书籍 */
     void publishBook(BookPublishRequest request);
 
     /**

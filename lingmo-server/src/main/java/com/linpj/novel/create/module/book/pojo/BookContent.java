@@ -42,6 +42,7 @@ public class BookContent implements Serializable {
      */
     private Date updateTime;
 
+    /** 序列化版本号 */
     @TableField(exist = false)
     private static final long serialVersionUID = 1L;
 

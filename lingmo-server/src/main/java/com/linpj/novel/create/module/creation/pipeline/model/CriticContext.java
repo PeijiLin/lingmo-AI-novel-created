@@ -12,13 +12,16 @@ import java.io.Serializable;
 @Data
 public class CriticContext implements Serializable {
 
+    /** 书籍ID */
     private Long bookId;
 
     /** 待审正文 */
     private String draft;
 
+    /** 标题 */
     private String title;
 
+    /** 世界设置 */
     private String worldSetting;
 
     /** 出场角色卡与当前状态 */
@@ -42,6 +45,7 @@ public class CriticContext implements Serializable {
     /** 风格要求（审查 STYLE_DRIFT 的基准） */
     private String style;
 
+    /** 冻结证据 */
     private String frozenEvidence;
 
     /** 本次运行的模型引用（组装时由 PipelineRequest 盖章）；null = 平台默认 */

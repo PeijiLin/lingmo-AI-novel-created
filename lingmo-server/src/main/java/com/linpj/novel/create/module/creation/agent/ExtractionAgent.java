@@ -38,6 +38,7 @@ public class ExtractionAgent {
 
     /** 章节统一抽取结果（snapshots + events + token 用量） */
     public record ExtractionResult(ChapterExtraction extraction, long tokens) {
+        /** 空 */
         public static ExtractionResult empty(long tokens) {
             ChapterExtraction empty = new ChapterExtraction();
             empty.setSnapshots(List.of());
@@ -49,12 +50,17 @@ public class ExtractionAgent {
     /** 整书连续性抽取提示（外置 prompts/pipeline.yaml）：有原文证据时必须给出明确判定，UNKNOWN 仅限确实无可核验信息。 */
     static final String CONTINUITY_SYSTEM_PROMPT = PromptLibrary.text("extraction.continuity-system");
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(ExtractionAgent.class);
 
+    /** 对话客户端 */
     private final ChatClient chatClient;
+    /** 书籍客户端 */
     private final ChatClient bookClient;
+    /** 转换器 */
     private final BeanOutputConverter<ChapterExtraction> converter =
             new BeanOutputConverter<>(ChapterExtraction.class);
+    /** 连续性转换器 */
     private final BeanOutputConverter<BookContinuity.Draft> continuityConverter =
             new BeanOutputConverter<>(BookContinuity.Draft.class);
 
@@ -63,10 +69,12 @@ public class ExtractionAgent {
         this.bookClient = ChatClientFactory.recorded(gateway.chatModel(ModelTask.BOOK_LEDGER), "EXTRACTION", modelCallLog);
     }
 
+    /** 提取客户端 */
     private ChatClient extractionClient() {
         return BookModelUsage.current() == null ? chatClient : bookClient;
     }
 
+    /** 提取连续性 */
     public BookContinuity.Draft extractContinuity(String finalText, int chapter, String storyTime,
                                                    String knownFacts, List<BookContinuity.Check> checks) {
         var input = new ContinuityInput(chapter, storyTime, knownFacts, checks, finalText);
@@ -89,6 +97,7 @@ public class ExtractionAgent {
         }
     }
 
+    /** 连续性输入记录类 */
     private record ContinuityInput(int chapter, String storyTime, String knownFacts, List<BookContinuity.Check> checks,
                                    String finalText) {}
 

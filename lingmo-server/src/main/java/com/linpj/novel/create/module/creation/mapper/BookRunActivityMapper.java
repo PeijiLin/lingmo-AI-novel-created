@@ -44,20 +44,28 @@ public interface BookRunActivityMapper {
                     Instant at) {
     }
 
+    /** 进度 */
     ProgressRow progress(@Param("runId") long runId);
 
+    /** 当前 */
     CurrentRow current(@Param("runId") long runId);
 
+    /** 有效模型调用 */
     ActiveCallRow activeModelCall(@Param("runId") long runId);
 
+    /** 阶段事件 */
     List<StageRow> stageEvents(@Param("runId") long runId, @Param("limit") int limit);
 
+    /** 工具事件 */
     List<ToolRow> toolEvents(@Param("runId") long runId, @Param("limit") int limit);
 
+    /** 决策事件 */
     List<DecisionRow> decisionEvents(@Param("runId") long runId, @Param("limit") int limit);
 
+    /** 结算事件 */
     List<SettlementRow> settlementEvents(@Param("bookId") long bookId, @Param("from") int from,
                                          @Param("to") int to, @Param("limit") int limit);
 
+    /** 正典事件 */
     List<CanonRow> canonEvents(@Param("runId") long runId, @Param("limit") int limit);
 }

@@ -7,6 +7,7 @@ import org.apache.ibatis.annotations.Param;
 import java.time.Instant;
 import java.util.List;
 
+/** 作者请求数据访问接口 */
 @Mapper
 public interface AuthorRequestMapper {
 
@@ -36,34 +37,47 @@ public interface AuthorRequestMapper {
         }
     }
 
+    /** 插入 */
     Long insert(@Param("request") NewRequest request);
 
+    /** 按请求ID查找 */
     Row findByRequestId(@Param("requestId") String requestId);
 
+    /** 查找待处理 */
     Row findPending(@Param("runId") long runId);
 
+    /** 锁定待处理 */
     Row lockPending(@Param("bookId") long bookId, @Param("runId") long runId,
                     @Param("requestId") String requestId);
 
+    /** 查找Answer步骤 */
     Row findAnswerForStep(@Param("taskId") long taskId, @Param("nodeId") String nodeId,
                           @Param("stepNo") int stepNo);
 
+    /** 查找Answered */
     Row findAnswered(@Param("runId") long runId);
 
+    /** 查找已批准重写 */
     Row findApprovedRewrite(@Param("runId") long runId, @Param("chapterKey") String chapterKey,
                             @Param("candidateId") long candidateId);
 
+    /** 按运行标记已消费 */
     int markConsumedByRun(@Param("runId") long runId);
 
+    /** 按任务标记已消费 */
     int markConsumedByTask(@Param("taskId") long taskId);
 
+    /** answer */
     int answer(@Param("id") long id, @Param("version") long version, @Param("replyType") String replyType,
                @Param("replyText") String replyText, @Param("replyOptionId") String replyOptionId,
                @Param("repliedBy") Long repliedBy);
 
+    /** 标记已消费 */
     int markConsumed(@Param("id") long id);
 
+    /** 过期 */
     int expire(@Param("runId") long runId);
 
+    /** 按运行列出 */
     List<Row> listByRun(@Param("runId") long runId, @Param("limit") int limit);
 }

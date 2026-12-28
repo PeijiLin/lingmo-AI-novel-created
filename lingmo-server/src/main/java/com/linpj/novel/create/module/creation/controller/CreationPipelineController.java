@@ -49,14 +49,22 @@ import java.util.Map;
 @RequestMapping("/api/book/create/ai")
 public class CreationPipelineController {
 
+    /** 日志 */
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(CreationPipelineController.class);
 
+    /** 创建流水线服务 */
     private final CreationPipelineService creationPipelineService;
+    /** 创建任务服务 */
     private final CreationTaskService creationTaskService;
+    /** 输入守卫 */
     private final InputGuard inputGuard;
+    /** 安全审计服务 */
     private final SafetyAuditService safetyAuditService;
+    /** 检查点服务 */
     private final NodeCheckpointService checkpointService;
+    /** 产物映射器 */
     private final CreationStageArtifactMapper artifactMapper;
+    /** 所有权 */
     private final BookOwnershipService ownership;
 
     public CreationPipelineController(CreationPipelineService creationPipelineService,
@@ -359,6 +367,7 @@ public class CreationPipelineController {
         }
     }
 
+    /** 确保旧版任务 */
     private CreationTask requireLegacyTask(Long id) {
         CreationTask task = creationTaskService.getById(id);
         ThrowsUtils.throwIf(task == null || !task.legacyChapter(), ErrorCode.NOT_FOUND_ERROR, "任务不存在");

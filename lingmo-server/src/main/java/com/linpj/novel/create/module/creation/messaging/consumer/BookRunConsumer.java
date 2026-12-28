@@ -13,16 +13,20 @@ import org.springframework.stereotype.Component;
 
 import java.time.Duration;
 
+/** 书籍运行消费者 */
 @Component
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class BookRunConsumer {
+    /** LOG */
     private static final Logger LOG = LoggerFactory.getLogger(BookRunConsumer.class);
+    /** 推进器 */
     private final BookRunAdvancer advancer;
 
     public BookRunConsumer(BookRunAdvancer advancer) {
         this.advancer = advancer;
     }
 
+    /** 消息 */
     @KafkaListener(topics = CreationTopics.BOOK_CREATION, groupId = "novel-book-run", batch = "false",
             properties = {"max.poll.records=1", "max.poll.interval.ms=3600000"})
     public void onMessage(String json, Acknowledgment acknowledgment) {
@@ -47,6 +51,7 @@ public class BookRunConsumer {
         acknowledgment.acknowledge();
     }
 
+    /** 推进 */
     private void advance(BookRunWakeup.Event event) {
         try {
             advancer.advance(event);
@@ -55,5 +60,6 @@ public class BookRunConsumer {
         }
     }
 
+    /** 信封记录类 */
     private record Envelope(String eventType, BookRunWakeup.Event payload) {}
 }

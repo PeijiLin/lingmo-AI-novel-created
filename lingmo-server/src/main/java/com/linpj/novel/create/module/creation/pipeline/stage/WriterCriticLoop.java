@@ -39,24 +39,42 @@ import com.linpj.novel.create.module.creation.pipeline.ProgressEmitter;
  */
 public final class WriterCriticLoop {
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(WriterCriticLoop.class);
 
+    /** 写作者智能体 */
     private final WriterAgent writerAgent;
+    /** 评审智能体 */
     private final CriticAgent criticAgent;
+    /** 写作者L2网关 */
     private final WriterL2Gateway writerL2Gateway;
+    /** 评审L2网关 */
     private final CriticL2Gateway criticL2Gateway;
+    /** 自治配置属性 */
     private final AutonomyProperties autonomyProperties;
+    /** 创建任务服务 */
     private final CreationTaskService creationTaskService;
+    /** 上下文装配服务 */
     private final ContextAssemblyService contextAssemblyService;
+    /** 检查点服务 */
     private final NodeCheckpointService checkpointService;
+    /** 产物存储 */
     private final StageArtifactStore artifactStore;
+    /** 检查点存储 */
     private final CandidateCheckpointStore checkpointStore;
+    /** 写作者重试执行器 */
     private final WriterRetryExecutor writerRetryExecutor;
+    /** 规则检查阶段 */
     private final RuleCheckStage ruleCheckStage;
+    /** 写作节点 */
     private final String writingNode;
+    /** 评审节点 */
     private final String criticNode;
+    /** 修订号预算比率 */
     private final double revisionBudgetRatio;
+    /** 已采纳轮次 */
     private final int adoptedRound;
+    /** 默认值RAGTopK */
     private final int defaultRagTopK;
 
     public WriterCriticLoop(WriterAgent writerAgent, CriticAgent criticAgent,
@@ -86,6 +104,7 @@ public final class WriterCriticLoop {
         this.defaultRagTopK = defaultRagTopK;
     }
 
+    /** 运行写作者评审循环 */
     public DraftOutcome runWriterCriticLoop(PipelineRequest request, Long taskId, ProgressEmitter emitter,
                                              StageUsage usage, ChapterOutline outline, int writerIndex,
                                              int total, Map<String, Boolean> features, ChapterBudget budget) {
@@ -328,6 +347,7 @@ public final class WriterCriticLoop {
                 features != null && Boolean.TRUE.equals(features.get("partialResume")), null);
     }
 
+    /** 写入第一项草稿 */
     public WriterAgent.WriteResult writeFirstDraft(PipelineRequest request, Long taskId,
                                                     ProgressEmitter emitter, WriterContext writerContext,
                                                     Map<String, Boolean> features) {

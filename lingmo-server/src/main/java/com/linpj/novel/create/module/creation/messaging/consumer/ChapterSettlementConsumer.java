@@ -22,13 +22,16 @@ import java.time.Duration;
 @Component
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class ChapterSettlementConsumer {
+    /** LOG */
     private static final Logger LOG = LoggerFactory.getLogger(ChapterSettlementConsumer.class);
+    /** 结算 */
     private final ChapterSettlementService settlements;
 
     public ChapterSettlementConsumer(ChapterSettlementService settlements) {
         this.settlements = settlements;
     }
 
+    /** 消息 */
     @KafkaListener(topics = CreationTopics.BOOK_CREATION, groupId = "novel-book-settlement", batch = "false",
             properties = {"max.poll.records=1", "max.poll.interval.ms=3600000"})
     public void onMessage(String json, Acknowledgment ack) {
@@ -53,6 +56,8 @@ public class ChapterSettlementConsumer {
         ack.acknowledge();
     }
 
+    /** 信封记录类 */
     private record Envelope(String eventType, Payload payload) {}
+    /** 载荷记录类 */
     private record Payload(long settlementId) {}
 }

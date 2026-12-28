@@ -19,7 +19,9 @@ import com.linpj.novel.create.module.creation.bookcreation.run.BookRunWakeup;
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class ChapterSettlementRebuildGate {
 
+    /** 书籍结算数据访问接口 */
     private final BookSettlementMapper storage;
+    /** 唤醒 */
     private final BookRunWakeup wakeup;
 
     public ChapterSettlementRebuildGate(BookSettlementMapper storage, BookRunWakeup wakeup) {

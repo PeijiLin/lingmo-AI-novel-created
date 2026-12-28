@@ -28,8 +28,11 @@ import java.time.Duration;
 public class BookContentServiceImpl extends ServiceImpl<BookContentMapper, BookContent>
     implements BookContentService {
 
+    /** Redis模板 */
     private final RedisTemplate<String, Object> redisTemplate;
+    /** 书籍章节服务 */
     private final BookChapterService bookChapterService;
+    /** 书籍信息映射器 */
     private final BookInfoMapper bookInfoMapper;
 
     public BookContentServiceImpl(RedisTemplate<String, Object> redisTemplate, BookChapterService bookChapterService,

@@ -17,9 +17,11 @@ import java.util.Date;
 @Data
 public class UserModelConfig implements Serializable {
 
+    /** ID */
     @TableId(type = IdType.AUTO)
     private Long id;
 
+    /** 用户ID */
     private Long userId;
 
     /** 创作档位：CreationMode 名称（FAST/STANDARD/REFINED/PRECISE） */
@@ -34,14 +36,18 @@ public class UserModelConfig implements Serializable {
     /** 仅尾号的展示掩码（如 ••••1234），不含可还原信息 */
     private String apiKeyMasked;
 
+    /** 模型 */
     private String model;
 
+    /** 是否启用 */
     private Boolean enabled;
 
     /** 每次保存自增：异步任务快照与模型缓存以此为版本键 */
     private Integer version;
 
+    /** 创建于时间 */
     private Date createdAt;
 
+    /** 更新于时间 */
     private Date updatedAt;
 }

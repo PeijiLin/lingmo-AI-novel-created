@@ -24,9 +24,11 @@ import java.util.Date;
 @Data
 public class NovelWikiPage implements Serializable {
 
+    /** ID */
     @TableId(type = IdType.AUTO)
     private Long id;
 
+    /** 书籍ID */
     private Long bookId;
 
     /** CHARACTER / LOCATION / FACTION / ITEM / WORLD_RULE / STYLE(预留) */
@@ -38,6 +40,7 @@ public class NovelWikiPage implements Serializable {
     /** 库内唯一归一化键（char:12 / loc:青云山 / rule:灵力体系） */
     private String entityKey;
 
+    /** 标题 */
     private String title;
 
     /** 页卡正文（注入时可截断） */
@@ -53,12 +56,15 @@ public class NovelWikiPage implements Serializable {
     /** 版本号（每次编辑 +1，冲突仲裁可回溯旧版） */
     private Integer version;
 
+    /** 创建于时间 */
     @TableField("created_at")
     private Date createdAt;
 
+    /** 更新于时间 */
     @TableField("updated_at")
     private Date updatedAt;
 
+    /** 序列化版本号 */
     @TableField(exist = false)
     private static final long serialVersionUID = 1L;
 }

@@ -27,6 +27,7 @@ import java.util.Map;
  */
 public final class ModelReplay {
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(ModelReplay.class);
 
     /** 对外暴露的可回放条目（不含 system/user 全文，避免污染消费端内存） */
@@ -38,6 +39,7 @@ public final class ModelReplay {
                          String response, long tokens, String model) {
     }
 
+    /** 索引映射 */
     private final Map<String, Entry> index;
 
     private ModelReplay(Map<String, Entry> index) {
@@ -98,6 +100,7 @@ public final class ModelReplay {
         }
     }
 
+    /** 文本 */
     private static String text(JsonObject entry, String field) {
         return entry.get(field) == null || entry.get(field).isJsonNull() ? null : entry.get(field).getAsString();
     }
@@ -109,10 +112,12 @@ public final class ModelReplay {
         return sha256(nullSafe(system) + "␟" + nullSafe(user));
     }
 
+    /** 空安全 */
     private static String nullSafe(String s) {
         return s == null ? "" : s;
     }
 
+    /** SHA256 */
     private static String sha256(String content) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
@@ -123,10 +128,12 @@ public final class ModelReplay {
         }
     }
 
+    /** 大小 */
     public int size() {
         return index.size();
     }
 
+    /** 判断是否拥有 */
     public boolean has(String system, String user) {
         return index.containsKey(keyOf(system, user));
     }
@@ -146,6 +153,7 @@ public final class ModelReplay {
         return find(PromptTexts.systemOf(prompt), PromptTexts.userOf(prompt));
     }
 
+    /** 转换为公开 */
     private static RecordedCall toPublic(Entry entry) {
         return new RecordedCall(entry.agent(), entry.response(), entry.tokens(), entry.model());
     }

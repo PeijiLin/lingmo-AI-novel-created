@@ -1,5 +1,6 @@
 package com.linpj.novel.create.module.creation.pipeline.model;
 
+/** 创建任务类别枚举 */
 public enum CreationTaskKind {
     LEGACY_CHAPTER("CHAPTER_DRAFT"),
     BOOK_PLANNING("BOOK_PLAN"),
@@ -11,6 +12,7 @@ public enum CreationTaskKind {
     BOOK_REVIEW("REVIEW_REPORT"),
     BOOK_EXTRACTION("CONTINUITY_RESULT");
 
+    /** 结果类型 */
     private final String resultType;
 
     CreationTaskKind(String resultType) {

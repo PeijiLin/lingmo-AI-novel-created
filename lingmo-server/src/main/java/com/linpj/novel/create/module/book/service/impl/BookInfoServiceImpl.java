@@ -61,14 +61,19 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo>
     implements BookInfoService {
 
+    /** Redis模板 */
     private final RedisTemplate<String, Object> redisTemplate;
 
+    /** 作者信息服务 */
     private final AuthorInfoService authorInfoService;
 
+    /** 书籍章节服务 */
     private final BookChapterService bookChapterService;
 
+    /** 书籍内容服务 */
     private final BookContentService bookContentService;
 
+    /** 创建书籍映射器 */
     @Resource
     private CreateBookMapper createBookMapper;
 
@@ -80,15 +85,19 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo>
     @Resource
     private com.linpj.novel.create.module.user.mapper.AuthorFollowMapper authorFollowMapper;
 
+    /** 文件工具类 */
     @Resource
     private FileUtil fileUtil;
 
+    /** 书籍分类服务 */
     @Resource
     private BookCategoryService bookCategoryService;
 
     /** B1 封面上限：2MB */
     private static final long MAX_COVER_BYTES = 2L * 1024 * 1024;
+    /** COVEREXTENSIONS集合 */
     private static final java.util.Set<String> COVER_EXTENSIONS = java.util.Set.of("jpg", "jpeg", "png", "webp");
+    /** COVERCONTENTTYPES集合 */
     private static final java.util.Set<String> COVER_CONTENT_TYPES =
             java.util.Set.of("image/jpeg", "image/png", "image/webp");
 
@@ -413,6 +422,7 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo>
         }
     }
 
+    /** 写入导出请求头 */
     private void writeExportHeader(java.io.BufferedWriter writer, BookInfo bookInfo, boolean markdown) throws java.io.IOException {
         String author = StringUtils.isBlank(bookInfo.getAuthorName()) ? "佚名" : bookInfo.getAuthorName();
         String desc = StringUtils.isBlank(bookInfo.getBookDesc()) ? "（无简介）" : bookInfo.getBookDesc().trim();
@@ -427,6 +437,7 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo>
         }
     }
 
+    /** 写入已发布导出 */
     private void writePublishedExport(java.io.BufferedWriter writer, Long bookId, boolean markdown) throws java.io.IOException {
         List<BookChapter> chapters = new ArrayList<>(bookChapterService.list(new LambdaQueryWrapper<BookChapter>()
                 .eq(BookChapter::getBookId, bookId)
@@ -446,6 +457,7 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo>
         }
     }
 
+    /** 写入草稿导出 */
     private void writeDraftExport(java.io.BufferedWriter writer, Long bookId, boolean markdown) throws java.io.IOException {
         List<CreateBook> drafts = new ArrayList<>(createBookMapper.selectList(new LambdaQueryWrapper<CreateBook>()
                 .eq(CreateBook::getBookId, bookId)
@@ -459,6 +471,7 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo>
         }
     }
 
+    /** 写入导出章节 */
     private void writeExportChapter(java.io.BufferedWriter writer, boolean markdown, Integer number,
                                      String title, String suffix, String content) throws java.io.IOException {
         String heading = "第" + (number == null ? "?" : number) + "章 " + (title == null ? "" : title)
@@ -561,6 +574,7 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo>
         }
     }
 
+    /** requested版本 */
     private static Map<Long, Long> requestedVersions(List<BookPublishRequest.ChapterVersion> chapters) {
         if (chapters == null) {
             return Map.of();
@@ -577,6 +591,7 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo>
         return requested;
     }
 
+    /** 写入发布记录 */
     private Long writePublication(PublicationDraft publication, BookChapter chapter, Date now) {
         CreateBook draft = publication.draft();
         if (chapter == null) {
@@ -611,6 +626,7 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo>
         return chapter.getId();
     }
 
+    /** 清空发布记录缓存 */
     private void clearPublicationCaches(Long bookId, List<Long> chapterIds) {
         clearBookListCache();
         try {
@@ -649,6 +665,7 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo>
         }
     }
 
+    /** 发布记录草稿记录类 */
     private record PublicationDraft(CreateBook draft, String text) {
     }
 
@@ -696,6 +713,7 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo>
         }
     }
 
+    /** incrementDailyVisit */
     private void incrementDailyVisit(Long bookId) {
         if (bookVisitDailyMapper == null) return;
         // 原子 upsert（终审 Important-2）：并发首读走 ON CONFLICT 不再先查后写撞唯一键
@@ -787,6 +805,7 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo>
         return authorInfoService.resolveByUserId(userId, createIfAbsent);
     }
 
+    /** 清空书籍列出缓存 */
     private void clearBookListCache() {
         try {
             List<String> keys = new java.util.ArrayList<>();
@@ -812,6 +831,7 @@ public class BookInfoServiceImpl extends ServiceImpl<BookInfoMapper, BookInfo>
         };
     }
 
+    /** 应用书籍排序 */
     private void applyBookSort(LambdaQueryWrapper<BookInfo> wrapper, String normalizedSort) {
         switch (normalizedSort) {
             case "HOTTEST" -> wrapper.orderByDesc(BookInfo::getVisitCount).orderByDesc(BookInfo::getCreateTime);

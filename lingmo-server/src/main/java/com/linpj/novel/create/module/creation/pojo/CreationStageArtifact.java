@@ -20,9 +20,11 @@ import java.util.Date;
 @Data
 public class CreationStageArtifact implements Serializable {
 
+    /** ID */
     @TableId(type = IdType.AUTO)
     private Long id;
 
+    /** 任务ID */
     private Long taskId;
 
     /** PLANNING / WRITING / CRITIC / POLISHING */
@@ -41,9 +43,12 @@ public class CreationStageArtifact implements Serializable {
     /** 本阶段耗时（毫秒） */
     private Long elapsedMs;
 
+    /** 输入指纹 */
     private String inputFingerprint;
 
+    /** 执行生成 */
     private Long executionGeneration;
 
+    /** 创建于时间 */
     private Date createdAt;
 }

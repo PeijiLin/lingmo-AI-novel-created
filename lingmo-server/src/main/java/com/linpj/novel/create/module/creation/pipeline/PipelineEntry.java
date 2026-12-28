@@ -29,14 +29,22 @@ import java.util.Map;
  */
 public final class PipelineEntry {
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(PipelineEntry.class);
 
+    /** 创建任务服务 */
     private final CreationTaskService creationTaskService;
+    /** 创建事件生产者 */
     private final CreationEventProducer creationEventProducer;
+    /** 模式Orchestrator类 */
     private final ModeOrchestrator modeOrchestrator;
+    /** 流水线功能 */
     private final PipelineFeatures pipelineFeatures;
+    /** 自治配置属性 */
     private final AutonomyProperties autonomyProperties;
+    /** 流水线调度器 */
     private final Scheduler pipelineScheduler;
+    /** 流水线Metrics类 */
     private PipelineMetrics pipelineMetrics;
     /** 用户自配模型快照服务（setter 注入转发；未注入 = 平台默认路径，单测/存量装配不受影响） */
     private UserModelConfigService userModelConfigService;
@@ -177,6 +185,7 @@ public final class PipelineEntry {
         }
     }
 
+    /** 校验 */
     static void validate(PipelineRequest request) {
         if (request.isPreview() && (request.getUserInput() == null || request.getUserInput().isBlank())) {
             request.setUserInput("请基于本书世界观、人物与前情，生成新章节的章名、简介与正文草稿。");

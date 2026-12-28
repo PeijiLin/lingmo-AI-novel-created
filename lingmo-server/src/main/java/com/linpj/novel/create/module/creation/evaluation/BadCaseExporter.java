@@ -19,6 +19,7 @@ public final class BadCaseExporter {
     private BadCaseExporter() {
     }
 
+    /** 转换为JSON行 */
     public static String toJsonLine(GoldenCase original, ReviewReport actualReport, List<String> failures) {
         Integer score = actualReport == null ? null : actualReport.getOverallScore();
         Boolean approved = actualReport == null ? null : actualReport.isApproved();

@@ -27,9 +27,12 @@ import java.util.Map;
 @Component
 public class JwtUtils {
 
+    /** 签名键 */
     private final SecretKey signKey;
+    /** 过期Millis */
     private final long expireMillis;
 
+    /** JWT工具类 */
     public JwtUtils(@Value("${novel.jwt.secret-key}") String signKey,
                     @Value("${novel.jwt.expire-millis:1800000}") long expireMillis) {
         // jjwt 0.12：密钥为原始字节（旧 0.9.1 String API 会按 Base64 解码，与配置直觉不一致）；
@@ -77,6 +80,7 @@ public class JwtUtils {
                 .getPayload();
     }
 
+    /** 获取用户ID令牌 */
     public String getUserIdFromToken(String accessToken) {
         Claims claims = parseJwt(accessToken);
         return String.valueOf(claims.get("userId"));

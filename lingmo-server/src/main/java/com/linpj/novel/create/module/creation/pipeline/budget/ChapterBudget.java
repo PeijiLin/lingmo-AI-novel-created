@@ -21,8 +21,11 @@ import com.linpj.novel.create.module.creation.pipeline.model.StageUsage;
  */
 public final class ChapterBudget {
 
+    /** spec */
     private final PipelineBudgetProperties.Chapter spec;
+    /** 使用量 */
     private final StageUsage usage;
+    /** 开始 */
     private final long startAt;
     /** 预算触发的降级标记（L1 关 best-of / L3 跳 Critic/Polisher 等），冒泡到任务 degraded */
     private boolean degraded;
@@ -59,6 +62,7 @@ public final class ChapterBudget {
         return level().atLeast(BudgetLevel.L1) ? Math.max(1, baseTopK / 2) : baseTopK;
     }
 
+    /** 令牌比率 */
     private double tokenRatio() {
         long maxTokens = spec.getMaxTokens();
         if (maxTokens <= 0) {
@@ -67,6 +71,7 @@ public final class ChapterBudget {
         return (double) usage.getTotalTokens() / maxTokens;
     }
 
+    /** elapsed比率 */
     private double elapsedRatio() {
         long maxElapsedMs = spec.getMaxElapsedMs();
         if (maxElapsedMs <= 0) {

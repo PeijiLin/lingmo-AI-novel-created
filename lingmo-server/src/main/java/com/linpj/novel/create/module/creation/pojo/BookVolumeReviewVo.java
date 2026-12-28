@@ -11,9 +11,11 @@ public record BookVolumeReviewVo(long id, long bookId, long runId, long planId, 
                                  String failureCode, String failureReason, Report report,
                                  Instant createdAt, Instant updatedAt) {
 
+    /** Report记录类 */
     public record Report(String summary, List<Issue> deterministicIssues, List<Issue> modelIssues,
                          int blockingCount, int warningCount, int infoCount) {}
 
+    /** 问题记录类 */
     public record Issue(String source, String kind, String severity, int chapterOrdinal,
                         List<Integer> relatedOrdinals, Long candidateId, Integer candidateRevision,
                         String quote, boolean quoteVerified, String description) {}

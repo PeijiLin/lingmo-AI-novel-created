@@ -25,8 +25,10 @@ import com.linpj.novel.create.module.creation.pipeline.CreationPipelineService;
  */
 public final class StageArtifactStore {
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(StageArtifactStore.class);
 
+    /** 产物映射器 */
     private final CreationStageArtifactMapper artifactMapper;
 
     public StageArtifactStore(CreationStageArtifactMapper artifactMapper) {

@@ -23,9 +23,13 @@ import com.linpj.novel.create.module.creation.agent.support.ModelCallRecorder;
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class BookReviewAgent {
 
+    /** 对话 */
     private final ChatClient chat;
+    /** 转换器 */
     private final BeanOutputConverter<VolumeReviewContent> converter = new BeanOutputConverter<>(VolumeReviewContent.class);
+    /** 网关 */
     private final LlmGateway gateway;
+    /** 日志 */
     private final ModelCallLog log;
 
     public BookReviewAgent(LlmGateway gateway, ModelCallLog log) {
@@ -42,10 +46,12 @@ public class BookReviewAgent {
         return ChatClientFactory.recorded(gateway.chatModel(ModelTask.BOOK_LEDGER, ref), "BOOK_REVIEW", log);
     }
 
+    /** 生成 */
     public VolumeReviewContent generate(VolumeReviewInput input) {
         return generate(input, null);
     }
 
+    /** 生成 */
     public VolumeReviewContent generate(VolumeReviewInput input, ModelRef ref) {
         var response = clientFor(ref).prompt()
                 .system(PromptLibrary.text("book.review.system"))

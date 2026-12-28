@@ -21,6 +21,7 @@ public final class AiKeyProbe {
     private AiKeyProbe() {
     }
 
+    /** 判断是否Configured */
     public static boolean isConfigured(String apiKey) {
         if (apiKey == null) {
             return false;

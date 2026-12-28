@@ -20,9 +20,13 @@ import org.springframework.stereotype.Component;
 @Component
 public class DefaultLlmGateway implements LlmGateway {
 
+    /** 主模型 */
     private final ChatModel mainModel;
+    /** 书籍模型 */
     private final BookChatModel bookModel;
+    /** 嵌入向量模型 */
     private final EmbeddingModel embeddingModel;
+    /** 用户模型解析器 */
     private final UserModelResolver userModelResolver;
 
     @Autowired

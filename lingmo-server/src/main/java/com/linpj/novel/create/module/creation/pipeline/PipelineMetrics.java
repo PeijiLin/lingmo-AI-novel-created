@@ -16,17 +16,22 @@ import java.util.concurrent.TimeUnit;
  */
 public class PipelineMetrics {
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(PipelineMetrics.class);
 
+    /** DURATIONNAME */
     static final String DURATION_NAME = "pipeline.execute.duration";
+    /** COUNTNAME */
     static final String COUNT_NAME = "pipeline.execute.count";
 
+    /** MeterRegistry类 */
     private final MeterRegistry registry;
 
     public PipelineMetrics(MeterRegistry registry) {
         this.registry = registry;
     }
 
+    /** 记录执行 */
     public void recordExecute(String mode, long durationMs, boolean success) {
         if (registry == null) {
             return;

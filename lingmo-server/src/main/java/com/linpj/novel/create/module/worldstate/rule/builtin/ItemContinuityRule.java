@@ -60,7 +60,9 @@ public class ItemContinuityRule implements ConsistencyRule {
     /** 单次校验最多上报数 */
     private static final int MAX_VIOLATIONS = 3;
 
+    /** 角色状态服务 */
     private final CharacterStateService characterStateService;
+    /** 角色卡片服务 */
     private final CharacterCardsService characterCardsService;
 
     public ItemContinuityRule(CharacterStateService characterStateService,

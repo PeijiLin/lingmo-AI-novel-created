@@ -17,12 +17,15 @@ import com.linpj.novel.create.common.gateway.ModelBuilders;
  */
 @Configuration
 public class VectorStoreConfig {
+    /** apikey */
     @Value("${spring.ai.openai.chat.api-key}")
     private String apikey;
 
+    /** 基础URL */
     @Value("${spring.ai.openai.chat.base-url}")
     private String baseUrl;
 
+    /** 模型 */
     @Value("${spring.ai.openai.chat.options.model}")
     private String model;
 
@@ -30,12 +33,14 @@ public class VectorStoreConfig {
     @Value("${spring.ai.openai.embedding.options.dimensions:1024}")
     private int embeddingDimensions;
 
+    /** 书籍对话模型 */
     @Bean
     public BookChatModel bookChatModel() {
         return new BookChatModel(ModelBuilders.singleAttempt(baseUrl, apikey, model));
     }
 
 
+    /** pg向量存储 */
     @Bean
     public PgVectorStore pgVectorStore(@Qualifier("novelDataSource") DataSource dataSource,
                                        EmbeddingModel embeddingMode) {

@@ -20,7 +20,9 @@ import java.util.Date;
 @Service
 public class AuthorFollowService {
 
+    /** 作者Follow数据访问接口 */
     private final AuthorFollowMapper followMapper;
+    /** 作者信息映射器 */
     private final AuthorInfoMapper authorInfoMapper;
 
     public AuthorFollowService(AuthorFollowMapper followMapper, AuthorInfoMapper authorInfoMapper) {
@@ -28,6 +30,7 @@ public class AuthorFollowService {
         this.authorInfoMapper = authorInfoMapper;
     }
 
+    /** follow */
     public AuthorFollowStatusVo follow(Long userId, Long authorId) {
         AuthorInfo author = requireAuthor(authorId);
         ThrowsUtils.throwIf(userId != null && userId.equals(author.getUserId()),
@@ -47,6 +50,7 @@ public class AuthorFollowService {
         return statusOf(userId, authorId);
     }
 
+    /** unfollow */
     public AuthorFollowStatusVo unfollow(Long userId, Long authorId) {
         requireAuthor(authorId);
         followMapper.delete(new LambdaQueryWrapper<AuthorFollow>()
@@ -55,6 +59,7 @@ public class AuthorFollowService {
         return statusOf(userId, authorId);
     }
 
+    /** 状态 */
     public AuthorFollowStatusVo statusOf(Long userId, Long authorId) {
         AuthorFollowStatusVo vo = new AuthorFollowStatusVo();
         vo.setFollowing(userId != null && find(userId, authorId) != null);
@@ -62,6 +67,7 @@ public class AuthorFollowService {
         return vo;
     }
 
+    /** 按作者数量 */
     public long countByAuthor(Long authorId) {
         if (authorId == null) return 0L;
         Long count = followMapper.selectCount(new LambdaQueryWrapper<AuthorFollow>()
@@ -69,6 +75,7 @@ public class AuthorFollowService {
         return count == null ? 0L : count;
     }
 
+    /** 确保作者 */
     private AuthorInfo requireAuthor(Long authorId) {
         ThrowsUtils.throwIf(authorId == null || authorId <= 0, ErrorCode.PARAMS_ERROR, "无效的作者ID");
         AuthorInfo author = authorInfoMapper.selectById(authorId);
@@ -76,6 +83,7 @@ public class AuthorFollowService {
         return author;
     }
 
+    /** 查找 */
     private AuthorFollow find(Long userId, Long authorId) {
         if (userId == null || authorId == null) return null;
         return followMapper.selectOne(new LambdaQueryWrapper<AuthorFollow>()

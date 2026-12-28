@@ -31,11 +31,16 @@ import java.util.Set;
 @Service
 public class EventTimelineService extends ServiceImpl<NovelEventTimelineMapper, NovelEventTimeline> {
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(EventTimelineService.class);
 
+    /** MODENORMAL */
     private static final String MODE_NORMAL = "NORMAL";
+    /** MODEFLASHBACK */
     private static final String MODE_FLASHBACK = "FLASHBACK";
+    /** MODEDREAM */
     private static final String MODE_DREAM = "DREAM";
+    /** MODESTORYSTORY */
     private static final String MODE_STORY_IN_STORY = "STORY_IN_STORY";
 
     /** 因果链追溯深度上限（防御环与超长链；正常链为 1-5 跳） */
@@ -209,6 +214,7 @@ public class EventTimelineService extends ServiceImpl<NovelEventTimelineMapper, 
         return chain;
     }
 
+    /** 规范化模式 */
     private static String normalizeMode(String mode) {
         if (mode == null || mode.isBlank()) {
             return MODE_NORMAL;

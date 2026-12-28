@@ -14,6 +14,7 @@ import com.linpj.novel.create.module.creation.bookcreation.model.BookModelRefRes
 @Component
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class BookDirectorStrategy implements BookCreationStrategy {
+    /** 智能体 */
     private final BookDirectorAgent agent;
     /** 用户模型引用解析（setter 注入；缺位保持平台路径） */
     private BookModelRefResolver modelRefs;

@@ -21,9 +21,11 @@ import java.util.Date;
 @Data
 public class NovelRagChunk implements Serializable {
 
+    /** ID */
     @TableId(type = IdType.AUTO)
     private Long id;
 
+    /** 书籍ID */
     private Long bookId;
 
     /** 所属素材来源（novel_kb_source.id；章节回灌为空） */
@@ -44,6 +46,7 @@ public class NovelRagChunk implements Serializable {
     /** 块序号（source 内或 book+chapter 内递增） */
     private Integer seq;
 
+    /** 内容 */
     private String content;
 
     /** 估算 token 数（中文 1 字 ≈ 1 token 折算） */
@@ -55,9 +58,11 @@ public class NovelRagChunk implements Serializable {
     /** READY / STALE */
     private String status;
 
+    /** 创建于时间 */
     @TableField("created_at")
     private Date createdAt;
 
+    /** 序列化版本号 */
     @TableField(exist = false)
     private static final long serialVersionUID = 1L;
 }

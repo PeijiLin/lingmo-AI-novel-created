@@ -25,23 +25,28 @@ import java.util.List;
 @RequestMapping("/user/notifications")
 public class NotificationController {
 
+    /** Notification服务 */
     private final NotificationService notificationService;
 
     public NotificationController(NotificationService notificationService) {
         this.notificationService = notificationService;
     }
 
+    /** Unread数量结果 */
     @Data
     public static class UnreadCountResult implements Serializable {
+        /** 数量 */
         private long count;
     }
 
+    /** 确保当前用户ID */
     private Long requireCurrentUserId() {
         Long userId = UserStatusContext.getCurrentUserId();
         ThrowsUtils.throwIf(userId == null || userId <= 0, ErrorCode.NOT_LOGIN_ERROR, "请先登录");
         return userId;
     }
 
+    /** 列出 */
     @GetMapping
     public BaseResponse<List<UserNotification>> list(
             @RequestParam(value = "limit", required = false) Integer limit) {
@@ -49,6 +54,7 @@ public class NotificationController {
         return ResultUtils.success(notificationService.listMine(requireCurrentUserId(), size));
     }
 
+    /** unread数量 */
     @GetMapping("/unread-count")
     public BaseResponse<UnreadCountResult> unreadCount() {
         UnreadCountResult result = new UnreadCountResult();
@@ -56,11 +62,13 @@ public class NotificationController {
         return ResultUtils.success(result);
     }
 
+    /** 标记读取 */
     @PutMapping("/{id}/read")
     public BaseResponse<Boolean> markRead(@PathVariable("id") Long id) {
         return ResultUtils.success(notificationService.markRead(requireCurrentUserId(), id));
     }
 
+    /** 标记全部读取 */
     @PutMapping("/read-all")
     public BaseResponse<Long> markAllRead() {
         return ResultUtils.success(notificationService.markAllRead(requireCurrentUserId()));

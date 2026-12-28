@@ -46,13 +46,20 @@ import com.linpj.novel.create.module.creation.bookcreation.run.ValidatedCreation
 @Service
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class PlanProposalService {
+    /** 最大值章节运行 */
     private int maxChaptersPerRun = 12;
 
+    /** 提议 */
     private final PlanProposalMapper proposals;
+    /** 书籍创建运行数据访问接口 */
     private final BookCreationRunMapper runs;
+    /** 计划 */
     private final BookPlanMapper plans;
+    /** 运行服务 */
     private final BookCreationRunService runService;
+    /** 唤醒 */
     private final BookRunWakeup wakeup;
+    /** 对话 */
     private final DialogueService dialogue;
 
     public PlanProposalService(PlanProposalMapper proposals, BookCreationRunMapper runs, BookPlanMapper plans,
@@ -74,6 +81,7 @@ public class PlanProposalService {
     /** 提案差异：可选全书概要 + 目标任务范围内的完整章卡 + 可选新结束章序。 */
     public record PlanProposalDiff(JsonObject outline, List<ChapterCard> chapters, Integer endOrdinal) {}
 
+    /** 创建导演 */
     @Transactional(propagation = Propagation.MANDATORY)
     public long createFromDirector(Run run, long decisionId, int round, ValidatedCreationAction action,
                                    String reason) {
@@ -94,6 +102,7 @@ public class PlanProposalService {
         return id;
     }
 
+    /** 解析 */
     @Transactional(isolation = Isolation.REPEATABLE_READ)
     public BookCreationPlanProposalVo resolve(long bookId, long runId, UUID proposalId,
                                               BookCreationProposalResolveRequest request) {
@@ -166,6 +175,7 @@ public class PlanProposalService {
         return view(proposals.findByProposalId(row.proposalId()));
     }
 
+    /** 列出 */
     public List<BookCreationPlanProposalVo> list(long bookId, long runId, int limit) {
         if (limit < 1 || limit > 100) {
             throw invalid("规划提案列表数量必须在 1 到 100 之间");
@@ -176,6 +186,7 @@ public class PlanProposalService {
         return proposals.listByRun(runId, limit).stream().map(PlanProposalService::view).toList();
     }
 
+    /** 校验 */
     private void validate(Run run, long basePlanId, PlanProposalDiff diff, int newEnd) {
         if (diff == null || diff.chapters() == null || diff.chapters().isEmpty()) {
             throw invalid("提案缺少章卡差异");
@@ -207,6 +218,7 @@ public class PlanProposalService {
         }
     }
 
+    /** derive已确认计划 */
     private long deriveConfirmedPlan(long bookId, BookPlanRow base, PlanProposalDiff diff, int start, int newEnd) {
         long newPlanId = plans.insert(bookId, base.id(), base.intent(), base.continuation());
         String outline = diff.outline() == null ? base.outline() : diff.outline().toString();
@@ -238,6 +250,7 @@ public class PlanProposalService {
         return newPlanId;
     }
 
+    /** 解析 */
     private static PlanProposalDiff parse(String diff) {
         try {
             PlanProposalDiff parsed = JsonUtil.fromJson(diff, PlanProposalDiff.class);
@@ -252,11 +265,13 @@ public class PlanProposalService {
         }
     }
 
+    /** 提议ID */
     static String proposalId(long runId, int round) {
         return UUID.nameUUIDFromBytes(("book-plan-proposal:" + runId + ":" + round)
                 .getBytes(StandardCharsets.UTF_8)).toString();
     }
 
+    /** 视图 */
     public static BookCreationPlanProposalVo view(Row row) {
         if (row == null) {
             return null;
@@ -267,10 +282,12 @@ public class PlanProposalService {
                 row.resolutionNote());
     }
 
+    /** 无效 */
     private static BusinessException invalid(String message) {
         return new BusinessException(ErrorCode.PARAMS_ERROR, message);
     }
 
+    /** 缺失 */
     private static BusinessException missing(String message) {
         return new BusinessException(ErrorCode.NOT_FOUND_ERROR, message);
     }

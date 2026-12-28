@@ -7,6 +7,7 @@ import lombok.Getter;
  */
 @Getter
 public class BusinessException extends RuntimeException {
+    /** 编码 */
     private final int code;
 
 

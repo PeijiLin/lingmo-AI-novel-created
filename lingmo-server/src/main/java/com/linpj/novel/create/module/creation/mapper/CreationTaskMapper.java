@@ -15,13 +15,17 @@ import java.time.Instant;
 @Mapper
 public interface CreationTaskMapper extends BaseMapper<CreationTask> {
 
+    /** sum书籍令牌 */
     long sumBookTokens(@Param("bookId") Long bookId);
+    /** 完成结果 */
     int completeWithResult(@Param("taskId") Long taskId, @Param("degraded") boolean degraded,
                            @Param("tokens") int tokens, @Param("elapsedMs") long elapsedMs,
                            @Param("payload") String payload);
 
+    /** 选择章节结果 */
     String selectChapterResult(@Param("taskId") Long taskId);
 
+    /** allocate书籍执行 */
     Long allocateBookExecution(@Param("planId") long planId, @Param("runId") Long runId,
                                @Param("kind") String kind, @Param("mode") String mode,
                                @Param("executionKey") String executionKey, @Param("params") String params);
@@ -39,30 +43,40 @@ public interface CreationTaskMapper extends BaseMapper<CreationTask> {
     // Transaction-wide namespace reserved for whole-book chapter admission.
     int lockBookChapterAdmission();
 
+    /** 锁定书籍章节运行 */
     Long lockBookChapterRun(@Param("taskId") long taskId);
 
+    /** 锁定书籍提取运行 */
     Long lockBookExtractionRun(@Param("taskId") long taskId);
 
+    /** 锁定书籍导演运行 */
     Long lockBookDirectorRun(@Param("taskId") long taskId);
 
+    /** 声明书籍执行 */
     BookExecutionClaim claimBookExecution(@Param("taskId") long taskId, @Param("kind") String kind,
                                            @Param("maxChapters") int maxChapters);
 
+    /** 书籍执行参数 */
     String bookExecutionParams(@Param("taskId") long taskId);
 
+    /** 过期书籍租约 */
     int expireBookLease(@Param("taskId") long taskId, @Param("generation") long generation);
 
+    /** 续租书籍执行 */
     int renewBookExecution(@Param("taskId") long taskId, @Param("kind") String kind,
                            @Param("generation") long generation);
 
+    /** 完成书籍执行 */
     int completeBookExecution(@Param("taskId") long taskId, @Param("kind") String kind,
                               @Param("generation") long generation, @Param("resultType") String resultType,
                               @Param("payload") String payload);
 
+    /** 失败书籍执行 */
     int failBookExecution(@Param("taskId") long taskId, @Param("kind") String kind,
                           @Param("generation") long generation, @Param("reason") String reason,
                           @Param("failureCode") String failureCode);
 
+    /** defer书籍执行 */
     int deferBookExecution(@Param("taskId") long taskId, @Param("kind") String kind,
                            @Param("generation") long generation, @Param("reason") String reason,
                            @Param("failureCode") String failureCode, @Param("retryAt") Instant retryAt);

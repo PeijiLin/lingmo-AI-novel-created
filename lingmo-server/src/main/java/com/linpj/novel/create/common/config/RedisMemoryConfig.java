@@ -26,15 +26,20 @@ public class RedisMemoryConfig {
     /** 记忆键过期时间：窗口最多 10 条消息，7 天无写入即回收 */
     static final Duration MEMORY_TTL = Duration.ofDays(7);
 
+    /** 主机 */
     @Value("${spring.data.redis.host}")
     private String host;
+    /** 端口 */
     @Value("${spring.data.redis.port}")
     private int port;
+    /** 密码 */
     @Value("${spring.data.redis.password:}")
     private String password;
+    /** 数据库 */
     @Value("${spring.data.redis.database:15}")
     private int database;
 
+    /** Redis对话记忆仓库 */
     @Bean("redisChatMemoryRepository")
     public ChatMemoryRepository redisChatMemoryRepository(StringRedisTemplate stringRedisTemplate) {
         JedisRedisChatMemoryRepository delegate = JedisRedisChatMemoryRepository.builder()
@@ -53,9 +58,13 @@ public class RedisMemoryConfig {
      */
     static final class ExpiringChatMemoryRepository implements ChatMemoryRepository {
 
+        /** 委托 */
         private final ChatMemoryRepository delegate;
+        /** Redis模板 */
         private final StringRedisTemplate redisTemplate;
+        /** 键前缀 */
         private final String keyPrefix;
+        /** TTL */
         private final Duration ttl;
 
         ExpiringChatMemoryRepository(ChatMemoryRepository delegate, StringRedisTemplate redisTemplate,
@@ -89,14 +98,17 @@ public class RedisMemoryConfig {
             delegate.deleteByConversationId(conversationId);
         }
 
+        /** 键前缀测试 */
         String keyPrefixForTest() {
             return keyPrefix;
         }
 
+        /** TTL测试 */
         Duration ttlForTest() {
             return ttl;
         }
 
+        /** 委托测试 */
         ChatMemoryRepository delegateForTest() {
             return delegate;
         }

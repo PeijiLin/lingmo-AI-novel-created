@@ -50,17 +50,26 @@ import com.linpj.novel.create.module.creation.bookcreation.run.BookCreationExecu
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class BookBibleService {
 
+    /** 类型令牌类 */
     private static final com.google.gson.reflect.TypeToken<List<BibleRelationship>> RELATIONSHIP_LIST =
             new TypeToken<>() {
             };
 
+    /** 设定集 */
     private final BookStoryBibleMapper bibles;
+    /** 书籍 */
     private final BookInfoMapper books;
+    /** 执行 */
     private final BookCreationExecution executions;
+    /** 输入守卫 */
     private final InputGuard inputGuard;
+    /** 审计 */
     private final SafetyAuditService audit;
+    /** 角色 */
     private final CharacterCardsService characters;
+    /** 关系 */
     private final CharacterRelationshipsService relationships;
+    /** Wiki */
     private final WikiPageService wiki;
 
     public BookBibleService(BookStoryBibleMapper bibles, BookInfoMapper books, BookCreationExecution executions,
@@ -76,6 +85,7 @@ public class BookBibleService {
         this.wiki = wiki;
     }
 
+    /** 生成 */
     @Transactional
     public BookBibleVo generate(long bookId, String hint) {
         var book = books.selectById(bookId);
@@ -89,15 +99,18 @@ public class BookBibleService {
         return get(bookId, id);
     }
 
+    /** 获取 */
     public BookBibleVo get(long bookId, long bibleId) {
         return toView(require(bookId, bibleId));
     }
 
+    /** 最新 */
     public BookBibleVo latest(long bookId) {
         var row = bibles.latest(bookId);
         return row == null ? null : toView(row);
     }
 
+    /** 列出 */
     public List<BookBibleVo> list(long bookId, int limit) {
         ThrowsUtils.throwIf(limit < 1 || limit > 50, ErrorCode.PARAMS_ERROR, "设定集数量必须在 1 到 50 之间");
         return bibles.list(bookId, limit).stream().map(this::toView).toList();
@@ -283,6 +296,7 @@ public class BookBibleService {
                 .orElse(null);
     }
 
+    /** precheck */
     private void precheck(long bookId, BookInfo book, String hint) {
         AiChatRequest request = new AiChatRequest();
         request.setBookId(bookId);
@@ -299,17 +313,20 @@ public class BookBibleService {
         }
     }
 
+    /** 确保 */
     private Row require(long bookId, long bibleId) {
         var row = bibles.find(bookId, bibleId);
         ThrowsUtils.throwIf(row == null, ErrorCode.NOT_FOUND_ERROR, "设定集不存在");
         return row;
     }
 
+    /** 转换为视图 */
     private BookBibleVo toView(Row row) {
         return new BookBibleVo(row.id(), row.bookId(), row.revision(), row.version(), row.status(), row.source(),
                 parse(row.content()), row.failure(), row.createdAt(), row.updatedAt(), null);
     }
 
+    /** 任务ID设定集ID */
     private static long taskIdToBibleId(BookExecutionClaim task) {
         // 执行键 book-bible:{bibleId}；params 里携带 bibleId 字段
         var params = JsonUtil.fromJson(task.params(), java.util.Map.class);
@@ -320,6 +337,7 @@ public class BookBibleService {
         throw new BusinessException(ErrorCode.SYSTEM_ERROR, "设定集任务缺少 bibleId");
     }
 
+    /** 校验 */
     static void validate(BookBibleContent content) {
         ThrowsUtils.throwIf(content == null, ErrorCode.PARAMS_ERROR, "设定集内容不能为空");
         Set<String> keys = new HashSet<>();
@@ -343,15 +361,18 @@ public class BookBibleService {
         }
     }
 
+    /** 键 */
     private static String keyOf(BibleCharacter character) {
         return character.bibleKey() != null && !character.bibleKey().isBlank()
                 ? character.bibleKey() : character.name();
     }
 
+    /** 安全角色 */
     private static List<BibleCharacter> safeCharacters(BookBibleContent content) {
         return content.characters() == null ? List.of() : content.characters();
     }
 
+    /** 应用角色字段 */
     private static void applyCharacterFields(CharacterCards card, BibleCharacter character) {
         card.setName(character.name());
         card.setDescription(character.arc());
@@ -385,6 +406,7 @@ public class BookBibleService {
         return changed;
     }
 
+    /** fill */
     private static boolean fill(java.util.function.Supplier<String> getter,
                                 java.util.function.Consumer<String> setter, String value) {
         if (value == null || value.isBlank()) {
@@ -398,6 +420,7 @@ public class BookBibleService {
         return true;
     }
 
+    /** 规范化实体类型 */
     private static String normalizeEntityType(String type) {
         if (type == null) {
             return "WORLD_RULE";
@@ -410,6 +433,7 @@ public class BookBibleService {
         };
     }
 
+    /** 页面 */
     private static NovelWikiPage pageOf(long bookId, String entityType, String entityKey, BibleSetting setting) {
         var page = new NovelWikiPage();
         page.setBookId(bookId);
@@ -420,6 +444,7 @@ public class BookBibleService {
         return page;
     }
 
+    /** 解析 */
     static BookBibleContent parse(String json) {
         if (json == null || json.isBlank()) {
             return null;

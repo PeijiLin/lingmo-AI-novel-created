@@ -59,6 +59,7 @@ public class KnowledgeBase implements Serializable {
      */
     private Date updateAt;
 
+    /** 序列化版本号 */
     @TableField(exist = false)
     private static final long serialVersionUID = 1L;
 

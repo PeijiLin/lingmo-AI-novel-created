@@ -41,9 +41,13 @@ public final class PromptAssembler {
 
     /** 装配中单个段的可变工作态（裁剪只改副本，不动调用方传入的不可变段） */
     private static final class Work {
+        /** 章节 */
         private final PromptSection section;
+        /** 文本 */
         private String text;
+        /** 是否trimmed */
         private boolean trimmed;
+        /** 截断类别 */
         private String trimKind;
 
         /** 以原段文本初始化工作态 */

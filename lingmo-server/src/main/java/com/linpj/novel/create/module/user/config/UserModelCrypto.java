@@ -20,11 +20,16 @@ import com.linpj.novel.create.common.config.properties.UserModelProperties;
 @Component
 public class UserModelCrypto {
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(UserModelCrypto.class);
+    /** NONCEBYTES */
     private static final int NONCE_BYTES = 12;
+    /** TAGBITS */
     private static final int TAG_BITS = 128;
 
+    /** 键 */
     private final SecretKeySpec key;
+    /** SecureRandom类 */
     private final SecureRandom random = new SecureRandom();
 
     @Autowired
@@ -32,6 +37,7 @@ public class UserModelCrypto {
         this(properties == null ? null : properties.getEncryptionKey());
     }
 
+    /** 用户模型加密 */
     public UserModelCrypto(String base64Key) {
         SecretKeySpec parsed = null;
         if (base64Key != null && !base64Key.isBlank()) {
@@ -53,12 +59,14 @@ public class UserModelCrypto {
         return key != null;
     }
 
+    /** 确保Configured */
     private void requireConfigured() {
         if (key == null) {
             throw new IllegalStateException("用户自配模型未启用：服务端未配置 NOVEL_USER_MODEL_ENCRYPTION_KEY");
         }
     }
 
+    /** 加密 */
     public String encrypt(String plaintext) {
         requireConfigured();
         try {
@@ -76,6 +84,7 @@ public class UserModelCrypto {
         }
     }
 
+    /** 解密 */
     public String decrypt(String encoded) {
         requireConfigured();
         try {

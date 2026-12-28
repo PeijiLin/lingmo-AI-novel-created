@@ -22,11 +22,14 @@ import java.util.Date;
 @Data
 public class NovelWikiAnchor implements Serializable {
 
+    /** ID */
     @TableId(type = IdType.AUTO)
     private Long id;
 
+    /** 书籍ID */
     private Long bookId;
 
+    /** 页面ID */
     private Long pageId;
 
     /** attrs 键名或 CANON（页卡正文） */
@@ -38,6 +41,7 @@ public class NovelWikiAnchor implements Serializable {
     /** 章节 id / state_fact id / proposal id */
     private Long sourceId;
 
+    /** 章节数量 */
     private Integer chapterNum;
 
     /** 依据原文（截断存档） */
@@ -46,9 +50,11 @@ public class NovelWikiAnchor implements Serializable {
     /** 置信度 0-1（抽取来源才有，作者录入恒 1.00） */
     private Double confidence;
 
+    /** 创建于时间 */
     @TableField("created_at")
     private Date createdAt;
 
+    /** 序列化版本号 */
     @TableField(exist = false)
     private static final long serialVersionUID = 1L;
 }

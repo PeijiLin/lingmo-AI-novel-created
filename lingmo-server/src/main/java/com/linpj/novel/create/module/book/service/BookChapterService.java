@@ -16,7 +16,9 @@ import java.util.List;
 */
 public interface BookChapterService extends IService<BookChapter> {
 
+    /** 按ID查询书籍章节 */
     Page<BookChapterVo> queryBookChapterById(ChapterPageRequest chapterPageRequest);
 
+    /** 列出可读 */
     List<BookChapter> listReadable(Long bookId);
 }

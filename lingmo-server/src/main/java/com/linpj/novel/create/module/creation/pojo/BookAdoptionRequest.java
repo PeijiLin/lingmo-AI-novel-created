@@ -7,10 +7,13 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.UUID;
 
+/** 书籍采纳请求记录类 */
 public record BookAdoptionRequest(long expectedVersion, List<Selection> chapters) {
+    /** Selection记录类 */
     public record Selection(UUID chapterKey, long candidateId, int candidateRevision,
                             Long draftId, Long expectedContentRevision) {}
 
+    /** 校验 */
     public void validate() {
         if (expectedVersion <= 0 || chapters == null || chapters.isEmpty() || chapters.size() > 12) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "采用须携带任务版本及 1 至 12 个连续章节");

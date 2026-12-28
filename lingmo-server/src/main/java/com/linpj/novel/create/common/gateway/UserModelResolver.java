@@ -31,11 +31,16 @@ import java.util.concurrent.ConcurrentHashMap;
 @Component
 public class UserModelResolver {
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(UserModelResolver.class);
+    /** MAXCACHEENTRIES */
     private static final int MAX_CACHE_ENTRIES = 256;
 
+    /** 配置 */
     private final UserModelConfigService configs;
+    /** 校验器 */
     private final UserModelConfigValidator validator;
+    /** 缓存 */
     private final ConcurrentHashMap<String, ChatModel> cache = new ConcurrentHashMap<>();
 
     public UserModelResolver(UserModelConfigService configs, UserModelConfigValidator validator) {
@@ -82,6 +87,7 @@ public class UserModelResolver {
         }
     }
 
+    /** 行匹配 */
     private boolean rowMatches(UserModelConfig row, ModelRef ref) {
         if (!Boolean.TRUE.equals(row.getEnabled())) {
             return false;
@@ -92,11 +98,13 @@ public class UserModelResolver {
         return ref.mode() == null || ref.mode().name().equals(row.getTier());
     }
 
+    /** evict配置 */
     private void evictConfig(Long configId) {
         String prefix = configId + ":";
         cache.keySet().removeIf(key -> key.startsWith(prefix));
     }
 
+    /** 构建 */
     private ChatModel build(ModelTask task, String baseUrl, String apiKey, String model) {
         // 构建单点收归 ModelBuilders：BOOK_LEDGER 单次尝试语义，PIPELINE 默认重试语义
         return task == ModelTask.BOOK_LEDGER
@@ -104,6 +112,7 @@ public class UserModelResolver {
                 : ModelBuilders.openAiDefault(baseUrl, apiKey, model);
     }
 
+    /** 缓存键 */
     private String cacheKey(Long configId, Integer version, ModelTask task) {
         return configId + ":" + version + ":" + task.name();
     }

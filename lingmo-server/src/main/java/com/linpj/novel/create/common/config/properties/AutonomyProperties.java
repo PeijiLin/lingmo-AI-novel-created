@@ -53,6 +53,7 @@ public class AutonomyProperties {
     /** 矩阵节点键：Critic（一致性审查） */
     public static final String NODE_CRITIC = "CRITIC";
 
+    /** 是否启用 */
     private boolean enabled = false;
 
     /** mode → node → 档位（代码默认值即设计矩阵；yaml 覆盖或替换） */
@@ -207,6 +208,7 @@ public class AutonomyProperties {
             this.allowAskHuman = allowAskHuman;
         }
 
+        /** 复制 */
         NodeSetting copy() {
             NodeSetting copy = new NodeSetting();
             copy.level = this.level;
@@ -237,6 +239,7 @@ public class AutonomyProperties {
         return matrix;
     }
 
+    /** 设置 */
     private static NodeSetting setting(int level, int maxSteps, long tokenBudget) {
         NodeSetting nodeSetting = new NodeSetting();
         nodeSetting.setLevel(level);

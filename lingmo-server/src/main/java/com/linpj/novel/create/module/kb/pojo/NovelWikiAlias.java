@@ -21,11 +21,14 @@ import java.util.Date;
 @Data
 public class NovelWikiAlias implements Serializable {
 
+    /** ID */
     @TableId(type = IdType.AUTO)
     private Long id;
 
+    /** 书籍ID */
     private Long bookId;
 
+    /** 页面ID */
     private Long pageId;
 
     /** 原始别名（保留大小写与空格，展示用） */
@@ -34,9 +37,11 @@ public class NovelWikiAlias implements Serializable {
     /** 归一化形式（书内唯一键） */
     private String normalized;
 
+    /** 创建于时间 */
     @TableField("created_at")
     private Date createdAt;
 
+    /** 序列化版本号 */
     @TableField(exist = false)
     private static final long serialVersionUID = 1L;
 }

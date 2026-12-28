@@ -34,19 +34,28 @@ import java.util.Map;
 @Service
 public class EmbeddingIndexService {
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(EmbeddingIndexService.class);
 
+    /** KINDSETTING */
     public static final String KIND_SETTING = "SETTING";
+    /** KINDCHAPTER */
     public static final String KIND_CHAPTER = "CHAPTER";
+    /** KINDREFERENCE */
     public static final String KIND_REFERENCE = "REFERENCE";
 
+    /** 块映射器 */
     private final NovelRagChunkMapper chunkMapper;
+    /** 向量存储 */
     private final PgVectorStore vectorStore;
+    /** Chunking服务 */
     private final ChunkingService chunkingService;
 
+    /** 嵌入向量模型 */
     @Value("${spring.ai.openai.embedding.options.model:unknown}")
     private String embeddingModel;
 
+    /** 嵌入向量Dim */
     @Value("${spring.ai.openai.embedding.options.dimensions:1024}")
     private int embeddingDim;
 
@@ -127,6 +136,7 @@ public class EmbeddingIndexService {
                 .eq(NovelRagChunk::getChunkType, KIND_CHAPTER)) > 0;
     }
 
+    /** 索引章节 */
     @Transactional(rollbackFor = Exception.class)
     public int indexChapter(Long bookId, Integer chapterNum, String content) {
         if (bookId == null || chapterNum == null || content == null || content.isBlank()) {
@@ -259,6 +269,7 @@ public class EmbeddingIndexService {
         return metadata;
     }
 
+    /** 删除向量 */
     private void deleteVectors(Filter.Expression filterExpression) {
         try {
             vectorStore.delete(filterExpression);

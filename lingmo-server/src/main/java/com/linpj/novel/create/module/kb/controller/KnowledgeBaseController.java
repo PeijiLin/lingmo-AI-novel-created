@@ -27,12 +27,14 @@ import java.util.Map;
 @RequestMapping("/knowledgeBase")
 public class KnowledgeBaseController {
 
+    /** 知识基础服务 */
     private final KnowledgeBaseService knowledgeBaseService;
 
     /** AI Key 只用于能力探测（QA #10），响应里永不回显 key 或配置文件名 */
     @Value("${spring.ai.openai.chat.api-key:}")
     private String chatApiKey;
 
+    /** 嵌入向量API键 */
     @Value("${spring.ai.openai.embedding.api-key:}")
     private String embeddingApiKey;
 
@@ -51,6 +53,7 @@ public class KnowledgeBaseController {
         return ResultUtils.success(knowledgeBaseService.addKnowledgeBase(knowledgeBaseDto));
     }
 
+    /** 页面知识基础 */
     @PostMapping("/page")
     public BaseResponse<Page<KnowledgeBaseVo>> pageKnowledgeBase(@RequestBody KnowledgeBasePageRequest pageRequest) {
         return ResultUtils.success(knowledgeBaseService.pageKnowledgeBase(pageRequest));
@@ -97,6 +100,7 @@ public class KnowledgeBaseController {
                 "embeddingConfigured", AiKeyProbe.isConfigured(embeddingApiKey)));
     }
 
+    /** 转换为长整数 */
     private Long toLong(Object value) {
         if (value == null) {
             return null;

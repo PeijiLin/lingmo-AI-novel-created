@@ -8,12 +8,14 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+/** 程序入口 */
 @RestController
 @RequestMapping("/health")
 @Slf4j
 public class Main {
 //    private static final Logger log = LoggerFactory.getLogger(Main.class);
 
+    /** health */
     @GetMapping
     public BaseResponse<String> health() {
         log.info("start test");

@@ -45,25 +45,40 @@ import java.util.Map;
 @Service
 public class ChapterFinalizeService {
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(ChapterFinalizeService.class);
 
+    /** FINALIZEHASHKEY */
     private static final String FINALIZE_HASH_KEY = "novel:finalize:hash:";
 
     /** 供抽取 Agent 因果引用的既有事件清单长度（B1-2：近期窗口覆盖绝大多数因果链） */
     private static final int RECENT_EVENT_LIMIT = 15;
 
+    /** 提取智能体 */
     private final ExtractionAgent extractionAgent;
+    /** 故事概要服务 */
     private final StoryDigestService storyDigestService;
+    /** 角色状态服务 */
     private final CharacterStateService characterStateService;
+    /** 情节线程服务 */
     private final PlotThreadService plotThreadService;
+    /** 角色卡片服务 */
     private final CharacterCardsService characterCardsService;
+    /** Redis模板 */
     private final RedisTemplate<String, Object> redisTemplate;
+    /** 提取配置属性 */
     private final PipelineExtractionProperties extractionProperties;
+    /** 流水线功能 */
     private final PipelineFeatures pipelineFeatures;
+    /** Wiki冲突服务 */
     private final WikiConflictService wikiConflictService;
+    /** 状态历史服务 */
     private final StateHistoryService stateHistoryService;
+    /** 待处理断言服务 */
     private final PendingAssertionService pendingAssertionService;
+    /** 事件时间线服务 */
     private final EventTimelineService eventTimelineService;
+    /** 摘要Tree服务 */
     private final SummaryTreeService summaryTreeService;
 
     public ChapterFinalizeService(ExtractionAgent extractionAgent,
@@ -401,6 +416,7 @@ public class ChapterFinalizeService {
     // 防重（内容 hash）
     // ------------------------------------------------------------------
 
+    /** 判断是否复制 */
     private boolean isDuplicate(Long chapterId, String content) {
         try {
             Object prev = redisTemplate.opsForValue().get(FINALIZE_HASH_KEY + chapterId);
@@ -411,6 +427,7 @@ public class ChapterFinalizeService {
         }
     }
 
+    /** 标记Processed */
     private void markProcessed(Long chapterId, String content) {
         try {
             redisTemplate.opsForValue().set(FINALIZE_HASH_KEY + chapterId, sha256(content), Duration.ofDays(30));
@@ -419,6 +436,7 @@ public class ChapterFinalizeService {
         }
     }
 
+    /** SHA256 */
     private static String sha256(String content) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
@@ -433,6 +451,7 @@ public class ChapterFinalizeService {
     // 角色清单渲染（供抽取 Agent 对齐 characterId）
     // ------------------------------------------------------------------
 
+    /** 渲染角色列出 */
     private String renderCharacterList(Long bookId) {
         try {
             List<CharacterCardsVo> characters = characterCardsService.getCharacterCardsByProjectId(bookId);

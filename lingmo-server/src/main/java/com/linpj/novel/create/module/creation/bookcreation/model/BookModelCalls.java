@@ -8,14 +8,17 @@ import java.time.Instant;
 import java.util.function.Supplier;
 import com.linpj.novel.create.module.creation.bookcreation.director.BookAgentStrictOutcomes;
 
+/** 书籍模型调用类 */
 @Component
 public class BookModelCalls {
+    /** 账本 */
     private final BookModelLedger ledger;
 
     public BookModelCalls(BookModelLedger ledger) {
         this.ledger = ledger;
     }
 
+    /** 执行 */
     public <T> T execute(BookExecutionClaim claim, String node, Supplier<T> call) {
         var reservation = ledger.reserve(claim, node, Instant.now());
         var usage = new BookModelUsage.Capture();

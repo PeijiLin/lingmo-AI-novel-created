@@ -32,9 +32,13 @@ import java.util.List;
 @RequestMapping("/creation")
 public class CreationBookController {
 
+    /** 创建书籍服务 */
     private final CreateBookService createBookService;
+    /** 书籍信息服务 */
     private final BookInfoService bookInfoService;
+    /** 所有权 */
     private final BookOwnershipService ownership;
+    /** 书籍章节服务 */
     private final BookChapterService bookChapterService;
 
     public CreationBookController(CreateBookService createBookService, BookInfoService bookInfoService,
@@ -53,6 +57,7 @@ public class CreationBookController {
         this.jwtUtils = jwtUtils;
     }
 
+    /** 解析可选用户ID */
     private Long resolveOptionalUserId(HttpServletRequest request) {
         String header = request == null ? null : request.getHeader("Authorization");
         if (jwtUtils != null) {
@@ -126,6 +131,7 @@ public class CreationBookController {
         return ResultUtils.success(createBookService.reorderChapters(request.bookId(), request.chapterIds()));
     }
 
+    /** 按作者ID查询创建书籍列出 */
     @GetMapping("/book/author")
     public BaseResponse<List<BookInfoListVo>> queryCreateBookListByAuthorId(Long userId) {
         ThrowsUtils.throwIf(CommonHandle.isNull(userId), ErrorCode.PARAMS_ERROR);

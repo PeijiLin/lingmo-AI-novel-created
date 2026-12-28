@@ -50,28 +50,50 @@ import com.linpj.novel.create.module.creation.pipeline.stage.WriterRetryExecutor
  */
 public final class ModeOrchestrator {
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(ModeOrchestrator.class);
 
+    /** 写作者智能体 */
     private final WriterAgent writerAgent;
+    /** 写作者评审循环 */
     private final WriterCriticLoop writerCriticLoop;
+    /** 计划制定阶段 */
     private final PlanningStage planningStage;
+    /** 润色阶段 */
     private final PolishStage polishStage;
+    /** 定稿门禁 */
     private final FinalizeGate finalizeGate;
+    /** 账本Settler类 */
     private final LedgerSettler ledgerSettler;
+    /** 产物存储 */
     private final StageArtifactStore artifactStore;
+    /** 写作者重试执行器 */
     private final WriterRetryExecutor writerRetryExecutor;
+    /** 规则检查阶段 */
     private final RuleCheckStage ruleCheckStage;
+    /** 流安全门禁 */
     private final StreamSafetyGate streamSafetyGate;
+    /** 创建任务服务 */
     private final CreationTaskService creationTaskService;
+    /** 上下文装配服务 */
     private final ContextAssemblyService contextAssemblyService;
+    /** 流水线调度器 */
     private final Scheduler pipelineScheduler;
+    /** dual草稿超时 */
     private final Duration dualDraftTimeout;
+    /** 写作节点 */
     private final String writingNode;
+    /** 精确已拒绝轮次 */
     private final int preciseRejectedRound;
+    /** 精确Winner轮次 */
     private final int preciseWinnerRound;
+    /** 默认值RAGTopK */
     private final int defaultRagTopK;
+    /** 预算守卫 */
     private final BudgetGuard budgetGuard;
+    /** 流水线功能 */
     private final PipelineFeatures pipelineFeatures;
+    /** 成本账本服务 */
     private final CostLedgerService costLedgerService;
 
     public ModeOrchestrator(WriterAgent writerAgent, WriterCriticLoop writerCriticLoop,
@@ -186,6 +208,7 @@ public final class ModeOrchestrator {
         return gated.selected(StageCode.WRITING, 1, null, false);
     }
 
+    /** 运行Standard */
     public PipelineOutcome runStandard(PipelineRequest request, Long taskId, ProgressEmitter emitter,
                                        StageUsage usage, Map<String, Boolean> features, ChapterBudget budget) {
         DraftOutcome outcome = writerCriticLoop.runWriterCriticLoop(request, taskId, emitter, usage, null, 1, 2, features, budget);
@@ -201,6 +224,7 @@ public final class ModeOrchestrator {
                 outcome.degraded() || (budget != null && budget.degraded()));
     }
 
+    /** 运行Refined */
     public PipelineOutcome runRefined(PipelineRequest request, Long taskId, ProgressEmitter emitter,
                                       StageUsage usage, Map<String, Boolean> features, ChapterBudget budget) {
         final int total = 4; // PLANNING + WRITING + CRITIC + POLISHING
@@ -225,6 +249,7 @@ public final class ModeOrchestrator {
         return selected.withDegradation(plan.degraded() || outcome.degraded() || budgetDegraded);
     }
 
+    /** 运行精确 */
     public PipelineOutcome runPrecise(PipelineRequest request, Long taskId, ProgressEmitter emitter,
                                       StageUsage usage, Map<String, Boolean> features, ChapterBudget budget) {
         final int total = 4;
@@ -425,11 +450,13 @@ public final class ModeOrchestrator {
 
     /** PRECISE 双稿单稿尝试结果（独立容错物化：成功携带 WriteResult，失败携带异常） */
     private record DraftAttempt(WriterAgent.WriteResult result, Throwable error) {
+        /** ok */
         boolean ok() {
             return result != null;
         }
     }
 
+    /** 判断是否流Hit */
     private static boolean isStreamHit(Throwable error) {
         return error instanceof StreamSensitiveHitException;
     }

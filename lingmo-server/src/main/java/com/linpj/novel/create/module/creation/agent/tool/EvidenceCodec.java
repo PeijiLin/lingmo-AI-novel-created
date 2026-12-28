@@ -28,7 +28,9 @@ import java.util.Map;
  */
 public final class EvidenceCodec {
 
+    /** EVIDENCEIDFIELD */
     public static final String EVIDENCE_ID_FIELD = "evidenceId";
+    /** IDPREFIX */
     static final String ID_PREFIX = "ev:";
 
     /** 工具回喂数据的不可信标记（R3：数据面注入防线；与 AgentProtocol 同源） */
@@ -85,6 +87,7 @@ public final class EvidenceCodec {
         }
     }
 
+    /** untrusted */
     private static String untrusted(String text) {
         return UNTRUSTED_PREFIX + text;
     }
@@ -222,10 +225,12 @@ public final class EvidenceCodec {
     /** 引文一致阈值（归一化后公共子串长度；4=中文关键词级下限——"左臂中弹"类改写引用容忍，"臂中弹"3 字幻觉拦截，S 系实验校准） */
     static final int EVIDENCE_LCS_THRESHOLD = 4;
 
+    /** 规范化 */
     private static String normalize(String text) {
         return text == null ? "" : text.replaceAll("\\s+", "").trim();
     }
 
+    /** 条目 */
     @SuppressWarnings("unchecked")
     private static List<Map<String, Object>> asEntries(Object items) {
         if (items instanceof List<?> list) {

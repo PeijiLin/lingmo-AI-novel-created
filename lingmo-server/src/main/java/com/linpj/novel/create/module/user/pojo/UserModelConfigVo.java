@@ -11,6 +11,7 @@ import java.io.Serializable;
 @Data
 public class UserModelConfigVo implements Serializable {
 
+    /** 序列化版本号 */
     private static final long serialVersionUID = 1L;
 
     /** 创作档位名 */
@@ -19,17 +20,22 @@ public class UserModelConfigVo implements Serializable {
     /** 是否已配置（未配置时前端应展示“平台默认”） */
     private boolean configured;
 
+    /** 基础URL */
     private String baseUrl;
 
     /** 掩码后的 Key（如 ••••9f3a），仅展示 */
     private String apiKeyMasked;
 
+    /** 模型 */
     private String model;
 
+    /** 是否启用 */
     private boolean enabled;
 
+    /** 版本 */
     private Integer version;
 
+    /** unconfigured */
     public static UserModelConfigVo unconfigured(String tier) {
         var vo = new UserModelConfigVo();
         vo.setTier(tier);
@@ -38,6 +44,7 @@ public class UserModelConfigVo implements Serializable {
         return vo;
     }
 
+    /** from */
     public static UserModelConfigVo from(UserModelConfig row) {
         var vo = new UserModelConfigVo();
         vo.setTier(row.getTier());

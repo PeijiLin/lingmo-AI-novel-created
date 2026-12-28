@@ -25,6 +25,7 @@ import java.util.Map;
 @RequestMapping("/user")
 public class UserController {
 
+    /** 用户信息服务 */
     @Resource
     private UserInfoService userInfoService;
 
@@ -60,6 +61,7 @@ public class UserController {
         return ResultUtils.success(userInfoService.refreshToken(payload));
     }
 
+    /** 退出登录 */
     @PostMapping("/logout")
     public BaseResponse<?> logout(@RequestHeader("Authorization") String authHeader) {
         userInfoService.logout(authHeader);

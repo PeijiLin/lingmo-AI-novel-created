@@ -5,6 +5,7 @@ import org.apache.ibatis.annotations.Param;
 
 import java.time.Instant;
 
+/** 书籍故事设定集数据访问接口 */
 @Mapper
 public interface BookStoryBibleMapper {
 
@@ -18,11 +19,13 @@ public interface BookStoryBibleMapper {
     /** 创建 GENERATING 新修订（revision 取当前最大值+1）。 */
     Long insert(@Param("bookId") long bookId, @Param("source") String source, @Param("content") String content);
 
+    /** 查找 */
     Row find(@Param("bookId") long bookId, @Param("id") long id);
 
     /** 最新修订（按 revision 倒序第一行）。 */
     Row latest(@Param("bookId") long bookId);
 
+    /** 列出 */
     java.util.List<Row> list(@Param("bookId") long bookId, @Param("limit") int limit);
 
     /** AI 生成完成：写 content、转 DRAFT（乐观锁 version）。 */

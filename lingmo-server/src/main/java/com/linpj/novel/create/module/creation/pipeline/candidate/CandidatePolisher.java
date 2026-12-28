@@ -28,10 +28,14 @@ import com.linpj.novel.create.module.creation.pipeline.CreationPipelineService;
  */
 public final class CandidatePolisher {
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(CandidatePolisher.class);
 
+    /** 润色器智能体 */
     private final PolisherAgent polisherAgent;
+    /** 评审智能体 */
     private final CriticAgent criticAgent;
+    /** 润色校验轮次 */
     private final int polishVerifyRound;
 
     public CandidatePolisher(PolisherAgent polisherAgent, CriticAgent criticAgent, int polishVerifyRound) {

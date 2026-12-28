@@ -40,6 +40,7 @@ public class CausalOrderRule implements ConsistencyRule {
     /** 单次校验最多上报数（长篇因果边多，防报告风暴） */
     private static final int MAX_VIOLATIONS = 5;
 
+    /** 事件时间线服务 */
     private final EventTimelineService eventTimelineService;
 
     public CausalOrderRule(EventTimelineService eventTimelineService) {

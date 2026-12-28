@@ -71,6 +71,7 @@ public class CharacterRelationships implements Serializable {
      */
     private Integer intensity;
 
+    /** 序列化版本号 */
     @TableField(exist = false)
     private static final long serialVersionUID = 1L;
 

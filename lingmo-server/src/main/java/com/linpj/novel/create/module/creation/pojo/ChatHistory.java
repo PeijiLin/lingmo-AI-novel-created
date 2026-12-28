@@ -53,6 +53,7 @@ public class ChatHistory implements Serializable {
      */
     private Date createdAt;
 
+    /** 序列化版本号 */
     @TableField(exist = false)
     private static final long serialVersionUID = 1L;
 

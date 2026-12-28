@@ -77,6 +77,7 @@ import com.linpj.novel.create.module.creation.pipeline.stage.WriterRetryExecutor
 @Service
 public class CreationPipelineService {
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(CreationPipelineService.class);
 
     /** 管道执行调度器：命令式状态机跑在弹性线程池，不占用请求线程 */
@@ -108,8 +109,11 @@ public class CreationPipelineService {
 
     // 节点标识（M5-F2 checkpoint：阶段:轮次命名空间；PRECISE 双稿/择优节点下一批扩展）
     private static final String NODE_PLANNING = "PLANNING";
+    /** NODEWRITINGR1 */
     private static final String NODE_WRITING_R1 = "WRITING:1";
+    /** NODECRITICR1 */
     private static final String NODE_CRITIC_R1 = "CRITIC:1";
+    /** NODEPOLISHING */
     private static final String NODE_POLISHING = "POLISHING:1";
 
     /** PRECISE 双稿总超时（两稿并行，对齐单稿 Writer 180s） */
@@ -293,21 +297,30 @@ public class CreationPipelineService {
         }
     }
 
+    /** 候选结果记录类 */
     public record CandidateOutcome(PipelineFinalResult result, StageUsage usage, boolean degraded) {}
 
+    /** 候选检查点记录类 */
     public record CandidateCheckpoint(String artifact, String checkedHash) {}
 
+    /** 候选Journal接口 */
     public interface CandidateJournal {
+        /** 续租 */
         void renew();
+        /** 写入 */
         void write(StageCode stage, int round, Object artifact, long tokens, String checkedText, String resumeInputHash);
+        /** 恢复 */
         CandidateCheckpoint recover(StageCode stage, int round, String inputHash);
+        /** 已记录令牌 */
         long recordedTokens();
 
+        /** 模型 */
         default <T> T model(String node, Supplier<T> call) {
             return call.get();
         }
     }
 
+    /** 候选已拒绝类 */
     public static class CandidateRejected extends RuntimeException {
         public CandidateRejected(String message) {
             super(message);

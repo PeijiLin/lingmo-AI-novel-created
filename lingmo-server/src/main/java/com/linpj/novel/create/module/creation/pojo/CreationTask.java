@@ -21,33 +21,47 @@ import java.util.Date;
 @Data
 public class CreationTask implements Serializable {
 
+    /** ID */
     @TableId(type = IdType.AUTO)
     private Long id;
 
+    /** 书籍ID */
     private Long bookId;
 
+    /** 章节ID */
     private Long chapterId;
 
+    /** 书籍运行ID */
     private Long bookRunId;
 
+    /** 书籍计划ID */
     private Long bookPlanId;
 
+    /** 书籍执行键 */
     private String bookExecutionKey;
 
+    /** 书籍重试时间 */
     private Date bookRetryAt;
 
+    /** 书籍失败编码 */
     private String bookFailureCode;
 
+    /** 书籍PreMetering令牌 */
     private Long bookPreMeteringTokens;
 
+    /** 书籍手动生成 */
     private Long bookManualGeneration;
 
+    /** 任务类别 */
     private CreationTaskKind taskKind;
 
+    /** 执行生成 */
     private Long executionGeneration;
 
+    /** 租约Until */
     private Date leaseUntil;
 
+    /** 心跳时间 */
     private Date heartbeatAt;
 
     /** FAST / STANDARD / REFINED / PRECISE */
@@ -78,10 +92,13 @@ public class CreationTask implements Serializable {
     @TableField(typeHandler = JsonbTypeHandler.class)
     private Object params;
 
+    /** 创建于时间 */
     private Date createdAt;
 
+    /** 更新于时间 */
     private Date updatedAt;
 
+    /** 旧版章节 */
     public boolean legacyChapter() {
         return taskKind == null || taskKind == CreationTaskKind.LEGACY_CHAPTER;
     }

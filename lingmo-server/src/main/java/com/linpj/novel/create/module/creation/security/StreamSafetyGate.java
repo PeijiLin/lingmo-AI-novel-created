@@ -33,7 +33,9 @@ public class StreamSafetyGate {
     /** 命中 -&gt; 无法重生成或重生成后仍命中（任务失败，转后置/人审） */
     public static final String ACTION_REJECT = "REJECT";
 
+    /** 术语 */
     private final SensitiveTerms terms;
+    /** 审计 */
     private final SafetyAuditService audit;
 
     /** audit 允许为 null（单测/轻量装配：只判定不落库） */
@@ -62,6 +64,7 @@ public class StreamSafetyGate {
         record(bookId, ACTION_REJECT, chapterId, hits, forwardedLength);
     }
 
+    /** 记录 */
     private void record(Long bookId, String action, Long chapterId,
                         List<SensitiveTerms.Hit> hits, int forwardedLength) {
         if (audit == null) {

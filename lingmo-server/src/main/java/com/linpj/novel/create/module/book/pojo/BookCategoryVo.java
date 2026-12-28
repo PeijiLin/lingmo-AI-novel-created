@@ -10,6 +10,7 @@ import java.io.Serializable;
 @Data
 public class BookCategoryVo implements Serializable {
 
+    /** ID */
     private Long id;
 
     /**

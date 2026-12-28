@@ -24,6 +24,7 @@ import java.util.function.Consumer;
  */
 public final class StreamGuard {
 
+    /** 术语 */
     private final SensitiveTerms terms;
 
     /** 未下发的尾巴（长度 <= window），等待后续增量补齐跨包词 */
@@ -32,6 +33,7 @@ public final class StreamGuard {
     /** 已下发的正文（命中时作为截断点回传） */
     private final StringBuilder forwarded = new StringBuilder();
 
+    /** 窗口 */
     private final int window;
 
     /** 已触发：此后任何增量都不再下发（防止异常被上层吞掉后继续泄流） */
@@ -48,6 +50,7 @@ public final class StreamGuard {
         return chunk -> accept(chunk, downstream);
     }
 
+    /** 接受 */
     private void accept(String chunk, Consumer<String> downstream) {
         if (tripped) {
             throw new StreamSensitiveHitException(List.of(), forwarded.toString());

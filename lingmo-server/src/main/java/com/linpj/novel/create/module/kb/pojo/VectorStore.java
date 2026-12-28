@@ -34,6 +34,7 @@ public class VectorStore implements Serializable {
      */
     private Object embedding;
 
+    /** 序列化版本号 */
     @TableField(exist = false)
     private static final long serialVersionUID = 1L;
 

@@ -43,19 +43,30 @@ import com.linpj.novel.create.module.creation.agent.support.ModelCallRecorder;
 @Component
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class BookDirectorAgent {
+    /** 日志 */
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(BookDirectorAgent.class);
 
+    /** NAME */
     public static final String NAME = "BOOK_DIRECTOR";
+    /** TOOLS集合 */
     public static final Set<String> TOOLS = Set.of(BlackboardReadTool.NAME, CanonQueryTool.NAME,
             SummaryGetTool.NAME, WikiGetTool.NAME);
 
+    /** 对话客户端 */
     private final ChatClient chatClient;
+    /** 网关 */
     private final LlmGateway gateway;
+    /** 模型调用日志 */
     private final ModelCallLog modelCallLog;
+    /** 智能体运行时 */
     private final AgentRuntime agentRuntime;
+    /** 最大值步骤 */
     private final int maxSteps;
+    /** 令牌预算 */
     private final long tokenBudget;
+    /** wall时钟毫秒 */
     private final long wallClockMs;
+    /** 黑板 */
     private final BookBlackboardService blackboards;
 
     @Autowired
@@ -77,6 +88,7 @@ public class BookDirectorAgent {
         this(chatClient, agentRuntime, maxSteps, tokenBudget, wallClockMs, null);
     }
 
+    /** 书籍导演智能体 */
     BookDirectorAgent(ChatClient chatClient, AgentRuntime agentRuntime, int maxSteps, long tokenBudget,
                       long wallClockMs, BookBlackboardService blackboards) {
         if (maxSteps < 1 || tokenBudget < 1 || wallClockMs < 1) {
@@ -100,10 +112,12 @@ public class BookDirectorAgent {
         return ChatClientFactory.recorded(gateway.chatModel(ModelTask.PIPELINE, ref), NAME, modelCallLog);
     }
 
+    /** 判定 */
     public BookDirectorDecision decide(BookCreationDecisionContext context) {
         return decide(context, null);
     }
 
+    /** 判定 */
     public BookDirectorDecision decide(BookCreationDecisionContext context, ModelRef ref) {
         var task = new AgentTask(context.executionIdentity().taskId(),
                 "DIRECTOR:" + context.executionIdentity().taskId(),
@@ -195,6 +209,7 @@ public class BookDirectorAgent {
         }
     }
 
+    /** ACTIONVALUE */
     private static final java.util.regex.Pattern ACTION_VALUE =
             java.util.regex.Pattern.compile("\"action\"\\s*:\\s*\"([A-Za-z0-9_]+)\"");
 
@@ -257,6 +272,7 @@ public class BookDirectorAgent {
         return null;
     }
 
+    /** 工具上下文 */
     static Map<String, Object> toolContext(BookCreationDecisionContext context) {
         Map<String, Object> ctx = new LinkedHashMap<>();
         ctx.put("role", "DIRECTOR");
@@ -267,6 +283,7 @@ public class BookDirectorAgent {
         return ctx;
     }
 
+    /** 解析决策 */
     public static BookDirectorDecision parseDecision(String deliverableJson) {
         if (deliverableJson == null || deliverableJson.isBlank()) {
             return null;
@@ -303,6 +320,7 @@ public class BookDirectorAgent {
     // 提示词与契约
     // ------------------------------------------------------------------
 
+    /** 系统提示词 */
     static String systemPrompt() {
         return """
                 你是整书创作导演 Agent。每个回合只做一个决策：选择下一个整书动作并说明理由。
@@ -325,6 +343,7 @@ public class BookDirectorAgent {
                 """;
     }
 
+    /** 任务提示词 */
     static String taskPrompt(BookCreationDecisionContext context) {
         var progress = context.progress();
         StringBuilder prompt = new StringBuilder();
@@ -388,6 +407,7 @@ public class BookDirectorAgent {
         return prompt.toString();
     }
 
+    /** 决策Contract */
     static DeliverableContract decisionContract() {
         return new DeliverableContract() {
             @Override

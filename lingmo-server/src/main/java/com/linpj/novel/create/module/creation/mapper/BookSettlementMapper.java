@@ -28,8 +28,10 @@ public interface BookSettlementMapper {
 
     record BookState(long bookId, long baselineRevision, int settledThroughOrdinal, Integer rebuildFromOrdinal) {}
 
+    /** 查找 */
     Settlement find(@Param("id") long id);
 
+    /** 锁定 */
     Settlement lock(@Param("id") long id);
 
     /** 同章是否存在更新的采用版本（旧版本晚到一律让位，不覆盖新版本） */
@@ -63,8 +65,10 @@ public interface BookSettlementMapper {
         return ((Number) rows.get(0)).longValue();
     }
 
+    /** 初始化状态 */
     int initState(@Param("bookId") long bookId);
 
+    /** 锁定状态 */
     BookState lockState(@Param("bookId") long bookId);
 
     /** L2：非锁定读取结算水位（接续门禁；水位单调递增，无需加锁）。 */
@@ -75,13 +79,16 @@ public interface BookSettlementMapper {
     /** L2：等待正式结算水位的整书任务（核心结算推进后唤醒）。 */
     List<WaitingRun> waitingRuns(@Param("bookId") long bookId);
 
+    /** 推进Watermark */
     int advanceWatermark(@Param("bookId") long bookId, @Param("ordinal") int ordinal);
 
+    /** 标记Rebuild */
     int markRebuildFrom(@Param("bookId") long bookId, @Param("ordinal") int ordinal);
 
     /** L2：重建完成清除标记（CAS：仅当标记仍指向该章时置空，幂等） */
     int clearRebuildFrom(@Param("bookId") long bookId, @Param("ordinal") int ordinal);
 
+    /** 标记核心完成 */
     default int markCoreDone(long id) {
         LambdaUpdateWrapper<ChapterSettlement> wrapper = new LambdaUpdateWrapper<ChapterSettlement>()
                 .set(ChapterSettlement::getCoreStatus, "DONE")
@@ -103,6 +110,7 @@ public interface BookSettlementMapper {
     /** 旧版本被新采用版本取代：未完成阶段全部作废；已完成保持审计（投影由新版本覆盖） */
     int supersedeStages(@Param("id") long id);
 
+    /** 标记RAG完成 */
     default int markRagDone(long id) {
         LambdaUpdateWrapper<ChapterSettlement> wrapper = new LambdaUpdateWrapper<ChapterSettlement>()
                 .set(ChapterSettlement::getRagStatus, "DONE")
@@ -112,18 +120,23 @@ public interface BookSettlementMapper {
         return SqlHelper.execute(ChapterSettlement.class, m -> m.update(null, wrapper));
     }
 
+    /** 标记RAG失败的 */
     int markRagFailed(@Param("id") long id, @Param("retryAt") Instant retryAt);
 
     /** 书级 RAG 警告（Embedding 鉴权失败等确定性故障；成功后清除）。 */
     record RagWarning(String code, String message, Instant at) {}
 
+    /** RAG警告 */
     RagWarning ragWarning(@Param("bookId") long bookId);
 
+    /** 标记RAG警告 */
     int markRagWarning(@Param("bookId") long bookId, @Param("code") String code,
                        @Param("message") String message, @Param("at") Instant at);
 
+    /** 清空RAG警告 */
     int clearRagWarning(@Param("bookId") long bookId);
 
+    /** 标记Wiki完成 */
     default int markWikiDone(long id) {
         LambdaUpdateWrapper<ChapterSettlement> wrapper = new LambdaUpdateWrapper<ChapterSettlement>()
                 .set(ChapterSettlement::getWikiStatus, "DONE")
@@ -133,6 +146,7 @@ public interface BookSettlementMapper {
         return SqlHelper.execute(ChapterSettlement.class, m -> m.update(null, wrapper));
     }
 
+    /** 标记Wiki失败的 */
     int markWikiFailed(@Param("id") long id, @Param("retryAt") Instant retryAt);
 
     /** 补偿扫描：按书内章序取待推进的结算记录（核心未完成或 RAG/Wiki 到期可重试） */

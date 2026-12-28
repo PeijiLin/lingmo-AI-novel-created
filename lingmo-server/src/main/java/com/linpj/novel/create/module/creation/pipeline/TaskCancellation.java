@@ -11,6 +11,7 @@ public final class TaskCancellation {
     private TaskCancellation() {
     }
 
+    /** 检查 */
     public static void check(CreationTaskService creationTaskService, Long taskId) {
         if (creationTaskService != null && taskId != null && creationTaskService.isCancelRequested(taskId)) {
             throw new CreationCancelledException("用户已取消任务（已产生的阶段产物保留）");

@@ -11,5 +11,6 @@ import java.util.UUID;
  */
 public record BookCreationIssueBatchResolveRequest(long expectedVersion, List<Item> items) {
 
+    /** 项目记录类 */
     public record Item(UUID chapterKey, String issueId, long candidateId, int candidateRevision, String reason) {}
 }

@@ -27,7 +27,9 @@ import java.util.Map;
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class BookBibleController {
 
+    /** 设定集 */
     private final BookBibleService bibles;
+    /** 所有权 */
     private final BookOwnershipService ownership;
 
     public BookBibleController(BookBibleService bibles, BookOwnershipService ownership) {
@@ -43,12 +45,14 @@ public class BookBibleController {
         return ResultUtils.success(bibles.generate(bookId, request == null ? null : request.get("hint")));
     }
 
+    /** 最新 */
     @GetMapping("/latest")
     public BaseResponse<BookBibleVo> latest(@PathVariable long bookId) {
         ownership.requireOwnedBook(bookId);
         return ResultUtils.success(bibles.latest(bookId));
     }
 
+    /** 列出 */
     @GetMapping
     public BaseResponse<List<BookBibleVo>> list(@PathVariable long bookId,
                                                 @RequestParam(defaultValue = "20") int limit) {
@@ -56,6 +60,7 @@ public class BookBibleController {
         return ResultUtils.success(bibles.list(bookId, limit));
     }
 
+    /** 获取 */
     @GetMapping("/{bibleId}")
     public BaseResponse<BookBibleVo> get(@PathVariable long bookId, @PathVariable long bibleId) {
         ownership.requireOwnedBook(bookId);
@@ -85,9 +90,11 @@ public class BookBibleController {
         return ResultUtils.success(bibles.apply(bookId, bibleId));
     }
 
+    /** Edit请求记录类 */
     public record EditRequest(long expectedVersion, BookBibleContent content) {
     }
 
+    /** 确认请求记录类 */
     public record ConfirmRequest(long expectedVersion) {
     }
 }

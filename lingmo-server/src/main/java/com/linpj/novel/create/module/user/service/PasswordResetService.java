@@ -26,17 +26,25 @@ import java.util.concurrent.TimeUnit;
 @Slf4j
 public class PasswordResetService {
 
+    /** STATUSPENDING */
     public static final String STATUS_PENDING = "PENDING";
+    /** STATUSPROCESSED */
     public static final String STATUS_PROCESSED = "PROCESSED";
+    /** STATUSREJECTED */
     public static final String STATUS_REJECTED = "REJECTED";
+    /** STATUSUNKNOWN */
     public static final String STATUS_UNKNOWN = "UNKNOWN";
 
     /** 同 IP 每分钟申请上限（防枚举扫描）与状态查询上限（防轮询刷库） */
     private static final long APPLY_IP_LIMIT_PER_MINUTE = 5;
+    /** STATUSIPLIMITMINUTE */
     private static final long STATUS_IP_LIMIT_PER_MINUTE = 30;
 
+    /** 请求映射器 */
     private final PasswordResetRequestMapper requestMapper;
+    /** 用户信息映射器 */
     private final UserInfoMapper userInfoMapper;
+    /** Redis模板 */
     private final StringRedisTemplate redisTemplate;
 
     public PasswordResetService(PasswordResetRequestMapper requestMapper, UserInfoMapper userInfoMapper,

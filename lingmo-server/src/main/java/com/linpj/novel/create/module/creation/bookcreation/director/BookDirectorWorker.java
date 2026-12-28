@@ -24,15 +24,24 @@ import com.linpj.novel.create.module.creation.bookcreation.model.BookModelFailur
 @Component
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class BookDirectorWorker {
+    /** KIND */
     private static final CreationTaskKind KIND = CreationTaskKind.BOOK_DIRECTOR;
 
+    /** 执行 */
     private final BookCreationExecution executions;
+    /** 书籍创建运行数据访问接口 */
     private final BookCreationRunMapper runs;
+    /** 上下文 */
     private final BookDirectorContextService contexts;
+    /** 书籍导演策略 */
     private final BookDirectorStrategy strategy;
+    /** 轮次 */
     private final BookDirectorRoundService rounds;
+    /** 心跳 */
     private final BookLeaseHeartbeat heartbeats;
+    /** 模型调用 */
     private final BookModelCalls modelCalls;
+    /** 作者请求 */
     private final AuthorRequestService authorRequests;
 
     public BookDirectorWorker(BookCreationExecution executions, BookCreationRunMapper runs,
@@ -49,6 +58,7 @@ public class BookDirectorWorker {
         this.authorRequests = authorRequests;
     }
 
+    /** 处理 */
     public void process(long taskId) {
         if (taskId <= 0) {
             return;

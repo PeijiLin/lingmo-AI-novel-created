@@ -27,6 +27,7 @@ import java.util.UUID;
 public class AuthorInfoServiceImpl extends ServiceImpl<AuthorInfoMapper, AuthorInfo>
     implements AuthorInfoService {
 
+    /** 用户信息服务 */
     private final UserInfoService userInfoService;
 
     public AuthorInfoServiceImpl(UserInfoService userInfoService) {

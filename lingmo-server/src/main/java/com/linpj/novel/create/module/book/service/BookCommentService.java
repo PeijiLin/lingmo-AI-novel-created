@@ -14,9 +14,12 @@ import com.linpj.novel.create.module.book.pojo.BookCommentVo;
  */
 public interface BookCommentService extends IService<BookComment> {
 
+    /** 添加评论 */
     BookCommentVo addComment(Long userId, Long bookId, BookCommentAddRequest request);
 
+    /** 删除评论 */
     void deleteComment(Long userId, Long commentId);
 
+    /** 列出评论 */
     Page<BookCommentVo> listComments(Long bookId, Long chapterId, long pageNum, long pageSize, Long currentUserId);
 }

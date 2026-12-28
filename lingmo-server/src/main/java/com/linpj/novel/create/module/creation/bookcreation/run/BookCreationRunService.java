@@ -50,27 +50,45 @@ import com.linpj.novel.create.module.creation.bookcreation.chapter.BookContinuit
 import com.linpj.novel.create.module.creation.bookcreation.chapter.BookContinuityService;
 import com.linpj.novel.create.module.creation.bookcreation.director.BookPendingService;
 
+/** 书籍创建运行服务 */
 @Service
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class BookCreationRunService {
     /** 默认单次生成章数；可由 novel.book-creation.max-chapters-per-run 覆盖（1–30）。 */
     private static final int DEFAULT_MAX_CHAPTERS = 12;
+    /** 最大值章节运行 */
     private int maxChaptersPerRun = DEFAULT_MAX_CHAPTERS;
+    /** MAXKEYLENGTH */
     private static final int MAX_KEY_LENGTH = 128;
+    /** TRIAL */
     private static final String TRIAL = "TRIAL";
+    /** EVIDENCEIDS列表 */
     private static final Type EVIDENCE_IDS = new TypeToken<List<Long>>() {}.getType();
+    /** 书籍创建运行数据访问接口 */
     private final BookCreationRunMapper runs;
+    /** 计划 */
     private final BookPlanMapper plans;
+    /** 草稿 */
     private final CreateBookMapper drafts;
+    /** 策略 */
     private final BookCreationPolicyResolver policies;
+    /** 输入 */
     private final BookCreationContextService inputs;
+    /** 推进器 */
     private final BookRunAdvancer advancer;
+    /** 唤醒 */
     private final BookRunWakeup wakeup;
+    /** 使用量 */
     private final BookModelCallMapper usage;
+    /** 连续性 */
     private final BookContinuityService continuity;
+    /** 修订号 */
     private final BookRunRevisionService revisions;
+    /** 决策 */
     private final BookDirectorDecisionMapper decisions;
+    /** 待处理 */
     private final BookPendingService pending;
+    /** 结算 */
     private final BookSettlementMapper settlements;
 
     public BookCreationRunService(BookCreationRunMapper runs, BookPlanMapper plans, CreateBookMapper drafts,
@@ -104,6 +122,7 @@ public class BookCreationRunService {
         return maxChaptersPerRun;
     }
 
+    /** 创建 */
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public BookCreationRunVo.Summary create(long bookId, BookCreationRunRequest request) {
         if (request == null || request.planId() <= 0 || request.idempotencyKey() == null
@@ -176,6 +195,7 @@ public class BookCreationRunService {
         return summary(requireRun(bookId, runId));
     }
 
+    /** 锁定来源 */
     private Run lockSource(long bookId, BookCreationRunRequest request) {
         if (request.expectedSourceVersion() == null) {
             return null;
@@ -190,6 +210,7 @@ public class BookCreationRunService {
         return source;
     }
 
+    /** 当前基线 */
     private BookContinuationBaseline currentBaseline(long bookId, BookContinuationBaseline confirmed) {
         if (confirmed == null || confirmed.prefix() == null
                 || confirmed.startOrdinal() != confirmed.prefix().size() + 1) {
@@ -204,6 +225,7 @@ public class BookCreationRunService {
         return actual;
     }
 
+    /** 校验来源 */
     private void validateSource(long bookId, BookCreationRunRequest request) {
         if (request.sourceRunId() == null) {
             return;
@@ -216,10 +238,12 @@ public class BookCreationRunService {
         }
     }
 
+    /** 解析结束 */
     static int resolveEnd(int start, Integer requestedEnd, Integer last) {
         return resolveEnd(start, requestedEnd, last, DEFAULT_MAX_CHAPTERS);
     }
 
+    /** 解析结束 */
     static int resolveEnd(int start, Integer requestedEnd, Integer last, int maxChapters) {
         if (last == null || last < start) {
             throw conflict("确认规划中没有可生成的后续章节");
@@ -232,6 +256,7 @@ public class BookCreationRunService {
         return end;
     }
 
+    /** 列出 */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public List<BookCreationRunVo.Summary> list(long bookId, int limit) {
         if (limit < 1 || limit > 100) {
@@ -240,6 +265,7 @@ public class BookCreationRunService {
         return runs.list(bookId, limit).stream().map(this::summary).toList();
     }
 
+    /** 决策 */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public List<BookCreationDirectorDecisionVo> decisions(long bookId, long runId, int limit) {
         if (limit < 1 || limit > 100) {
@@ -249,6 +275,7 @@ public class BookCreationRunService {
         return decisions.listByRun(runId, limit).stream().map(BookCreationRunService::decisionView).toList();
     }
 
+    /** 决策视图 */
     private static BookCreationDirectorDecisionVo decisionView(Row row) {
         List<Long> evidence;
         try {
@@ -263,6 +290,7 @@ public class BookCreationRunService {
                 row.createdAt());
     }
 
+    /** 获取 */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public BookCreationRunVo get(long bookId, long runId) {
         Run run = requireRun(bookId, runId);
@@ -318,6 +346,7 @@ public class BookCreationRunService {
                 pending.pending(runId), ragWarning);
     }
 
+    /** 候选 */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public BookCreationRunVo.Candidate candidate(long bookId, long runId, UUID chapterKey) {
         Run run = requireRun(bookId, runId);
@@ -342,6 +371,7 @@ public class BookCreationRunService {
                 snapshot.placeholderId(), snapshot.placeholderRevision());
     }
 
+    /** 卡片 */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public List<BookCreationRunVo.ExecutionCard> cards(long bookId, long runId, UUID chapterKey) {
         requireRun(bookId, runId);
@@ -353,6 +383,7 @@ public class BookCreationRunService {
                 .map(card -> new BookCreationRunVo.ExecutionCard(card.revision(), card.card())).toList();
     }
 
+    /** 历史候选 */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public BookCreationRunVo.Candidate historicalCandidate(long bookId, long runId, UUID chapterKey, long candidateId) {
         var run = requireRun(bookId, runId);
@@ -369,16 +400,19 @@ public class BookCreationRunService {
                 snapshot.evidence(), check, draft.sourceCandidateId(), snapshot.placeholderId(), snapshot.placeholderRevision());
     }
 
+    /** 历史 */
     public List<BookCreationRunVo.CandidateVersion> history(long bookId, long runId, UUID chapterKey) {
         requireRun(bookId, runId);
         return revisions.history(runId, chapterKey.toString());
     }
 
+    /** 重写影响 */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public BookCreationRunVo.RewriteImpact rewriteImpact(long bookId, long runId, UUID chapterKey) {
         return revisions.impact(requireRun(bookId, runId), chapterKey.toString());
     }
 
+    /** 重试章节 */
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public BookCreationRunVo.Summary retryChapter(long bookId, long runId, UUID chapterKey, ChapterRetry request) {
         if (request == null || request.expectedVersion() <= 0 || chapterKey == null) {
@@ -424,6 +458,7 @@ public class BookCreationRunService {
         return summary(requireRun(bookId, runId));
     }
 
+    /** 重试提取 */
     @Transactional(isolation = Isolation.REPEATABLE_READ)
     public BookCreationRunVo.Summary retryExtraction(long bookId, long runId, UUID chapterKey, ExtractionRetry request) {
         if (request == null || request.expectedVersion() <= 0 || request.candidateId() <= 0 || chapterKey == null) {
@@ -446,8 +481,10 @@ public class BookCreationRunService {
         return summary(requireRun(bookId, runId));
     }
 
+    /** 操作枚举 */
     public enum Operation { PAUSE, RESUME, CANCEL }
 
+    /** 变更 */
     @Transactional(isolation = Isolation.REPEATABLE_READ)
     public BookCreationRunVo.Summary change(long bookId, long runId, Operation operation, Transition request) {
         if (request == null || request.expectedVersion() <= 0
@@ -478,6 +515,7 @@ public class BookCreationRunService {
         return summary(requireRun(bookId, runId));
     }
 
+    /** 暂停 */
     private void pause(Run run) {
         switch (run.status()) {
             // 保留当前等待原因：章节子任务为 WAITING_CHILD，导演回合为 DECIDING。
@@ -487,6 +525,7 @@ public class BookCreationRunService {
         }
     }
 
+    /** 恢复执行 */
     private void resume(Run run, Integer endOrdinal) {
         policies.requireModeAvailable(BookExecutionMode.valueOf(run.executionMode()));
         if ("WAITING_CONFIRMATION".equals(run.status()) && TRIAL.equals(run.waitingReason())) {
@@ -503,6 +542,7 @@ public class BookCreationRunService {
         wakeup.afterTransition(run.id(), run.version() + 1);
     }
 
+    /** 确认尝试 */
     private void confirmTrial(Run run, Integer endOrdinal) {
         int end = resolveEnd(run.startOrdinal(), Objects.requireNonNullElse(endOrdinal, run.endOrdinal()),
                 runs.lastOrdinal(run.planId()), maxChaptersPerRun);
@@ -531,12 +571,14 @@ public class BookCreationRunService {
         requireWrite(runs.confirmTrial(run.id(), run.version(), end, unchanged));
     }
 
+    /** 判断是否可以恢复执行Attention */
     private boolean canResumeAttention(Run run) {
         return "NEEDS_ATTENTION".equals(run.status()) && !BookContinuityService.WAITING.equals(run.waitingReason())
                 && runs.chapters(run.id()).stream()
                 .noneMatch(ch -> "NEEDS_ATTENTION".equals(ch.status()) || "RUNNING".equals(ch.status()));
     }
 
+    /** 取消 */
     private void cancel(Run run) {
         if (List.of("READY", "CANCELLED").contains(run.status())) {
             throw conflict("当前整书任务不可取消");
@@ -552,10 +594,12 @@ public class BookCreationRunService {
         transition(run, "CANCELLED", null);
     }
 
+    /** 流转 */
     private void transition(Run run, String status, String wait) {
         requireWrite(runs.transition(run.id(), run.version(), status, wait, null));
     }
 
+    /** 确保运行 */
     private Run requireRun(long bookId, long runId) {
         Run run = runs.find(bookId, runId);
         if (run == null) {
@@ -564,6 +608,7 @@ public class BookCreationRunService {
         return run;
     }
 
+    /** 摘要 */
     private BookCreationRunVo.Summary summary(Run run) {
         var policy = policies.readStored(BookExecutionMode.valueOf(run.executionMode()), CreationMode.valueOf(run.qualityMode()),
                 permissions(run.permissions()));
@@ -586,6 +631,7 @@ public class BookCreationRunService {
                 run.waitingReason(), run.closeReason(), policy, actions, run.successorRunId());
     }
 
+    /** attention动作 */
     private List<String> attentionActions(Run run) {
         var actions = new ArrayList<>(List.of("pause", "cancel"));
         var chapters = runs.chapters(run.id());
@@ -605,6 +651,7 @@ public class BookCreationRunService {
         return List.copyOf(actions);
     }
 
+    /** 权限 */
     public static JsonObject permissions(String raw) {
         try {
             return JsonParser.parseString(raw).getAsJsonObject();
@@ -613,24 +660,30 @@ public class BookCreationRunService {
         }
     }
 
+    /** 确保数量 */
     private static void requireCount(int actual, int expected) {
         if (actual != expected) {
             throw conflict("任务章序与确认范围不一致");
         }
     }
 
+    /** 无效 */
     private static BusinessException invalid(String message) {
         return new BusinessException(ErrorCode.PARAMS_ERROR, message);
     }
 
+    /** 缺失 */
     private static BusinessException missing(String message) {
         return new BusinessException(ErrorCode.NOT_FOUND_ERROR, message);
     }
 
+    /** 指纹 */
     private static String fingerprint(Object command) {
         return BookCreationSnapshot.fingerprint(JsonUtil.toJson(command));
     }
 
+    /** 运行命令记录类 */
     private record RunCommand(Operation operation, Integer endOrdinal) {}
+    /** 章节命令记录类 */
     private record ChapterCommand(RetryMode mode, UUID chapter, Long candidate, String reason, boolean confirmImpact) {}
 }

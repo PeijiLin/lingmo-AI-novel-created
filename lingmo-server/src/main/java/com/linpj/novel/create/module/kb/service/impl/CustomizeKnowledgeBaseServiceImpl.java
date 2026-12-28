@@ -38,6 +38,7 @@ import java.util.stream.Collectors;
 @Service
 public class CustomizeKnowledgeBaseServiceImpl implements CustomizeKnowledgeBaseService {
 
+    /** 日志器 */
     private static final Logger logger = LoggerFactory.getLogger(CustomizeKnowledgeBaseServiceImpl.class);
 
     /** 纯文本直投上限（域外粘贴的整本/超长文本按块付费，先在入参侧截流） */
@@ -46,9 +47,13 @@ public class CustomizeKnowledgeBaseServiceImpl implements CustomizeKnowledgeBase
     /** 文件抽取文本上限（同步与异步摄取共用口径：切块/向量化全量物化，超限明确拒绝） */
     static final int MAX_EXTRACTED_TEXT_CHARS = 2_000_000;
 
+    /** 知识基础服务 */
     private final KnowledgeBaseService knowledgeBaseService;
+    /** KB来源服务 */
     private final KbSourceService kbSourceService;
+    /** 嵌入向量索引服务 */
     private final EmbeddingIndexService embeddingIndexService;
+    /** 所有权 */
     private final BookOwnershipService ownership;
 
     /** 仅用于配置存在性探测（AiKeyProbe），永不回显 */
@@ -205,6 +210,7 @@ public class CustomizeKnowledgeBaseServiceImpl implements CustomizeKnowledgeBase
         return base.length() > 120 ? base.substring(base.length() - 120) : base;
     }
 
+    /** 提取文本 */
     private String extractText(MultipartFile file, File tempFile) throws IOException {
         tempFile.deleteOnExit();
         try (InputStream inputStream = file.getInputStream();

@@ -33,11 +33,15 @@ import com.linpj.novel.create.module.creation.agent.WriterAgent;
 @Component
 public class ModelCallLog {
 
+    /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(ModelCallLog.class);
 
+    /** FILENAME */
     private static final String FILE_NAME = "recordings.jsonl";
 
+    /** 配置属性 */
     private final PipelineRecordingProperties properties;
+    /** 文件锁定 */
     private final Object fileLock = new Object();
     // serializeNulls：每行字段集稳定（失败调用也有 response:null/error:...），
     // 回放与探针消费端按固定 schema 解析，无需逐行判空键
@@ -57,6 +61,7 @@ public class ModelCallLog {
         this.archiver = archiver;
     }
 
+    /** 启用 */
     public boolean enabled() {
         return properties.isEnabled();
     }
