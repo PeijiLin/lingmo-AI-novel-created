@@ -158,7 +158,12 @@ public class ProgressEmitter {
             // 入口绑定后，每个 stage 事件都携带 taskId：前端无需等 COMPLETED 才知道任务号（运行中可取消）
             event.setTaskId(taskId);
         }
-        flushBuffer();
+        synchronized (bufferLock) {
+            flushBufferLocked();
+            if (event != null && "REVISION".equals(event.getStatus()) && contentFilter != null) {
+                contentFilter.reset();
+            }
+        }
         emit("stage", JsonUtil.toJson(event));
     }
 

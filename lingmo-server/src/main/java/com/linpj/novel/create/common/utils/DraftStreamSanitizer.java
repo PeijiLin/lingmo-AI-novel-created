@@ -55,6 +55,11 @@ public final class DraftStreamSanitizer {
         return tail;
     }
 
+    /** 重置流式过滤状态（修订轮次切换时清空未闭合的标签残留，避免污染下一轮正文） */
+    public void reset() {
+        pending.setLength(0);
+    }
+
     /** 剥离完整的注释块与思考标签块 */
     private static String stripCompleteTags(String text) {
         String out = COMPLETE_COMMENT.matcher(text).replaceAll("");

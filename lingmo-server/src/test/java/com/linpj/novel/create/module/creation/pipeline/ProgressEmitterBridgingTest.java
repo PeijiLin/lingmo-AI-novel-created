@@ -215,4 +215,36 @@ class ProgressEmitterBridgingTest {
         Map<String, Object> payload = JsonUtil.fromJson(events.get(0).data(), Map.class);
         assertEquals("雨夜渡船未归。", payload.get("text"));
     }
+
+    @Test
+    void bridging_revisionResetsSanitizerPendingBuffer_soNextDraftIsNotSwallowed() {
+        List<Emitted> events = new ArrayList<>();
+        ProgressEmitter emitter = ProgressEmitter.bridging(
+                Duration.ofSeconds(5), 64,
+                (event, data) -> events.add(new Emitted(event, data)));
+        emitter.setContentFilter(new DraftStreamSanitizer());
+
+        emitter.emitContent("第一版<think>未闭合思考");
+        emitter.emitStage(StageEvent.revision(StageCode.WRITING, 2));
+        emitter.emitContent("第二版正文");
+        emitter.complete();
+
+        assertEquals(3, events.size());
+        assertEquals("content", events.get(0).event());
+        assertEquals("stage", events.get(1).event());
+        assertEquals("content", events.get(2).event());
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> first = JsonUtil.fromJson(events.get(0).data(), Map.class);
+        assertEquals("第一版", first.get("text"));
+
+        StageEvent stage = JsonUtil.fromJson(events.get(1).data(), StageEvent.class);
+        assertEquals("REVISION", stage.getStatus());
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> second = JsonUtil.fromJson(events.get(2).data(), Map.class);
+        assertEquals("第二版正文", second.get("text"));
+        assertFalse(events.get(2).data().contains("<think>"));
+        assertFalse(events.get(2).data().contains("未闭合思考"));
+    }
 }
