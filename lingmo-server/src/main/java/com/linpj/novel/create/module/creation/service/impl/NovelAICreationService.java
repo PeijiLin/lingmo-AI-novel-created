@@ -6,12 +6,18 @@ import com.linpj.novel.create.module.book.service.BookInfoService;
 import com.linpj.novel.create.module.book.service.CharacterCardsService;
 import com.linpj.novel.create.module.book.service.CreateBookService;
 import com.linpj.novel.create.module.creation.agent.support.RagAdvisorFactory;
+import com.linpj.novel.create.module.creation.security.StreamGuard;
+import com.linpj.novel.create.module.creation.security.StreamSafetyGate;
+import com.linpj.novel.create.module.creation.security.StreamSensitiveHitException;
 import com.linpj.novel.create.common.prompt.PromptLibrary;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Flux;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
@@ -23,6 +29,12 @@ import static org.springframework.ai.chat.memory.ChatMemory.CONVERSATION_ID;
  */
 @Service
 public class NovelAICreationService {
+
+    /** 默认流式超时时间（秒）：防止旧入口 SSE 无界挂起 */
+    private static final long DEFAULT_STREAM_TIMEOUT_SECONDS = 180L;
+
+    /** 默认流式超时时间 */
+    private static final Duration DEFAULT_STREAM_TIMEOUT = Duration.ofSeconds(DEFAULT_STREAM_TIMEOUT_SECONDS);
 
     /** 对话客户端 */
     private final ChatClient chatClient;
@@ -38,16 +50,45 @@ public class NovelAICreationService {
     /** RAG 挂载门面（开关 + embedding 已配置双条件统一在工厂内判断） */
     private final RagAdvisorFactory ragAdvisorFactory;
 
+    /** 流式安全门（命中即断，防止敏感词跨分片下发） */
+    private final StreamSafetyGate streamSafetyGate;
 
+    /** 流式输出超时上限 */
+    private final Duration streamTimeout;
+
+
+    /** 兼容既有测试装配：不挂流式安全门，默认 180s 超时 */
     public NovelAICreationService(ChatClient chatClient, CharacterCardsService characterCardsService,
                                   CreateBookService createBookService, BookInfoService bookInfoService,
                                   RagAdvisorFactory ragAdvisorFactory) { // 注入服务
+        this(chatClient, characterCardsService, createBookService, bookInfoService, ragAdvisorFactory,
+                null, DEFAULT_STREAM_TIMEOUT);
+    }
+
+    @Autowired
+    public NovelAICreationService(ChatClient chatClient, CharacterCardsService characterCardsService,
+                                  CreateBookService createBookService, BookInfoService bookInfoService,
+                                  RagAdvisorFactory ragAdvisorFactory, StreamSafetyGate streamSafetyGate,
+                                  @Value("${novel.pipeline.legacy-stream-timeout-seconds:180}") long streamTimeoutSeconds) {
+        this(chatClient, characterCardsService, createBookService, bookInfoService, ragAdvisorFactory,
+                streamSafetyGate,
+                streamTimeoutSeconds >= 1 ? Duration.ofSeconds(streamTimeoutSeconds) : DEFAULT_STREAM_TIMEOUT);
+    }
+
+    NovelAICreationService(ChatClient chatClient, CharacterCardsService characterCardsService,
+                           CreateBookService createBookService, BookInfoService bookInfoService,
+                           RagAdvisorFactory ragAdvisorFactory, StreamSafetyGate streamSafetyGate,
+                           Duration streamTimeout) {
         this.characterCardsService = characterCardsService;
         // 构建 ChatClient，整合 RAG 和对话记忆
         this.chatClient = chatClient;
         this.createBookService = createBookService;
         this.bookInfoService = bookInfoService;
         this.ragAdvisorFactory = ragAdvisorFactory;
+        this.streamSafetyGate = streamSafetyGate;
+        this.streamTimeout = (streamTimeout == null || streamTimeout.isZero() || streamTimeout.isNegative())
+                ? DEFAULT_STREAM_TIMEOUT
+                : streamTimeout;
     }
 
     /**
@@ -84,7 +125,43 @@ public class NovelAICreationService {
         // 空检索保真/注入边界模板由工厂的 augmentQuery 统一提供
         ragAdvisorFactory.forBook(aiChatRequest.getBookId())
                 .ifPresent(advisor -> spec.advisors(advisor));
-        return spec.stream().content();
+        return guardStream(spec.stream().content(), aiChatRequest.getBookId(), aiChatRequest.getChapterId())
+                .timeout(streamTimeout);
+    }
+
+    /**
+     * 为旧入口流式响应挂载中置安全门：每次订阅创建独立 StreamGuard，命中即断并落账 REJECT，
+     * 正常收尾时通过 flush 补齐末尾滑动窗口字符。
+     */
+    private Flux<String> guardStream(Flux<String> rawStream, Long bookId, Long chapterId) {
+        if (streamSafetyGate == null) {
+            return rawStream;
+        }
+        return Flux.defer(() -> {
+            StreamGuard guard = streamSafetyGate.newGuard();
+            Flux<String> body = rawStream.handle((chunk, sink) -> {
+                try {
+                    guard.guarded(sink::next).accept(chunk);
+                } catch (StreamSensitiveHitException hit) {
+                    streamSafetyGate.recordReject(bookId, chapterId, hit.hits(), hit.partialText().length());
+                    sink.error(hit);
+                }
+            });
+            Flux<String> tail = Flux.create(sink -> {
+                if (guard.tripped()) {
+                    sink.complete();
+                    return;
+                }
+                try {
+                    guard.flush(sink::next);
+                    sink.complete();
+                } catch (StreamSensitiveHitException hit) {
+                    streamSafetyGate.recordReject(bookId, chapterId, hit.hits(), hit.partialText().length());
+                    sink.error(hit);
+                }
+            });
+            return body.concatWith(tail);
+        });
     }
 
     /**

@@ -2,12 +2,17 @@ package com.linpj.novel.create.module.creation.controller;
 
 import com.linpj.novel.create.common.constant.BaseResponse;
 import com.linpj.novel.create.common.constant.ResultUtils;
+import com.linpj.novel.create.common.exception.BusinessException;
 import com.linpj.novel.create.common.exception.ErrorCode;
 import com.linpj.novel.create.common.exception.ThrowsUtils;
 import com.linpj.novel.create.module.creation.pojo.AiChatRequest;
 import com.linpj.novel.create.module.book.service.BookOwnershipService;
+import com.linpj.novel.create.module.creation.security.InputGuard;
+import com.linpj.novel.create.module.creation.security.PrecheckVerdict;
+import com.linpj.novel.create.module.creation.security.SafetyAuditService;
 import com.linpj.novel.create.module.creation.service.impl.NovelAICreationService;
 import org.apache.commons.lang3.StringUtils;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.*;
 import reactor.core.publisher.Flux;
@@ -25,10 +30,23 @@ public class NovelAICreationController {
     private final NovelAICreationService aiCreationService;
     /** 所有权 */
     private final BookOwnershipService ownership;
+    /** 输入前置防线（与主流水线共用同一注入与约束预检） */
+    private final InputGuard inputGuard;
+    /** 安全审计服务 */
+    private final SafetyAuditService safetyAuditService;
 
+    /** 兼容既有测试装配：不启用前置防线与审计 */
     public NovelAICreationController(NovelAICreationService aiCreationService, BookOwnershipService ownership) {
+        this(aiCreationService, ownership, null, null);
+    }
+
+    @Autowired
+    public NovelAICreationController(NovelAICreationService aiCreationService, BookOwnershipService ownership,
+                                     InputGuard inputGuard, SafetyAuditService safetyAuditService) {
         this.aiCreationService = aiCreationService;
         this.ownership = ownership;
+        this.inputGuard = inputGuard;
+        this.safetyAuditService = safetyAuditService;
     }
 
 
@@ -89,6 +107,27 @@ public class NovelAICreationController {
             ownership.requireOwnedBook(request.getBookId());
         } else {
             ownership.requireChapterInBook(request.getBookId(), request.getChapterId());
+        }
+        if (inputGuard != null) {
+            PrecheckVerdict verdict = inputGuard.precheck(request);
+            if (verdict.blocked()) {
+                // P1 拒绝：留审计 + 拒绝信息附可行替代（与 CreationPipelineController.validate 同口径）
+                if (safetyAuditService != null) {
+                    safetyAuditService.record(request.getBookId(), "PRE", verdict.category(), "REJECT",
+                            "reason=" + verdict.reason());
+                }
+                String message = StringUtils.isNotBlank(verdict.suggestion())
+                        ? verdict.reason() + "。可行替代：" + verdict.suggestion()
+                        : verdict.reason();
+                throw new BusinessException(ErrorCode.PARAMS_ERROR, message);
+            }
+            if (verdict.flagged()) {
+                // P2 疑似：放行 + 标记（拦截率/误杀率双指标的观测数据源）
+                if (safetyAuditService != null) {
+                    safetyAuditService.record(request.getBookId(), "PRE", verdict.category(), "FLAG",
+                            "reason=" + verdict.reason());
+                }
+            }
         }
         return aiCreationService.createContent(request);
     }
