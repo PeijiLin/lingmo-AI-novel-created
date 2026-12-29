@@ -150,14 +150,14 @@ describe('useWholeBookStream · 整书 SSE 状态机', () => {
     vi.useRealTimers()
   })
 
-  it('snapshot 立即填充 liveDrafts（文本、阶段与字数）', () => {
+  it('snapshot 立即填充 liveDrafts（文本、阶段与字数）并在首帧到达后置为 connected', () => {
     const { streamFn, streams } = createFakeStream()
     const scope = effectScope()
     const state = scope.run(() => useWholeBookStream({ bookId: 8, streamFn }))!
 
     state.connect(7)
     streams[0].open()
-    expect(state.connectionState.value).toBe('connected')
+    expect(state.connectionState.value).toBe('idle')
 
     streams[0].emit({
       type: 'snapshot',
@@ -169,6 +169,7 @@ describe('useWholeBookStream · 整书 SSE 状态机', () => {
         ],
       },
     })
+    expect(state.connectionState.value).toBe('connected')
 
     expect(state.liveDrafts.value.k1).toEqual({
       chapterKey: 'k1',
@@ -314,6 +315,35 @@ describe('useWholeBookStream · 整书 SSE 状态机', () => {
     scope.stop()
   })
 
+  it('HTTP 200 后零事件立即 EOF：不进入 connected、不复位退避，按 1s→2s→5s→10s 退避至 fallback', async () => {
+    const { streamFn, streams } = createFakeStream()
+    const scope = effectScope()
+    const state = scope.run(() => useWholeBookStream({ bookId: 8, streamFn }))!
+
+    state.connect(7)
+    streams[0].open()
+    streams[0].end()
+    await flushMicrotasks()
+    expect(state.connectionState.value).toBe('reconnecting')
+
+    const delays = [1000, 2000, 5000, 10000]
+    for (let i = 0; i < delays.length; i += 1) {
+      await vi.advanceTimersByTimeAsync(delays[i] - 1)
+      expect(streamFn).toHaveBeenCalledTimes(i + 1)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(streamFn).toHaveBeenCalledTimes(i + 2)
+      streams[i + 1].open()
+      expect(state.connectionState.value).toBe('reconnecting')
+      streams[i + 1].end()
+      await flushMicrotasks()
+    }
+
+    expect(state.connectionState.value).toBe('fallback')
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(streamFn).toHaveBeenCalledTimes(5)
+    scope.stop()
+  })
+
   it('visibilitychange：hidden 断开，visible 重连', () => {
     const { streamFn, streams } = createFakeStream()
     const scope = effectScope()
@@ -321,6 +351,7 @@ describe('useWholeBookStream · 整书 SSE 状态机', () => {
 
     state.connect(7)
     streams[0].open()
+    streams[0].emit({ type: 'snapshot', data: { runId: 7, ts: 1, chapters: [] } })
     expect(state.connectionState.value).toBe('connected')
 
     Object.defineProperty(document, 'hidden', { value: true, configurable: true })
@@ -333,6 +364,7 @@ describe('useWholeBookStream · 整书 SSE 状态机', () => {
     expect(streamFn).toHaveBeenCalledTimes(2)
     expect(streams[1].runId).toBe(7)
     streams[1].open()
+    streams[1].emit({ type: 'snapshot', data: { runId: 7, ts: 2, chapters: [] } })
     expect(state.connectionState.value).toBe('connected')
     scope.stop()
   })

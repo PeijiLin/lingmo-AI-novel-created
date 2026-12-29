@@ -686,8 +686,10 @@ describe('useWholeBookStore · 整书统一状态机', () => {
       expect(streamMock.streamBookRun).toHaveBeenCalledTimes(1)
       expect(api.getBookRun).toHaveBeenCalledTimes(1)
 
-      // SSE 已连接：3s 不触发轮询，30s 触发安全对账
+      // SSE 收到首帧 snapshot 才进入 connected：3s 不触发轮询，30s 触发安全对账
       streamMock.open()
+      expect(store.streamState.value).toBe('idle')
+      streamMock.emit({ type: 'snapshot', data: { runId: 7, ts: 0, chapters: [] } })
       await Promise.resolve()
       expect(store.streamState.value).toBe('connected')
       await vi.advanceTimersByTimeAsync(29_999)

@@ -226,15 +226,16 @@ export function useWholeBookStream(options: UseWholeBookStreamOptions): UseWhole
       runId,
       (ev) => {
         if (disposed || gen !== generation || currentController.signal.aborted) return
+        // 仅在收到首个有效 SSE 事件（如后端 subscribe() 首帧 snapshot）后才确认连接可用并复位退避；
+        // 避免 HTTP 200 后立即空流 EOF 时无限 1s 重连并反复翻转 connectionState 饿死 3s 兜底轮询。
+        if (attempt !== 0 || connectionState.value !== 'connected') {
+          attempt = 0
+          connectionState.value = 'connected'
+        }
         handleEvent(ev)
       },
       {
         signal: currentController.signal,
-        onOpen: () => {
-          if (disposed || gen !== generation || currentController.signal.aborted) return
-          attempt = 0
-          connectionState.value = 'connected'
-        },
       },
     )
       .then(() => {
