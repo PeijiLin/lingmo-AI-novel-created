@@ -38,6 +38,75 @@
         WHERE r.book_id=#{bookId} AND r.idempotency_key=#{key}
     </select>
 
+    <resultMap id="ActiveRunSummaryRowMap"
+               type="com.linpj.novel.create.module.creation.mapper.BookCreationRunMapper$ActiveRunSummaryRow">
+        <constructor>
+            <arg column="book_id" javaType="_long" jdbcType="BIGINT"/>
+            <arg column="run_id" javaType="_long" jdbcType="BIGINT"/>
+            <arg column="status" javaType="java.lang.String" jdbcType="VARCHAR"/>
+            <arg column="waiting_reason" javaType="java.lang.String" jdbcType="VARCHAR"/>
+            <arg column="start_ordinal" javaType="_int" jdbcType="INTEGER"/>
+            <arg column="end_ordinal" javaType="_int" jdbcType="INTEGER"/>
+            <arg column="total_chapters" javaType="_int" jdbcType="INTEGER"/>
+            <arg column="completed_chapters" javaType="_int" jdbcType="INTEGER"/>
+            <arg column="adopted_chapters" javaType="_int" jdbcType="INTEGER"/>
+            <arg column="blocked_chapters" javaType="_int" jdbcType="INTEGER"/>
+        </constructor>
+    </resultMap>
+
+    <select id="summarizeActiveRunsByBookIds" resultMap="ActiveRunSummaryRowMap">
+        WITH latest_runs AS (
+            SELECT DISTINCT ON (r.book_id)
+                r.book_id,
+                r.id AS run_id,
+                r.status,
+                r.waiting_reason,
+                r.start_ordinal,
+                r.end_ordinal
+            FROM book_creation_run r
+            WHERE
+            <choose>
+                <when test="bookIds != null and !bookIds.isEmpty()">
+                    r.book_id IN
+                    <foreach collection="bookIds" item="bookId" open="(" separator="," close=")">
+                        #{bookId}
+                    </foreach>
+                    AND (
+                        r.status IN ('QUEUED', 'RUNNING', 'WAITING_CONFIRMATION', 'PAUSING', 'PAUSED', 'NEEDS_ATTENTION')
+                        OR (
+                            r.status = 'READY'
+                            AND EXISTS (
+                                SELECT 1
+                                FROM book_creation_run_item ui
+                                WHERE ui.run_id = r.id
+                                  AND ui.status &lt;&gt; 'ADOPTED'
+                            )
+                        )
+                    )
+                </when>
+                <otherwise>
+                    1 = 0
+                </otherwise>
+            </choose>
+            ORDER BY r.book_id, r.id DESC
+        )
+        SELECT
+            lr.book_id,
+            lr.run_id,
+            lr.status,
+            lr.waiting_reason,
+            lr.start_ordinal,
+            lr.end_ordinal,
+            COUNT(i.chapter_key)::int AS total_chapters,
+            COUNT(*) FILTER (WHERE i.status IN ('READY', 'ADOPTED'))::int AS completed_chapters,
+            COUNT(*) FILTER (WHERE i.status = 'ADOPTED')::int AS adopted_chapters,
+            COUNT(*) FILTER (WHERE i.status = 'NEEDS_ATTENTION')::int AS blocked_chapters
+        FROM latest_runs lr
+        LEFT JOIN book_creation_run_item i ON i.run_id = lr.run_id
+        GROUP BY lr.book_id, lr.run_id, lr.status, lr.waiting_reason, lr.start_ordinal, lr.end_ordinal
+        ORDER BY lr.book_id
+    </select>
+
     <select id="insert" resultType="java.lang.Long" flushCache="true" useCache="false">
         INSERT INTO book_creation_run(book_id, plan_id, source_run_id, execution_mode, quality_mode,
             start_ordinal, end_ordinal, baseline, permissions, status, trial_enabled,

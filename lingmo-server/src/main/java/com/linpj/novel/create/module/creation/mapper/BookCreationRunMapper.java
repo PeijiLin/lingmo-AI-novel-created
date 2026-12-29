@@ -61,6 +61,14 @@ public interface BookCreationRunMapper {
     /** 当前候选审查 JSON 批量摘要行（避免按章 N+1 查询候选全文）。 */
     record CandidateReview(long candidateId, String review) {}
 
+    /** 工作台整书运行批量摘要行（按作品聚合最新进行中或含未采用章节的运行）。 */
+    record ActiveRunSummaryRow(long bookId, long runId, String status, String waitingReason,
+                               int startOrdinal, int endOrdinal, int totalChapters,
+                               int completedChapters, int adoptedChapters, int blockedChapters) {
+        @AutomapConstructor
+        public ActiveRunSummaryRow {}
+    }
+
     record NewRun(long bookId, long planId, Long sourceRunId, String executionMode, String qualityMode,
                   int startOrdinal, int endOrdinal, String baseline, String permissions, boolean trialEnabled,
                   String idempotencyKey, String fingerprint) {}
@@ -79,6 +87,9 @@ public interface BookCreationRunMapper {
 
     /** 按键查找 */
     Run findByKey(@Param("bookId") long bookId, @Param("key") String key);
+
+    /** 批量查询指定作品的进行中或含未采用章节的整书运行摘要。 */
+    List<ActiveRunSummaryRow> summarizeActiveRunsByBookIds(@Param("bookIds") List<Long> bookIds);
 
     /** 判断是否拥有有效运行 */
     default boolean hasActiveRun(long bookId) {
