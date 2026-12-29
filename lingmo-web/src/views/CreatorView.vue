@@ -62,6 +62,7 @@ const chapterTitle = ref('')
 const chapters = useChapters(bookId)
 const paperRef = ref<InstanceType<typeof DraftPaper> | null>(null)
 const pipelinePanelRef = ref<InstanceType<typeof PipelinePanel> | null>(null)
+const overlaysRef = ref<InstanceType<typeof CreatorOverlays> | null>(null)
 const focusMode = ref(false)
 /** 1024–1279px 右栏默认折叠为图标条；≥1280 默认展开 */
 const pipelineCollapsed = ref(typeof window !== 'undefined' && window.innerWidth < 1280)
@@ -267,18 +268,19 @@ watch(
   },
 )
 
+function revealPanel(run: (p: { focusComposer: () => void; openNotesTab: (id?: number) => void } | null) => void) {
+  const narrow = typeof window !== 'undefined' && window.innerWidth < 1024
+  if (narrow) pipelineSheetOpen.value = true
+  else { focusMode.value = false; pipelineCollapsed.value = false }
+  void nextTick(() => run(narrow ? overlaysRef.value : pipelinePanelRef.value))
+}
 function handleAiPolishSelection(payload: { from: number; to: number; text: string }) {
   Object.assign(selection, { ...payload, empty: false })
   action.value = '润色'
-  if (typeof window !== 'undefined' && window.innerWidth < 1024) pipelineSheetOpen.value = true
-  else pipelineCollapsed.value = false
-  void nextTick(() => pipelinePanelRef.value?.focusComposer())
+  revealPanel((p) => p?.focusComposer())
 }
-
 function handleSelectNote(noteId: number) {
-  if (typeof window !== 'undefined' && window.innerWidth < 1024) pipelineSheetOpen.value = true
-  else pipelineCollapsed.value = false
-  void nextTick(() => pipelinePanelRef.value?.openNotesTab(noteId))
+  revealPanel((p) => p?.openNotesTab(noteId))
 }
 
 const pipelineSheetOpen = ref(false)
@@ -430,6 +432,7 @@ const replayOpen = ref(false)
   />
 
   <CreatorOverlays
+    ref="overlaysRef"
     v-model:create-dialog-open="createDialogOpen"
     v-model:chapter-sheet-open="chapterSheetOpen"
     v-model:pipeline-sheet-open="pipelineSheetOpen"

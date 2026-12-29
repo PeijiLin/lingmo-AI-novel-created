@@ -290,4 +290,36 @@ describe('DraftPaper 单一朱批来源、微工具栏与选区悬浮条（Task 
     expect(() => vm.scrollToNote(999)).not.toThrow()
     wrapper.unmount()
   })
+
+  it('在朱批锚定段落内拖拽产生非空选区时，click 不发射 select-note', async () => {
+    const notes = [
+      { id: 42, kind: '续写', label: '本章末尾', text: '锚定新稿', anchorPos: 2, status: 'ready' },
+    ] as VermilionNote[]
+    const wrapper = mount(DraftPaper, { props: { notes }, attachTo: document.body })
+    await vi.waitFor(() => expect(wrapper.find('.paper-editor .ProseMirror').exists()).toBe(true))
+
+    wrapper.vm.setDoc({
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: '长街风起，灯影摇曳。' }] }],
+    })
+    await nextTick()
+
+    const pm = wrapper.find('.ProseMirror').element as HTMLElement
+    pm.focus()
+    const anchorParagraph = wrapper.find('.paper-editor .vermilion-anchor')
+    const textNode = anchorParagraph.element.firstChild
+    expect(textNode).toBeTruthy()
+    const range = document.createRange()
+    range.setStart(textNode!, 0)
+    range.setEnd(textNode!, 4)
+    const sel = window.getSelection()!
+    sel.removeAllRanges()
+    sel.addRange(range)
+    document.dispatchEvent(new Event('selectionchange'))
+    await vi.waitFor(() => expect(wrapper.find('[data-selection-toolbar]').exists()).toBe(true))
+
+    await anchorParagraph.trigger('click')
+    expect(wrapper.emitted('select-note')).toBeUndefined()
+    wrapper.unmount()
+  })
 })

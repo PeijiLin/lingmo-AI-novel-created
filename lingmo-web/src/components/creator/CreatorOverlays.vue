@@ -4,7 +4,7 @@
  * 人审/正典抽屉、作品编辑、审校/未保存确认。
  * 数据流与接口调用仍由 CreatorView 编排，本组件只做展示与事件转发。
  */
-import { computed } from 'vue'
+import { ref, watch } from 'vue'
 import { Button, ConfirmDialog, Dialog, Sheet } from '@/components/ui'
 import ChapterTree from '@/components/base/ChapterTree.vue'
 import ChapterCreateDialog from '@/components/base/ChapterCreateDialog.vue'
@@ -12,7 +12,6 @@ import ChapterInfoDialog from '@/components/base/ChapterInfoDialog.vue'
 import BookEditDialog from '@/components/base/BookEditDialog.vue'
 import PipelinePanel from '@/components/base/PipelinePanel.vue'
 import PipelineRunInspector from '@/components/base/PipelineRunInspector.vue'
-import VermilionNote from '@/components/base/VermilionNote.vue'
 import ReviewSheet from '@/components/base/ReviewSheet.vue'
 import WikiPanel from '@/components/base/WikiPanel.vue'
 import DemoMode from '@/components/base/DemoMode.vue'
@@ -21,7 +20,7 @@ import type { BookInfoVo, ChapterDraft, CreationMode } from '@/api/types'
 import type { AiAction, AiRunState, RunChannel, VermilionNote as VermilionNoteData } from '@/composables/useAiCreation'
 import type { NoteDiffInfo } from '@/components/base/VermilionNote.vue'
 
-const props = defineProps<{
+defineProps<{
   bookId: number
   book: BookInfoVo | null
   chaptersList: ChapterDraft[]
@@ -98,7 +97,29 @@ const emit = defineEmits<{
   'unsaved-save': []
 }>()
 
-const activeNotes = computed(() => props.notes.filter((n) => n.status !== 'dismissed'))
+const sheetPipelineRef = ref<InstanceType<typeof PipelinePanel> | null>(null)
+let pendingSheetAction: ((panel: InstanceType<typeof PipelinePanel>) => void) | null = null
+
+function runOnSheet(action: (panel: InstanceType<typeof PipelinePanel>) => void) {
+  if (sheetPipelineRef.value) action(sheetPipelineRef.value)
+  else pendingSheetAction = action
+}
+
+watch(sheetPipelineRef, (panel) => {
+  if (panel && pendingSheetAction) {
+    const fn = pendingSheetAction
+    pendingSheetAction = null
+    fn(panel)
+  }
+})
+watch(pipelineSheetOpen, (open) => {
+  if (!open) pendingSheetAction = null
+})
+
+defineExpose({
+  focusComposer: () => runOnSheet((panel) => panel.focusComposer()),
+  openNotesTab: (noteId?: number) => runOnSheet((panel) => panel.openNotesTab(noteId)),
+})
 </script>
 
 <template>
@@ -141,9 +162,10 @@ const activeNotes = computed(() => props.notes.filter((n) => n.status !== 'dismi
     </p>
   </ConfirmDialog>
 
-  <!-- 窄屏：流水线 + 朱批抽屉 -->
+  <!-- 窄屏：流水线抽屉（朱批由 PipelinePanel「朱批」页签统一承载） -->
   <Sheet v-model:open="pipelineSheetOpen" title="AI 流水线与朱批" width-class="w-[min(92vw,22rem)]">
     <PipelinePanel
+      ref="sheetPipelineRef"
       v-model:mode="mode"
       v-model:max-rewrite-rounds="maxRewriteRounds"
       v-model:channel="channel"
@@ -163,21 +185,6 @@ const activeNotes = computed(() => props.notes.filter((n) => n.status !== 'dismi
       @dismiss-note="emit('dismiss-note', $event)"
       @locate-note="emit('locate-note', $event)"
     />
-    <section v-if="activeNotes.length" class="mt-4" aria-label="朱批列表">
-      <h3 class="font-book text-sm font-semibold text-ink">朱批（{{ activeNotes.length }}）</h3>
-      <div class="mt-2 space-y-2">
-        <VermilionNote
-          v-for="note in activeNotes"
-          :key="note.id"
-          :note="note"
-          :diff-for="diffFor"
-          show-locate
-          @adopt="emit('adopt-note', $event)"
-          @dismiss="emit('dismiss-note', $event)"
-          @locate="emit('locate-note', $event)"
-        />
-      </div>
-    </section>
   </Sheet>
 
   <!-- 窄屏：章节目录抽屉（宽屏由 CreationShell 左栏直接展示） -->

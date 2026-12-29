@@ -205,7 +205,7 @@ const editor = useEditor({
       class: 'draft-paper-prose focus:outline-none',
     },
     handleDOMEvents: {
-      click: (_view, event) => {
+      click: (view, event) => {
         const target = event.target as HTMLElement | null
         const el = target?.closest?.('[data-cite-page]') as HTMLElement | null
         const pageId = el?.getAttribute('data-cite-page')
@@ -213,6 +213,8 @@ const editor = useEditor({
           emit('cite-click', pageId)
           return true
         }
+        // 拖拽选区结束时的 mouseup 会紧接触发 click，非空选区不误跳朱批页签
+        if (!view.state.selection.empty) return false
         const anchorEl = target?.closest?.('.vermilion-anchor[data-note-id]') as HTMLElement | null
         const rawNoteId = anchorEl?.getAttribute('data-note-id')
         if (rawNoteId) {

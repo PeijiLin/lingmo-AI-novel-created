@@ -522,4 +522,63 @@ describe('CreatorView · 边批开关、选区润色联动与锚点回指（Task
     expect(pipelineSpy.openNotesTab).toHaveBeenCalledWith(42)
     wrapper.unmount()
   })
+
+  it('focusMode=true 时触发 ai-polish-selection 或 select-note 会退出专注模式、展开右栏并调用面板方法', async () => {
+    Object.defineProperty(window, 'innerWidth', { value: 1440, configurable: true, writable: true })
+    const wrapper = mountCreator()
+    await flushPromises()
+    const vm = wrapper.vm as unknown as { focusMode: boolean; pipelineCollapsed: boolean }
+
+    vm.focusMode = true
+    vm.pipelineCollapsed = true
+    await nextTick()
+    wrapper.findComponent(paper).vm.$emit('ai-polish-selection', { from: 1, to: 5, text: '夜色微凉' })
+    await flushPromises()
+    expect(vm.focusMode).toBe(false)
+    expect(vm.pipelineCollapsed).toBe(false)
+    expect(wrapper.findComponent(PipelinePanelStub).props('action')).toBe('润色')
+    expect(pipelineSpy.focusComposer).toHaveBeenCalledTimes(1)
+
+    vm.focusMode = true
+    vm.pipelineCollapsed = true
+    await nextTick()
+    wrapper.findComponent(paper).vm.$emit('select-note', 42)
+    await flushPromises()
+    expect(vm.focusMode).toBe(false)
+    expect(vm.pipelineCollapsed).toBe(false)
+    expect(pipelineSpy.openNotesTab).toHaveBeenCalledWith(42)
+    wrapper.unmount()
+  })
+
+  it('窄屏 (<1024px) 触发 ai-polish-selection / select-note 指向抽屉内 PipelinePanel，且抽屉无重复朱批列表', async () => {
+    Object.defineProperty(window, 'innerWidth', { value: 768, configurable: true, writable: true })
+    const wrapper = mount(CreatorView, {
+      global: {
+        stubs: {
+          // 窄屏省略 #right，确保桌面 pipelinePanelRef 为 null，只可能命中抽屉内 PipelinePanel
+          CreationShell: { template: '<main><slot name="header" /><slot /></main>' },
+          DraftPaper: paper,
+          PipelinePanel: PipelinePanelStub,
+          Sheet: { props: ['open', 'title'], template: '<div v-if="open" data-test="sheet"><slot /><slot name="footer" /></div>' },
+          Dialog: { props: ['open'], template: '<section v-if="open"><slot /><slot name="footer" /></section>' },
+        },
+      },
+    })
+    await flushPromises()
+    const vm = wrapper.vm as unknown as { ai: { notes: Array<{ id: number; kind: string; label: string; text: string; anchorPos: number; status: string }> } }
+    vm.ai.notes.push({ id: 99, kind: '续写', label: '本章末尾', text: '待采纳朱批', anchorPos: 1, status: 'ready' })
+    pipelineSpy.focusComposer.mockClear()
+    pipelineSpy.openNotesTab.mockClear()
+
+    wrapper.findComponent(paper).vm.$emit('ai-polish-selection', { from: 1, to: 5, text: '夜色微凉' })
+    await flushPromises()
+    expect(wrapper.find('[data-test="sheet"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="sheet"] [aria-label="朱批列表"]').exists()).toBe(false)
+    expect(pipelineSpy.focusComposer).toHaveBeenCalledTimes(1)
+
+    wrapper.findComponent(paper).vm.$emit('select-note', 99)
+    await flushPromises()
+    expect(pipelineSpy.openNotesTab).toHaveBeenCalledWith(99)
+    wrapper.unmount()
+  })
 })
