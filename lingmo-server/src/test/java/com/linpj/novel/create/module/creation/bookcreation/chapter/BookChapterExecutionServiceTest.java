@@ -36,6 +36,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -253,6 +254,32 @@ class BookChapterExecutionServiceTest {
         calls.verify(acknowledgment).nack(Duration.ofSeconds(15));
         calls.verify(acknowledgment).acknowledge();
         calls.verifyNoMoreInteractions();
+    }
+
+    @Test
+    void recordAndFinishPublishStageAndChapterDoneEvents() {
+        var publisher = mock(com.linpj.novel.create.module.creation.bookcreation.run.BookRunEventPublisher.class);
+        service.setEventPublisher(publisher);
+        var snapshot = snapshotWithQuality(CreationMode.STANDARD);
+        var work = new BookChapterExecutionService.Work(claim, binding, snapshot);
+        var outcome = outcome();
+        when(storage.lockLease(TASK, 2L, RUN, KEY.toString(), 1, 22L, FINGERPRINT)).thenReturn(TASK);
+        when(storage.insertArtifact(eq(TASK), eq(2L), eq(FINGERPRINT), anyString(), anyInt(), anyString(), anyInt()))
+                .thenReturn(1);
+        when(storage.recordStage(eq(TASK), anyString(), anyInt())).thenReturn(1);
+        when(storage.insertCandidate(RUN, KEY.toString(), 1, TASK, 22L, outcome.result().text(),
+                JsonUtil.toJson(outcome.result().reviewReport()))).thenReturn(1);
+        when(storage.recordUsage(TASK, false, 0L)).thenReturn(1);
+
+        service.record(work, StageCode.CONTEXT, 0, Map.of("ok", true), 0L, null, null);
+        verify(publisher, never()).publishStage(anyLong(), anyString(), anyInt(), eq("CONTEXT"), anyString(), anyInt());
+
+        service.record(work, StageCode.CRITIC, 2, Map.of("score", 8), 55L, null, null);
+        verify(publisher).publishStage(RUN, KEY.toString(), 1, "CRITIC", "COMPLETED", 2);
+
+        service.finish(work, outcome);
+        verify(publisher).publishChapterDone(RUN, KEY.toString(), 1, "READY", null,
+                com.linpj.novel.create.common.utils.ChapterText.countWords(outcome.result().text()));
     }
 
     private static CandidateOutcome outcome() {

@@ -12,6 +12,9 @@ import com.linpj.novel.create.module.creation.bookcreation.model.BookExecutionCl
 import com.linpj.novel.create.module.creation.pipeline.model.CreationMode;
 import com.linpj.novel.create.module.creation.pipeline.model.CreationTaskKind;
 import com.linpj.novel.create.common.utils.JsonUtil;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -28,12 +31,14 @@ import com.linpj.novel.create.module.creation.bookcreation.run.BookCreationExecu
 import com.linpj.novel.create.module.creation.bookcreation.run.BookCreationSnapshot;
 import com.linpj.novel.create.module.creation.bookcreation.run.BookLeaseLost;
 import com.linpj.novel.create.module.creation.bookcreation.model.BookModelFailure;
+import com.linpj.novel.create.module.creation.bookcreation.run.BookRunEventPublisher;
 import com.linpj.novel.create.module.creation.bookcreation.run.BookRunWakeup;
 
 /** 书籍连续性服务 */
 @Service
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class BookContinuityService {
+    private static final Logger log = LoggerFactory.getLogger(BookContinuityService.class);
     /** WAITING */
     public static final String WAITING = "CONTINUITY";
     /** KIND */
@@ -49,6 +54,8 @@ public class BookContinuityService {
     private final BookCreationExecution executions;
     /** 唤醒 */
     private final BookRunWakeup wakeup;
+    /** 整书 run 级 SSE 事件发布器（可选注入；未注入时不发布） */
+    private BookRunEventPublisher eventPublisher;
 
     public BookContinuityService(BookContinuityMapper storage, BookCreationRunMapper runs, BookCreationContextService snapshots,
                                  BookCreationExecution executions, BookRunWakeup wakeup) {
@@ -57,6 +64,11 @@ public class BookContinuityService {
         this.snapshots = snapshots;
         this.executions = executions;
         this.wakeup = wakeup;
+    }
+
+    @Autowired(required = false)
+    public void setEventPublisher(BookRunEventPublisher eventPublisher) {
+        this.eventPublisher = eventPublisher;
     }
 
     record Work(BookExecutionClaim claim, Current candidate, BookCreationSnapshot snapshot) {}
@@ -92,6 +104,7 @@ public class BookContinuityService {
         }
         long taskId = enqueue(run, candidate);
         requireWrite(runs.transition(run.id(), run.version(), "QUEUED", WAITING, null));
+        publishRunStatus(run.id(), "QUEUED", null);
         return taskId;
     }
 
@@ -241,6 +254,11 @@ public class BookContinuityService {
         if (prepared.updated().passed()) {
             requireWrite(storage.updateState(candidate.id(), JsonUtil.toJson(prepared.updated().state())));
             runs.bumpBlackboard(candidate.runId());
+            publishStage(candidate.runId(), candidate.chapterKey(), "COMPLETED", candidate.revision());
+        } else {
+            int remaining = countPending(prepared.updated());
+            publishConflict(candidate.runId(), candidate.chapterKey(),
+                    conflictSummary(prepared.updated(), remaining), remaining);
         }
         return new Applied(candidate.id(), candidate.extractionTaskId(), prepared.updated().passed(), prepared.count());
     }
@@ -250,6 +268,7 @@ public class BookContinuityService {
         if ("NEEDS_ATTENTION".equals(run.status()) && WAITING.equals(run.waitingReason())) {
             requireWrite(runs.transition(run.id(), run.version(), "QUEUED", null, null));
             wakeup.afterTransition(run.id(), run.version() + 1);
+            publishRunStatus(run.id(), "QUEUED", null);
             return;
         }
         for (var applied : passed) {
@@ -273,6 +292,7 @@ public class BookContinuityService {
         var binding = new Binding(candidate.id(), candidate.snapshotId(), candidate.fingerprint());
         long taskId = executions.enqueue(run.planId(), run.id(), KIND, CreationMode.valueOf(run.qualityMode()), key, binding);
         requireWrite(storage.attach(candidate.id(), candidate.extractionTaskId(), taskId));
+        publishStage(run.id(), candidate.chapterKey(), "STARTED", candidate.revision());
         return taskId;
     }
 
@@ -312,6 +332,17 @@ public class BookContinuityService {
         runs.bumpBlackboard(current.runId());
         executions.complete(claim.taskId(), KIND, claim.generation(), report);
         wakeup.afterContinuity(current.runId(), current.id(), claim.taskId());
+        if (eventPublisher != null) {
+            int ordinal = ordinalOf(current.runId(), current.chapterKey());
+            if (report.passed()) {
+                publishStageWithOrdinal(current.runId(), current.chapterKey(), ordinal, "COMPLETED", current.revision());
+            } else {
+                int issueCount = countPending(report);
+                publishStageWithOrdinal(current.runId(), current.chapterKey(), ordinal, "CONFLICT", current.revision());
+                publishConflictWithOrdinal(current.runId(), current.chapterKey(), ordinal,
+                        conflictSummary(report, issueCount), issueCount);
+            }
+        }
     }
 
     /** 失败 */
@@ -335,5 +366,94 @@ public class BookContinuityService {
     /** 可重试的 */
     public boolean retryable(long runId) {
         return storage.retryable(runId);
+    }
+
+    private void publishStage(long runId, String chapterKey, String status, int round) {
+        if (eventPublisher == null) {
+            return;
+        }
+        publishStageWithOrdinal(runId, chapterKey, ordinalOf(runId, chapterKey), status, round);
+    }
+
+    private void publishStageWithOrdinal(long runId, String chapterKey, int ordinal, String status, int round) {
+        try {
+            eventPublisher.publishStage(runId, chapterKey, ordinal, WAITING, status, round);
+        } catch (RuntimeException e) {
+            log.warn("发布 run={} chapter={} CONTINUITY 阶段事件失败，已忽略: {}", runId, chapterKey, e.getMessage());
+        }
+    }
+
+    private void publishConflict(long runId, String chapterKey, String summary, int issueCount) {
+        if (eventPublisher == null) {
+            return;
+        }
+        publishConflictWithOrdinal(runId, chapterKey, ordinalOf(runId, chapterKey), summary, issueCount);
+    }
+
+    private void publishConflictWithOrdinal(long runId, String chapterKey, int ordinal, String summary, int issueCount) {
+        try {
+            eventPublisher.publishConflict(runId, chapterKey, ordinal, summary, issueCount);
+        } catch (RuntimeException e) {
+            log.warn("发布 run={} chapter={} 连续性冲突事件失败，已忽略: {}", runId, chapterKey, e.getMessage());
+        }
+    }
+
+    private void publishRunStatus(long runId, String status, String waitingReason) {
+        if (eventPublisher == null) {
+            return;
+        }
+        try {
+            eventPublisher.publishRunStatus(runId, status, waitingReason);
+        } catch (RuntimeException e) {
+            log.warn("发布 run={} 状态事件失败，已忽略: {}", runId, e.getMessage());
+        }
+    }
+
+    /** 仅在 eventPublisher 存在时查询章序，避免旧单测产生额外 mapper 交互。 */
+    private int ordinalOf(long runId, String chapterKey) {
+        if (chapterKey == null) {
+            return 0;
+        }
+        try {
+            var list = runs.chapters(runId);
+            if (list == null) {
+                return 0;
+            }
+            return list.stream()
+                    .filter(ch -> ch != null && chapterKey.equals(ch.chapterKey()))
+                    .mapToInt(BookCreationRunMapper.Chapter::ordinal)
+                    .findFirst()
+                    .orElse(0);
+        } catch (RuntimeException ignored) {
+            return 0;
+        }
+    }
+
+    private static int countPending(BookContinuity.Report report) {
+        if (report == null || report.checks() == null) {
+            return 0;
+        }
+        int count = 0;
+        for (var check : report.checks()) {
+            if (check != null && check.verdict() != BookContinuity.Verdict.PASS && !check.adjudicated()) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private static String conflictSummary(BookContinuity.Report report, int issueCount) {
+        if (report != null && report.summary() != null && !report.summary().isBlank()) {
+            return report.summary();
+        }
+        if (report != null && report.checks() != null) {
+            for (var check : report.checks()) {
+                if (check != null && check.verdict() != BookContinuity.Verdict.PASS && !check.adjudicated()
+                        && check.description() != null && !check.description().isBlank()) {
+                    return check.description();
+                }
+            }
+        }
+        return "发现 " + issueCount + " 条连续性问题";
     }
 }

@@ -94,6 +94,20 @@
               WHERE newer.run_id=i.run_id AND newer.chapter_key=i.chapter_key AND newer.revision>s.card_revision)
     </select>
 
+    <select id="candidateReviews" resultType="com.linpj.novel.create.module.creation.mapper.BookCreationRunMapper$CandidateReview">
+        SELECT ca.id AS candidate_id, ca.review::text AS review
+        FROM book_creation_run_item i
+        JOIN book_creation_candidate ca ON ca.id=i.current_candidate_id AND ca.run_id=i.run_id
+            AND ca.chapter_key=i.chapter_key AND ca.task_id=i.execution_task_id AND ca.revision=i.attempt
+        JOIN book_creation_context_snapshot s ON s.id=ca.snapshot_id AND s.run_id=i.run_id AND s.chapter_key=i.chapter_key
+        JOIN creation_task t ON t.id=ca.task_id AND t.book_run_id=i.run_id
+            AND t.task_kind='BOOK_CHAPTER' AND t.status='COMPLETED'
+            AND t.params->>'snapshotId'=s.id::text AND t.params->>'fingerprint'=s.fingerprint
+        WHERE i.run_id=#{runId} AND i.status IN ('READY','ADOPTED')
+          AND NOT EXISTS (SELECT 1 FROM book_creation_execution_card newer
+              WHERE newer.run_id=i.run_id AND newer.chapter_key=i.chapter_key AND newer.revision>s.card_revision)
+    </select>
+
     <update id="transition">
         UPDATE book_creation_run SET status=#{status}, waiting_reason=#{reason,jdbcType=VARCHAR},
             close_reason=#{detail,jdbcType=VARCHAR}, version=version+1, updated_at=CURRENT_TIMESTAMP

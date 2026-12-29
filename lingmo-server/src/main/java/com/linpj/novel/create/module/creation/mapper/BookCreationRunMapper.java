@@ -58,6 +58,9 @@ public interface BookCreationRunMapper {
 
     record Candidate(long id, int revision, String content, String review, long snapshotId, String fingerprint) {}
 
+    /** 当前候选审查 JSON 批量摘要行（避免按章 N+1 查询候选全文）。 */
+    record CandidateReview(long candidateId, String review) {}
+
     record NewRun(long bookId, long planId, Long sourceRunId, String executionMode, String qualityMode,
                   int startOrdinal, int endOrdinal, String baseline, String permissions, boolean trialEnabled,
                   String idempotencyKey, String fingerprint) {}
@@ -120,6 +123,9 @@ public interface BookCreationRunMapper {
 
     /** 候选 */
     Candidate candidate(@Param("runId") long runId, @Param("chapterKey") String chapterKey);
+
+    /** 批量读取当前有效候选（READY/ADOPTED）的审查 JSON 摘要。 */
+    List<CandidateReview> candidateReviews(@Param("runId") long runId);
 
     /** 流转 */
     int transition(@Param("id") long id, @Param("version") long version, @Param("status") String status,

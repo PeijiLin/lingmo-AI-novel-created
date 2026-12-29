@@ -10,6 +10,8 @@ import com.linpj.novel.create.module.creation.pipeline.model.PipelineFinalResult
 import com.linpj.novel.create.module.creation.pipeline.model.StageCode;
 import com.linpj.novel.create.common.utils.ChapterText;
 import com.linpj.novel.create.common.utils.JsonUtil;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -28,12 +30,14 @@ import com.linpj.novel.create.module.creation.bookcreation.run.BookCreationSnaps
 import com.linpj.novel.create.module.creation.bookcreation.run.BookLeaseLost;
 import com.linpj.novel.create.module.creation.bookcreation.model.BookModelFailure;
 import com.linpj.novel.create.module.creation.bookcreation.model.BookModelRefResolver;
+import com.linpj.novel.create.module.creation.bookcreation.run.BookRunEventPublisher;
 import com.linpj.novel.create.module.creation.bookcreation.run.BookRunWakeup;
 
 /** 书籍章节执行服务 */
 @Service
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class BookChapterExecutionService {
+    private static final Logger log = LoggerFactory.getLogger(BookChapterExecutionService.class);
     /** KIND */
     static final CreationTaskKind KIND = CreationTaskKind.BOOK_CHAPTER;
     /** 书籍章节执行数据访问接口 */
@@ -52,6 +56,8 @@ public class BookChapterExecutionService {
     private final com.linpj.novel.create.module.creation.service.CostLedgerService costLedgerService;
     /** 用户模型引用解析（setter 注入；缺位时台账按平台模型名记账，与改造前一致） */
     private BookModelRefResolver modelRefs;
+    /** 整书 run 级 SSE 事件发布器（可选注入；未注入时不发布） */
+    private BookRunEventPublisher eventPublisher;
 
     public BookChapterExecutionService(BookChapterExecutionMapper storage, BookCreationContextService inputs,
                                        BookCreationExecution executions, BookRunWakeup wakeup,
@@ -70,6 +76,11 @@ public class BookChapterExecutionService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setModelRefs(BookModelRefResolver modelRefs) {
         this.modelRefs = modelRefs;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setEventPublisher(BookRunEventPublisher eventPublisher) {
+        this.eventPublisher = eventPublisher;
     }
 
     /** 绑定记录类 */
@@ -161,6 +172,9 @@ public class BookChapterExecutionService {
         if (stage != StageCode.CONTEXT && storage.recordStage(claim.taskId(), stage.name(), usage) != 1) {
             throw new BookLeaseLost();
         }
+        if (stage != StageCode.CONTEXT) {
+            publishStage(work, stage.name(), "COMPLETED", round);
+        }
     }
 
     /** 检查点 */
@@ -206,6 +220,7 @@ public class BookChapterExecutionService {
         // A4：重放过的作者答复在任务成功时消费（与候选写入同事务）。
         authorRequests.consumeForTask(claim.taskId());
         wakeup.afterChild(binding.runId(), claim.taskId());
+        publishChapterDone(work, "READY", null, ChapterText.countWords(result.text()));
     }
 
     /**
@@ -266,6 +281,7 @@ public class BookChapterExecutionService {
             throw new BookLeaseLost();
         }
         authorRequests.consumeForTask(work.claim().taskId());
+        publishChapterDone(work, "NEEDS_ATTENTION", null, 0);
     }
 
     /** 模型失败的 */
@@ -281,6 +297,7 @@ public class BookChapterExecutionService {
             }
             ledgerCost(claim, effectiveModeOf(work));
             wakeup.afterChild(work.binding().runId(), claim.taskId());
+            publishChapterDone(work, "FAILED", null, 0);
         }
     }
 
@@ -397,6 +414,36 @@ public class BookChapterExecutionService {
             throw conflict("候选任务的快照绑定无效");
         }
         return binding;
+    }
+
+    private void publishStage(Work work, String stage, String status, int round) {
+        if (eventPublisher == null || work == null || work.binding() == null) {
+            return;
+        }
+        try {
+            var binding = work.binding();
+            eventPublisher.publishStage(binding.runId(), binding.chapterKey().toString(),
+                    ordinalOf(work), stage, status, round);
+        } catch (RuntimeException e) {
+            log.warn("发布 run={} stage={} 事件失败，已忽略: {}", work.binding().runId(), stage, e.getMessage());
+        }
+    }
+
+    private void publishChapterDone(Work work, String status, Long candidateId, int actualWords) {
+        if (eventPublisher == null || work == null || work.binding() == null) {
+            return;
+        }
+        try {
+            var binding = work.binding();
+            eventPublisher.publishChapterDone(binding.runId(), binding.chapterKey().toString(),
+                    ordinalOf(work), status, candidateId, actualWords);
+        } catch (RuntimeException e) {
+            log.warn("发布 run={} chapter_done 事件失败，已忽略: {}", work.binding().runId(), e.getMessage());
+        }
+    }
+
+    private static int ordinalOf(Work work) {
+        return work == null || work.snapshot() == null ? 0 : work.snapshot().ordinal();
     }
 
 }

@@ -160,6 +160,33 @@ class BookContinuityServiceTest {
         verify(runs, never()).transition(anyLong(), anyLong(), any(), any(), any());
     }
 
+    @Test
+    void finishPublishesConflictAndCompletedContinuityEvents() {
+        var publisher = mock(com.linpj.novel.create.module.creation.bookcreation.run.BookRunEventPublisher.class);
+        service.setEventPublisher(publisher);
+        var row = candidate(81L, "RUNNING");
+        when(storage.execution(81L)).thenReturn(row);
+        when(storage.save(eq(19L), eq(81L), eq(2L), any(), anyString())).thenReturn(1);
+        when(runs.chapters(31L)).thenReturn(List.of(
+                new BookCreationRunMapper.Chapter(key.toString(), 4, "READY", 1, 71L, "COMPLETED",
+                        null, null, 19L, 17L, "原稿", false, 1600)));
+
+        var conflictReport = new BookContinuity.Report("第2天", "发现提前揭晓", List.of(), List.of(
+                new BookContinuity.Finding("c1", BookContinuity.Kind.REVEAL, "第八章揭晓",
+                        BookContinuity.Verdict.CONFLICT, "已经揭晓", null),
+                new BookContinuity.Finding("c2", BookContinuity.Kind.LOCKED, "已通过",
+                        BookContinuity.Verdict.PASS, "ok", null)), List.of());
+        service.finish(new BookContinuityService.Work(claim, row, null), conflictReport);
+        verify(publisher).publishStage(31L, key.toString(), 4, "CONTINUITY", "CONFLICT", 1);
+        verify(publisher).publishConflict(31L, key.toString(), 4, "发现提前揭晓", 1);
+
+        var passReport = new BookContinuity.Report("第2天", "全部通过", List.of(), List.of(
+                new BookContinuity.Finding("c2", BookContinuity.Kind.LOCKED, "已通过",
+                        BookContinuity.Verdict.PASS, "ok", null)), List.of());
+        service.finish(new BookContinuityService.Work(claim, row, null), passReport);
+        verify(publisher).publishStage(31L, key.toString(), 4, "CONTINUITY", "COMPLETED", 1);
+    }
+
     private BookContinuityMapper.Current candidate(Long extractionId, String status) {
         return new BookContinuityMapper.Current(19, 31, 8, 12, key.toString(), 1, 17,
                 "fingerprint", "原稿", extractionId, status, null, null, null, null);

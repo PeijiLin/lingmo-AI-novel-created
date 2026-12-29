@@ -35,6 +35,7 @@ import static com.linpj.novel.create.module.creation.bookcreation.run.BookRunAdv
 import com.linpj.novel.create.module.creation.bookcreation.director.BookAgentStrictOutcomes;
 import com.linpj.novel.create.module.creation.bookcreation.chapter.BookChapterExecutionService;
 import com.linpj.novel.create.module.creation.bookcreation.run.BookCreationExecution;
+import com.linpj.novel.create.module.creation.bookcreation.run.BookRunEventPublisher;
 import com.linpj.novel.create.module.creation.bookcreation.run.BookRunWakeup;
 import com.linpj.novel.create.module.creation.bookcreation.run.ValidatedCreationAction;
 
@@ -89,10 +90,17 @@ public class AuthorRequestService {
 
     /** T7 站内通知（setter 注入；未注入时跳过，不影响卡点事务） */
     private NotificationService notificationService;
+    /** 整书 run 级 SSE 事件发布器（可选注入；未注入时不发布） */
+    private BookRunEventPublisher eventPublisher;
 
     @Autowired
     public void setNotificationService(NotificationService notificationService) {
         this.notificationService = notificationService;
+    }
+
+    @Autowired(required = false)
+    public void setEventPublisher(BookRunEventPublisher eventPublisher) {
+        this.eventPublisher = eventPublisher;
     }
 
     /** 通知作者Question */
@@ -154,6 +162,7 @@ public class AuthorRequestService {
                     "DIRECTOR", intro, null, null, false));
         }
         notifyAuthorQuestion(run.bookId(), type, question, requestId);
+        publishTodo(run.id(), type, requestId, question);
         return id;
     }
 
@@ -203,6 +212,7 @@ public class AuthorRequestService {
         if (row.executionTaskId() == null || "DIRECTOR".equals(row.originRole())) {
             requireWrite(runs.transition(run.id(), run.version(), "QUEUED", null, null));
             wakeup.afterTransition(run.id(), run.version() + 1);
+            publishRunStatus(run.id(), "QUEUED", null);
         } else {
             executions.resumeSuspended(row.executionTaskId());
         }
@@ -222,6 +232,7 @@ public class AuthorRequestService {
         if (id == null && requests.findByRequestId(waiting.requestId()) == null) {
             throw new IllegalStateException("作者请求未写入");
         }
+        publishTodo(runId, QUESTION, waiting.requestId(), waiting.question());
     }
 
     /** 章内续跑时注入的答复文本（只读；未答复或已消费返回 null）。 */
@@ -472,5 +483,27 @@ public class AuthorRequestService {
     /** 缺失 */
     private static BusinessException missing(String message) {
         return new BusinessException(ErrorCode.NOT_FOUND_ERROR, message);
+    }
+
+    private void publishTodo(long runId, String kind, String id, String summary) {
+        if (eventPublisher == null) {
+            return;
+        }
+        try {
+            eventPublisher.publishTodo(runId, kind, id, summary);
+        } catch (RuntimeException e) {
+            log.warn("发布 run={} todo 事件失败，已忽略: {}", runId, e.getMessage());
+        }
+    }
+
+    private void publishRunStatus(long runId, String status, String waitingReason) {
+        if (eventPublisher == null) {
+            return;
+        }
+        try {
+            eventPublisher.publishRunStatus(runId, status, waitingReason);
+        } catch (RuntimeException e) {
+            log.warn("发布 run={} 状态事件失败，已忽略: {}", runId, e.getMessage());
+        }
     }
 }

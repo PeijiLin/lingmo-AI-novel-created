@@ -5,6 +5,7 @@ import com.linpj.novel.create.module.creation.bookcreation.plan.DialogueService;
 import com.linpj.novel.create.module.creation.bookcreation.run.BookCreationRunService;
 import com.linpj.novel.create.module.creation.bookcreation.chapter.BookContinuityService;
 import com.linpj.novel.create.module.creation.bookcreation.run.BookRunActivityService;
+import com.linpj.novel.create.module.creation.bookcreation.run.BookRunStreamHub;
 import com.linpj.novel.create.module.creation.bookcreation.plan.BookVolumeReviewService;
 import com.linpj.novel.create.module.creation.bookcreation.plan.BookAdoptionService;
 import com.linpj.novel.create.module.creation.bookcreation.run.BookCreationRunService.Operation;
@@ -32,8 +33,11 @@ import com.linpj.novel.create.module.creation.pojo.BookRunActivityVo;
 import com.linpj.novel.create.module.creation.pojo.BookVolumeReviewVo;
 import com.linpj.novel.create.module.creation.pojo.BookAdoptionVo;
 import com.linpj.novel.create.module.book.service.BookOwnershipService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.dao.ConcurrencyFailureException;
+import org.springframework.http.MediaType;
+import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -41,6 +45,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import reactor.core.publisher.Flux;
 
 import java.util.List;
 import java.util.UUID;
@@ -68,6 +73,8 @@ public class BookCreationRunController {
     private final BookRunActivityService activity;
     /** 对话 */
     private final DialogueService dialogue;
+    /** 整书 run 级 SSE 流枢纽（setter 注入，兼容既有 9 参构造器） */
+    private BookRunStreamHub streamHub;
 
     public BookCreationRunController(BookCreationRunService runs, BookOwnershipService ownership,
                                      BookAdoptionService adoption, AuthorRequestService authorRequests,
@@ -83,6 +90,11 @@ public class BookCreationRunController {
         this.continuity = continuity;
         this.activity = activity;
         this.dialogue = dialogue;
+    }
+
+    @Autowired(required = false)
+    public void setStreamHub(BookRunStreamHub streamHub) {
+        this.streamHub = streamHub;
     }
 
     /** 创建 */
@@ -106,6 +118,25 @@ public class BookCreationRunController {
     public BaseResponse<BookCreationRunVo> get(@PathVariable long bookId, @PathVariable long runId) {
         ownership.requireOwnedBook(bookId);
         return ResultUtils.success(runs.get(bookId, runId));
+    }
+
+    /** 订阅整书任务实时 SSE 流（受 AuthInterceptor 与书/run 归属双重校验保护）。 */
+    @GetMapping(value = "/{runId}/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public Flux<ServerSentEvent<String>> stream(@PathVariable long bookId, @PathVariable long runId) {
+        ownership.requireOwnedBook(bookId);
+        runs.get(bookId, runId);
+        if (streamHub == null) {
+            return Flux.empty();
+        }
+        return streamHub.subscribe(runId);
+    }
+
+    /** 查询指定 run 下未通过且未裁定的连续性问题轻量摘要。 */
+    @GetMapping("/{runId}/issues")
+    public BaseResponse<List<BookCreationRunVo.PendingIssue>> issues(@PathVariable long bookId,
+                                                                     @PathVariable long runId) {
+        ownership.requireOwnedBook(bookId);
+        return ResultUtils.success(runs.listPendingIssues(bookId, runId));
     }
 
     /** 决策 */

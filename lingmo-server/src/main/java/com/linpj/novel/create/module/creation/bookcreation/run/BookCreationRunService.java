@@ -29,6 +29,9 @@ import com.linpj.novel.create.module.creation.pojo.BookCreationDirectorDecisionV
 import com.linpj.novel.create.module.creation.pojo.BookCreationRunVo;
 import com.linpj.novel.create.common.utils.ChapterText;
 import com.linpj.novel.create.common.utils.JsonUtil;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
@@ -36,8 +39,11 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.lang.reflect.Type;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.ArrayList;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Function;
@@ -54,6 +60,7 @@ import com.linpj.novel.create.module.creation.bookcreation.director.BookPendingS
 @Service
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
 public class BookCreationRunService {
+    private static final Logger log = LoggerFactory.getLogger(BookCreationRunService.class);
     /** 默认单次生成章数；可由 novel.book-creation.max-chapters-per-run 覆盖（1–30）。 */
     private static final int DEFAULT_MAX_CHAPTERS = 12;
     /** 最大值章节运行 */
@@ -90,6 +97,8 @@ public class BookCreationRunService {
     private final BookPendingService pending;
     /** 结算 */
     private final BookSettlementMapper settlements;
+    /** 整书 run 级 SSE 事件发布器（可选注入；未注入时不发布） */
+    private BookRunEventPublisher eventPublisher;
 
     public BookCreationRunService(BookCreationRunMapper runs, BookPlanMapper plans, CreateBookMapper drafts,
                                   BookCreationPolicyResolver policies, BookCreationContextService inputs,
@@ -116,6 +125,11 @@ public class BookCreationRunService {
     @Value("${novel.book-creation.max-chapters-per-run:12}")
     void setMaxChaptersPerRun(int value) {
         this.maxChaptersPerRun = Math.max(1, Math.min(30, value));
+    }
+
+    @Autowired(required = false)
+    public void setEventPublisher(BookRunEventPublisher eventPublisher) {
+        this.eventPublisher = eventPublisher;
     }
 
     int maxChaptersPerRun() {
@@ -192,6 +206,7 @@ public class BookCreationRunService {
             revisions.completeSwitch(source, runId, plan.id(), start, end, trial);
         }
         wakeup.afterTransition(runId, 1L);
+        publishRunStatus(runId, "QUEUED", null);
         return summary(requireRun(bookId, runId));
     }
 
@@ -297,7 +312,19 @@ public class BookCreationRunService {
         var cost = usage.runUsage(runId);
         var waits = usage.runWaits(runId).stream()
                 .collect(Collectors.toMap(BookModelCallMapper.TaskWait::taskId, Function.identity()));
-        var byCandidate = continuity.chapters(runId).stream().collect(Collectors.toMap(Current::id, Function.identity()));
+        var continuityRows = continuity.chapters(runId);
+        var byCandidate = (continuityRows == null ? List.<Current>of() : continuityRows).stream()
+                .filter(Objects::nonNull)
+                .collect(Collectors.toMap(Current::id, Function.identity(), (first, ignored) -> first));
+        var reviewRows = runs.candidateReviews(runId);
+        var reviewsByCandidate = new HashMap<Long, String>();
+        if (reviewRows != null) {
+            for (var row : reviewRows) {
+                if (row != null && row.review() != null) {
+                    reviewsByCandidate.putIfAbsent(row.candidateId(), row.review());
+                }
+            }
+        }
         var adopted = inputs.adoptedDrafts(runId, run.endOrdinal()).stream().filter(d -> d.draftId() > 0)
                 .collect(Collectors.toMap(BookContinuationBaseline.DraftRef::ordinal, Function.identity()));
         var chapters = runs.chapters(runId).stream().map(ch -> {
@@ -328,6 +355,10 @@ public class BookCreationRunService {
                 qualityMode = null;
             }
             long tokensUsed = ch.taskId() == null ? 0L : usage.usageByTask(ch.taskId());
+            Integer pendingContinuityCount = selected && ch.candidateId() != null
+                    ? countPendingContinuity(extraction) : null;
+            Integer highReviewIssueCount = selected && ch.candidateId() != null
+                    ? countHighReviewIssues(reviewsByCandidate.get(ch.candidateId())) : null;
             return new BookCreationRunVo.Chapter(UUID.fromString(ch.chapterKey()), ch.ordinal(), status, ch.attempt(),
                     ch.taskId(), selected ? ch.candidateId() : null, ch.continuityReady(),
                     ch.targetWords(), selected ? ChapterText.countWords(ch.content()) : 0,
@@ -336,7 +367,8 @@ public class BookCreationRunService {
                     extracting ? extraction.retryAt() : wait == null ? null : wait.retryAt(),
                     adoptedDraft == null ? null : adoptedDraft.draftId(),
                     adoptedDraft == null ? null : adoptedDraft.contentRevision(),
-                    qualityMode, tokensUsed, ch.currentStage());
+                    qualityMode, tokensUsed, ch.currentStage(),
+                    pendingContinuityCount, highReviewIssueCount);
         }).toList();
         var warningRow = settlements == null ? null : settlements.ragWarning(run.bookId());
         var ragWarning = warningRow == null ? null
@@ -344,6 +376,63 @@ public class BookCreationRunService {
         return new BookCreationRunVo(summary(run), chapters, cost.used(),
                 new BookCreationRunVo.Usage(cost.used(), cost.reserved(), cost.uncertain()),
                 pending.pending(runId), ragWarning);
+    }
+
+    /** 批量汇总指定 run 下未通过且未裁定的连续性问题（按章序升序返回，不含正文）。 */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public List<BookCreationRunVo.PendingIssue> listPendingIssues(long bookId, long runId) {
+        requireRun(bookId, runId);
+        var chapterRows = runs.chapters(runId);
+        Map<String, Integer> ordinalByKey = new HashMap<>();
+        if (chapterRows != null) {
+            for (var ch : chapterRows) {
+                if (ch != null && ch.chapterKey() != null) {
+                    ordinalByKey.putIfAbsent(ch.chapterKey(), ch.ordinal());
+                }
+            }
+        }
+        var continuityRows = continuity.chapters(runId);
+        if (continuityRows == null || continuityRows.isEmpty()) {
+            return List.of();
+        }
+        var issues = new ArrayList<BookCreationRunVo.PendingIssue>();
+        for (var candidate : continuityRows) {
+            if (candidate == null || candidate.report() == null || candidate.report().isBlank()) {
+                continue;
+            }
+            Integer ordinal = ordinalByKey.get(candidate.chapterKey());
+            if (ordinal == null) {
+                continue;
+            }
+            UUID chapterKey;
+            try {
+                chapterKey = UUID.fromString(candidate.chapterKey());
+            } catch (IllegalArgumentException ignored) {
+                continue;
+            }
+            BookContinuity.Report report = parseContinuityReport(candidate.report());
+            if (report == null || report.checks() == null) {
+                continue;
+            }
+            for (var check : report.checks()) {
+                if (check == null || check.verdict() == BookContinuity.Verdict.PASS || check.adjudicated()) {
+                    continue;
+                }
+                issues.add(new BookCreationRunVo.PendingIssue(
+                        ordinal,
+                        chapterKey,
+                        candidate.id(),
+                        candidate.revision(),
+                        check.checkId(),
+                        check.kind() == null ? null : check.kind().name(),
+                        check.description(),
+                        check.verdict() == null ? null : check.verdict().name(),
+                        check.reason()
+                ));
+            }
+        }
+        issues.sort(Comparator.comparingInt(BookCreationRunVo.PendingIssue::chapterOrdinal));
+        return List.copyOf(issues);
     }
 
     /** 候选 */
@@ -569,6 +658,7 @@ public class BookCreationRunService {
             requireCount(runs.trimPendingRange(run.id(), end), run.endOrdinal() - end);
         }
         requireWrite(runs.confirmTrial(run.id(), run.version(), end, unchanged));
+        publishRunStatus(run.id(), "QUEUED", null);
     }
 
     /** 判断是否可以恢复执行Attention */
@@ -597,6 +687,70 @@ public class BookCreationRunService {
     /** 流转 */
     private void transition(Run run, String status, String wait) {
         requireWrite(runs.transition(run.id(), run.version(), status, wait, null));
+        publishRunStatus(run.id(), status, wait);
+    }
+
+    /** 发布 run 级状态变更事件（可选注入，异常隔离）。 */
+    private void publishRunStatus(long runId, String status, String waitingReason) {
+        if (eventPublisher == null) {
+            return;
+        }
+        try {
+            eventPublisher.publishRunStatus(runId, status, waitingReason);
+        } catch (RuntimeException e) {
+            log.warn("发布 run={} 状态事件失败，已忽略: {}", runId, e.getMessage());
+        }
+    }
+
+    /** 统计候选未通过且未裁定的连续性检查数（无报告或解析失败返回 null）。 */
+    private static Integer countPendingContinuity(Current extraction) {
+        if (extraction == null || extraction.report() == null || extraction.report().isBlank()) {
+            return null;
+        }
+        BookContinuity.Report report = parseContinuityReport(extraction.report());
+        if (report == null || report.checks() == null) {
+            return null;
+        }
+        int count = 0;
+        for (var check : report.checks()) {
+            if (check != null && check.verdict() != BookContinuity.Verdict.PASS && !check.adjudicated()) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    /** 统计候选审查报告中的 HIGH 严重度问题数（无报告或解析失败返回 null）。 */
+    private static Integer countHighReviewIssues(String reviewJson) {
+        if (reviewJson == null || reviewJson.isBlank()) {
+            return null;
+        }
+        try {
+            ReviewReport report = JsonUtil.fromJson(reviewJson, ReviewReport.class);
+            if (report == null) {
+                return null;
+            }
+            if (report.getIssues() == null) {
+                return 0;
+            }
+            int count = 0;
+            for (var issue : report.getIssues()) {
+                if (issue != null && "HIGH".equalsIgnoreCase(issue.getSeverity())) {
+                    count++;
+                }
+            }
+            return count;
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+    }
+
+    private static BookContinuity.Report parseContinuityReport(String json) {
+        try {
+            return JsonUtil.fromJson(json, BookContinuity.Report.class);
+        } catch (RuntimeException ignored) {
+            return null;
+        }
     }
 
     /** 确保运行 */

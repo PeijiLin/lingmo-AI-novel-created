@@ -41,7 +41,8 @@ public record BookCreationRunVo(Summary run, List<Chapter> chapters, long totalT
                           Long candidateId, boolean continuityReady, int targetWords, int actualWords,
                           String failureCode, String failureReason, Instant retryAt,
                           Long adoptedDraftId, Long adoptedContentRevision,
-                          String qualityMode, long tokensUsed, String currentStage) {
+                          String qualityMode, long tokensUsed, String currentStage,
+                          Integer pendingContinuityCount, Integer highReviewIssueCount) {
 
         /** 旧构造器兼容：未提档展示路径。 */
         public Chapter(UUID chapterKey, int ordinal, String status, int attempt, Long executionTaskId,
@@ -50,7 +51,7 @@ public record BookCreationRunVo(Summary run, List<Chapter> chapters, long totalT
                        Long adoptedDraftId, Long adoptedContentRevision) {
             this(chapterKey, ordinal, status, attempt, executionTaskId, candidateId, continuityReady,
                     targetWords, actualWords, failureCode, failureReason, retryAt,
-                    adoptedDraftId, adoptedContentRevision, null, 0L, null);
+                    adoptedDraftId, adoptedContentRevision, null, 0L, null, null, null);
         }
 
         /** 旧构造器兼容：无当前阶段（活动接口上线前的测试/调用方）。 */
@@ -60,9 +61,24 @@ public record BookCreationRunVo(Summary run, List<Chapter> chapters, long totalT
                        Long adoptedDraftId, Long adoptedContentRevision, String qualityMode, long tokensUsed) {
             this(chapterKey, ordinal, status, attempt, executionTaskId, candidateId, continuityReady,
                     targetWords, actualWords, failureCode, failureReason, retryAt,
-                    adoptedDraftId, adoptedContentRevision, qualityMode, tokensUsed, null);
+                    adoptedDraftId, adoptedContentRevision, qualityMode, tokensUsed, null, null, null);
+        }
+
+        /** 旧构造器兼容：无轻量问题汇总计数（工作台摘要上线前的测试/调用方）。 */
+        public Chapter(UUID chapterKey, int ordinal, String status, int attempt, Long executionTaskId,
+                       Long candidateId, boolean continuityReady, int targetWords, int actualWords,
+                       String failureCode, String failureReason, Instant retryAt,
+                       Long adoptedDraftId, Long adoptedContentRevision,
+                       String qualityMode, long tokensUsed, String currentStage) {
+            this(chapterKey, ordinal, status, attempt, executionTaskId, candidateId, continuityReady,
+                    targetWords, actualWords, failureCode, failureReason, retryAt,
+                    adoptedDraftId, adoptedContentRevision, qualityMode, tokensUsed, currentStage, null, null);
         }
     }
+
+    /** 待处理连续性问题摘要（轻量只读视图，不含正文）。 */
+    public record PendingIssue(int chapterOrdinal, UUID chapterKey, long candidateId, int candidateRevision,
+                               String checkId, String kind, String description, String verdict, String reason) {}
 
     /** 候选记录类 */
     public record Candidate(long id, int revision, String text, ReviewReport review, long snapshotId, String fingerprint,
