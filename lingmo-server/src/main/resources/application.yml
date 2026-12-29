@@ -12,8 +12,6 @@ server:
 spring:
   application:
     name: "lingmo-server"
-  main:
-    allow-bean-definition-overriding: true
   profiles:
     active: dev
 
@@ -108,6 +106,9 @@ minio:
 # JWT 认证配置（原硬编码密钥 hzy123 外部化）
 novel:
   kb:
+    vector-store:
+      # 默认关闭启动期自动建表/建索引，DDL 统一由 lingmo-server/sql/ 脚本受控执行；仅全新空库初始化时可显式置 true
+      initialize-schema: false
     embedding:
       # DashScope text-embedding-v4 单批最多 10 条输入；按字符数保守估算 token 上限
       max-batch-size: 10

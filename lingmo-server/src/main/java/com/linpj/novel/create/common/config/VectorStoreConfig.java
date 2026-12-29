@@ -9,26 +9,14 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import javax.sql.DataSource;
-import com.linpj.novel.create.module.creation.config.BookChatModel;
-import com.linpj.novel.create.common.gateway.ModelBuilders;
 
 /**
+ * PGVector 向量存储装配：绑定主业务数据源 {@code novelDataSource} 以共享事务边界。
+ *
  * @author HL
  */
 @Configuration
 public class VectorStoreConfig {
-    /** apikey */
-    @Value("${spring.ai.openai.chat.api-key}")
-    private String apikey;
-
-    /** 基础URL */
-    @Value("${spring.ai.openai.chat.base-url}")
-    private String baseUrl;
-
-    /** 模型 */
-    @Value("${spring.ai.openai.chat.options.model}")
-    private String model;
-
     /** 向量维度必须与 embedding 模型实际输出一致（options.dimensions 会让网关截断到该维度） */
     @Value("${spring.ai.openai.embedding.options.dimensions:1024}")
     private int embeddingDimensions;
@@ -41,12 +29,9 @@ public class VectorStoreConfig {
     @Value("${novel.kb.embedding.max-batch-tokens:6000}")
     private int embeddingMaxBatchTokens;
 
-    /** 书籍对话模型 */
-    @Bean
-    public BookChatModel bookChatModel() {
-        return new BookChatModel(ModelBuilders.singleAttempt(baseUrl, apikey, model));
-    }
-
+    /** 是否在启动期自动初始化 vector_store 表结构；默认关闭，由 sql/ 脚本显式管理 DDL */
+    @Value("${novel.kb.vector-store.initialize-schema:false}")
+    private boolean initializeSchema;
 
     /** pg向量存储 */
     @Bean
@@ -73,7 +58,7 @@ public class VectorStoreConfig {
                 .distanceType(PgVectorStore.PgDistanceType.COSINE_DISTANCE)
                 .schemaName("public")
                 .indexType(PgVectorStore.PgIndexType.HNSW)
-                .initializeSchema(true)
+                .initializeSchema(initializeSchema)
                 .batchingStrategy(new MaxCountTokenBatchingStrategy(embeddingMaxBatchSize, embeddingMaxBatchTokens))
                 .build();
     }
