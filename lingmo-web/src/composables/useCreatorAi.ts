@@ -125,7 +125,7 @@ export function useCreatorAi(options: UseCreatorAiOptions) {
 
   /* ---------------- 运行 ---------------- */
 
-  function buildRequest(act: AiAction, forceMode?: CreationMode) {
+  function buildRequest(act: AiAction, forceMode?: CreationMode, directive?: string) {
     const paper = paperRef.value
     const plain = paper?.getPlainText() ?? ''
     let userInput = ''
@@ -154,6 +154,7 @@ export function useCreatorAi(options: UseCreatorAiOptions) {
     const effectiveMode: CreationMode =
       act === '审校' && (mode.value === 'FAST' || mode.value === 'STANDARD') ? 'REFINED' : mode.value
     const finalMode = forceMode ?? effectiveMode
+    const trimmedDirective = directive?.trim()
 
     return {
       request: {
@@ -167,13 +168,14 @@ export function useCreatorAi(options: UseCreatorAiOptions) {
         maxRewriteRounds: finalMode === 'FAST' ? undefined : Number(maxRewriteRounds.value),
         targetWordCount: parsePositiveInt(targetWordCount.value),
         pov: pov.value.trim() || undefined,
+        authorDirective: trimmedDirective || undefined,
       },
       anchorPos,
       label,
     }
   }
 
-  async function handleRun(act: AiAction, forceMode?: CreationMode) {
+  async function handleRun(act: AiAction, forceMode?: CreationMode, directive?: string) {
     if (targetWordCount.value.trim() && parsePositiveInt(targetWordCount.value) === undefined) {
       toast.warning('目标字数需为正整数')
       return
@@ -186,7 +188,7 @@ export function useCreatorAi(options: UseCreatorAiOptions) {
       toast.warning('请先在稿纸上选中要润色的文字')
       return
     }
-    const { request, anchorPos, label } = buildRequest(act, forceMode)
+    const { request, anchorPos, label } = buildRequest(act, forceMode, directive)
     if (forceMode) {
       toast.toast('已降级为 FAST 重试', { description: '限流/超时场景改用单链路直写，绕开多阶段调用' })
     }

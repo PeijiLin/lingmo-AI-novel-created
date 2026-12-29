@@ -1,26 +1,36 @@
 <script setup lang="ts">
 /**
- * 四档流水线面板（规范 4.2 创作工作台核心交互）
- * 模式选择 → 同步/异步通道 → 动作（续写/润色/审校）→ 阶段进度墨线 → token 用量
+ * 四档流水线面板（Mira Copilot 双区重构）：
+ * - 上区：可滚动 Reka UI Tabs（助手 | 朱批 N | 甲乙稿）；
+ * - 下区：固定吸底 PipelineComposer（折叠参数 chip + 动作胶囊 + 指令输入框）。
+ * 指令直接透传 authorDirective，完整保留用户所选 mode / maxRewriteRounds / action。
  */
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { Play, Square, Sparkles, Layers, GitCompareArrows, TriangleAlert, Zap, ListTree } from 'lucide-vue-next'
-import { Badge, Button, FormField, Input, SegmentedControl, Select } from '@/components/ui'
+import {
+  FileCheck2,
+  GitCompareArrows,
+  Layers,
+  ListTree,
+  PenLine,
+  Sparkles,
+  TriangleAlert,
+  Wand2,
+  Zap,
+} from 'lucide-vue-next'
+import { Badge, Button, Tabs, TabsList, TabsPane, TabsTrigger } from '@/components/ui'
+import PipelineComposer from './PipelineComposer.vue'
 import PipelineScroll from './PipelineScroll.vue'
 import InkTrace from './InkTrace.vue'
 import ReviewInk from './ReviewInk.vue'
 import DraftCompare from './DraftCompare.vue'
 import DecisionCard from '@/components/wholebook/DecisionCard.vue'
-import DialogueComposer from '@/components/wholebook/DialogueComposer.vue'
 import { queryDrafts } from '@/api/pipeline'
 import { buildChapterDecisionRequest, buildChapterDirective } from '@/utils/chapterHitl'
 import type { DecisionSubmitPayload } from '@/composables/dialogueTypes'
 import { listMyModelConfigs } from '@/api/user'
-import type { UserModelConfigVo } from '@/api/types'
-import { cn } from '@/utils/cn'
+import type { CreationMode, UserModelConfigVo } from '@/api/types'
 import { resolveRunMode, stageNames } from '@/utils/pipelineScroll'
 import { classifyAiError, type AiErrorClass } from '@/utils/aiError'
-import type { CreationMode } from '@/api/types'
 import type { AiAction, AiRunState, RunChannel, VermilionNote } from '@/composables/useAiCreation'
 import VermilionNoteCard, { type NoteDiffInfo } from './VermilionNote.vue'
 
@@ -28,11 +38,13 @@ const props = defineProps<{
   state: AiRunState
   /** 润色/审校是否可用（依赖选区） */
   hasSelection: boolean
-  /** 朱批列表：提供常驻的采纳/放弃入口，避免只在稿纸边际可见 */
+  /** 当前选区字数（用于润色胶囊高亮） */
+  selectionLength?: number
+  /** 朱批列表：在「朱批」页签提供常驻的采纳/放弃/定位入口 */
   notes?: VermilionNote[]
   /** 每枚朱批的对照信息（当前内容 vs AI 建议）；不提供则不显示对照入口 */
   diffFor?: (note: VermilionNote) => NoteDiffInfo | null
-  /** 提交作者判断：把选项/聊天合成 authorDirective 后发起一次新修订 */
+  /** 提交作者判断：把选项点击合成 authorDirective 后发起一次新修订 */
   revise?: (authorDirective: string) => Promise<boolean> | boolean
 }>()
 
@@ -45,7 +57,7 @@ const targetWordCount = defineModel<string>('targetWordCount', { required: true 
 const pov = defineModel<string>('pov', { required: true })
 
 const emit = defineEmits<{
-  run: [action: AiAction, forceMode?: CreationMode]
+  run: [action: AiAction, forceMode?: CreationMode, directive?: string]
   abort: []
   adoptDraft: [text: string]
   adoptNote: [id: number]
@@ -53,6 +65,10 @@ const emit = defineEmits<{
   locateNote: [id: number]
   revise: [authorDirective: string]
 }>()
+
+type CopilotTab = 'assistant' | 'notes' | 'drafts'
+const activeTab = ref<CopilotTab>('assistant')
+const directive = ref('')
 
 const pendingNotes = computed(() =>
   (props.notes ?? []).filter((n) => n.status === 'streaming' || n.status === 'ready'),
@@ -110,42 +126,6 @@ const draftWinner = ref<string | null>(null)
 const traceOpen = ref(false)
 const traceEntries = computed(() => props.state.trace ?? [])
 
-interface ModeOption {
-  value: CreationMode
-  name: string
-  tag: string
-  desc: string
-}
-
-const modeOptions: ModeOption[] = [
-  { value: 'FAST', name: '快笔', tag: 'FAST', desc: '单链路直写，最快出稿' },
-  { value: 'STANDARD', name: '稳稿', tag: 'STANDARD', desc: '写作 + 审校回路，最多重写 N 轮' },
-  { value: 'REFINED', name: '精修', tag: 'REFINED', desc: '立纲 → 落笔 → 审校 → 润色' },
-  { value: 'PRECISE', name: '极致', tag: 'PRECISE', desc: '双稿并行择优，最慢最重' },
-]
-
-const canRun = computed(() => {
-  if (props.state.running) return false
-  if (action.value === '润色' && !props.hasSelection) return false
-  return true
-})
-
-const actionOptions = [
-  { label: '续写', value: '续写' },
-  { label: '润色', value: '润色' },
-  { label: '审校', value: '审校' },
-]
-
-function setAction(value: string) {
-  action.value = value as AiAction
-}
-
-const actionHint = computed(() => {
-  if (action.value === '续写') return 'AI 在本章末尾续写，产出一枚「续写」朱批'
-  if (action.value === '润色') return props.hasSelection ? '润色当前选中文字，采纳后替换选区' : '请先在稿纸上选中要润色的文字'
-  return '深度审校本章（强制 REFINED 及以上），产出修订朱批'
-})
-
 /** 审校强制 REFINED+：本地即时校正显示 */
 const effectiveMode = computed<CreationMode>(() => {
   if (action.value === '审校' && (mode.value === 'FAST' || mode.value === 'STANDARD')) return 'REFINED'
@@ -156,9 +136,16 @@ const effectiveMode = computed<CreationMode>(() => {
 const hasRun = computed(
   () => props.state.stages.length > 0 || props.state.taskId != null,
 )
+const isIdle = computed(() => !hasRun.value && !props.state.running && !props.state.error)
 const displayMode = computed(() =>
   resolveRunMode(props.state.mode ?? null, effectiveMode.value, hasRun.value),
 )
+
+const streamSnippet = computed(() => {
+  const text = props.state.streamText?.trim() ?? ''
+  if (!text) return ''
+  return text.length > 220 ? `…${text.slice(-220)}` : text
+})
 
 /** PRECISE 运行结束后按 taskId 拉取甲乙稿；其他档位不请求 */
 watch(
@@ -179,8 +166,51 @@ watch(
   { immediate: true },
 )
 
-function pickMode(value: CreationMode) {
-  mode.value = value
+/* ---------------- 一键起笔卡片 ---------------- */
+
+interface StarterCard {
+  title: string
+  desc: string
+  action: AiAction
+  directive: string
+}
+
+const starterCards = computed<StarterCard[]>(() => [
+  {
+    title: '承接上文续写冲突',
+    desc: '衔接章末与正典设定，直接续写一段新进展',
+    action: '续写',
+    directive: '承接上文续写冲突',
+  },
+  {
+    title: '润色选中段落文风',
+    desc: props.hasSelection
+      ? props.selectionLength
+        ? `已选 ${props.selectionLength} 字，点击立即润色文风`
+        : '已选文字，点击立即润色文风'
+      : '请先在稿纸上选中段落，再点此润色',
+    action: '润色',
+    directive: '润色选中段落文风',
+  },
+  {
+    title: '全章一致性审校',
+    desc: '深度检查设定冲突与节奏（自动走精修及以上）',
+    action: '审校',
+    directive: '全章一致性审校',
+  },
+])
+
+function runStarter(card: StarterCard) {
+  action.value = card.action
+  if (card.action === '润色' && !props.hasSelection) return
+  emit('run', card.action, undefined, card.directive)
+}
+
+function onComposerSubmit() {
+  const trimmed = directive.value.trim()
+  if (trimmed) emit('run', action.value, undefined, trimmed)
+  else emit('run', action.value)
+  directive.value = ''
 }
 
 /* ---------------- 作者判断 HITL：只消费真实审校结果 ---------------- */
@@ -195,19 +225,14 @@ const hitlBusy = ref(false)
 /** 决策卡提交：选项+补充 → authorDirective → 新起一次稳稿修订 */
 async function submitChapterDecision(payload: DecisionSubmitPayload): Promise<boolean> {
   if (!chapterDecision.value || !props.revise) return false
-  const directive = buildChapterDirective(chapterDecision.value, payload)
-  if (!directive) return false
+  const nextDirective = buildChapterDirective(chapterDecision.value, payload)
+  if (!nextDirective) return false
   hitlBusy.value = true
   try {
-    return await props.revise(directive)
+    return await props.revise(nextDirective)
   } finally {
     hitlBusy.value = false
   }
-}
-
-/** 聊天输入：无选项也允许作者直接写判断 */
-async function sendChapterMessage(text: string): Promise<boolean> {
-  return submitChapterDecision({ replyType: 'ANSWER', text, optionId: null })
 }
 
 /* ---------------- 本档模型来源提示（自配则显示模型名，否则平台默认；拉取失败静默不渲染） ---------------- */
@@ -232,193 +257,224 @@ const modelSourceHint = computed(() => {
 </script>
 
 <template>
-  <div class="flex h-full min-h-0 flex-col overflow-y-auto px-4 pb-6">
-    <!-- 四档模式 -->
-    <section aria-label="创作模式">
-      <h3 class="font-book text-sm font-semibold text-ink">创作模式</h3>
-      <div class="mt-2 grid grid-cols-2 gap-1.5">
-        <button
-          v-for="opt in modeOptions"
-          :key="opt.value"
-          type="button"
-          :class="cn(
-            'rounded-md border px-2.5 py-2 text-left transition-all duration-150 ease-[var(--ease-paper)]',
-            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40',
-            effectiveMode === opt.value
-              ? 'border-cinnabar/40 bg-cinnabar-wash shadow-card'
-              : 'border-mist-line bg-paper-surface hover:border-ink-indigo/30',
-          )"
-          :aria-pressed="effectiveMode === opt.value"
-          @click="pickMode(opt.value)"
-        >
-          <span class="flex items-center gap-1.5">
-            <span :class="cn('font-book text-[13px] font-semibold', effectiveMode === opt.value ? 'text-cinnabar' : 'text-ink')">
-              {{ opt.name }}
+  <div class="flex h-full min-h-0 flex-col bg-paper-surface" data-pipeline-panel>
+    <!-- 顶部可滚动页签区 -->
+    <Tabs v-model="activeTab" class="flex min-h-0 flex-1 flex-col">
+      <div class="shrink-0 border-b border-mist-line px-3 py-1.5">
+        <TabsList aria-label="AI 助手面板页签" class="w-full justify-start">
+          <TabsTrigger value="assistant" data-pipeline-tab="assistant">助手</TabsTrigger>
+          <TabsTrigger value="notes" data-pipeline-tab="notes">
+            <span class="inline-flex items-center gap-1.5">
+              朱批
+              <Badge
+                v-if="pendingNotes.length > 0"
+                variant="outline"
+                size="sm"
+                class="border-cinnabar-line text-cinnabar"
+                data-notes-badge
+              >{{ pendingNotes.length }}</Badge>
             </span>
-            <span class="text-caption tracking-wide text-ink-tertiary">{{ opt.tag }}</span>
-          </span>
-          <span class="mt-0.5 block text-caption leading-4 text-ink-secondary">{{ opt.desc }}</span>
-        </button>
-      </div>
-      <p v-if="modelSourceHint" class="mt-2 text-caption leading-4 text-ink-tertiary" data-model-source-hint>
-        {{ modelSourceHint }}
-      </p>
-    </section>
-
-    <!-- 参数 -->
-    <section class="mt-3" aria-label="流水线参数">
-      <div class="flex items-center gap-2">
-        <label class="shrink-0 text-xs text-ink-secondary" for="rounds">重写上限</label>
-        <Select
-          v-model="maxRewriteRounds"
-          width-class="w-24"
-          :options="[
-            { label: '1 轮', value: '1' },
-            { label: '2 轮', value: '2' },
-            { label: '3 轮', value: '3' },
-          ]"
-          :disabled="effectiveMode === 'FAST'"
-        />
-        <label class="ml-auto flex items-center gap-1.5 text-xs text-ink-secondary">
-          <input v-model="channel" type="radio" value="sync" class="accent-ink-indigo" name="channel" />
-          流式
-          <input v-model="channel" type="radio" value="async" class="ml-1.5 accent-ink-indigo" name="channel" />
-          整章任务
-        </label>
-      </div>
-      <div class="mt-2 grid grid-cols-2 gap-2">
-        <FormField v-slot="field" label="目标字数">
-          <Input :id="field.id" v-model="targetWordCount" inputmode="numeric" placeholder="不限（正整数）" />
-        </FormField>
-        <FormField v-slot="field" label="叙事视角">
-          <Input :id="field.id" v-model="pov" placeholder="如：第一人称" maxlength="40" />
-        </FormField>
-      </div>
-    </section>
-
-    <!-- 动作 -->
-    <section class="mt-3" aria-label="创作动作">
-      <SegmentedControl
-        :model-value="action"
-        :options="actionOptions"
-        aria-label="创作动作"
-        size="sm"
-        class="flex w-full"
-        @update:model-value="setAction"
-      />
-      <p class="mt-1.5 text-caption leading-4 text-ink-secondary">{{ actionHint }}</p>
-    </section>
-
-    <!-- 运行 / 中止 -->
-    <div class="mt-3 flex items-center gap-2">
-      <Button v-if="!state.running" variant="outline" class="flex-1" :disabled="!canRun" @click="emit('run', action)">
-        <Play class="size-3.5" />
-        {{ channel === 'async' ? '提交整章任务' : '开始' }}{{ action }}
-      </Button>
-      <Button v-else variant="outline" class="flex-1" @click="emit('abort')">
-        <Square class="size-3.5" />
-        中止
-      </Button>
-    </div>
-
-    <!-- 创作卷轴：横向墨线（回锋 / 断笔 / 墨尽 / 中止各有墨语） -->
-    <section v-if="state.stages.length > 0 || state.running" class="mt-4" aria-label="流水线进度">
-      <h3 class="flex items-center gap-2 font-book text-sm font-semibold text-ink">
-        流水线
-        <Badge v-if="state.running" variant="default">
-          <Sparkles class="size-3" />
-          执行中
-        </Badge>
-        <Badge v-else-if="state.taskStatus" variant="outline">{{ state.taskStatus }}</Badge>
-        <Badge v-if="state.running && state.resumePartial" variant="outline">断点续写中</Badge>
-        <span v-if="waitSeconds !== null" class="text-caption font-normal text-ink-tertiary">
-          {{ stageNames[state.currentStage?.code ?? ''] ?? state.currentStage?.code }} · 已等待 {{ waitSeconds }}s
-        </span>
-      </h3>
-
-      <div class="mt-3">
-        <PipelineScroll
-          :mode="displayMode"
-          :stages="state.stages"
-          :current-stage="state.currentStage"
-          :running="state.running"
-          :error="state.error"
-          :degraded="state.degraded"
-          :aborted="state.aborted"
-        />
+          </TabsTrigger>
+          <TabsTrigger value="drafts" data-pipeline-tab="drafts">
+            <span class="inline-flex items-center gap-1.5">
+              甲乙稿
+              <Badge
+                v-if="drafts.length > 0"
+                variant="outline"
+                size="sm"
+                data-drafts-badge
+              >{{ drafts.length }}</Badge>
+            </span>
+          </TabsTrigger>
+        </TabsList>
       </div>
 
-      <div v-if="traceEntries.length" class="mt-2" data-trace-entry-point>
-        <Button
-          variant="ghost"
-          size="sm"
-          data-trace-open
-          :aria-expanded="traceOpen ? 'true' : 'false'"
-          @click="traceOpen = !traceOpen"
-        >
-          <ListTree class="size-3.5" />
-          查看笔路 · {{ traceEntries.length }} 步
-        </Button>
-        <!-- 未展开：最近 3 条紧凑笔路（样张 mini-trace），展开后看全部 -->
-        <InkTrace
-          v-if="!traceOpen"
-          data-trace-preview
-          class="mt-1.5"
-          :entries="traceEntries.slice(-3)"
-          :running="state.running"
-          source="live"
-          embedded
-        />
-        <InkTrace
-          v-else
-          class="mt-1.5"
-          :entries="traceEntries"
-          :running="state.running"
-          source="live"
-        />
-      </div>
+      <!-- 助手页签：空态起笔卡 / 进度卷轴 + 实时预览 + 笔路 + 墨评 + 决策卡 -->
+      <TabsPane value="assistant" class="mt-0 min-h-0 flex-1 overflow-y-auto px-4 py-3 data-[state=inactive]:hidden">
+        <!-- 空态：3 张一键起笔卡片 -->
+        <section v-if="isIdle" class="space-y-3" aria-label="一键起笔">
+          <div class="space-y-1">
+            <h3 class="font-book text-sm font-semibold text-ink">今天想怎么落笔？</h3>
+            <p class="text-caption leading-5 text-ink-secondary">
+              点选下方起笔卡片，或在底部输入框写下具体指令后直接发送。
+            </p>
+          </div>
+          <div class="space-y-2">
+            <button
+              v-for="card in starterCards"
+              :key="card.title"
+              type="button"
+              data-starter-card
+              class="flex w-full items-start gap-2.5 rounded-lg border border-mist-line bg-paper px-3 py-2.5 text-left transition-colors duration-150 ease-[var(--ease-paper)] hover:border-ink-indigo/40 hover:bg-paper-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+              @click="runStarter(card)"
+            >
+              <span class="mt-0.5 inline-flex size-6 shrink-0 items-center justify-center rounded-md bg-ink-indigo/10 text-ink-indigo">
+                <PenLine v-if="card.action === '续写'" class="size-3.5" aria-hidden="true" />
+                <Wand2 v-else-if="card.action === '润色'" class="size-3.5" aria-hidden="true" />
+                <FileCheck2 v-else class="size-3.5" aria-hidden="true" />
+              </span>
+              <span class="min-w-0 flex-1">
+                <span class="block text-sm font-medium leading-5 text-ink">{{ card.title }}</span>
+                <span class="mt-0.5 block text-caption leading-4 text-ink-secondary">{{ card.desc }}</span>
+              </span>
+            </button>
+          </div>
+          <p v-if="modelSourceHint" class="text-caption leading-4 text-ink-tertiary" data-model-source-hint>
+            {{ modelSourceHint }}
+          </p>
+          <p class="pt-1 text-caption leading-4 text-ink-tertiary">
+            <GitCompareArrows class="mb-0.5 mr-1 inline size-3" aria-hidden="true" />
+            四档拓扑：FAST 直写、STANDARD 写审回路、REFINED 立纲写审润、PRECISE 双稿择优。
+          </p>
+        </section>
 
-      <div v-if="state.review" class="mt-3">
-        <ReviewInk :digest="state.review" />
-      </div>
+        <!-- 运行中 / 已结束 / 报错 -->
+        <section v-else class="space-y-3" aria-label="流水线进度">
+          <h3 class="flex flex-wrap items-center gap-2 font-book text-sm font-semibold text-ink">
+            流水线
+            <Badge v-if="state.running" variant="default">
+              <Sparkles class="size-3" aria-hidden="true" />
+              执行中
+            </Badge>
+            <Badge v-else-if="state.taskStatus" variant="outline">{{ state.taskStatus }}</Badge>
+            <Badge v-if="state.running && state.resumePartial" variant="outline">断点续写中</Badge>
+            <span v-if="waitSeconds !== null" class="text-caption font-normal text-ink-tertiary">
+              {{ stageNames[state.currentStage?.code ?? ''] ?? state.currentStage?.code }} · 已等待 {{ waitSeconds }}s
+            </span>
+          </h3>
 
-      <!-- 作者判断 HITL：真实审校结果 → 选项 + 聊天 → 新起一次稳稿修订 -->
-      <section
-        v-if="chapterDecision"
-        class="mt-3 rounded-md border border-cinnabar-line/70 bg-paper-surface px-3 py-2.5"
-        aria-label="作者判断"
-        data-chapter-hitl
-      >
-        <DecisionCard
-          :request="chapterDecision"
-          :busy="hitlBusy"
-          @submit="submitChapterDecision"
-        />
-        <DialogueComposer
-          class="mt-2 border-t-0 px-0"
-          :sending="hitlBusy"
-          placeholder="写下你的修订判断，交给 AI 重新生成…"
-          :send="sendChapterMessage"
-        />
-        <p class="mt-1 text-caption leading-4 text-ink-tertiary">
-          提交后会新起一次「稳稿」修订；采纳朱批前正文不变。
-        </p>
-      </section>
+          <PipelineScroll
+            :mode="displayMode"
+            :stages="state.stages"
+            :current-stage="state.currentStage"
+            :running="state.running"
+            :error="state.error"
+            :degraded="state.degraded"
+            :aborted="state.aborted"
+          />
 
-      <div v-if="drafts.length" class="mt-3">
-        <DraftCompare
-          :drafts="drafts"
-          :winner="draftWinner"
-          @adopt="emit('adoptDraft', $event)"
-        />
-      </div>
+          <!-- 流式正文摘要预览 -->
+          <div
+            v-if="streamSnippet"
+            data-streaming-preview
+            class="rounded-md border border-mist-line bg-paper px-3 py-2"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-caption font-medium text-ink-secondary">
+                {{ state.running ? '正在落笔…' : '最新生成摘要' }}
+              </span>
+              <button
+                v-if="pendingNotes.length > 0"
+                type="button"
+                class="text-caption text-ink-indigo hover:underline"
+                @click="activeTab = 'notes'"
+              >
+                去朱批采纳 ({{ pendingNotes.length }})
+              </button>
+            </div>
+            <p class="mt-1 whitespace-pre-wrap font-kai text-xs leading-5 text-ink">
+              {{ streamSnippet }}
+            </p>
+          </div>
 
-      <section v-if="pendingNotes.length" class="mt-4" aria-label="待采纳朱批">
-        <h3 class="font-book text-sm font-semibold text-ink">待采纳朱批（{{ pendingNotes.length }}）</h3>
-        <div class="mt-2 space-y-2">
+          <div v-if="traceEntries.length" data-trace-entry-point>
+            <Button
+              variant="ghost"
+              size="sm"
+              data-trace-open
+              :aria-expanded="traceOpen ? 'true' : 'false'"
+              @click="traceOpen = !traceOpen"
+            >
+              <ListTree class="size-3.5" aria-hidden="true" />
+              查看笔路 · {{ traceEntries.length }} 步
+            </Button>
+            <InkTrace
+              v-if="!traceOpen"
+              data-trace-preview
+              class="mt-1.5"
+              :entries="traceEntries.slice(-3)"
+              :running="state.running"
+              source="live"
+              embedded
+            />
+            <InkTrace
+              v-else
+              class="mt-1.5"
+              :entries="traceEntries"
+              :running="state.running"
+              source="live"
+            />
+          </div>
+
+          <ReviewInk v-if="state.review" :digest="state.review" />
+
+          <!-- 作者判断 HITL：只保留单选决策卡，自由指令统一走底部 PipelineComposer -->
+          <section
+            v-if="chapterDecision"
+            class="rounded-md border border-cinnabar-line/70 bg-paper px-3 py-2.5"
+            aria-label="作者判断"
+            data-chapter-hitl
+          >
+            <DecisionCard
+              :request="chapterDecision"
+              :busy="hitlBusy"
+              @submit="submitChapterDecision"
+            />
+            <p class="mt-1.5 text-caption leading-4 text-ink-tertiary">
+              点选后新起一次「稳稿」修订；也可在底部输入框直接写指令并保留当前档位。
+            </p>
+          </section>
+
+          <p v-if="state.channel === 'async' && state.taskId" class="text-caption text-ink-secondary">
+            任务 #{{ state.taskId }} · {{ state.taskStatus }}<span v-if="state.currentStage"> · {{ stageNames[state.currentStage.code] ?? state.currentStage.code }}</span>
+          </p>
+
+          <div v-if="state.usage" class="flex flex-wrap items-center gap-1.5">
+            <Badge variant="default"><Layers class="size-3" aria-hidden="true" />{{ state.usage.totalTokens.toLocaleString() }} tokens</Badge>
+            <Badge variant="outline">{{ (state.usage.elapsedMs / 1000).toFixed(1) }}s</Badge>
+            <Badge v-if="state.usage.stages" variant="outline">{{ state.usage.stages }} 阶段</Badge>
+          </div>
+
+          <p v-if="hasRun" class="text-caption text-ink-tertiary">本次运行档位：{{ displayMode }}</p>
+
+          <p v-if="state.degraded" class="flex items-center gap-1 text-caption text-cinnabar">
+            <TriangleAlert class="size-3.5" aria-hidden="true" />
+            部分阶段降级完成（可能由限流或预算触发；产物仍可用，建议复核）
+          </p>
+
+          <p v-if="state.error" data-pipeline-error role="alert" class="rounded-md bg-cinnabar-wash px-2.5 py-1.5 text-caption leading-4 text-cinnabar">
+            {{ errorClass?.message ?? state.error }}<span v-if="errorClass?.waitSec">（建议等待约 {{ errorClass.waitSec }} 秒）</span>
+          </p>
+          <div v-if="state.error && !state.running" class="flex items-center gap-2">
+            <Button variant="outline" size="sm" @click="emit('run', action)">
+              重试{{ action }}
+            </Button>
+            <Button
+              v-if="canFastRetry"
+              data-fast-retry
+              variant="outline"
+              size="sm"
+              title="限流/超时场景改用 FAST 单链路直写，绕开多阶段调用"
+              @click="emit('run', action, 'FAST')"
+            >
+              <Zap class="size-3.5" aria-hidden="true" />
+              降级 FAST 重试
+            </Button>
+          </div>
+
+          <p v-if="modelSourceHint" class="pt-1 text-caption leading-4 text-ink-tertiary" data-model-source-hint>
+            {{ modelSourceHint }}
+          </p>
+        </section>
+      </TabsPane>
+
+      <!-- 朱批页签：全部待采纳朱批卡 -->
+      <TabsPane value="notes" class="mt-0 min-h-0 flex-1 overflow-y-auto px-4 py-3 data-[state=inactive]:hidden">
+        <section v-if="pendingNotes.length" class="space-y-2.5" aria-label="待采纳朱批">
           <VermilionNoteCard
             v-for="note in pendingNotes"
             :key="note.id"
+            class="w-full [&_.connector]:hidden"
             :note="note"
             :diff-for="diffFor"
             show-locate
@@ -426,54 +482,50 @@ const modelSourceHint = computed(() => {
             @dismiss="emit('dismissNote', $event)"
             @locate="emit('locateNote', $event)"
           />
+          <p class="pt-1 text-caption leading-4 text-ink-tertiary">
+            先「定位」到落点、「对照」确认变更，再采纳；未采用的朱批不会写进章节。
+          </p>
+        </section>
+        <div v-else class="px-2 py-8 text-center">
+          <p class="text-xs font-medium text-ink-secondary">暂无待采纳朱批</p>
+          <p class="mt-1 text-caption leading-5 text-ink-tertiary">
+            运行续写、润色或审校后，生成稿会作为朱批出现在这里，采纳前不会改动正文。
+          </p>
         </div>
-        <p class="mt-2 text-caption leading-4 text-ink-tertiary">先「定位」到落点、「对照」确认变更，再采纳；未采用的朱批不会写进章节。</p>
-      </section>
+      </TabsPane>
 
-      <!-- 异步任务态 -->
-      <p v-if="state.channel === 'async' && state.taskId" class="mt-1 text-caption text-ink-secondary">
-        任务 #{{ state.taskId }} · {{ state.taskStatus }}<span v-if="state.currentStage"> · {{ stageNames[state.currentStage.code] ?? state.currentStage.code }}</span>
-      </p>
+      <!-- 甲乙稿页签：PRECISE 双稿对照 -->
+      <TabsPane value="drafts" class="mt-0 min-h-0 flex-1 overflow-y-auto px-4 py-3 data-[state=inactive]:hidden">
+        <DraftCompare
+          v-if="drafts.length"
+          :drafts="drafts"
+          :winner="draftWinner"
+          @adopt="emit('adoptDraft', $event)"
+        />
+        <div v-else class="px-2 py-8 text-center">
+          <p class="text-xs font-medium text-ink-secondary">暂无双稿对照</p>
+          <p class="mt-1 text-caption leading-5 text-ink-tertiary">
+            切换至「极致（PRECISE）」档位运行结束后，甲乙稿将在此并排对照择优。
+          </p>
+        </div>
+      </TabsPane>
+    </Tabs>
 
-      <!-- 用量 -->
-      <div v-if="state.usage" class="mt-2 flex flex-wrap items-center gap-1.5">
-        <Badge variant="default"><Layers class="size-3" />{{ state.usage.totalTokens.toLocaleString() }} tokens</Badge>
-        <Badge variant="outline">{{ (state.usage.elapsedMs / 1000).toFixed(1) }}s</Badge>
-        <Badge v-if="state.usage.stages" variant="outline">{{ state.usage.stages }} 阶段</Badge>
-      </div>
-
-      <p v-if="hasRun" class="mt-1 text-caption text-ink-tertiary">本次运行档位：{{ displayMode }}</p>
-
-      <p v-if="state.degraded" class="mt-2 flex items-center gap-1 text-caption text-cinnabar">
-        <TriangleAlert class="size-3.5" />
-        部分阶段降级完成（可能由限流或预算触发；产物仍可用，建议复核）
-      </p>
-
-      <p v-if="state.error" data-pipeline-error role="alert" class="mt-2 rounded-md bg-cinnabar-wash px-2.5 py-1.5 text-caption leading-4 text-cinnabar">
-        {{ errorClass?.message ?? state.error }}<span v-if="errorClass?.waitSec">（建议等待约 {{ errorClass.waitSec }} 秒）</span>
-      </p>
-      <div v-if="state.error && !state.running" class="mt-2 flex items-center gap-2">
-        <Button variant="outline" size="sm" @click="emit('run', action)">
-          重试{{ action }}
-        </Button>
-        <Button
-          v-if="canFastRetry"
-          data-fast-retry
-          variant="outline"
-          size="sm"
-          :title="'限流/超时场景改用 FAST 单链路直写，绕开多阶段调用'"
-          @click="emit('run', action, 'FAST')"
-        >
-          <Zap class="size-3.5" />
-          降级 FAST 重试
-        </Button>
-      </div>
-    </section>
-
-    <!-- 模式说明脚注 -->
-    <p class="mt-auto pt-4 text-caption leading-4 text-ink-tertiary">
-      <GitCompareArrows class="mb-0.5 mr-1 inline size-3" />
-      四档即后端多智能体拓扑：FAST[Writer]、STANDARD[Writer→Critic 回路]、REFINED[Planner→Writer→Critic→Polisher]、PRECISE[双稿并行择优]。
-    </p>
+    <!-- 底部吸底 Copilot 输入区 -->
+    <PipelineComposer
+      v-model:mode="mode"
+      v-model:max-rewrite-rounds="maxRewriteRounds"
+      v-model:channel="channel"
+      v-model:action="action"
+      v-model:target-word-count="targetWordCount"
+      v-model:pov="pov"
+      v-model:directive="directive"
+      :running="state.running"
+      :has-selection="hasSelection"
+      :selection-length="selectionLength"
+      :hitl-active="!!chapterDecision"
+      @submit="onComposerSubmit"
+      @abort="emit('abort')"
+    />
   </div>
 </template>

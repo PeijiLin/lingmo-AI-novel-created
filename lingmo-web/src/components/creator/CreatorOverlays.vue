@@ -36,6 +36,7 @@ const props = defineProps<{
   aiState: AiRunState
   notes: VermilionNoteData[]
   hasSelection: boolean
+  selectionLength?: number
   diffFor: (note: VermilionNoteData) => NoteDiffInfo | null
   revise?: (authorDirective: string) => Promise<boolean> | boolean
   taskId: number | null
@@ -67,7 +68,7 @@ const emit = defineEmits<{
   'create-chapter': [payload: ChapterDraftInput]
   'chapter-info-save': [payload: { id: number; title: string; synopsis: string }]
   'confirm-delete': []
-  'pipeline-run': [action: AiAction, forceMode?: CreationMode]
+  'pipeline-run': [action: AiAction, forceMode?: CreationMode, directive?: string]
   'pipeline-abort': []
   'adopt-draft': [text: string]
   'adopt-note': [id: number]
@@ -151,10 +152,11 @@ const activeNotes = computed(() => props.notes.filter((n) => n.status !== 'dismi
       v-model:pov="pov"
       :state="aiState"
       :has-selection="hasSelection"
+      :selection-length="selectionLength"
       :notes="notes"
       :diff-for="diffFor"
       :revise="revise"
-      @run="(a, m) => { pipelineSheetOpen = false; emit('pipeline-run', a, m) }"
+      @run="(a, m, d) => { pipelineSheetOpen = false; emit('pipeline-run', a, m, d) }"
       @abort="emit('pipeline-abort')"
       @adopt-draft="emit('adopt-draft', $event)"
       @adopt-note="emit('adopt-note', $event)"

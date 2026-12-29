@@ -1,12 +1,28 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
+import { defineComponent, h, ref } from 'vue'
+import type { CreationMode } from '@/api/types'
 
-vi.mock('@/api/pipeline', () => ({
+const pipelineApi = vi.hoisted(() => ({
   queryDrafts: vi.fn().mockResolvedValue({ drafts: [], winner: null }),
+  runPipeline: vi.fn().mockResolvedValue(undefined),
+  submitAsyncPipeline: vi.fn(),
+  queryCreationTask: vi.fn(),
+  queryFinalDraft: vi.fn(),
+}))
+
+vi.mock('@/api/pipeline', () => pipelineApi)
+vi.mock('@/api/user', () => ({
+  listMyModelConfigs: vi.fn().mockResolvedValue([]),
+}))
+vi.mock('@/composables/useToast', () => ({
+  useToast: () => ({ toast: vi.fn(), success: vi.fn(), warning: vi.fn(), error: vi.fn() }),
 }))
 
 import PipelinePanel from '../PipelinePanel.vue'
-import type { AiRunState } from '@/composables/useAiCreation'
+import { useCreatorAi } from '@/composables/useCreatorAi'
+import type { AiRunState, VermilionNote } from '@/composables/useAiCreation'
+import type { useChapters } from '@/composables/useChapters'
 
 function stateWith(overrides: Partial<AiRunState>): AiRunState {
   return {
@@ -28,7 +44,17 @@ function stateWith(overrides: Partial<AiRunState>): AiRunState {
   }
 }
 
-function mountPanel(overrides: Partial<AiRunState> = {}, revise = vi.fn().mockResolvedValue(true)) {
+interface MountOptions {
+  state?: Partial<AiRunState>
+  notes?: VermilionNote[]
+  revise?: ReturnType<typeof vi.fn>
+  mode?: CreationMode
+  action?: '续写' | '润色' | '审校'
+  hasSelection?: boolean
+  selectionLength?: number
+}
+
+function mountPanel(overrides: Partial<AiRunState> = {}, revise = vi.fn().mockResolvedValue(true), extra: Omit<MountOptions, 'state' | 'revise'> = {}) {
   return mount(PipelinePanel, {
     props: {
       state: stateWith({
@@ -36,11 +62,13 @@ function mountPanel(overrides: Partial<AiRunState> = {}, revise = vi.fn().mockRe
         stages: [{ code: 'WRITING', status: 'FAILED', index: 2, total: 4 }],
         ...overrides,
       }),
-      hasSelection: false,
-      mode: 'STANDARD',
+      hasSelection: extra.hasSelection ?? false,
+      selectionLength: extra.selectionLength,
+      notes: extra.notes ?? [],
+      mode: extra.mode ?? 'STANDARD',
       maxRewriteRounds: '2',
       channel: 'sync',
-      action: '续写',
+      action: extra.action ?? '续写',
       targetWordCount: '',
       pov: '',
       revise,
@@ -50,11 +78,80 @@ function mountPanel(overrides: Partial<AiRunState> = {}, revise = vi.fn().mockRe
         PipelineScroll: true,
         ReviewInk: true,
         DraftCompare: true,
-        VermilionNote: true,
       },
     },
   })
 }
+
+describe('PipelinePanel Mira Copilot 页签与朱批', () => {
+  it('使用 Reka UI Tabs 渲染助手 / 朱批 N / 甲乙稿，朱批页签展示徽标并转发采纳/放弃/定位', async () => {
+    const notes: VermilionNote[] = [
+      { id: 101, kind: '续写', label: '本章末尾', text: '风过竹林，青灯摇曳。', anchorPos: 12, status: 'ready' },
+      { id: 102, kind: '润色', label: '选中 8 字', text: '暮色沉沉压低檐角。', anchorPos: 4, status: 'ready' },
+      { id: 103, kind: '续写', label: '旧稿', text: '已放弃内容', anchorPos: 0, status: 'dismissed' },
+    ]
+    const wrapper = mountPanel({ stages: [] }, vi.fn(), { notes })
+
+    expect(wrapper.find('[data-pipeline-tab="assistant"]').exists()).toBe(true)
+    const notesTab = wrapper.get('[data-pipeline-tab="notes"]')
+    expect(notesTab.text()).toContain('朱批')
+    expect(wrapper.get('[data-notes-badge]').text()).toBe('2')
+    expect(wrapper.find('[data-pipeline-tab="drafts"]').exists()).toBe(true)
+
+    // 切换到朱批页签
+    await notesTab.trigger('click')
+    expect(wrapper.findAll('.vermilion-note')).toHaveLength(2)
+
+    await wrapper.find('[aria-label="定位到稿纸锚点"]').trigger('click')
+    expect(wrapper.emitted('locateNote')).toEqual([[101]])
+
+    const adoptBtn = wrapper.findAll('button').find((b) => b.text().trim() === '采纳')
+    expect(adoptBtn).toBeDefined()
+    await adoptBtn!.trigger('click')
+    expect(wrapper.emitted('adoptNote')).toEqual([[101]])
+
+    const dismissBtn = wrapper.findAll('button').find((b) => b.text().trim() === '放弃')
+    expect(dismissBtn).toBeDefined()
+    await dismissBtn!.trigger('click')
+    await new Promise((r) => setTimeout(r, 250))
+    expect(wrapper.emitted('dismissNote')).toEqual([[101]])
+
+    wrapper.unmount()
+  })
+
+  it('空态在助手页签展示 3 张一键起笔卡片，点击可发起续写/审校', async () => {
+    const wrapper = mountPanel({ stages: [], taskId: null })
+    const starters = wrapper.findAll('[data-starter-card]')
+    expect(starters).toHaveLength(3)
+    expect(wrapper.text()).toContain('承接上文续写冲突')
+    expect(wrapper.text()).toContain('润色选中段落文风')
+    expect(wrapper.text()).toContain('全章一致性审校')
+
+    await starters[0].trigger('click')
+    expect(wrapper.emitted('run')?.[0]).toEqual(['续写', undefined, '承接上文续写冲突'])
+    wrapper.unmount()
+  })
+
+  it('PRECISE 完成后拉取甲乙稿并在甲乙稿页签显示数量徽标', async () => {
+    pipelineApi.queryDrafts.mockResolvedValueOnce({
+      drafts: [
+        { variant: 1, text: '甲稿正文', tokens: 120 },
+        { variant: 2, text: '乙稿正文', tokens: 140 },
+      ],
+      winner: 'B',
+    })
+    const wrapper = mountPanel(
+      { taskId: 42, running: false, stages: [{ code: 'WRITING', status: 'DONE', index: 1, total: 1 }] },
+      vi.fn(),
+      { mode: 'PRECISE' },
+    )
+    await flushPromises()
+    expect(wrapper.get('[data-drafts-badge]').text()).toBe('2')
+    await wrapper.get('[data-pipeline-tab="drafts"]').trigger('click')
+    expect(wrapper.findComponent({ name: 'DraftCompare' }).exists()).toBe(true)
+    wrapper.unmount()
+  })
+})
 
 describe('PipelinePanel 步骤轨迹入口', () => {
   it('无 agent 事件时不出现空面板入口', () => {
@@ -75,7 +172,6 @@ describe('PipelinePanel 步骤轨迹入口', () => {
     expect(open.exists()).toBe(true)
     expect(open.attributes('aria-expanded')).toBe('false')
     expect(open.text()).toContain('查看笔路 · 4 步')
-    // 未展开时先给最近 3 条，避免长轨迹拥挤
     expect(wrapper.findAll('[data-trace-preview] [data-trace-entry]')).toHaveLength(3)
 
     await open.trigger('click')
@@ -111,17 +207,22 @@ describe('PipelinePanel 作者判断（HITL）', () => {
     wrapper.unmount()
   })
 
-  it('聊天框可直接提交作者判断，无审校结果时不显示空壳', async () => {
+  it('DecisionCard 下不再渲染第二个 DialogueComposer，改由底部 PipelineComposer 提示并保留 mode/action 透传指令', async () => {
     const revise = vi.fn().mockResolvedValue(true)
-    const wrapper = mountPanel({ review, taskId: 91 }, revise)
-    await wrapper.find('[data-dialogue-input]').setValue('先压缩对话')
-    await wrapper.find('[data-dialogue-send]').trigger('click')
-    await flushPromises()
-    expect(revise).toHaveBeenCalledWith('作者修订决定：先压缩对话')
+    const wrapper = mountPanel({ review, taskId: 91 }, revise, { mode: 'REFINED', action: '审校' })
+
+    expect(wrapper.find('[data-chapter-hitl]').exists()).toBe(true)
+    expect(wrapper.find('[data-dialogue-input]').exists()).toBe(false)
+    expect(wrapper.get('[data-composer-hitl-hint]').text()).toContain('当前输入将作为本轮审校修订指令')
+
+    await wrapper.get('[data-pipeline-directive]').setValue('让主角先隐忍')
+    await wrapper.get('[data-composer-submit]').trigger('click')
+    expect(wrapper.emitted('run')).toEqual([['审校', undefined, '让主角先隐忍']])
     wrapper.unmount()
 
     const empty = mountPanel({ review: null })
     expect(empty.find('[data-chapter-hitl]').exists()).toBe(false)
+    expect(empty.find('[data-composer-hitl-hint]').exists()).toBe(false)
     empty.unmount()
   })
 })
@@ -169,26 +270,58 @@ describe('PipelinePanel 错误分类与降级重试（QA #06）', () => {
   })
 
   it('审校动作不做 FAST 降档（深度审校强制 REFINED+）', () => {
-    const wrapper = mount(PipelinePanel, {
-      props: {
-        state: stateWith({
-          error: '429 Too Many Requests',
-          stages: [{ code: 'WRITING', status: 'FAILED', index: 2, total: 4 }],
-        }),
-        hasSelection: false,
-        mode: 'REFINED',
-        maxRewriteRounds: '2',
-        channel: 'sync',
-        action: '审校',
-        targetWordCount: '',
-        pov: '',
-        revise: vi.fn(),
-      },
-      global: {
-        stubs: { PipelineScroll: true, ReviewInk: true, DraftCompare: true, VermilionNote: true },
-      },
-    })
+    const wrapper = mountPanel(
+      { error: '429 Too Many Requests', stages: [{ code: 'WRITING', status: 'FAILED', index: 2, total: 4 }] },
+      vi.fn(),
+      { mode: 'REFINED', action: '审校' },
+    )
     expect(wrapper.find('[data-fast-retry]').exists()).toBe(false)
     wrapper.unmount()
+  })
+})
+
+describe('useCreatorAi handleRun 透传 authorDirective', () => {
+  it('直接携带 directive 时保留用户所选 REFINED 与 3 轮重写上限，不退化为 STANDARD/2', async () => {
+    pipelineApi.runPipeline.mockClear()
+    let api!: ReturnType<typeof useCreatorAi>
+    const Host = defineComponent({
+      setup() {
+        const paper = ref({
+          getPlainText: () => '夜雪压松。',
+          getEndPos: () => 5,
+          appendText: vi.fn(),
+          replaceRange: vi.fn(),
+          setDoc: vi.fn(),
+          textBetween: () => '',
+          scrollToAnchor: vi.fn(),
+        })
+        api = useCreatorAi({
+          bookId: 9,
+          book: ref({ id: 9, bookName: '测试书' } as never),
+          chapters: { loadAll: vi.fn(), select: vi.fn(), chapters: ref([]) } as unknown as ReturnType<typeof useChapters>,
+          currentChapter: ref({ id: 77, bookId: 9, number: 1, title: '第一章', content: { type: 'doc', content: [] }, wordCount: 5 }),
+          paperRef: paper as never,
+          dirty: ref(false),
+          persistAdopted: vi.fn().mockResolvedValue(undefined),
+          applyChapter: vi.fn(),
+        })
+        return () => h('div')
+      },
+    })
+    const host = mount(Host)
+    api.mode.value = 'REFINED'
+    api.maxRewriteRounds.value = '3'
+    api.channel.value = 'sync'
+
+    await api.handleRun('审校', undefined, '  让主角先隐忍  ')
+
+    expect(pipelineApi.runPipeline).toHaveBeenCalledTimes(1)
+    const sent = pipelineApi.runPipeline.mock.calls[0][0]
+    expect(sent).toMatchObject({
+      mode: 'REFINED',
+      maxRewriteRounds: 3,
+      authorDirective: '让主角先隐忍',
+    })
+    host.unmount()
   })
 })
