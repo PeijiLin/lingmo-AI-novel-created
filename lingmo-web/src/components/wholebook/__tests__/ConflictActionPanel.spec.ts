@@ -307,6 +307,7 @@ describe('ConflictActionPanel · 零滚动冲突与重写行动区', () => {
     expect(ch4Item.exists()).toBe(true)
     expect(ch4Item.text()).toContain('第 4 章')
     expect(ch4Item.text()).toContain('灯油数量不一致')
+    expect(ch4Item.text()).toContain('阻断 · BLOCKED')
 
     const jumpBtn = ch4Item.find('[data-jump-chapter="4"]')
     expect(jumpBtn.text()).toContain('跳转第 4 章')
@@ -320,9 +321,9 @@ describe('ConflictActionPanel · 零滚动冲突与重写行动区', () => {
     await flushPromises()
     expect(api.listRunIssues).toHaveBeenCalledWith(8, 7)
 
-    // 两步批量放行
+    // 两步批量放行（存在 B1 检查时明确提示含当前章）
     const batchBtn = blockC.find('[data-batch-adjudicate]')
-    expect(batchBtn.text()).toContain('全部按误报放行')
+    expect(batchBtn.text()).toContain('全部按误报放行（含当前章）')
     await batchBtn.trigger('click')
     expect(api.resolveContinuityIssues).not.toHaveBeenCalled()
     expect(batchBtn.text()).toContain('确认全部放行')
@@ -395,6 +396,29 @@ describe('ConflictActionPanel · 零滚动冲突与重写行动区', () => {
 
     expect(wrapper.find('[data-c-check="chk-adj"]').exists()).toBe(false)
     expect(wrapper.find('[data-conflict-c]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('B1 WARN 徽章使用 warning 语义令牌而非朱砂色', async () => {
+    const { wrapper } = await mountPanel({
+      candidate: candidateWithIssues({
+        continuity: {
+          status: 'BLOCKED',
+          report: {
+            summary: '1 项警告',
+            checks: [
+              { checkId: 'chk-warn', kind: 'PROP', description: '线索略早', verdict: 'WARN', adjudicated: false },
+            ],
+          },
+        },
+      }),
+    })
+    const badge = wrapper.get('[data-b1-check="chk-warn"] span')
+    expect(badge.text()).toBe('警告 · WARN')
+    expect(badge.classes()).toContain('border-warning/30')
+    expect(badge.classes()).toContain('bg-warning-wash')
+    expect(badge.classes()).toContain('text-warning')
+    expect(badge.classes()).not.toContain('text-cinnabar')
     wrapper.unmount()
   })
 })

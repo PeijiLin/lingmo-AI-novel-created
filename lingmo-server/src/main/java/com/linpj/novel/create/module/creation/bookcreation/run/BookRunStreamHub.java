@@ -88,35 +88,46 @@ public class BookRunStreamHub implements BookRunEventPublisher {
             Queue<ServerSentEvent<String>> pending = new ArrayDeque<>();
             boolean[] snapshotEmitted = {false};
 
-            Disposable sinkSub;
+            Disposable sinkSub = null;
             long snapshotSeq;
             List<ChapterSnapshot> chapters;
-            synchronized (channel.emitLock) {
-                sinkSub = channel.sink.asFlux().subscribe(sse -> {
-                    boolean passthrough;
-                    synchronized (handoffLock) {
-                        if (snapshotEmitted[0]) {
-                            passthrough = true;
-                        } else {
-                            pending.add(sse);
-                            passthrough = false;
+            AtomicBoolean released = new AtomicBoolean(false);
+            try {
+                synchronized (channel.emitLock) {
+                    sinkSub = channel.sink.asFlux().subscribe(sse -> {
+                        boolean passthrough;
+                        synchronized (handoffLock) {
+                            if (snapshotEmitted[0]) {
+                                passthrough = true;
+                            } else {
+                                pending.add(sse);
+                                passthrough = false;
+                            }
                         }
-                    }
-                    if (passthrough && !emitter.isCancelled()) {
-                        emitter.next(sse);
+                        if (passthrough && !emitter.isCancelled()) {
+                            emitter.next(sse);
+                        }
+                    });
+                    snapshotSeq = channel.seq.incrementAndGet();
+                    chapters = channel.snapshotChapters();
+                }
+
+                Disposable activeSinkSub = sinkSub;
+                emitter.onDispose(() -> {
+                    activeSinkSub.dispose();
+                    if (released.compareAndSet(false, true)) {
+                        releaseChannel(runId, channel);
                     }
                 });
-                snapshotSeq = channel.seq.incrementAndGet();
-                chapters = channel.snapshotChapters();
-            }
-
-            AtomicBoolean released = new AtomicBoolean(false);
-            emitter.onDispose(() -> {
-                sinkSub.dispose();
+            } catch (Throwable t) {
+                if (sinkSub != null) {
+                    sinkSub.dispose();
+                }
                 if (released.compareAndSet(false, true)) {
                     releaseChannel(runId, channel);
                 }
-            });
+                throw t;
+            }
 
             if (emitter.isCancelled()) {
                 return;
@@ -198,13 +209,12 @@ public class BookRunStreamHub implements BookRunEventPublisher {
         try {
             String safeText = text == null ? "" : text;
             boolean shouldEmit = !safeText.isEmpty() || reset;
-            String json = shouldEmit
-                    ? JsonUtil.toJson(new DeltaPayload(runId, chapterKey, ordinal, safeText, reset, now()))
-                    : null;
+            if (!shouldEmit) {
+                return;
+            }
+            String json = JsonUtil.toJson(new DeltaPayload(runId, chapterKey, ordinal, safeText, reset, now()));
             if (chapterKey == null) {
-                if (shouldEmit) {
-                    emitIfSubscribed(runId, BookRunStreamEvent.DELTA, json);
-                }
+                emitIfSubscribed(runId, BookRunStreamEvent.DELTA, json);
                 return;
             }
             while (true) {
@@ -216,9 +226,7 @@ public class BookRunStreamHub implements BookRunEventPublisher {
                         }
                         channel.appendDeltaLocked(chapterKey, ordinal, safeText, reset);
                     }
-                    if (shouldEmit) {
-                        channel.emitLocked(BookRunStreamEvent.DELTA, json);
-                    }
+                    channel.emitLocked(BookRunStreamEvent.DELTA, json);
                     return;
                 }
             }

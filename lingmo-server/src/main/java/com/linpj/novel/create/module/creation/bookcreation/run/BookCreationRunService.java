@@ -753,6 +753,11 @@ public class BookCreationRunService {
         }
     }
 
+    /** 轻量校验整书任务存在且归属指定作品（不加载章节、用量或审校详情）。 */
+    public void requireOwnedRun(long bookId, long runId) {
+        requireRun(bookId, runId);
+    }
+
     /** 确保运行 */
     private Run requireRun(long bookId, long runId) {
         Run run = runs.find(bookId, runId);

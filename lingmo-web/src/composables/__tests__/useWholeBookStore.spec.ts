@@ -742,4 +742,36 @@ describe('useWholeBookStore · 整书统一状态机', () => {
     await store.init()
     expect(store.totalPendingContinuity.value).toBe(3)
   })
+
+  it('SSE 突发 conflict 与 todo 事件在 250ms 窗口内按首沿+尾沿合并刷新请求', async () => {
+    vi.useFakeTimers()
+    try {
+      localStorage.setItem('guest:lingmo:book-plan:8', '31')
+      api.getBookPlan.mockResolvedValue(spinePlan(31))
+      api.listBookRuns.mockResolvedValue([{ id: 7, status: 'RUNNING' }])
+      api.getBookRun.mockResolvedValue(spineRun([chapter(1, 'RUNNING')], 'RUNNING'))
+      api.listRunIssues.mockResolvedValue([])
+
+      const store = createWholeBookStore(8)
+      await store.init()
+      streamMock.open()
+      streamMock.emit({ type: 'snapshot', data: { runId: 7, ts: 0, chapters: [] } })
+      const baseRunCalls = api.getBookRun.mock.calls.length
+      const baseIssueCalls = api.listRunIssues.mock.calls.length
+
+      for (let i = 0; i < 4; i++) {
+        streamMock.emit({ type: 'conflict', data: { runId: 7, ts: i, chapterKey: 'k1', ordinal: 1, summary: '冲突', issueCount: 1 } })
+        streamMock.emit({ type: 'todo', data: { runId: 7, ts: i, kind: 'AUTHOR_REQUEST', id: `r${i}`, summary: '待办' } })
+      }
+      await Promise.resolve()
+      expect(api.getBookRun.mock.calls.length - baseRunCalls).toBe(1)
+      expect(api.listRunIssues.mock.calls.length - baseIssueCalls).toBe(1)
+
+      await vi.advanceTimersByTimeAsync(250)
+      expect(api.getBookRun.mock.calls.length - baseRunCalls).toBe(2)
+      expect(api.listRunIssues.mock.calls.length - baseIssueCalls).toBe(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

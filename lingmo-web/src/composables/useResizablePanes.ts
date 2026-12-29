@@ -111,9 +111,13 @@ export function useResizablePanes(options: UseResizablePanesOptions): UseResizab
 
     window.addEventListener(moveEvent, onMove)
     window.addEventListener(endEvent, onEnd)
+    if (isPointer) window.addEventListener('pointercancel', onEnd)
+    window.addEventListener('blur', onEnd)
     cleanupDrag = () => {
       window.removeEventListener(moveEvent, onMove)
       window.removeEventListener(endEvent, onEnd)
+      if (isPointer) window.removeEventListener('pointercancel', onEnd)
+      window.removeEventListener('blur', onEnd)
     }
   }
 

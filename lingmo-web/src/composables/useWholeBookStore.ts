@@ -515,16 +515,38 @@ function createStore(bookId: number) {
     if (target) await openChapter(target)
   }
 
+  const STREAM_EVENT_THROTTLE_MS = 250
+  function createBurstThrottle(fn: () => void) {
+    let timer: ReturnType<typeof setTimeout> | null = null
+    let trailing = false
+    return {
+      trigger() {
+        if (timer !== null) { trailing = true; return }
+        fn()
+        timer = setTimeout(() => {
+          timer = null
+          if (trailing) { trailing = false; fn() }
+        }, STREAM_EVENT_THROTTLE_MS)
+      },
+      clear() {
+        if (timer !== null) { clearTimeout(timer); timer = null }
+        trailing = false
+      },
+    }
+  }
+  const throttledRunRefresh = createBurstThrottle(() => { void refreshRun().catch(() => {}) })
+  const throttledIssuesRefresh = createBurstThrottle(() => { void refreshRunIssues().catch(() => {}) })
+
   const stream = useWholeBookStream({
     bookId,
     onRefreshRun: () => { void handleStreamRefresh().catch(() => {}) },
     onConflict: () => {
-      void refreshRunIssues().catch(() => {})
-      void refreshRun().catch(() => {})
+      throttledIssuesRefresh.trigger()
+      throttledRunRefresh.trigger()
     },
     onTodo: () => {
       dialogueRefreshTick.value += 1
-      void refreshRun().catch(() => {})
+      throttledRunRefresh.trigger()
     },
     onChapterDone: (ev) => {
       if (openOrdinal.value === ev.ordinal || selectedOrdinal.value === ev.ordinal) reloadChapterKey = ev.chapterKey
@@ -1317,6 +1339,8 @@ function createStore(bookId: number) {
 
   onBeforeUnmount(() => {
     stopPolling()
+    throttledRunRefresh.clear()
+    throttledIssuesRefresh.clear()
     stream.disconnect(true)
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', onVisibilityChange)

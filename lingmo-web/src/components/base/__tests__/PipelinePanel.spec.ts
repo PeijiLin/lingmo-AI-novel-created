@@ -171,6 +171,28 @@ describe('PipelinePanel Mira Copilot 页签与朱批', () => {
 
     wrapper.unmount()
   })
+
+  it('在朱批或甲乙稿页签通过输入框提交或重试时自动切回助手页签', async () => {
+    const wrapper = mountPanel({ error: 'request timed out' })
+    const assistantTab = wrapper.get('[data-pipeline-tab="assistant"]')
+    const notesTab = wrapper.get('[data-pipeline-tab="notes"]')
+    const draftsTab = wrapper.get('[data-pipeline-tab="drafts"]')
+
+    await notesTab.trigger('click')
+    expect(assistantTab.attributes('data-state')).not.toBe('active')
+    await wrapper.get('[data-composer-submit]').trigger('click')
+    await flushPromises()
+    expect(assistantTab.attributes('data-state')).toBe('active')
+
+    await draftsTab.trigger('click')
+    expect(assistantTab.attributes('data-state')).not.toBe('active')
+    const vm = wrapper.vm as unknown as { retryRun?: (m?: CreationMode) => void }
+    if (typeof vm.retryRun === 'function') vm.retryRun()
+    else await wrapper.get('[data-composer-submit]').trigger('click')
+    await flushPromises()
+    expect(assistantTab.attributes('data-state')).toBe('active')
+    wrapper.unmount()
+  })
 })
 
 describe('PipelinePanel 步骤轨迹入口', () => {

@@ -322,4 +322,35 @@ describe('DraftPaper 单一朱批来源、微工具栏与选区悬浮条（Task 
     expect(wrapper.emitted('select-note')).toBeUndefined()
     wrapper.unmount()
   })
+
+  it('调用 setDoc 切章时重置悬浮选区工具条，避免残留浮条', async () => {
+    const wrapper = mount(DraftPaper, { props: { notes: [] }, attachTo: document.body })
+    await vi.waitFor(() => expect(wrapper.find('.paper-editor .ProseMirror').exists()).toBe(true))
+
+    wrapper.vm.setDoc({
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: '第一章正文示例。' }] }],
+    })
+    await nextTick()
+
+    const pm = wrapper.find('.ProseMirror').element as HTMLElement
+    pm.focus()
+    const textNode = pm.querySelector('p')?.firstChild
+    const range = document.createRange()
+    range.setStart(textNode!, 0)
+    range.setEnd(textNode!, 3)
+    const sel = window.getSelection()!
+    sel.removeAllRanges()
+    sel.addRange(range)
+    document.dispatchEvent(new Event('selectionchange'))
+    await vi.waitFor(() => expect(wrapper.find('[data-selection-toolbar]').exists()).toBe(true))
+
+    wrapper.vm.setDoc({
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: '第二章新正文。' }] }],
+    })
+    await nextTick()
+    expect(wrapper.find('[data-selection-toolbar]').exists()).toBe(false)
+    wrapper.unmount()
+  })
 })

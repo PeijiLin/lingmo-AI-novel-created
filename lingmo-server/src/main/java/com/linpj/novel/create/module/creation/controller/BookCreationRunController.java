@@ -124,7 +124,7 @@ public class BookCreationRunController {
     @GetMapping(value = "/{runId}/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public Flux<ServerSentEvent<String>> stream(@PathVariable long bookId, @PathVariable long runId) {
         ownership.requireOwnedBook(bookId);
-        runs.get(bookId, runId);
+        runs.requireOwnedRun(bookId, runId);
         if (streamHub == null) {
             return Flux.empty();
         }

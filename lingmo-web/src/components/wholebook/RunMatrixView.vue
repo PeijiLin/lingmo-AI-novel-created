@@ -115,10 +115,10 @@ function planBadge(row: MatrixRow): MatrixCellBadge {
   if (chapter.status === 'RUNNING' && stage === 'PLANNING') {
     return { symbol: '●', text: '精修规划中', tone: 'indigo' }
   }
-  if (chapter.status === 'NEEDS_ATTENTION' && stage === 'PLANNING') {
-    return { symbol: '!', text: '规划中断', tone: 'warning' }
+  if (chapter.status === 'NEEDS_ATTENTION' && (stage === 'PLANNING' || !stage)) {
+    return { symbol: '!', text: stage === 'PLANNING' ? '规划中断' : '待处理', tone: 'warning' }
   }
-  if (chapter.status === 'CANCELLED' && stage === 'PLANNING') {
+  if (chapter.status === 'CANCELLED' && (stage === 'PLANNING' || !stage)) {
     return { symbol: '×', text: '已取消', tone: 'muted' }
   }
   return { symbol: '✓', text: '精修规划', tone: 'success' }

@@ -408,4 +408,19 @@ describe('useWholeBookStream · 整书 SSE 状态机', () => {
     expect(state.liveDrafts.value.k1).toBeUndefined()
     scope.stop()
   })
+
+  it('登录已过期或 401 鉴权失败直接降级 fallback，不空耗 4 次退避重试', async () => {
+    const { streamFn, streams } = createFakeStream()
+    const scope = effectScope()
+    const state = scope.run(() => useWholeBookStream({ bookId: 8, streamFn }))!
+
+    state.connect(7)
+    streams[0].fail(new Error('登录已过期，请重新登录'))
+    await flushMicrotasks()
+
+    expect(state.connectionState.value).toBe('fallback')
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(streamFn).toHaveBeenCalledTimes(1)
+    scope.stop()
+  })
 })

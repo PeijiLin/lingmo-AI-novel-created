@@ -128,4 +128,20 @@ describe('useResizablePanes · 拖拽与键盘分栏', () => {
     expect(JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}')).toEqual({ left: 260, right: 340 })
     scope.stop()
   })
+
+  it('pointercancel 与 window blur 中止拖拽，避免后续移动继续改写栏宽', () => {
+    const scope = effectScope()
+    const panes = scope.run(() => useResizablePanes(DEFAULT_OPTS))!
+
+    panes.startDragLeft({ type: 'pointerdown', clientX: 260, preventDefault: () => {} } as PointerEvent)
+    window.dispatchEvent(new Event('pointercancel'))
+    window.dispatchEvent(Object.assign(new Event('pointermove'), { clientX: 380 }))
+    expect(panes.leftWidth.value).toBe(260)
+
+    panes.startDragRight(new MouseEvent('mousedown', { clientX: 900 }))
+    window.dispatchEvent(new Event('blur'))
+    window.dispatchEvent(new MouseEvent('mousemove', { clientX: 760 }))
+    expect(panes.rightWidth.value).toBe(340)
+    scope.stop()
+  })
 })

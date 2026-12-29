@@ -68,6 +68,7 @@ const emit = defineEmits<{
 
 type CopilotTab = 'assistant' | 'notes' | 'drafts'
 const activeTab = ref<CopilotTab>('assistant')
+const panelRootRef = ref<HTMLElement | null>(null)
 const composerRef = ref<InstanceType<typeof PipelineComposer> | null>(null)
 const activeNoteId = ref<number | null>(null)
 let noteHighlightTimer: ReturnType<typeof setTimeout> | null = null
@@ -86,8 +87,8 @@ function openNotesTab(noteId?: number) {
     if (activeNoteId.value === noteId) activeNoteId.value = null
   }, 2400)
   void nextTick(() => {
-    document
-      .querySelector<HTMLElement>(`[data-note-card-id="${noteId}"]`)
+    panelRootRef.value
+      ?.querySelector<HTMLElement>(`[data-note-card-id="${noteId}"]`)
       ?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
   })
 }
@@ -235,12 +236,14 @@ const starterCards = computed<StarterCard[]>(() => [
 function runStarter(card: StarterCard) {
   action.value = card.action
   if (card.action === '润色' && !props.hasSelection) return
+  activeTab.value = 'assistant'
   lastDirective.value = card.directive
   submittedPending.value = false
   emit('run', card.action, undefined, card.directive)
 }
 
 function onComposerSubmit() {
+  activeTab.value = 'assistant'
   const trimmed = directive.value.trim()
   lastDirective.value = trimmed || undefined
   submittedPending.value = !!trimmed
@@ -249,6 +252,7 @@ function onComposerSubmit() {
 }
 
 function retryRun(forceMode?: CreationMode) {
+  activeTab.value = 'assistant'
   if (forceMode && lastDirective.value) emit('run', action.value, forceMode, lastDirective.value)
   else if (forceMode) emit('run', action.value, forceMode)
   else if (lastDirective.value) emit('run', action.value, undefined, lastDirective.value)
@@ -299,7 +303,7 @@ const modelSourceHint = computed(() => {
 </script>
 
 <template>
-  <div class="flex h-full min-h-0 flex-col bg-paper-surface" data-pipeline-panel>
+  <div ref="panelRootRef" class="flex h-full min-h-0 flex-col bg-paper-surface" data-pipeline-panel>
     <!-- 顶部可滚动页签区 -->
     <Tabs v-model="activeTab" class="flex min-h-0 flex-1 flex-col">
       <div class="shrink-0 border-b border-mist-line px-3 py-1.5">

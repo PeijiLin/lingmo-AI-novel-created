@@ -28,6 +28,11 @@ export function reviewTypeLabel(type?: string): string {
   return type ? REVIEW_TYPE_LABEL[type] ?? type : '审校问题'
 }
 
+export function verdictLabel(verdict?: string): string {
+  if (verdict === 'WARN') return '警告 · WARN'
+  return `阻断 · ${verdict || 'BLOCKED'}`
+}
+
 export function isChapterAdoptedState(
   selectedOrdinal: number | null,
   planSpine: PlanSpineGroup[],
@@ -207,8 +212,13 @@ function rewriteForReview(issue: ReviewIssue) {
         :data-b1-check="check.checkId ?? undefined"
       >
         <div class="flex flex-wrap items-center gap-1.5">
-          <span class="rounded-sm border border-cinnabar-line bg-cinnabar-wash px-1.5 py-0.5 text-caption font-semibold text-cinnabar">
-            {{ check.verdict === 'WARN' ? '警告' : '阻断' }} · {{ check.verdict }}
+          <span
+            class="rounded-sm border px-1.5 py-0.5 text-caption font-semibold"
+            :class="check.verdict === 'WARN'
+              ? 'border-warning/30 bg-warning-wash text-warning'
+              : 'border-cinnabar-line bg-cinnabar-wash text-cinnabar'"
+          >
+            {{ verdictLabel(check.verdict) }}
           </span>
           <span class="text-xs font-medium text-ink">
             {{ check.description || check.kind || '连续性检查' }}
@@ -353,7 +363,7 @@ function rewriteForReview(issue: ReviewIssue) {
           <p class="text-caption leading-5 text-ink">
             <span class="font-semibold">第 {{ check.chapterOrdinal }} 章</span>
             · {{ check.description || check.kind || '连续性检查' }}
-            <span class="text-ink-tertiary">（{{ check.verdict || 'BLOCKED' }}）</span>
+            <span class="text-ink-tertiary">（{{ verdictLabel(check.verdict) }}）</span>
           </p>
           <p v-if="check.reason" class="text-caption leading-4 text-ink-secondary">{{ check.reason }}</p>
           <div class="pt-0.5">
@@ -377,7 +387,9 @@ function rewriteForReview(issue: ReviewIssue) {
           data-batch-adjudicate
           @click="store.adjudicateAll()"
         >
-          {{ confirmBatch ? `确认全部放行（${pendingChecks.length} 项）` : '全部按误报放行' }}
+          {{ confirmBatch
+            ? `确认全部放行（${pendingChecks.length} 项）`
+            : (b1Checks.length > 0 ? '全部按误报放行（含当前章）' : '全部按误报放行') }}
         </Button>
       </div>
     </section>

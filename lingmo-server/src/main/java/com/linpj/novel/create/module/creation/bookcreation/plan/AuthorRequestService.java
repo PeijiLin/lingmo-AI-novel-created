@@ -229,8 +229,11 @@ public class AuthorRequestService {
         Long id = requests.insert(new NewRequest(runId, null, Objects.toString(waiting.originRole(), "UNKNOWN"),
                 taskId, waiting.nodeId(), null, attempt, snapshotId, waiting.stepNo(), null, chapterKey,
                 waiting.requestId(), QUESTION, waiting.question(), "", null, null, true));
-        if (id == null && requests.findByRequestId(waiting.requestId()) == null) {
-            throw new IllegalStateException("作者请求未写入");
+        if (id == null) {
+            if (requests.findByRequestId(waiting.requestId()) == null) {
+                throw new IllegalStateException("作者请求未写入");
+            }
+            return;
         }
         publishTodo(runId, QUESTION, waiting.requestId(), waiting.question());
     }

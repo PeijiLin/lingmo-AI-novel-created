@@ -135,7 +135,7 @@ function retryStep() {
         第 {{ run.run.startOrdinal }}–{{ run.run.endOrdinal }} 章 · 当前第 {{ currentOrdinal ?? '—' }} 章
       </span>
       <span
-        v-if="reconnecting"
+        v-if="reconnecting && streamState !== 'reconnecting'"
         class="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-caption text-warning"
         data-run-reconnecting
       >

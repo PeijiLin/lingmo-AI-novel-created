@@ -257,6 +257,8 @@ const wordCount = ref(0)
 /* ---------------- 对外方法 ---------------- */
 
 function setDoc(doc: JSONContent | unknown) {
+  selectionBar.value.visible = false
+  selectionBar.value.text = ''
   if (!editor.value) return
   let parsed: unknown = doc
   if (typeof doc === 'string' && doc.trim()) {

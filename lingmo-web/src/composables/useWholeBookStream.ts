@@ -59,6 +59,13 @@ function countWords(text: string): number {
   return matches ? matches.length : 0
 }
 
+function isAuthExpiryError(err: unknown): boolean {
+  const status = (err as { status?: number } | null)?.status
+  if (status === 401) return true
+  const message = err instanceof Error ? err.message : String(err ?? '')
+  return message.includes('登录已过期') || /\b401\b/.test(message)
+}
+
 export function useWholeBookStream(options: UseWholeBookStreamOptions): UseWholeBookStreamReturn {
   const streamFn = options.streamFn ?? streamBookRun
   const refreshThrottleMs = options.refreshThrottleMs ?? 300
@@ -242,8 +249,14 @@ export function useWholeBookStream(options: UseWholeBookStreamOptions): UseWhole
         if (disposed || gen !== generation || currentController.signal.aborted) return
         scheduleReconnect(runId, gen)
       })
-      .catch(() => {
+      .catch((err) => {
         if (disposed || gen !== generation || currentController.signal.aborted) return
+        if (isAuthExpiryError(err)) {
+          clearReconnectTimer()
+          connectionState.value = 'fallback'
+          activeRunId = null
+          return
+        }
         scheduleReconnect(runId, gen)
       })
   }

@@ -226,6 +226,7 @@ describe('RunMatrixView · 全景进度表', () => {
     expect(row2Plan).toContain('! 规划中断')
     const row3Plan = wrapper.find('[data-matrix-row="3"] [data-cell="plan"]').text()
     expect(row3Plan).not.toContain('精修规划中')
+    expect(row3Plan).toContain('× 已取消')
     const row4Plan = wrapper.find('[data-matrix-row="4"] [data-cell="plan"]').text()
     expect(row4Plan).not.toContain('精修规划中')
     expect(row4Plan).toContain('✓ 精修规划')
@@ -238,6 +239,25 @@ describe('RunMatrixView · 全景进度表', () => {
     expect(outOfRangeRow.findAll('[data-cell="actions"] button')).toHaveLength(0)
     await outOfRangeRow.trigger('click')
     expect(matrix.emitted('inspect-chapter')).toBeUndefined()
+
+    wrapper.unmount()
+  })
+
+  it('回归：REFINED/PRECISE 且无 currentStage 时，CANCELLED 显示已取消、NEEDS_ATTENTION 显示待处理', async () => {
+    const { wrapper } = await mountMatrix((store) => {
+      store.run.value = makeRun([
+        makeChapter(2, 'CANCELLED', { qualityMode: 'REFINED', currentStage: null, continuityReady: false }),
+        makeChapter(3, 'NEEDS_ATTENTION', { qualityMode: 'PRECISE', currentStage: null, continuityReady: false }),
+      ])
+    })
+
+    const row2Plan = wrapper.find('[data-matrix-row="2"] [data-cell="plan"]').text()
+    expect(row2Plan).toContain('× 已取消')
+    expect(row2Plan).not.toContain('精修规划')
+
+    const row3Plan = wrapper.find('[data-matrix-row="3"] [data-cell="plan"]').text()
+    expect(row3Plan).toContain('! 待处理')
+    expect(row3Plan).not.toContain('精修规划')
 
     wrapper.unmount()
   })

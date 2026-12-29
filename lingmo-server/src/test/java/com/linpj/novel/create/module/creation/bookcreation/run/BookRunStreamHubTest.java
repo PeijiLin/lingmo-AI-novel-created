@@ -291,7 +291,26 @@ class BookRunStreamHubTest {
         } finally {
             sub.dispose();
         }
-        assertEquals(0, hub.activeChannelCount());
+        awaitActiveChannelCountZero(hub);
+    }
+
+    @Test
+    void publishDelta_emptyWithoutReset_doesNotAllocateChannel() {
+        BookRunStreamHub hub = new BookRunStreamHub(Duration.ZERO);
+
+        hub.publishDelta(111L, "ch-empty", 1, "", false);
+        hub.publishDelta(111L, "ch-empty", 1, null, false);
+
+        assertEquals(0, hub.activeChannelCount(), "空 delta 且非 reset 不应分配闲置通道或缓冲");
+    }
+
+    /** Flux.merge 下的 emitter.onDispose() 可能在 onNext 返回后异步完成，故有界等待通道回收归零。 */
+    private static void awaitActiveChannelCountZero(BookRunStreamHub hub) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+        while (hub.activeChannelCount() != 0 && System.nanoTime() < deadline) {
+            Thread.sleep(10);
+        }
+        assertEquals(0, hub.activeChannelCount(), "订阅取消后应在 2s 内回收空通道");
     }
 
     @Test

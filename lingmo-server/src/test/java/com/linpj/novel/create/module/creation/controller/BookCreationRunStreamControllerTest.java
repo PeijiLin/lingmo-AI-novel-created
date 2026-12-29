@@ -53,26 +53,26 @@ class BookCreationRunStreamControllerTest {
     @Test
     void stream_verifiesOwnershipAndRunBelongingToBook_beforeSubscribing() {
         controller.setStreamHub(streamHub);
-        when(runs.get(BOOK_ID, RUN_ID)).thenReturn(mock(BookCreationRunVo.class));
         when(streamHub.subscribe(RUN_ID)).thenReturn(Flux.empty());
 
         controller.stream(BOOK_ID, RUN_ID);
 
         InOrder order = inOrder(ownership, runs, streamHub);
         order.verify(ownership).requireOwnedBook(BOOK_ID);
-        order.verify(runs).get(BOOK_ID, RUN_ID);
+        order.verify(runs).requireOwnedRun(BOOK_ID, RUN_ID);
         order.verify(streamHub).subscribe(RUN_ID);
     }
 
     @Test
     void stream_rejectsCrossBookRunBeforeSubscribing() {
         controller.setStreamHub(streamHub);
-        when(runs.get(BOOK_ID, RUN_ID)).thenThrow(new BusinessException(ErrorCode.NOT_FOUND_ERROR, "整书任务不存在"));
+        doThrow(new BusinessException(ErrorCode.NOT_FOUND_ERROR, "整书任务不存在"))
+                .when(runs).requireOwnedRun(BOOK_ID, RUN_ID);
 
         assertThrows(BusinessException.class, () -> controller.stream(BOOK_ID, RUN_ID));
 
         verify(ownership).requireOwnedBook(BOOK_ID);
-        verify(runs).get(BOOK_ID, RUN_ID);
+        verify(runs).requireOwnedRun(BOOK_ID, RUN_ID);
         verifyNoInteractions(streamHub);
     }
 
@@ -89,7 +89,6 @@ class BookCreationRunStreamControllerTest {
     @Test
     void stream_returnsFluxFromHub() {
         controller.setStreamHub(streamHub);
-        when(runs.get(BOOK_ID, RUN_ID)).thenReturn(mock(BookCreationRunVo.class));
         ServerSentEvent<String> event = ServerSentEvent.<String>builder()
                 .id("1")
                 .event("snapshot")

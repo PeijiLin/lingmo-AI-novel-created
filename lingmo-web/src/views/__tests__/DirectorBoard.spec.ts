@@ -16,6 +16,9 @@ const api = vi.hoisted(() => ({
 }))
 
 vi.mock('@/api/wholeBook', () => api)
+vi.mock('@/api/wholeBookStream', () => ({
+  streamBookRun: vi.fn(() => new Promise(() => {})),
+}))
 vi.mock('@/composables/useToast', () => ({
   toast: { error: vi.fn(), success: vi.fn(), warning: vi.fn(), info: vi.fn() },
   useToast: () => ({ warning: vi.fn(), error: vi.fn(), success: vi.fn() }),
@@ -108,5 +111,40 @@ describe('DirectorBoard · 导演工作区（重构版）', () => {
     expect(wrapper.findAll('[data-card-list] li')).toHaveLength(2)
     expect(wrapper.text()).toContain('细化后')
     wrapper.unmount()
+  })
+
+  it('SSE 已连接时暂停 3s 对话轮询，dialogueRefreshTick 变化仍立即刷新', async () => {
+    vi.useFakeTimers()
+    try {
+      let storeRef!: ReturnType<typeof provideWholeBook>
+      api.listBookRuns.mockResolvedValue([{ id: 7, status: 'RUNNING' }])
+      api.getBookRun.mockResolvedValue({
+        run: { id: 7, planId: 31, planVersion: 2, status: 'RUNNING', version: 1, startOrdinal: 1, endOrdinal: 3, actions: [], policy: null },
+        chapters: [{ chapterKey: 'k1', ordinal: 1, status: 'RUNNING', targetWords: 2500, continuityReady: false, attempt: 1 }],
+        usage: { usedTokens: 120, reservedTokens: 0, uncertainTokens: 0 },
+        pending: null,
+      })
+      const Host = defineComponent({
+        setup() {
+          storeRef = provideWholeBook(8)
+          void storeRef.init()
+          return () => h(DirectorBoard)
+        },
+      })
+      const wrapper = mount(Host)
+      await flushPromises()
+      const baseline = api.getRunDialogue.mock.calls.length
+
+      storeRef.streamState.value = 'connected'
+      await vi.advanceTimersByTimeAsync(9000)
+      expect(api.getRunDialogue.mock.calls.length).toBe(baseline)
+
+      storeRef.dialogueRefreshTick.value += 1
+      await flushPromises()
+      expect(api.getRunDialogue.mock.calls.length).toBe(baseline + 1)
+      wrapper.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

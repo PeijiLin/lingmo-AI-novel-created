@@ -127,9 +127,17 @@ function handleSubmit() {
   emit('submit')
 }
 
+function onEscape(event: KeyboardEvent) {
+  if (!activePopover.value) return
+  event.preventDefault()
+  event.stopPropagation()
+  closePopover()
+}
+
 function onKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape' && activePopover.value) {
     event.preventDefault()
+    event.stopPropagation()
     closePopover()
     return
   }
@@ -167,7 +175,7 @@ onBeforeUnmount(() => {
     ref="rootEl"
     class="relative shrink-0 border-t border-mist-line bg-paper-surface px-3 pb-3 pt-2.5"
     data-pipeline-composer
-    @keydown.escape="closePopover"
+    @keydown.escape="onEscape"
   >
     <!-- 档位参数浮层（默认关闭，向上展开不挤压对话滚动区） -->
     <div
@@ -176,6 +184,7 @@ onBeforeUnmount(() => {
       role="dialog"
       aria-label="档位与通道参数"
       data-composer-tier-popover
+      @keydown.escape.prevent.stop="closePopover"
     >
       <div class="flex items-center justify-between">
         <span class="font-book text-xs font-semibold text-ink">创作档位</span>
@@ -245,6 +254,7 @@ onBeforeUnmount(() => {
       role="dialog"
       aria-label="目标字数设置"
       data-composer-words-popover
+      @keydown.escape.prevent.stop="closePopover"
     >
       <div class="mb-1.5 flex items-center justify-between">
         <label class="text-xs font-semibold text-ink" for="composer-words-field">目标字数</label>
@@ -257,7 +267,7 @@ onBeforeUnmount(() => {
         inputmode="numeric"
         placeholder="不限（正整数）"
         @keydown.enter.prevent="closePopover"
-        @keydown.escape.prevent="closePopover"
+        @keydown.escape.prevent.stop="closePopover"
       />
     </div>
 
@@ -268,6 +278,7 @@ onBeforeUnmount(() => {
       role="dialog"
       aria-label="叙事视角设置"
       data-composer-pov-popover
+      @keydown.escape.prevent.stop="closePopover"
     >
       <div class="mb-1.5 flex items-center justify-between">
         <label class="text-xs font-semibold text-ink" for="composer-pov-field">叙事视角</label>
@@ -280,7 +291,7 @@ onBeforeUnmount(() => {
         maxlength="40"
         placeholder="如：第一人称 / 第三人称限知"
         @keydown.enter.prevent="closePopover"
-        @keydown.escape.prevent="closePopover"
+        @keydown.escape.prevent.stop="closePopover"
       />
     </div>
 

@@ -224,9 +224,16 @@ describe('RunTaskStrip · 全局任务胶囊条', () => {
     await flushPromises()
     expect(wrapper.find('[data-stream-status="reconnecting"]').text()).toContain('实时重连中')
 
+    // 同时存在轮询重连与 SSE 重连时，折叠 data-run-reconnecting 避免双旋转胶囊
+    storeRef.reconnecting.value = true
+    await flushPromises()
+    expect(wrapper.find('[data-stream-status="reconnecting"]').exists()).toBe(true)
+    expect(wrapper.find('[data-run-reconnecting]').exists()).toBe(false)
+
     storeRef.streamState.value = 'fallback'
     await flushPromises()
     expect(wrapper.find('[data-stream-status="fallback"]').text()).toContain('轮询模式')
+    expect(wrapper.find('[data-run-reconnecting]').exists()).toBe(true)
 
     wrapper.unmount()
   })

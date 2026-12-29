@@ -351,6 +351,24 @@ public class AuthorRequestServiceTest {
         verify(messages, never()).insert(any());
     }
 
+    @Test
+    void createFromChapter_publishesTodoOnlyOnFreshInsert_notIdempotentReplay() {
+        var publisher = mock(com.linpj.novel.create.module.creation.bookcreation.run.BookRunEventPublisher.class);
+        service.setEventPublisher(publisher);
+        var waiting = new com.linpj.novel.create.module.creation.bookcreation.director.BookAgentStrictOutcomes.WaitingAuthorException(
+                "主角是否退让？", REQUEST_ID, "WRITER", "node-1", 3);
+
+        when(requests.insert(any())).thenReturn(88L);
+        service.createFromChapter(RUN_ID, 55L, "k1", 1, 7L, waiting);
+        verify(publisher).publishTodo(RUN_ID, AuthorRequestService.QUESTION, REQUEST_ID, "主角是否退让？");
+
+        org.mockito.Mockito.clearInvocations(publisher);
+        when(requests.insert(any())).thenReturn(null);
+        when(requests.findByRequestId(REQUEST_ID)).thenReturn(row("PENDING", 1, "QUESTION", null, null));
+        service.createFromChapter(RUN_ID, 55L, "k1", 1, 7L, waiting);
+        verify(publisher, never()).publishTodo(anyLong(), anyString(), anyString(), anyString());
+    }
+
     private static ValidatedCreationAction askAction(com.google.gson.JsonObject payload) throws Exception {
         var proposal = new com.linpj.novel.create.module.creation.bookcreation.model.BookDirectorDecision(
                 com.linpj.novel.create.module.creation.bookcreation.model.BookCreationAction.ASK_AUTHOR,

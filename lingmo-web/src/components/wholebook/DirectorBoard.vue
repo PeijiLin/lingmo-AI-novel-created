@@ -34,9 +34,11 @@ const {
   sendMessage: sendDialogueMessage,
 } = useRunDialogue(props.bookId, () => run.value?.run.id ?? null, {
   shouldPoll: () => {
+    if (store.streamState.value === 'connected') return false
     const status = run.value?.run.status
     return !!status && !['READY', 'CANCELLED'].includes(status)
   },
+  refreshSignal: store.dialogueRefreshTick,
 })
 
 async function submitDecision(payload: DecisionSubmitPayload): Promise<boolean> {

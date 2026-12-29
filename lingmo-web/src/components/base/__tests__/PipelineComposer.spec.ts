@@ -133,6 +133,56 @@ describe('PipelineComposer', () => {
     wrapper.unmount()
   })
 
+  it('浮层打开时按 Escape 仅关闭浮层并阻止冒泡；浮层关闭时 Escape 正常冒泡给外层 Sheet', async () => {
+    const parentEscape = vi.fn()
+    const Wrapper = defineComponent({
+      components: { PipelineComposer },
+      setup() {
+        return {
+          mode: ref<CreationMode>('STANDARD'),
+          maxRewriteRounds: ref('2'),
+          channel: ref<RunChannel>('sync'),
+          action: ref<AiAction>('续写'),
+          targetWordCount: ref(''),
+          pov: ref(''),
+          directive: ref(''),
+          parentEscape,
+        }
+      },
+      template: `
+        <div @keydown.escape="parentEscape">
+          <PipelineComposer
+            v-model:mode="mode"
+            v-model:max-rewrite-rounds="maxRewriteRounds"
+            v-model:channel="channel"
+            v-model:action="action"
+            v-model:target-word-count="targetWordCount"
+            v-model:pov="pov"
+            v-model:directive="directive"
+            :running="false"
+            :has-selection="false"
+          />
+        </div>
+      `,
+    })
+    const wrapper = mount(Wrapper)
+
+    await wrapper.get('[data-composer-words-chip]').trigger('click')
+    expect(wrapper.find('[data-composer-words-popover]').exists()).toBe(true)
+    await wrapper.get('[data-composer-words-input]').trigger('keydown', { key: 'Escape' })
+    expect(wrapper.find('[data-composer-words-popover]').exists()).toBe(false)
+    expect(parentEscape).not.toHaveBeenCalled()
+
+    await wrapper.get('[data-composer-tier-chip]').trigger('click')
+    await wrapper.get('[data-composer-tier-popover]').trigger('keydown', { key: 'Escape' })
+    expect(wrapper.find('[data-composer-tier-popover]').exists()).toBe(false)
+    expect(parentEscape).not.toHaveBeenCalled()
+
+    await wrapper.get('[data-pipeline-directive]').trigger('keydown', { key: 'Escape' })
+    expect(parentEscape).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
   it('指令为空时仍允许一键提交续写/润色/审校', async () => {
     const { wrapper, onSubmit, state } = mountComposer({ action: '续写', directive: '' })
 
