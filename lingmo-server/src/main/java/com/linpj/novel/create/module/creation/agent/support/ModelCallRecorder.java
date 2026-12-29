@@ -94,6 +94,13 @@ public class ModelCallRecorder implements CallAdvisor, StreamAdvisor {
                     .doOnError(error -> callLog.record(agentName, request, null,
                             System.currentTimeMillis() - start,
                             error instanceof Exception exception ? exception : new RuntimeException(error)))
+                    // doOnTerminate 在向下游传播 onComplete/onError 前提交用量，避免异步流唤醒 block() 后才执行 doFinally；
+                    // 保留 doFinally 兜底 CANCEL 信号，AtomicBoolean 确保只入账一次
+                    .doOnTerminate(() -> {
+                        if (tracker != null) {
+                            tracker.finish();
+                        }
+                    })
                     .doFinally(signal -> {
                         if (tracker != null) {
                             tracker.finish();
