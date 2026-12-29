@@ -3,12 +3,13 @@
  * 落地页（纸墨 2.0 × Mira 编辑风）：
  * 吸顶半透明顶栏 + 宽幅编辑风 Hero + 四幕点阵交互式创作舞台 + 双列对比矩阵 + 极简页脚。
  */
-import { computed, onMounted, ref, type Component } from 'vue'
+import { onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { Check, Compass, Eye, Feather, Minus, Moon, Sparkles, Sun } from 'lucide-vue-next'
-import { Button, DropdownItem, DropdownMenu } from '@/components/ui'
+import { Check, Compass, Feather, Minus, Sparkles } from 'lucide-vue-next'
+import ThemeSwitcher from '@/components/base/ThemeSwitcher.vue'
+import { buttonVariants } from '@/components/ui'
 import WelcomeShowcaseStage from '@/components/welcome/WelcomeShowcaseStage.vue'
-import { APP_THEMES, useAppTheme, type AppTheme } from '@/composables/useAppTheme'
+import { cn } from '@/utils/cn'
 import { isAuthenticated } from '@/utils/token'
 
 interface ComparisonRow {
@@ -18,18 +19,6 @@ interface ComparisonRow {
 }
 
 const router = useRouter()
-const { theme, setTheme } = useAppTheme()
-const themeMenuOpen = ref(false)
-
-const themeIcons: Record<AppTheme, Component> = {
-  paper: Sun,
-  sepia: Eye,
-  night: Moon,
-}
-
-const activeThemeMeta = computed(
-  () => APP_THEMES.find((item) => item.value === theme.value) ?? APP_THEMES[0]!,
-)
 
 const comparisonRows: ReadonlyArray<ComparisonRow> = [
   {
@@ -105,39 +94,19 @@ onMounted(() => {
         </nav>
 
         <div class="flex shrink-0 items-center gap-1.5 sm:gap-2">
-          <DropdownMenu v-model:open="themeMenuOpen">
-            <template #trigger>
-              <button
-                type="button"
-                data-theme-trigger
-                aria-label="切换主题"
-                :title="`切换主题 · 当前：${activeThemeMeta.label}`"
-                class="inline-flex size-9 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-paper-surface hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
-              >
-                <component :is="themeIcons[theme]" class="size-4" aria-hidden="true" />
-              </button>
-            </template>
-            <DropdownItem
-              v-for="item in APP_THEMES"
-              :key="item.value"
-              :data-theme-option="item.value"
-              :aria-checked="theme === item.value"
-              @select="setTheme(item.value)"
-            >
-              <component :is="themeIcons[item.value]" class="size-3.5 shrink-0 text-ink-secondary" aria-hidden="true" />
-              <span class="flex-1">
-                <span class="font-medium">{{ item.label }}</span>
-                <span class="ml-1.5 text-caption text-ink-tertiary">{{ item.desc }}</span>
-              </span>
-              <Check v-if="theme === item.value" class="size-3.5 shrink-0 text-ink-indigo" aria-hidden="true" />
-            </DropdownItem>
-          </DropdownMenu>
+          <ThemeSwitcher />
 
-          <RouterLink to="/login">
-            <Button variant="ghost" size="sm">登录</Button>
+          <RouterLink
+            to="/login"
+            :class="cn(buttonVariants({ variant: 'ghost', size: 'sm' }))"
+          >
+            登录
           </RouterLink>
-          <RouterLink to="/register">
-            <Button size="sm">开始创作</Button>
+          <RouterLink
+            to="/register"
+            :class="cn(buttonVariants({ variant: 'outline', size: 'sm' }))"
+          >
+            开始创作
           </RouterLink>
         </div>
       </div>
@@ -162,17 +131,19 @@ onMounted(() => {
         </p>
 
         <div class="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row sm:gap-4">
-          <RouterLink to="/register">
-            <Button size="lg">
-              <Feather class="size-4" aria-hidden="true" />
-              免费开始创作
-            </Button>
+          <RouterLink
+            to="/register"
+            :class="cn(buttonVariants({ variant: 'default', size: 'lg' }))"
+          >
+            <Feather class="size-4" aria-hidden="true" />
+            免费开始创作
           </RouterLink>
-          <RouterLink to="/discover">
-            <Button variant="outline" size="lg">
-              <Compass class="size-4" aria-hidden="true" />
-              先逛逛作品
-            </Button>
+          <RouterLink
+            to="/discover"
+            :class="cn(buttonVariants({ variant: 'outline', size: 'lg' }))"
+          >
+            <Compass class="size-4" aria-hidden="true" />
+            先逛逛作品
           </RouterLink>
         </div>
       </section>

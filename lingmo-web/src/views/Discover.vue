@@ -187,6 +187,10 @@ async function loadFeatured() {
   }
 }
 
+function refreshDiscover() {
+  void Promise.all([loadBooks(), loadFeatured()])
+}
+
 onMounted(async () => {
   await Promise.all([loadCategories(), loadFeatured(), loadBooks()])
 })
@@ -203,7 +207,7 @@ onMounted(async () => {
           size="sm"
           @update:model-value="onViewChange"
         />
-        <Button variant="ghost" size="icon-sm" aria-label="刷新" title="刷新" :loading="loading" @click="loadBooks()">
+        <Button variant="ghost" size="icon-sm" aria-label="刷新" title="刷新" :loading="loading" @click="refreshDiscover">
           <RefreshCw class="size-4" />
         </Button>
       </template>
@@ -260,11 +264,12 @@ onMounted(async () => {
               @keyup.enter="onTagEnter"
             />
           </div>
-          <div data-sort-select aria-label="排序方式" class="w-28 shrink-0">
+          <div data-sort-select class="w-28 shrink-0">
             <Select
               :model-value="sortMode"
               :options="SORT_OPTIONS"
               placeholder="排序"
+              aria-label="排序方式"
               @update:model-value="onSortChange"
             />
           </div>

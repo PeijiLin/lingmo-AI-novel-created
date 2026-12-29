@@ -29,6 +29,8 @@ defineProps<{
   disabled?: boolean
   /** 触发器宽度类 */
   widthClass?: string
+  /** 触发器无障碍名称（透传至 role="combobox" 触发器） */
+  ariaLabel?: string
 }>()
 
 const model = defineModel<string>()
@@ -37,6 +39,7 @@ const model = defineModel<string>()
 <template>
   <SelectRoot v-model="model" :disabled="disabled">
     <SelectTrigger
+      :aria-label="ariaLabel"
       :class="cn(
         'inline-flex h-9 items-center justify-between gap-2 rounded-md border border-mist-line bg-paper-surface px-3 text-sm text-ink',
         'transition-colors duration-150 ease-[var(--ease-paper)] hover:border-mist',

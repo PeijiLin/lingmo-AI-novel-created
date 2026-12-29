@@ -593,7 +593,7 @@ async function handleWholeCreate() {
           v-for="(book, index) in books"
           :key="book.id"
           :book="book"
-          :workbench-summary="book.id ? summaryMap[book.id] ?? null : null"
+          :workbench-summary="book.id != null ? summaryMap[book.id] ?? null : null"
           editable
           deletable
           exportable

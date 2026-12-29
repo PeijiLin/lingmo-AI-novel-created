@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const replaceMock = vi.fn()
 const isAuthenticatedMock = vi.fn(() => false)
@@ -37,6 +37,10 @@ describe('WelcomeView · Mira 风格落地页与交互式创作舞台', () => {
     isAuthenticatedMock.mockReturnValue(false)
   })
 
+  afterEach(() => {
+    document.body.innerHTML = ''
+  })
+
   it('已登录用户挂载时重定向到 /workbench', async () => {
     isAuthenticatedMock.mockReturnValue(true)
     const wrapper = mountWelcome()
@@ -55,6 +59,30 @@ describe('WelcomeView · Mira 风格落地页与交互式创作舞台', () => {
     expect(wrapper.find('header a[href="#stage"]').exists()).toBe(true)
     expect(wrapper.find('header a[href="#compare"]').exists()).toBe(true)
     expect(wrapper.find('header [data-theme-trigger]').exists()).toBe(true)
+
+    // 禁止出现 <a><button> 嵌套交互元素
+    expect(wrapper.findAll('a button')).toHaveLength(0)
+
+    // 顶栏「开始创作」降级为描边次按钮，首屏仅 Hero「免费开始创作」为实心主按钮
+    const headerRegisterLink = wrapper.get('header a[href="/register"]')
+    expect(headerRegisterLink.classes()).not.toContain('bg-ink-indigo')
+    const heroRegisterLink = wrapper.get('main a[href="/register"]')
+    expect(heroRegisterLink.text()).toContain('免费开始创作')
+    expect(heroRegisterLink.classes()).toContain('bg-ink-indigo')
+    expect(
+      wrapper.findAll('header a, main section:first-of-type a').filter((el) => el.classes().includes('bg-ink-indigo')),
+    ).toHaveLength(1)
+
+    // 主题菜单项不得携带无效的 aria-checked，且当前主题以 sr-only 文本标记
+    await wrapper.get('header [data-theme-trigger]').trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    const themeMenuItems = Array.from(document.body.querySelectorAll('[role="menuitem"]'))
+    expect(themeMenuItems.length).toBe(3)
+    for (const item of themeMenuItems) {
+      expect(item.hasAttribute('aria-checked')).toBe(false)
+    }
+    const activeThemeItem = themeMenuItems.find((item) => item.getAttribute('data-theme-option') === 'paper')
+    expect(activeThemeItem?.textContent).toContain('（当前）')
 
     const h1 = wrapper.find('h1')
     expect(h1.exists()).toBe(true)

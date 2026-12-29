@@ -9,6 +9,7 @@ import { BookOpen, BookText, Download, MoreHorizontal, Pencil, PenLine, ShieldCh
 import BookCover from '@/components/base/BookCover.vue'
 import { DropdownItem, DropdownMenu, Separator } from '@/components/ui'
 import { cn } from '@/utils/cn'
+import { resolveWorkbenchRunPill } from '@/utils/workbenchRunPill'
 import type { BookWorkbenchSummaryItem } from '@/api/books'
 import type { BookInfoVo } from '@/api/types'
 
@@ -83,44 +84,8 @@ const quickWriteLink = computed(() => {
   return chapterId ? `/creator/${props.book.id}?chapter=${chapterId}` : `/creator/${props.book.id}`
 })
 
-/** 整书运行语义徽标：所有状态均以「符号 + 中文文本」双编码表达，禁止仅靠颜色传义 */
-const runPill = computed(() => {
-  const run = props.workbenchSummary?.activeRun
-  if (!run) return null
-  if (run.blockedChapters > 0) {
-    return {
-      symbol: '!',
-      label: `${run.blockedChapters} 处卡点`,
-      cls: 'bg-warning-wash text-warning border-warning/25',
-    }
-  }
-  if (run.status === 'READY' && run.completedChapters > run.adoptedChapters) {
-    return {
-      symbol: '✓',
-      label: `待采用 ${run.completedChapters - run.adoptedChapters} 章`,
-      cls: 'bg-success-wash text-success border-success/25',
-    }
-  }
-  if (run.status === 'WAITING_CONFIRMATION') {
-    return {
-      symbol: '●',
-      label: '待确认',
-      cls: 'bg-warning-wash text-warning border-warning/25',
-    }
-  }
-  if (run.status === 'PAUSED' || run.status === 'PAUSING') {
-    return {
-      symbol: '❚❚',
-      label: `已暂停 ${run.completedChapters}/${run.totalChapters}`,
-      cls: 'bg-paper text-ink-indigo border-mist-line',
-    }
-  }
-  return {
-    symbol: '●',
-    label: `整书 ${run.completedChapters}/${run.totalChapters}`,
-    cls: 'bg-ink-indigo/10 text-ink-indigo border-ink-indigo/20',
-  }
-})
+/** 整书运行语义徽标：统一由 resolveWorkbenchRunPill 解析（符号 + 中文文本双编码） */
+const runPill = computed(() => resolveWorkbenchRunPill(props.workbenchSummary?.activeRun))
 </script>
 
 <template>

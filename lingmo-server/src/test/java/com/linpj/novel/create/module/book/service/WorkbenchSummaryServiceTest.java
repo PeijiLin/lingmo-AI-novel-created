@@ -128,7 +128,7 @@ class WorkbenchSummaryServiceTest {
         when(bookInfoService.queryBookListByAuthorId(9L)).thenReturn(List.of(book(10L), book(20L)));
         when(createBookMapper.summarizeDraftsByBookIds(List.of(10L, 20L))).thenReturn(List.of());
         WorkbenchSummaryVo.ActiveRun olderRun = new WorkbenchSummaryVo.ActiveRun(
-                55L, "WAITING_AUTHOR", "PLAN_CONFIRM", 1, 10, 10, 0, 0, 0);
+                55L, "WAITING_CONFIRMATION", "PLAN_CONFIRM", 1, 10, 10, 0, 0, 0);
         WorkbenchSummaryVo.ActiveRun newerRun = new WorkbenchSummaryVo.ActiveRun(
                 88L, "RUNNING", null, 1, 6, 6, 1, 0, 0);
         when(runSummaryProvider.findActiveRuns(List.of(10L, 20L)))

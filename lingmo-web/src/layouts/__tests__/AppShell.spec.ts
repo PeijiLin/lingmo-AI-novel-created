@@ -57,7 +57,7 @@ const DropdownItemStub = defineComponent({
   name: 'DropdownItem',
   emits: ['select'],
   setup(_, { slots, emit }) {
-    return () => h('button', { type: 'button', onClick: (e: Event) => emit('select', e) }, slots.default?.())
+    return () => h('button', { type: 'button', role: 'menuitem', onClick: (e: Event) => emit('select', e) }, slots.default?.())
   },
 })
 
@@ -225,14 +225,19 @@ describe('AppShell · 主导航完整性', () => {
     expect(trigger.exists()).toBe(true)
     await trigger.trigger('click')
 
-    const nightItem = wrapper
-      .findAll('button')
-      .find((btn) => btn.text().includes('夜墨'))
+    const themeItems = wrapper.findAll('[data-theme-option]')
+    expect(themeItems.length).toBe(3)
+    for (const item of themeItems) {
+      expect(item.attributes('aria-checked')).toBeUndefined()
+    }
+
+    const nightItem = themeItems.find((btn) => btn.text().includes('夜墨'))
     expect(nightItem).toBeDefined()
     await nightItem!.trigger('click')
     await flushPromises()
 
     expect(document.documentElement.dataset.theme).toBe('night')
+    expect(nightItem!.text()).toContain('（当前）')
     wrapper.unmount()
   })
 })

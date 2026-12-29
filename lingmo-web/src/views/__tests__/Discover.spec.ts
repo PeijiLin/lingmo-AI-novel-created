@@ -129,7 +129,10 @@ describe('Discover · B5 标签筛选', () => {
     expect(wrapper.find('select').exists()).toBe(false)
     expect(booksApi.pageBooks).toHaveBeenLastCalledWith(expect.objectContaining({ sortMode: 'LATEST', pageNum: 1 }))
 
-    const sortSelect = wrapper.get('[data-sort-select]').findComponent(Select)
+    const sortWrapper = wrapper.get('[data-sort-select]')
+    expect(sortWrapper.attributes('aria-label')).toBeUndefined()
+    expect(sortWrapper.get('[role="combobox"]').attributes('aria-label')).toBe('排序方式')
+    const sortSelect = sortWrapper.findComponent(Select)
     expect(sortSelect.props('options')).toEqual([
       { label: '最新', value: 'LATEST' },
       { label: '最热', value: 'HOTTEST' },
@@ -154,7 +157,10 @@ describe('Discover · B5 标签筛选', () => {
     expect(wrapper.text()).toContain('初始结果')
 
     // 连续切换两次排序：产生两个在途请求 A（旧）、B（新）
-    const sortSelect = wrapper.get('[data-sort-select]').findComponent(Select)
+    const sortWrapper = wrapper.get('[data-sort-select]')
+    expect(sortWrapper.attributes('aria-label')).toBeUndefined()
+    expect(sortWrapper.get('[role="combobox"]').attributes('aria-label')).toBe('排序方式')
+    const sortSelect = sortWrapper.findComponent(Select)
     sortSelect.vm.$emit('update:modelValue', 'HOTTEST')
     await wrapper.vm.$nextTick()
     sortSelect.vm.$emit('update:modelValue', 'WORD_COUNT')
@@ -243,6 +249,22 @@ describe('Discover · B5 标签筛选', () => {
     await wrapper.get('input[data-tag-filter]').setValue('')
     expect(wrapper.find('[data-discover-featured]').exists()).toBe(true)
 
+    wrapper.unmount()
+  })
+
+  it('点击顶栏刷新按钮同时重新拉取书目与热门作品榜单', async () => {
+    const wrapper = mount(Discover, {
+      global: { stubs: { AppShell: { template: '<div><slot /></div>' } } },
+    })
+    await flushPromises()
+    expect(booksApi.pageBooks).toHaveBeenCalledTimes(1)
+    expect(booksApi.listRanking).toHaveBeenCalledTimes(1)
+
+    await wrapper.get('button[aria-label="刷新"]').trigger('click')
+    await flushPromises()
+
+    expect(booksApi.pageBooks).toHaveBeenCalledTimes(2)
+    expect(booksApi.listRanking).toHaveBeenCalledTimes(2)
     wrapper.unmount()
   })
 })

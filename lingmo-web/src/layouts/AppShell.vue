@@ -4,24 +4,20 @@
  * 导航收为四项：创作 / 书架 / 发现 / 知识库；排行并入发现页分段切换。
  * 去掉顶栏「开始创作」（与导航「创作」同目标）；<lg 搜索收成图标并展开搜索行。
  */
-import { computed, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   Bell,
   BookOpen,
-  Check,
   CircleUserRound,
   Compass,
-  Eye,
   Feather,
   Library,
   LogOut,
-  Moon,
   Search,
-  Sun,
 } from 'lucide-vue-next'
+import ThemeSwitcher from '@/components/base/ThemeSwitcher.vue'
 import { DropdownMenu, DropdownItem } from '@/components/ui'
-import { APP_THEMES, useAppTheme, type AppTheme } from '@/composables/useAppTheme'
 import { useAuth } from '@/composables/useAuth'
 import { getMyProfile } from '@/api/user'
 import {
@@ -36,17 +32,8 @@ import { cn } from '@/utils/cn'
 const route = useRoute()
 const router = useRouter()
 const { store, logout } = useAuth()
-const { theme, setTheme } = useAppTheme()
-const themeMenuOpen = ref(false)
 const userMenuOpen = ref(false)
 const profileName = ref('')
-
-const themeIcons: Record<AppTheme, Component> = {
-  paper: Sun,
-  sepia: Eye,
-  night: Moon,
-}
-const activeThemeMeta = computed(() => APP_THEMES.find((item) => item.value === theme.value) ?? APP_THEMES[0]!)
 
 onMounted(async () => {
   if (!store.isLoggedIn) return
@@ -248,33 +235,7 @@ function submitShellSearch() {
             <Search class="size-4" />
           </button>
 
-          <DropdownMenu v-model:open="themeMenuOpen">
-            <template #trigger>
-              <button
-                type="button"
-                data-theme-trigger
-                class="inline-flex size-9 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-paper hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
-                aria-label="切换主题"
-                :title="`切换主题 · 当前：${activeThemeMeta.label}`"
-              >
-                <component :is="themeIcons[theme]" class="size-4" aria-hidden="true" />
-              </button>
-            </template>
-            <DropdownItem
-              v-for="item in APP_THEMES"
-              :key="item.value"
-              :data-theme-option="item.value"
-              :aria-checked="theme === item.value"
-              @select="setTheme(item.value)"
-            >
-              <component :is="themeIcons[item.value]" class="size-3.5 shrink-0 text-ink-secondary" aria-hidden="true" />
-              <span class="flex-1">
-                <span class="font-medium">{{ item.label }}</span>
-                <span class="ml-1.5 text-caption text-ink-tertiary">{{ item.desc }}</span>
-              </span>
-              <Check v-if="theme === item.value" class="size-3.5 shrink-0 text-ink-indigo" aria-hidden="true" />
-            </DropdownItem>
-          </DropdownMenu>
+          <ThemeSwitcher />
 
           <DropdownMenu v-if="store.isLoggedIn" v-model:open="bellOpen">
             <template #trigger>
