@@ -1119,12 +1119,12 @@ function createStore(bookId: number) {
     }
   }
 
-  async function openRewrite(chapter: BookRunChapter): Promise<void> {
+  async function openRewrite(chapter: BookRunChapter, initialReason?: string): Promise<void> {
     const current = run.value
     if (!current) return
     rewrite.chapterKey = chapter.chapterKey
     rewrite.ordinal = chapter.ordinal
-    rewrite.reason = ''
+    rewrite.reason = initialReason?.trim() ?? ''
     rewrite.laterCount = 0
     rewrite.evidence = []
     rewrite.conservative = true

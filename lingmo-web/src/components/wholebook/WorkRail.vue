@@ -17,17 +17,30 @@ import { useRunDialogue } from '@/composables/useRunDialogue'
 import { useWholeBook } from '@/composables/useWholeBookStore'
 import type { DecisionSubmitPayload, ProposalResolvePayload } from '@/composables/dialogueTypes'
 import DecisionCard from './DecisionCard.vue'
+import ConflictActionPanel, {
+  getB1Checks,
+  getB2HighIssues,
+  getOtherPendingChecks,
+  isChapterAdoptedState,
+  resolveCurrentCandidate,
+} from './ConflictActionPanel.vue'
 import DialoguePanel from './DialoguePanel.vue'
 import ProcessCard from './ProcessCard.vue'
 import ReviewReasons from './ReviewReasons.vue'
 
 const props = withDefaults(defineProps<{ drawer?: boolean }>(), { drawer: false })
-const emit = defineEmits<{ (e: 'close'): void; (e: 'open-drawer'): void }>()
+const emit = defineEmits<{
+  (e: 'close'): void
+  (e: 'open-drawer'): void
+  (e: 'locate-evidence', query: string): void
+  (e: 'jump-chapter', ordinal: number): void
+}>()
 
 const store = useWholeBook()
 const {
   bookId, run, runBusy, pendingRequest, pendingProposal,
-  candidate, activity, selectedOrdinal,
+  candidate, activity, selectedOrdinal, openOrdinal, planSpine,
+  pendingChecks, scanning, streamState, dialogueRefreshTick, totalPendingContinuity,
 } = store
 
 type RailTab = 'todo' | 'dialogue' | 'evidence'
@@ -45,16 +58,34 @@ const {
   sendMessage: sendDialogueMessage,
 } = useRunDialogue(bookId, () => run.value?.run.id ?? null, {
   shouldPoll: () => {
+    if (streamState.value === 'connected') return false
     const status = run.value?.run.status
     return !!status && !['READY', 'CANCELLED'].includes(status)
   },
+  refreshSignal: dialogueRefreshTick,
 })
 
 const effectiveRequest = computed(() => dialoguePendingRequest.value ?? pendingRequest.value)
 const effectiveProposal = computed(() => dialoguePendingProposal.value ?? pendingProposal.value)
-const pendingCount = computed(
+const hasDecisions = computed(() => Boolean(effectiveRequest.value || effectiveProposal.value))
+const pendingDecisions = computed(
   () => (effectiveRequest.value ? 1 : 0) + (effectiveProposal.value ? 1 : 0),
 )
+const pendingCount = computed(() => pendingDecisions.value + totalPendingContinuity.value)
+
+const currentChapter = computed(() => {
+  const ordinal = selectedOrdinal.value
+  if (ordinal == null) return null
+  return (run.value?.chapters ?? []).find((chapter) => chapter.ordinal === ordinal) ?? null
+})
+const hasConflicts = computed(() => {
+  const resolved = resolveCurrentCandidate(candidate.value, openOrdinal.value, selectedOrdinal.value)
+  const adopted = isChapterAdoptedState(selectedOrdinal.value, planSpine.value, currentChapter.value)
+  const b1 = getB1Checks(resolved)
+  const b2 = getB2HighIssues(resolved, adopted)
+  const other = getOtherPendingChecks(pendingChecks.value, currentChapter.value?.chapterKey ?? null, b1)
+  return b1.length > 0 || b2.length > 0 || other.length > 0
+})
 
 /* ---------------- 宽窄屏判定（宽 ≥1280 / 中 1024–1279 / 窄 <1024） ---------------- */
 
@@ -190,22 +221,36 @@ const tabs: Array<{ key: RailTab; label: string }> = [
         </button>
       </div>
 
-      <!-- 待办页签：决策卡直接办理（决策卡唯一可操作入口） -->
+      <!-- 待办页签：决策卡直接办理 + 零滚动冲突与重写行动区 -->
       <TabsPane value="todo" class="min-h-0 flex-1 overflow-y-auto">
         <section class="space-y-3 p-3.5" aria-label="待办决策" data-todo-tab>
           <DecisionCard
-            v-if="effectiveRequest || effectiveProposal"
+            v-if="hasDecisions"
             :request="effectiveRequest"
             :proposal="effectiveProposal"
             :busy="runBusy === 'pending'"
             @submit="submitDecision"
             @resolve="resolveProposal"
           />
-          <div v-else class="px-2 py-8 text-center" data-todo-empty>
+          <ConflictActionPanel
+            @locate-evidence="(query: string) => emit('locate-evidence', query)"
+            @jump-chapter="(ordinal: number) => emit('jump-chapter', ordinal)"
+          />
+          <div v-if="!hasDecisions && !hasConflicts" class="px-2 py-8 text-center" data-todo-empty>
             <p class="text-xs font-medium text-ink-secondary">暂无待办 · 任务推进中</p>
             <p class="mt-1 text-caption leading-5 text-ink-tertiary">
               导演需要你决定时，决策卡会出现在这里，可直接选择并提交；也可在「对话」页签查看完整时间线。
             </p>
+            <Button
+              variant="ghost"
+              size="sm"
+              class="mt-3"
+              :loading="scanning"
+              data-scan-issues
+              @click="store.scanIssues()"
+            >
+              检查跨章待裁定
+            </Button>
           </div>
           <div
             v-if="dialogueError"

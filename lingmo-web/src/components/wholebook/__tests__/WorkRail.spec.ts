@@ -26,6 +26,7 @@ const api = vi.hoisted(() => ({
   resolvePlanProposal: vi.fn(),
   resolveContinuityIssue: vi.fn(),
   resolveContinuityIssues: vi.fn(),
+  listRunIssues: vi.fn(),
   getBookReview: vi.fn(),
   getCreationCapabilities: vi.fn(),
   listDirectorDecisions: vi.fn(),
@@ -36,6 +37,9 @@ const api = vi.hoisted(() => ({
 }))
 
 vi.mock('@/api/wholeBook', () => api)
+vi.mock('@/api/wholeBookStream', () => ({
+  streamBookRun: vi.fn(() => new Promise(() => {})),
+}))
 vi.mock('@/composables/useToast', () => ({
   toast: { error: vi.fn(), success: vi.fn(), warning: vi.fn(), info: vi.fn() },
 }))
@@ -250,5 +254,70 @@ describe('WorkRail · 决策轨（待办 / 对话 / 依据）', () => {
     expect(wrapper.find('[data-review-card]').exists()).toBe(true)
     expect(wrapper.find('[data-review-card]').text()).toContain('中段拖沓')
     wrapper.unmount()
+  })
+
+  it('待办 N 包含连续性待裁定数但不计入 Critic HIGH 提醒；空态仅在决策与 B1/B2/C 均空时显示', async () => {
+    const wrapper = await mountRail()
+
+    // 1 条决策卡 + 2 项连续性阻断 = 3；Critic HIGH 不计入 N
+    storeRef!.run.value!.chapters[0].pendingContinuityCount = 2
+    storeRef!.candidate.value = candidateVo({
+      review: {
+        approved: false,
+        issues: [{ severity: 'HIGH', type: 'PACING', problem: '开篇偏慢', evidence: '第 1 段铺陈过长', suggestion: '提前入戏' }],
+      } as never,
+    })
+    await flushPromises()
+    expect(wrapper.find('[data-pending-count]').text()).toBe('3')
+
+    // 清除决策卡与连续性待裁定，仅剩 B2 高优提醒：待办徽标归零不显示，但因 B2 存在仍不显示空态
+    storeRef!.run.value!.pending = null
+    storeRef!.run.value!.chapters[0].pendingContinuityCount = 0
+    api.getRunDialogue.mockResolvedValue({ items: [], pendingRequest: null, pendingProposal: null })
+    const rail = wrapper.findComponent(WorkRail) as unknown as { vm: { openTodo?: () => void } }
+    rail.vm.openTodo?.()
+    await flushPromises()
+    expect(wrapper.find('[data-pending-count]').exists()).toBe(false)
+    expect(wrapper.find('[data-todo-empty]').exists()).toBe(false)
+    expect(wrapper.find('[data-conflict-b2]').exists()).toBe(true)
+
+    // 转发 locate-evidence 与 jump-chapter 事件
+    await wrapper.find('[data-b2-locate]').trigger('click')
+    expect(wrapper.findComponent(WorkRail).emitted('locate-evidence')).toEqual([['第 1 段铺陈过长']])
+
+    storeRef!.pendingChecks.value = [{
+      chapterOrdinal: 2,
+      chapterKey: 'k2',
+      candidateId: 21,
+      candidateRevision: 1,
+      checkId: 'chk-2',
+      kind: 'TIMELINE',
+      description: '时间倒流',
+      verdict: 'BLOCKED',
+    }]
+    await flushPromises()
+    await wrapper.find('[data-jump-chapter="2"]').trigger('click')
+    expect(wrapper.findComponent(WorkRail).emitted('jump-chapter')).toEqual([[2]])
+    wrapper.unmount()
+  })
+
+  it('SSE 已连接时暂停对话轮询，收到 dialogueRefreshTick 变化立即刷新一次', async () => {
+    vi.useFakeTimers()
+    try {
+      const wrapper = await mountRail()
+      expect(api.getRunDialogue).toHaveBeenCalledTimes(1)
+
+      storeRef!.streamState.value = 'connected'
+      await flushPromises()
+      await vi.advanceTimersByTimeAsync(6500)
+      expect(api.getRunDialogue).toHaveBeenCalledTimes(1)
+
+      storeRef!.dialogueRefreshTick.value += 1
+      await flushPromises()
+      expect(api.getRunDialogue).toHaveBeenCalledTimes(2)
+      wrapper.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
