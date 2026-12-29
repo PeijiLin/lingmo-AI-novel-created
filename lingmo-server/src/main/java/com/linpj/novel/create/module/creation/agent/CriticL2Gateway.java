@@ -15,6 +15,7 @@ import com.linpj.novel.create.module.creation.agent.tool.EvidenceCodec;
 import com.linpj.novel.create.module.creation.agent.tool.SummaryGetTool;
 import com.linpj.novel.create.module.creation.agent.tool.WikiGetTool;
 import com.linpj.novel.create.common.config.properties.AutonomyProperties;
+import com.linpj.novel.create.common.config.properties.LlmHttpTimeoutProperties;
 import com.linpj.novel.create.common.config.properties.PipelineCriticModelProperties;
 import com.linpj.novel.create.module.worldstate.pojo.NovelToolReceipt;
 import com.linpj.novel.create.module.creation.pipeline.model.CriticContext;
@@ -23,6 +24,7 @@ import com.linpj.novel.create.module.creation.pipeline.model.ReviewReport;
 import com.linpj.novel.create.common.utils.JsonUtil;
 import com.linpj.novel.create.module.worldstate.service.CitationLinkService;
 import com.linpj.novel.create.module.worldstate.service.ToolReceiptService;
+import io.micrometer.observation.ObservationRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClient;
@@ -30,6 +32,7 @@ import org.springframework.ai.chat.client.advisor.api.Advisor;
 import com.linpj.novel.create.common.gateway.LlmGateway;
 import com.linpj.novel.create.common.gateway.ModelTask;
 import com.linpj.novel.create.common.gateway.ChatClientFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -109,9 +112,43 @@ public class CriticL2Gateway {
 
     /**
      * 生产装配：ChatClient 与 CriticAgent 同款异源路由 + CRITIC-L2 录制；
-     * 引文校验依赖回执账/引文账（R1b）。多构造器场景显式标注注入点。
+     * 异源模型透传 ObservationRegistry 与 PIPELINE 读超时（L2 为多步取证，保留 PIPELINE 通道语义）。
      */
-    @org.springframework.beans.factory.annotation.Autowired
+    @Autowired
+    public CriticL2Gateway(LlmGateway gateway,
+                           ModelCallLog modelCallLog,
+                           AgentRuntime agentRuntime,
+                           AutonomyProperties autonomyProperties,
+                           CriticAgent criticAgent,
+                           ToolReceiptService receiptService,
+                           CitationLinkService citationLinkService,
+                           com.linpj.novel.create.module.worldstate.service.PendingAssertionService pendingAssertionService,
+                           PipelineCriticModelProperties criticModelProperties,
+                           @Value("${spring.ai.openai.chat.api-key:}") String mainApiKey,
+                           @Value("${spring.ai.openai.chat.base-url:}") String mainBaseUrl,
+                           ObjectProvider<LlmHttpTimeoutProperties> timeoutPropertiesProvider,
+                           ObjectProvider<ObservationRegistry> observationRegistryProvider) {
+        this.gateway = gateway;
+        this.modelCallLog = modelCallLog;
+        this.agentRuntime = agentRuntime;
+        this.autonomyProperties = autonomyProperties;
+        this.criticAgent = criticAgent;
+        this.receiptService = receiptService;
+        this.citationLinkService = citationLinkService;
+        this.pendingAssertionService = pendingAssertionService;
+        LlmHttpTimeoutProperties timeouts = timeoutPropertiesProvider == null
+                ? new LlmHttpTimeoutProperties()
+                : timeoutPropertiesProvider.getIfUnique(LlmHttpTimeoutProperties::new);
+        ObservationRegistry registry = observationRegistryProvider == null
+                ? ObservationRegistry.NOOP
+                : observationRegistryProvider.getIfUnique(() -> ObservationRegistry.NOOP);
+        this.chatClient = ChatClientFactory.recorded(
+                CriticAgent.resolveCriticModel(gateway.chatModel(ModelTask.PIPELINE), criticModelProperties,
+                        mainApiKey, mainBaseUrl, timeouts.getPipelineReadTimeout(), registry),
+                "CRITIC-L2", modelCallLog);
+    }
+
+    /** 兼容构造（历史装配与路由单测） */
     public CriticL2Gateway(LlmGateway gateway,
                            ModelCallLog modelCallLog,
                            AgentRuntime agentRuntime,
@@ -123,17 +160,9 @@ public class CriticL2Gateway {
                            PipelineCriticModelProperties criticModelProperties,
                            @Value("${spring.ai.openai.chat.api-key:}") String mainApiKey,
                            @Value("${spring.ai.openai.chat.base-url:}") String mainBaseUrl) {
-        this.gateway = gateway;
-        this.modelCallLog = modelCallLog;
-        this.agentRuntime = agentRuntime;
-        this.autonomyProperties = autonomyProperties;
-        this.criticAgent = criticAgent;
-        this.receiptService = receiptService;
-        this.citationLinkService = citationLinkService;
-        this.pendingAssertionService = pendingAssertionService;
-        this.chatClient = ChatClientFactory.recorded(
-                CriticAgent.resolveCriticModel(gateway.chatModel(ModelTask.PIPELINE), criticModelProperties, mainApiKey, mainBaseUrl),
-                "CRITIC-L2", modelCallLog);
+        this(gateway, modelCallLog, agentRuntime, autonomyProperties, criticAgent, receiptService,
+                citationLinkService, pendingAssertionService, criticModelProperties, mainApiKey, mainBaseUrl,
+                null, null);
     }
 
     /** 测试装配：直传预制 ChatClient（回放桩）与引文账/人审账依赖 */

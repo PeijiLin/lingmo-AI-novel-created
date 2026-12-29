@@ -34,6 +34,7 @@ class CriticAgentParseFailureTest {
         when(model.call(any(Prompt.class))).thenReturn(response);
         LlmGateway gateway = mock(LlmGateway.class);
         when(gateway.chatModel(ModelTask.PIPELINE)).thenReturn(model);
+        when(gateway.chatModel(ModelTask.CRITIC)).thenReturn(model);
         when(gateway.chatModel(ModelTask.BOOK_LEDGER)).thenReturn(model);
         return new CriticAgent(gateway, mock(RagAdvisorFactory.class), mock(ModelCallLog.class),
                 new PipelineCriticModelProperties(), "sk-main", "https://example.invalid");

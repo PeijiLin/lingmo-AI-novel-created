@@ -1,6 +1,7 @@
 package com.linpj.novel.create.module.creation.agent;
 
 import com.linpj.novel.create.module.creation.config.BookChatModel;
+import com.linpj.novel.create.common.config.properties.LlmHttpTimeoutProperties;
 import com.linpj.novel.create.common.config.properties.PipelineCriticModelProperties;
 import com.linpj.novel.create.common.gateway.LlmGateway;
 import com.linpj.novel.create.common.gateway.ModelTask;
@@ -11,6 +12,7 @@ import com.linpj.novel.create.module.creation.pipeline.model.ChapterOutline;
 import com.linpj.novel.create.module.creation.pipeline.model.ModelRef;
 import com.linpj.novel.create.module.creation.pipeline.model.ReviewReport;
 import com.linpj.novel.create.module.creation.pipeline.model.Scene;
+import io.micrometer.observation.ObservationRegistry;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
@@ -23,12 +25,14 @@ import com.linpj.novel.create.module.creation.agent.context.ContextLayer;
 import com.linpj.novel.create.module.creation.agent.context.PromptAssembler;
 import com.linpj.novel.create.module.creation.agent.context.PromptSection;
 import org.springframework.ai.rag.advisor.RetrievalAugmentationAdvisor;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -66,9 +70,6 @@ public class CriticAgent {
         }
     }
 
-    /** Critic wall-clock 超时（设计 4.4：Critic 60s） */
-    private static final long CRITIC_TIMEOUT_MILLIS = 60_000L;
-
     /** 日志 */
     private static final Logger log = LoggerFactory.getLogger(CriticAgent.class);
 
@@ -98,11 +99,11 @@ public class CriticAgent {
                        PipelineCriticModelProperties criticModelProperties,
                        @Value("${spring.ai.openai.chat.api-key:}") String mainApiKey,
                        @Value("${spring.ai.openai.chat.base-url:}") String mainBaseUrl) {
-        this(gateway, ragAdvisorFactory, modelCallLog, criticModelProperties, mainApiKey, mainBaseUrl, null);
+        this(gateway, ragAdvisorFactory, modelCallLog, criticModelProperties, mainApiKey, mainBaseUrl,
+                null, null, null);
     }
 
-    /** Spring 构造（含装配器与总开关；开关关时装配器置 null 走旧拼接） */
-    @Autowired
+    /** 兼容构造（含装配器与总开关；开关关时装配器置 null 走旧拼接） */
     public CriticAgent(LlmGateway gateway, RagAdvisorFactory ragAdvisorFactory, ModelCallLog modelCallLog,
                        PipelineCriticModelProperties criticModelProperties,
                        @Value("${spring.ai.openai.chat.api-key:}") String mainApiKey,
@@ -110,23 +111,47 @@ public class CriticAgent {
                        PromptAssembler assembler,
                        @Value("${novel.pipeline.context-assembler.enabled:false}") boolean assemblerEnabled) {
         this(gateway, ragAdvisorFactory, modelCallLog, criticModelProperties, mainApiKey, mainBaseUrl,
-                assemblerEnabled ? assembler : null);
+                assemblerEnabled ? assembler : null, null, null);
     }
 
-    /** 核心构造：汇集异源模型决策与装配器注入 */
+    /** Spring 构造（含装配器、超时配置与 ObservationRegistry） */
+    @Autowired
+    public CriticAgent(LlmGateway gateway, RagAdvisorFactory ragAdvisorFactory, ModelCallLog modelCallLog,
+                       PipelineCriticModelProperties criticModelProperties,
+                       @Value("${spring.ai.openai.chat.api-key:}") String mainApiKey,
+                       @Value("${spring.ai.openai.chat.base-url:}") String mainBaseUrl,
+                       PromptAssembler assembler,
+                       @Value("${novel.pipeline.context-assembler.enabled:false}") boolean assemblerEnabled,
+                       ObjectProvider<LlmHttpTimeoutProperties> timeoutPropertiesProvider,
+                       ObjectProvider<ObservationRegistry> observationRegistryProvider) {
+        this(gateway, ragAdvisorFactory, modelCallLog, criticModelProperties, mainApiKey, mainBaseUrl,
+                assemblerEnabled ? assembler : null, timeoutPropertiesProvider, observationRegistryProvider);
+    }
+
+    /** 核心构造：汇集异源模型决策、独立 60s Critic 通道与装配器注入 */
     private CriticAgent(LlmGateway gateway, RagAdvisorFactory ragAdvisorFactory, ModelCallLog modelCallLog,
                         PipelineCriticModelProperties criticModelProperties, String mainApiKey, String mainBaseUrl,
-                        PromptAssembler assembler) {
+                        PromptAssembler assembler,
+                        ObjectProvider<LlmHttpTimeoutProperties> timeoutPropertiesProvider,
+                        ObjectProvider<ObservationRegistry> observationRegistryProvider) {
         // 无记忆 ChatClient：审查独立判定；录制 advisor 置于最低优先级，
         // 记录 RAG 检索增强后的最终 prompt（回放确定性依赖此顺序）；
-        // 模型通道经网关按任务路由，异源覆盖仍由 resolveCriticModel 在网关模型之上决策
+        // 常规审查走 ModelTask.CRITIC（60s 独立通道），候选冻结审查保留 ModelTask.BOOK_LEDGER（120s 单次尝试）
         this.gateway = gateway;
         this.modelCallLog = modelCallLog;
+        LlmHttpTimeoutProperties timeouts = timeoutPropertiesProvider == null
+                ? new LlmHttpTimeoutProperties()
+                : timeoutPropertiesProvider.getIfUnique(LlmHttpTimeoutProperties::new);
+        ObservationRegistry registry = observationRegistryProvider == null
+                ? ObservationRegistry.NOOP
+                : observationRegistryProvider.getIfUnique(() -> ObservationRegistry.NOOP);
         this.chatClient = ChatClientFactory.recorded(
-                resolveCriticModel(gateway.chatModel(ModelTask.PIPELINE), criticModelProperties, mainApiKey, mainBaseUrl),
+                resolveCriticModel(gateway.chatModel(ModelTask.CRITIC), criticModelProperties,
+                        mainApiKey, mainBaseUrl, false, timeouts.getCriticReadTimeout(), registry),
                 "CRITIC", modelCallLog);
         this.candidateClient = ChatClientFactory.recorded(
-                resolveCriticModel(gateway.chatModel(ModelTask.BOOK_LEDGER), criticModelProperties, mainApiKey, mainBaseUrl, true),
+                resolveCriticModel(gateway.chatModel(ModelTask.BOOK_LEDGER), criticModelProperties,
+                        mainApiKey, mainBaseUrl, true, timeouts.getBookLedgerReadTimeout(), registry),
                 "CRITIC", modelCallLog);
         this.ragAdvisorFactory = ragAdvisorFactory;
         this.assembler = assembler;
@@ -140,12 +165,25 @@ public class CriticAgent {
                                         PipelineCriticModelProperties properties,
                                         String mainApiKey,
                                         String mainBaseUrl) {
-        return resolveCriticModel(primary, properties, mainApiKey, mainBaseUrl, false);
+        return resolveCriticModel(primary, properties, mainApiKey, mainBaseUrl,
+                false, new LlmHttpTimeoutProperties().getCriticReadTimeout(), ObservationRegistry.NOOP);
+    }
+
+    /** 异源模型解析（透传读超时与 ObservationRegistry） */
+    static ChatModel resolveCriticModel(ChatModel primary,
+                                        PipelineCriticModelProperties properties,
+                                        String mainApiKey,
+                                        String mainBaseUrl,
+                                        Duration readTimeout,
+                                        ObservationRegistry observationRegistry) {
+        return resolveCriticModel(primary, properties, mainApiKey, mainBaseUrl,
+                false, readTimeout, observationRegistry);
     }
 
     /** 解析评审模型 */
     private static ChatModel resolveCriticModel(ChatModel primary, PipelineCriticModelProperties properties,
-                                                String mainApiKey, String mainBaseUrl, boolean singleAttempt) {
+                                                String mainApiKey, String mainBaseUrl, boolean singleAttempt,
+                                                Duration readTimeout, ObservationRegistry observationRegistry) {
         if (properties == null || properties.getModel() == null || properties.getModel().isBlank()) {
             return primary; // 未配置：现状行为（与 Writer 同源）
         }
@@ -154,21 +192,21 @@ public class CriticAgent {
         String baseUrl = properties.getBaseUrl() != null && !properties.getBaseUrl().isBlank()
                 ? properties.getBaseUrl() : mainBaseUrl;
         if (singleAttempt) {
-            return ModelBuilders.singleAttempt(baseUrl, apiKey, properties.getModel());
+            return ModelBuilders.singleAttempt(baseUrl, apiKey, properties.getModel(), readTimeout, observationRegistry);
         }
-        return ModelBuilders.openAiDefault(baseUrl, apiKey, properties.getModel());
+        return ModelBuilders.openAiDefault(baseUrl, apiKey, properties.getModel(), readTimeout, observationRegistry);
     }
 
     /**
      * 按运行时引用选客户端：平台引用复用构造期（含平台异源决策）的客户端；
-     * 用户自配引用直接经网关取用户模型（该档位无平台异源概念，用户配置全权接管）。
+     * 用户自配引用直接经网关取用户模型（常规走 CRITIC 60s，候选冻结走 BOOK_LEDGER 120s）。
      */
     private ChatClient clientFor(boolean candidate, ModelRef ref) {
         if (ref == null || ref.isPlatform()) {
             return candidate ? candidateClient : chatClient;
         }
         return ChatClientFactory.recorded(
-                gateway.chatModel(candidate ? ModelTask.BOOK_LEDGER : ModelTask.PIPELINE, ref),
+                gateway.chatModel(candidate ? ModelTask.BOOK_LEDGER : ModelTask.CRITIC, ref),
                 "CRITIC", modelCallLog);
     }
 

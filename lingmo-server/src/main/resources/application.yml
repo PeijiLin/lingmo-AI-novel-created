@@ -105,6 +105,12 @@ minio:
 
 # JWT 认证配置（原硬编码密钥 hzy123 外部化）
 novel:
+  llm:
+    http:
+      connect-timeout: 10s
+      pipeline-read-timeout: 90s
+      book-ledger-read-timeout: 120s
+      critic-read-timeout: 60s
   kb:
     vector-store:
       # 默认关闭启动期自动建表/建索引，DDL 统一由 lingmo-server/sql/ 脚本受控执行；仅全新空库初始化时可显式置 true

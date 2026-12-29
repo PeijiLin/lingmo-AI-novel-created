@@ -1,10 +1,17 @@
 package com.linpj.novel.create.module.creation.agent;
 
 import com.linpj.novel.create.common.config.properties.PipelineCriticModelProperties;
+import io.micrometer.observation.ObservationRegistry;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.ai.openai.api.OpenAiApi;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import java.time.Duration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.mockito.Mockito.mock;
@@ -52,6 +59,23 @@ class CriticModelRoutingTest {
     void 配置null_语义等同未配置() {
         assertSame(primary, CriticAgent.resolveCriticModel(primary, null, "key", "https://gw"),
                 "配置对象缺位（离线装配）= 回退主模型");
+    }
+
+    @Test
+    void 异源模型透传读超时与ObservationRegistry() {
+        PipelineCriticModelProperties properties = new PipelineCriticModelProperties();
+        properties.setModel("qwen3.8-max-0902");
+        ObservationRegistry registry = ObservationRegistry.create();
+
+        ChatModel resolved = CriticAgent.resolveCriticModel(
+                primary, properties, "main-key", "https://main-gw", Duration.ofSeconds(60), registry);
+
+        assertSame(registry, ReflectionTestUtils.getField(resolved, "observationRegistry"));
+        OpenAiApi api = (OpenAiApi) ReflectionTestUtils.getField(resolved, "openAiApi");
+        Object restClient = ReflectionTestUtils.getField(api, "restClient");
+        Object factory = ReflectionTestUtils.getField(restClient, "clientRequestFactory");
+        assertInstanceOf(JdkClientHttpRequestFactory.class, factory);
+        assertEquals(Duration.ofSeconds(60), ReflectionTestUtils.getField(factory, "readTimeout"));
     }
 
     /** 桥接访问异源实例的默认模型名（避免测试直接依赖 OpenAiChatModel 内部结构） */

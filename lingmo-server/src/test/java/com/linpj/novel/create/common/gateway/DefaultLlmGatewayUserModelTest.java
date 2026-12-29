@@ -1,17 +1,23 @@
 package com.linpj.novel.create.common.gateway;
 
+import com.linpj.novel.create.common.config.properties.LlmHttpTimeoutProperties;
 import com.linpj.novel.create.module.creation.config.BookChatModel;
 import com.linpj.novel.create.module.user.pojo.UserModelConfig;
 import com.linpj.novel.create.module.creation.pipeline.model.CreationMode;
 import com.linpj.novel.create.module.creation.pipeline.model.ModelRef;
 import com.linpj.novel.create.module.user.service.UserModelConfigService;
+import io.micrometer.observation.ObservationRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.openai.OpenAiChatModel;
+import org.springframework.ai.openai.api.OpenAiApi;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.lang.reflect.Field;
+import java.time.Duration;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -153,5 +159,63 @@ class DefaultLlmGatewayUserModelTest {
         var legacy = new DefaultLlmGateway(mainModel, new BookChatModel(bookModel), null);
         var ref = new ModelRef(7L, CreationMode.FAST, 5L, 2, "user-model-x");
         assertSame(mainModel, legacy.chatModel(ModelTask.PIPELINE, ref));
+        assertSame(mainModel, legacy.chatModel(ModelTask.CRITIC), "未注入 CriticChatModel 时应优雅回落 mainModel");
+    }
+
+    @Test
+    void criticTaskRoutesToDedicatedCriticChatModelWhenPresent() {
+        ChatModel criticModel = mock(ChatModel.class);
+        var factory = new org.springframework.beans.factory.support.StaticListableBeanFactory();
+        factory.addBean("userModelResolver", resolver);
+        factory.addBean("criticDefaultChatModel", new CriticChatModel(criticModel));
+        var gw = new DefaultLlmGateway(mainModel, new BookChatModel(bookModel), null,
+                factory.getBeanProvider(UserModelResolver.class),
+                factory.getBeanProvider(CriticChatModel.class));
+
+        assertSame(mainModel, gw.chatModel(ModelTask.PIPELINE));
+        assertSame(bookModel, gw.chatModel(ModelTask.BOOK_LEDGER));
+        assertSame(criticModel, gw.chatModel(ModelTask.CRITIC));
+    }
+
+    @Test
+    void userResolverRoutesTimeoutsAndObservationRegistryByTask() {
+        ObservationRegistry registry = ObservationRegistry.create();
+        LlmHttpTimeoutProperties timeouts = new LlmHttpTimeoutProperties();
+        timeouts.setPipelineReadTimeout(Duration.ofSeconds(91));
+        timeouts.setBookLedgerReadTimeout(Duration.ofSeconds(121));
+        timeouts.setCriticReadTimeout(Duration.ofSeconds(61));
+        var factory = new org.springframework.beans.factory.support.StaticListableBeanFactory();
+        factory.addBean("timeouts", timeouts);
+        factory.addBean("observationRegistry", registry);
+        var validator = mock(com.linpj.novel.create.module.user.service.UserModelConfigValidator.class);
+        when(validator.normalizeBaseUrl(anyString())).thenAnswer(inv -> inv.getArgument(0));
+        var taskAwareResolver = new UserModelResolver(configs, validator,
+                factory.getBeanProvider(LlmHttpTimeoutProperties.class),
+                factory.getBeanProvider(ObservationRegistry.class));
+        when(configs.findById(5L)).thenReturn(row(2, "user-model-x"));
+        when(configs.resolveApiKey(5L)).thenReturn("sk-user-key");
+        var ref = new ModelRef(7L, CreationMode.FAST, 5L, 2, "user-model-x");
+
+        ChatModel pipeline = taskAwareResolver.resolve(ModelTask.PIPELINE, ref);
+        ChatModel critic = taskAwareResolver.resolve(ModelTask.CRITIC, ref);
+        ChatModel ledger = taskAwareResolver.resolve(ModelTask.BOOK_LEDGER, ref);
+
+        assertNotSame(pipeline, critic);
+        assertNotSame(critic, ledger);
+        assertReadTimeoutAndRegistry(pipeline, Duration.ofSeconds(91), registry);
+        assertReadTimeoutAndRegistry(critic, Duration.ofSeconds(61), registry);
+        assertReadTimeoutAndRegistry(ledger, Duration.ofSeconds(121), registry);
+    }
+
+    private static void assertReadTimeoutAndRegistry(ChatModel model,
+                                                     Duration expectedTimeout,
+                                                     ObservationRegistry expectedRegistry) {
+        assertInstanceOf(OpenAiChatModel.class, model);
+        assertSame(expectedRegistry, ReflectionTestUtils.getField(model, "observationRegistry"));
+        OpenAiApi api = (OpenAiApi) ReflectionTestUtils.getField(model, "openAiApi");
+        Object restClient = ReflectionTestUtils.getField(api, "restClient");
+        Object factory = ReflectionTestUtils.getField(restClient, "clientRequestFactory");
+        assertInstanceOf(JdkClientHttpRequestFactory.class, factory);
+        assertEquals(expectedTimeout, ReflectionTestUtils.getField(factory, "readTimeout"));
     }
 }

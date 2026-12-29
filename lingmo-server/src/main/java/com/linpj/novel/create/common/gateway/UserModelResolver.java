@@ -1,13 +1,16 @@
 package com.linpj.novel.create.common.gateway;
 
+import com.linpj.novel.create.common.config.properties.LlmHttpTimeoutProperties;
 import com.linpj.novel.create.module.creation.config.BookChatModel;
 import com.linpj.novel.create.module.user.pojo.UserModelConfig;
 import com.linpj.novel.create.module.creation.pipeline.model.ModelRef;
 import com.linpj.novel.create.module.user.service.UserModelConfigService;
 import com.linpj.novel.create.module.user.service.UserModelConfigValidator;
+import io.micrometer.observation.ObservationRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -39,20 +42,46 @@ public class UserModelResolver {
     private final UserModelConfigService configs;
     /** 校验器 */
     private final UserModelConfigValidator validator;
+    /** 通道超时配置 */
+    private final LlmHttpTimeoutProperties timeoutProperties;
+    /** 可观测注册表 */
+    private final ObservationRegistry observationRegistry;
     /** 有界 access-order LRU 缓存：所有读写与逐出均在 cache 监视器下执行 */
     private final Map<String, ChatModel> cache;
 
     @Autowired
+    public UserModelResolver(UserModelConfigService configs,
+                             UserModelConfigValidator validator,
+                             ObjectProvider<LlmHttpTimeoutProperties> timeoutPropertiesProvider,
+                             ObjectProvider<ObservationRegistry> observationRegistryProvider) {
+        this(configs, validator, MAX_CACHE_ENTRIES, timeoutPropertiesProvider, observationRegistryProvider);
+    }
+
+    /** 兼容构造（单测与历史装配）：默认超时与 NOOP ObservationRegistry。 */
     public UserModelResolver(UserModelConfigService configs, UserModelConfigValidator validator) {
-        this(configs, validator, MAX_CACHE_ENTRIES);
+        this(configs, validator, MAX_CACHE_ENTRIES, null, null);
     }
 
     UserModelResolver(UserModelConfigService configs, UserModelConfigValidator validator, int maxCacheEntries) {
+        this(configs, validator, maxCacheEntries, null, null);
+    }
+
+    UserModelResolver(UserModelConfigService configs,
+                      UserModelConfigValidator validator,
+                      int maxCacheEntries,
+                      ObjectProvider<LlmHttpTimeoutProperties> timeoutPropertiesProvider,
+                      ObjectProvider<ObservationRegistry> observationRegistryProvider) {
         if (maxCacheEntries <= 0) {
             throw new IllegalArgumentException("maxCacheEntries 必须大于 0");
         }
         this.configs = configs;
         this.validator = validator;
+        this.timeoutProperties = timeoutPropertiesProvider == null
+                ? new LlmHttpTimeoutProperties()
+                : timeoutPropertiesProvider.getIfUnique(LlmHttpTimeoutProperties::new);
+        this.observationRegistry = observationRegistryProvider == null
+                ? ObservationRegistry.NOOP
+                : observationRegistryProvider.getIfUnique(() -> ObservationRegistry.NOOP);
         this.cache = new LinkedHashMap<>(16, 0.75f, true) {
             @Override
             protected boolean removeEldestEntry(Map.Entry<String, ChatModel> eldest) {
@@ -127,10 +156,15 @@ public class UserModelResolver {
 
     /** 构建 */
     private ChatModel build(ModelTask task, String baseUrl, String apiKey, String model) {
-        // 构建单点收归 ModelBuilders：BOOK_LEDGER 单次尝试语义，PIPELINE 默认重试语义
-        return task == ModelTask.BOOK_LEDGER
-                ? ModelBuilders.singleAttempt(baseUrl, apiKey, model)
-                : ModelBuilders.openAiDefault(baseUrl, apiKey, model);
+        // 构建单点收归 ModelBuilders：BOOK_LEDGER 单次尝试 120s，CRITIC 60s，PIPELINE 默认 90s
+        return switch (task) {
+            case BOOK_LEDGER -> ModelBuilders.singleAttempt(
+                    baseUrl, apiKey, model, timeoutProperties.getBookLedgerReadTimeout(), observationRegistry);
+            case CRITIC -> ModelBuilders.openAiDefault(
+                    baseUrl, apiKey, model, timeoutProperties.getCriticReadTimeout(), observationRegistry);
+            case PIPELINE -> ModelBuilders.openAiDefault(
+                    baseUrl, apiKey, model, timeoutProperties.getPipelineReadTimeout(), observationRegistry);
+        };
     }
 
     /** 缓存键 */

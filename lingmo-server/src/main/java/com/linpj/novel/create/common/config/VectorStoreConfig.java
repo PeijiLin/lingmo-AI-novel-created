@@ -1,7 +1,9 @@
 package com.linpj.novel.create.common.config;
 
+import io.micrometer.observation.ObservationRegistry;
 import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.ai.vectorstore.pgvector.PgVectorStore;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -36,7 +38,8 @@ public class VectorStoreConfig {
     /** pg向量存储 */
     @Bean
     public PgVectorStore pgVectorStore(@Qualifier("novelDataSource") DataSource dataSource,
-                                       EmbeddingModel embeddingMode) {
+                                       EmbeddingModel embeddingMode,
+                                       ObjectProvider<ObservationRegistry> observationRegistryProvider) {
         // pgvector 的 HNSW/IVFFlat 索引维度上限为 2000：配置超限时在启动期给出明确的配置错误，
         // 而不是让建表/建索引在框架深处以晦涩的 SQL 错误崩溃（实测 2048 维即触发）。
         if (embeddingDimensions <= 0 || embeddingDimensions > 2000) {
@@ -52,6 +55,9 @@ public class VectorStoreConfig {
             throw new IllegalStateException(
                     "novel.kb.embedding.max-batch-tokens=" + embeddingMaxBatchTokens + " 必须 >= 1");
         }
+        ObservationRegistry observationRegistry = observationRegistryProvider == null
+                ? ObservationRegistry.NOOP
+                : observationRegistryProvider.getIfUnique(() -> ObservationRegistry.NOOP);
         JdbcTemplate jdbcTemplate = new JdbcTemplate(dataSource);
         return PgVectorStore.builder(jdbcTemplate, embeddingMode)
                 .dimensions(embeddingDimensions)
@@ -59,6 +65,7 @@ public class VectorStoreConfig {
                 .schemaName("public")
                 .indexType(PgVectorStore.PgIndexType.HNSW)
                 .initializeSchema(initializeSchema)
+                .observationRegistry(observationRegistry)
                 .batchingStrategy(new MaxCountTokenBatchingStrategy(embeddingMaxBatchSize, embeddingMaxBatchTokens))
                 .build();
     }

@@ -1,6 +1,7 @@
 package com.linpj.novel.create.common.gateway;
 
 import com.linpj.novel.create.module.creation.config.BookChatModel;
+import io.micrometer.observation.ObservationRegistry;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.openai.OpenAiChatModel;
 import org.springframework.ai.openai.OpenAiChatOptions;
@@ -8,13 +9,15 @@ import org.springframework.ai.openai.api.OpenAiApi;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.reactive.function.client.WebClient;
 
+import java.time.Duration;
+
 /**
  * ChatModel 构建单点（工程化收敛 J-3）：收编全仓 OpenAiChatModel 构建，通道语义矩阵显式化：
  * <ul>
- *   <li>{@link #openAiDefault}：平台默认通道（PIPELINE / 异源 Critic 非候选）——Spring AI 默认 RetryTemplate，
- *       复用 {@link LlmHttpClients} 共享 HttpClient 与默认 90s 读超时；</li>
+ *   <li>{@link #openAiDefault}：平台默认通道（PIPELINE / CRITIC / 异源 Critic 非候选）——Spring AI 默认 RetryTemplate，
+ *       复用 {@link LlmHttpClients} 共享 HttpClient、可配读超时与 {@link ObservationRegistry}；</li>
  *   <li>{@link #singleAttempt}：单次尝试通道（BOOK_LEDGER / Critic 候选）——委托 {@link BookChatModel}
- *       （共享 JDK HttpClient、120s 读超时、maxAttempts=1、保留上游状态/响应头）。</li>
+ *       （共享 JDK HttpClient、可配读超时、maxAttempts=1、保留上游状态/响应头与 {@link ObservationRegistry}）。</li>
  * </ul>
  *
  * <p>本类只负责「怎么建 ChatModel」；「建哪个通道/哪个模型」的选择语义
@@ -24,27 +27,45 @@ import org.springframework.web.reactive.function.client.WebClient;
  */
 public final class ModelBuilders {
 
+    private static final Duration DEFAULT_BOOK_LEDGER_READ_TIMEOUT = Duration.ofSeconds(120);
+
     private ModelBuilders() {
     }
 
-    /** 平台默认通道：默认重试语义，统一绑定共享 HttpClient 与默认读超时。 */
+    /** 平台默认通道：默认重试语义，统一绑定共享 HttpClient、默认 90s 读超时与 NOOP ObservationRegistry。 */
     public static ChatModel openAiDefault(String baseUrl, String apiKey, String model) {
+        return openAiDefault(baseUrl, apiKey, model, LlmHttpClients.DEFAULT_PIPELINE_READ_TIMEOUT, ObservationRegistry.NOOP);
+    }
+
+    /** 平台默认通道：支持自定义读超时与 ObservationRegistry（null registry 回落 NOOP）。 */
+    public static ChatModel openAiDefault(String baseUrl, String apiKey, String model,
+                                          Duration readTimeout, ObservationRegistry observationRegistry) {
+        ObservationRegistry registry = observationRegistry == null ? ObservationRegistry.NOOP : observationRegistry;
+        Duration effectiveReadTimeout = readTimeout == null ? LlmHttpClients.DEFAULT_PIPELINE_READ_TIMEOUT : readTimeout;
         OpenAiApi api = OpenAiApi.builder()
                 .baseUrl(baseUrl)
                 .apiKey(apiKey)
                 .restClientBuilder(RestClient.builder()
-                        .requestFactory(LlmHttpClients.requestFactory(LlmHttpClients.DEFAULT_PIPELINE_READ_TIMEOUT)))
+                        .requestFactory(LlmHttpClients.requestFactory(effectiveReadTimeout)))
                 .webClientBuilder(WebClient.builder()
-                        .clientConnector(LlmHttpClients.clientConnector(LlmHttpClients.DEFAULT_PIPELINE_READ_TIMEOUT)))
+                        .clientConnector(LlmHttpClients.clientConnector(effectiveReadTimeout)))
                 .build();
         return OpenAiChatModel.builder()
                 .openAiApi(api)
                 .defaultOptions(OpenAiChatOptions.builder().model(model).build())
+                .observationRegistry(registry)
                 .build();
     }
 
-    /** 单次尝试通道：整书账本/候选冻结语义（保留上游状态与响应头）。 */
+    /** 单次尝试通道：整书账本/候选冻结语义（默认 120s 读超时与 NOOP ObservationRegistry）。 */
     public static ChatModel singleAttempt(String baseUrl, String apiKey, String model) {
-        return BookChatModel.create(baseUrl, apiKey, model);
+        return singleAttempt(baseUrl, apiKey, model, DEFAULT_BOOK_LEDGER_READ_TIMEOUT, ObservationRegistry.NOOP);
+    }
+
+    /** 单次尝试通道：支持自定义读超时与 ObservationRegistry（null registry 回落 NOOP）。 */
+    public static ChatModel singleAttempt(String baseUrl, String apiKey, String model,
+                                          Duration readTimeout, ObservationRegistry observationRegistry) {
+        Duration effectiveReadTimeout = readTimeout == null ? DEFAULT_BOOK_LEDGER_READ_TIMEOUT : readTimeout;
+        return BookChatModel.create(baseUrl, apiKey, model, effectiveReadTimeout, observationRegistry);
     }
 }

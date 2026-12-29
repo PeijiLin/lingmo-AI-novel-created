@@ -54,8 +54,10 @@ class UserModelRoutingAgentsTest {
     private LlmGateway gateway(ChatModel platform, ChatModel user) {
         LlmGateway gateway = mock(LlmGateway.class);
         when(gateway.chatModel(ModelTask.PIPELINE)).thenReturn(platform);
+        when(gateway.chatModel(ModelTask.CRITIC)).thenReturn(platform);
         when(gateway.chatModel(ModelTask.BOOK_LEDGER)).thenReturn(platform);
         when(gateway.chatModel(ModelTask.PIPELINE, USER_REF)).thenReturn(user);
+        when(gateway.chatModel(ModelTask.CRITIC, USER_REF)).thenReturn(user);
         when(gateway.chatModel(ModelTask.BOOK_LEDGER, USER_REF)).thenReturn(user);
         return gateway;
     }
@@ -121,7 +123,14 @@ class UserModelRoutingAgentsTest {
         var result = critic.review(context);
 
         assertTrue(result.report().isApproved());
-        verify(gateway).chatModel(ModelTask.PIPELINE, USER_REF);
+        verify(gateway).chatModel(ModelTask.CRITIC, USER_REF);
+
+        var candidate = new CriticContext();
+        candidate.setDraft("候选正文");
+        candidate.setFrozenEvidence("冻结证据");
+        candidate.setModelRef(USER_REF);
+        assertTrue(critic.review(candidate).report().isApproved());
+        verify(gateway).chatModel(ModelTask.BOOK_LEDGER, USER_REF);
     }
 
     @Test
