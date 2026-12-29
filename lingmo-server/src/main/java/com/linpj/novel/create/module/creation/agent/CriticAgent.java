@@ -430,6 +430,11 @@ public class CriticAgent {
             sections.add(new PromptSection("call.userIntent", ContextLayer.L3_CALL, PromptSection.Target.USER,
                     PromptSection.Role.OPTIONAL, 10, "【用户创作意图】\n" + context.getUserInput() + "\n\n"));
         }
+        if (WriterAgent.notBlank(context.getAuthorDirective())) {
+            sections.add(new PromptSection("call.authorDirective", ContextLayer.L3_CALL, PromptSection.Target.USER,
+                    PromptSection.Role.REQUIRED, 100,
+                    "【作者本次创作指令】\n" + context.getAuthorDirective() + "\n\n"));
+        }
         sections.add(new PromptSection("call.outputFormat", ContextLayer.L3_CALL, PromptSection.Target.USER,
                 PromptSection.Role.REQUIRED, 100, converter.getFormat()));
         return sections;
@@ -484,6 +489,9 @@ public class CriticAgent {
         }
         if (context.getOutline() != null) {
             sb.append("【本章大纲（情节基准）】\n").append(outlineOf(context)).append("\n\n");
+        }
+        if (WriterAgent.notBlank(context.getAuthorDirective())) {
+            sb.append("【作者本次创作指令】\n").append(context.getAuthorDirective()).append("\n\n");
         }
         return sb.toString();
     }
@@ -589,6 +597,9 @@ public class CriticAgent {
         }
         if (WriterAgent.notBlank(context.getUserInput())) {
             prompt.append("【用户创作意图】\n").append(context.getUserInput()).append("\n\n");
+        }
+        if (WriterAgent.notBlank(context.getAuthorDirective())) {
+            prompt.append("【作者本次创作指令】\n").append(context.getAuthorDirective()).append("\n\n");
         }
         prompt.append(converter.getFormat());
         return prompt.toString();

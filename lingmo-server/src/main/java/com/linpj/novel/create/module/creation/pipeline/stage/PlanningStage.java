@@ -110,6 +110,10 @@ public final class PlanningStage {
             PlannerAgent.PlanResult result;
             var plannerContext = snapshot.plannerContext();
             plannerContext.setModelRef(candidate.modelRef);
+            if (snapshot.request() != null && snapshot.request().getAuthorDirective() != null
+                    && !snapshot.request().getAuthorDirective().isBlank()) {
+                plannerContext.setAuthorDirective(snapshot.request().getAuthorDirective());
+            }
             try {
                 result = candidate.journal.model("PLANNING:1:" + inputHash,
                         () -> plannerAgent.plan(plannerContext));
@@ -157,6 +161,9 @@ public final class PlanningStage {
         }
         try {
             PlannerContext plannerContext = contextAssemblyService.assemblePlannerContext(request);
+            if (request.getAuthorDirective() != null && !request.getAuthorDirective().isBlank()) {
+                plannerContext.setAuthorDirective(request.getAuthorDirective());
+            }
             PlannerAgent.PlanResult planResult = planDraft(request, taskId, plannerContext);
             if (plannerContext.getPromptManifest() != null && artifactStore != null) {
                 artifactStore.saveManifest(taskId, "planner", 1, plannerContext.getPromptManifest());

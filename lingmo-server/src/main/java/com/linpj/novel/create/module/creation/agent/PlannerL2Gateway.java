@@ -283,6 +283,10 @@ public class PlannerL2Gateway {
             sections.add(new PromptSection("call.userIntent", ContextLayer.L3_CALL, PromptSection.Target.USER,
                     PromptSection.Role.REQUIRED, 100, "【用户创作意图】\n" + context.getUserInput() + "\n\n"));
         }
+        if (WriterAgent.notBlank(context.getAuthorDirective())) {
+            sections.add(new PromptSection("call.authorDirective", ContextLayer.L3_CALL, PromptSection.Target.USER,
+                    PromptSection.Role.REQUIRED, 100, "【作者本次创作指令】\n" + context.getAuthorDirective() + "\n\n"));
+        }
         AssembledPrompt assembled = assembler.assemble("planner-l2", sections);
         context.setPromptManifest(assembled.manifest());
         return assembled;
@@ -319,6 +323,9 @@ public class PlannerL2Gateway {
         }
         if (com.linpj.novel.create.module.creation.agent.WriterAgent.notBlank(context.getUserInput())) {
             prompt.append("【用户创作意图】\n").append(context.getUserInput()).append("\n\n");
+        }
+        if (com.linpj.novel.create.module.creation.agent.WriterAgent.notBlank(context.getAuthorDirective())) {
+            prompt.append("【作者本次创作指令】\n").append(context.getAuthorDirective()).append("\n\n");
         }
         return prompt.toString();
     }

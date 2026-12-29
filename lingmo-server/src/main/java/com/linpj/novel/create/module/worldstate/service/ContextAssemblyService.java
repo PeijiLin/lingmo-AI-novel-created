@@ -173,6 +173,7 @@ public class ContextAssemblyService {
         context.setUserInput(request.getUserInput());
         context.setCreationType(request.getCreationType());
         context.setStyle(request.getStyle());
+        context.setAuthorDirective(request.getAuthorDirective());
         trimToBudget(context);
         return context;
     }
@@ -209,6 +210,7 @@ public class ContextAssemblyService {
                 () -> plotThreadService.renderPlannerThreads(request.getBookId(), request.getChapterId())));
         context.setCreationType(request.getCreationType());
         context.setStyle(request.getStyle());
+        context.setAuthorDirective(request.getAuthorDirective());
         trimToBudget(context);
         return context;
     }

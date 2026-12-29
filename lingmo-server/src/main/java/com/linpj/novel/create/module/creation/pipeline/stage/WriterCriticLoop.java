@@ -307,6 +307,9 @@ public final class WriterCriticLoop {
                                                     ChapterOutline outline, String draftA, String draftB) {
         try {
             CriticContext context = contextAssemblyService.assembleCriticContext(request, draftA, outline);
+            if (request.getAuthorDirective() != null && !request.getAuthorDirective().isBlank()) {
+                context.setAuthorDirective(request.getAuthorDirective());
+            }
             CriticAgent.CompareResult verdict = criticAgent.compare(context, draftA, draftB);
             usage.addTokens(verdict.tokens());
             return verdict;
@@ -392,6 +395,9 @@ public final class WriterCriticLoop {
                                                 String criticNodeId, String draft, ChapterOutline outline,
                                                 boolean announceReview) {
         CriticContext criticContext = contextAssemblyService.assembleCriticContext(request, draft, outline);
+        if (request.getAuthorDirective() != null && !request.getAuthorDirective().isBlank()) {
+            criticContext.setAuthorDirective(request.getAuthorDirective());
+        }
         if (autonomyProperties != null && criticL2Gateway != null && taskId != null
                 && autonomyProperties.isL2(request.getMode(), AutonomyProperties.NODE_CRITIC,
                 request.getAutonomyOverrides())) {

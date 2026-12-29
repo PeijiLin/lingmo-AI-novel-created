@@ -42,6 +42,9 @@ public class PlannerContext implements Serializable {
     /** 风格要求 */
     private String style;
 
+    /** 作者本次创作指令（HITL，可空；非空时注入提示词） */
+    private String authorDirective;
+
     /** 本次运行的模型引用（组装时由 PipelineRequest 盖章）；null = 平台默认 */
     private ModelRef modelRef;
 

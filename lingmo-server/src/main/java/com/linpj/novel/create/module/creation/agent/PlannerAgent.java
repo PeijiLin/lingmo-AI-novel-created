@@ -160,6 +160,11 @@ public class PlannerAgent {
         sections.add(new PromptSection("call.userIntent", ContextLayer.L3_CALL, PromptSection.Target.USER,
                 PromptSection.Role.REQUIRED, 100,
                 "【用户创作意图】\n" + WriterAgent.nullSafe(context.getUserInput(), "（无特定要求，按前情自然推进）") + "\n\n"));
+        if (WriterAgent.notBlank(context.getAuthorDirective())) {
+            sections.add(new PromptSection("call.authorDirective", ContextLayer.L3_CALL, PromptSection.Target.USER,
+                    PromptSection.Role.REQUIRED, 100,
+                    "【作者本次创作指令】\n" + context.getAuthorDirective() + "\n\n"));
+        }
         sections.add(new PromptSection("call.outputFormat", ContextLayer.L3_CALL, PromptSection.Target.USER,
                 PromptSection.Role.REQUIRED, 100, converter.getFormat()));
         return sections;
@@ -221,6 +226,9 @@ public class PlannerAgent {
         prompt.append("【用户创作意图】\n")
                 .append(WriterAgent.nullSafe(context.getUserInput(), "（无特定要求，按前情自然推进）"))
                 .append("\n\n");
+        if (WriterAgent.notBlank(context.getAuthorDirective())) {
+            prompt.append("【作者本次创作指令】\n").append(context.getAuthorDirective()).append("\n\n");
+        }
         prompt.append(converter.getFormat());
         return prompt.toString();
     }
