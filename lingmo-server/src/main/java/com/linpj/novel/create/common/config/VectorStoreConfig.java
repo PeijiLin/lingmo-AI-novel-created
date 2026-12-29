@@ -32,7 +32,7 @@ public class VectorStoreConfig {
     @Value("${novel.kb.embedding.max-batch-tokens:6000}")
     private int embeddingMaxBatchTokens;
 
-    /** 是否在启动期自动初始化 vector_store 表结构；默认关闭，由 sql/ 脚本显式管理 DDL */
+    /** 是否在启动期自动初始化 vector_store 表结构；默认关闭，由 sql/ 脚本显式管理 DDL；全新空白库首次引导时需置为 {@code initialize-schema: true} */
     @Value("${novel.kb.vector-store.initialize-schema:false}")
     private boolean initializeSchema;
 

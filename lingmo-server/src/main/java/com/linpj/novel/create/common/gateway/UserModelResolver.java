@@ -26,7 +26,7 @@ import java.util.Map;
  * 的密文已被原地更新覆盖，历史版本无从重建）；缓存键取行版本，删配置时主动逐出该配置
  * 的全部缓存项，保证「删后立即回落」。
  *
- * <p>构建方式与平台通道同源：PIPELINE 抄 VectorStoreConfig 的默认重试构建，
+ * <p>构建方式与平台通道同源：PIPELINE/CRITIC 复用 {@code LlmModelConfig} / {@link ModelBuilders} 的默认重试构建，
  * BOOK_LEDGER 复用 {@link BookChatModel#create} 的单次尝试语义（保留上游状态/响应头）。
  * baseUrl 每次构建前按当前策略复检（保存时的校验结果不随 DNS/策略变化自动失效）。
  */
@@ -156,14 +156,17 @@ public class UserModelResolver {
 
     /** 构建 */
     private ChatModel build(ModelTask task, String baseUrl, String apiKey, String model) {
-        // 构建单点收归 ModelBuilders：BOOK_LEDGER 单次尝试 120s，CRITIC 60s，PIPELINE 默认 90s
+        // 构建单点收归 ModelBuilders：BOOK_LEDGER 单次尝试 120s，CRITIC 60s，PIPELINE 默认 90s（透传建连超时）
         return switch (task) {
             case BOOK_LEDGER -> ModelBuilders.singleAttempt(
-                    baseUrl, apiKey, model, timeoutProperties.getBookLedgerReadTimeout(), observationRegistry);
+                    baseUrl, apiKey, model, timeoutProperties.getConnectTimeout(),
+                    timeoutProperties.getBookLedgerReadTimeout(), observationRegistry);
             case CRITIC -> ModelBuilders.openAiDefault(
-                    baseUrl, apiKey, model, timeoutProperties.getCriticReadTimeout(), observationRegistry);
+                    baseUrl, apiKey, model, timeoutProperties.getConnectTimeout(),
+                    timeoutProperties.getCriticReadTimeout(), observationRegistry);
             case PIPELINE -> ModelBuilders.openAiDefault(
-                    baseUrl, apiKey, model, timeoutProperties.getPipelineReadTimeout(), observationRegistry);
+                    baseUrl, apiKey, model, timeoutProperties.getConnectTimeout(),
+                    timeoutProperties.getPipelineReadTimeout(), observationRegistry);
         };
     }
 

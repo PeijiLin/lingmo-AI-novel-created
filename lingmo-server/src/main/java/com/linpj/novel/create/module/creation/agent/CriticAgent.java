@@ -4,6 +4,7 @@ import com.linpj.novel.create.module.creation.config.BookChatModel;
 import com.linpj.novel.create.common.config.properties.LlmHttpTimeoutProperties;
 import com.linpj.novel.create.common.config.properties.PipelineCriticModelProperties;
 import com.linpj.novel.create.common.gateway.LlmGateway;
+import com.linpj.novel.create.common.gateway.LlmHttpClients;
 import com.linpj.novel.create.common.gateway.ModelTask;
 import com.linpj.novel.create.common.gateway.ChatClientFactory;
 import com.linpj.novel.create.common.gateway.ModelBuilders;
@@ -152,11 +153,13 @@ public class CriticAgent {
                 : observationRegistryProvider.getIfUnique(() -> ObservationRegistry.NOOP);
         this.chatClient = ChatClientFactory.recorded(
                 resolveCriticModel(gateway.chatModel(ModelTask.CRITIC), criticModelProperties,
-                        mainApiKey, mainBaseUrl, false, timeouts.getCriticReadTimeout(), registry),
+                        mainApiKey, mainBaseUrl, false,
+                        timeouts.getConnectTimeout(), timeouts.getCriticReadTimeout(), registry),
                 "CRITIC", modelCallLog);
         this.candidateClient = ChatClientFactory.recorded(
                 resolveCriticModel(gateway.chatModel(ModelTask.BOOK_LEDGER), criticModelProperties,
-                        mainApiKey, mainBaseUrl, true, timeouts.getBookLedgerReadTimeout(), registry),
+                        mainApiKey, mainBaseUrl, true,
+                        timeouts.getConnectTimeout(), timeouts.getBookLedgerReadTimeout(), registry),
                 "CRITIC", modelCallLog);
         this.ragAdvisorFactory = ragAdvisorFactory;
         this.assembler = assembler;
@@ -171,10 +174,11 @@ public class CriticAgent {
                                         String mainApiKey,
                                         String mainBaseUrl) {
         return resolveCriticModel(primary, properties, mainApiKey, mainBaseUrl,
-                false, new LlmHttpTimeoutProperties().getCriticReadTimeout(), ObservationRegistry.NOOP);
+                false, LlmHttpClients.DEFAULT_CONNECT_TIMEOUT,
+                new LlmHttpTimeoutProperties().getCriticReadTimeout(), ObservationRegistry.NOOP);
     }
 
-    /** 异源模型解析（透传读超时与 ObservationRegistry） */
+    /** 异源模型解析（默认 10s 建连超时，透传读超时与 ObservationRegistry） */
     static ChatModel resolveCriticModel(ChatModel primary,
                                         PipelineCriticModelProperties properties,
                                         String mainApiKey,
@@ -182,13 +186,26 @@ public class CriticAgent {
                                         Duration readTimeout,
                                         ObservationRegistry observationRegistry) {
         return resolveCriticModel(primary, properties, mainApiKey, mainBaseUrl,
-                false, readTimeout, observationRegistry);
+                false, LlmHttpClients.DEFAULT_CONNECT_TIMEOUT, readTimeout, observationRegistry);
+    }
+
+    /** 异源模型解析（透传建连超时、读超时与 ObservationRegistry） */
+    static ChatModel resolveCriticModel(ChatModel primary,
+                                        PipelineCriticModelProperties properties,
+                                        String mainApiKey,
+                                        String mainBaseUrl,
+                                        Duration connectTimeout,
+                                        Duration readTimeout,
+                                        ObservationRegistry observationRegistry) {
+        return resolveCriticModel(primary, properties, mainApiKey, mainBaseUrl,
+                false, connectTimeout, readTimeout, observationRegistry);
     }
 
     /** 解析评审模型 */
     private static ChatModel resolveCriticModel(ChatModel primary, PipelineCriticModelProperties properties,
                                                 String mainApiKey, String mainBaseUrl, boolean singleAttempt,
-                                                Duration readTimeout, ObservationRegistry observationRegistry) {
+                                                Duration connectTimeout, Duration readTimeout,
+                                                ObservationRegistry observationRegistry) {
         if (properties == null || properties.getModel() == null || properties.getModel().isBlank()) {
             return primary; // 未配置：现状行为（与 Writer 同源）
         }
@@ -197,9 +214,11 @@ public class CriticAgent {
         String baseUrl = properties.getBaseUrl() != null && !properties.getBaseUrl().isBlank()
                 ? properties.getBaseUrl() : mainBaseUrl;
         if (singleAttempt) {
-            return ModelBuilders.singleAttempt(baseUrl, apiKey, properties.getModel(), readTimeout, observationRegistry);
+            return ModelBuilders.singleAttempt(baseUrl, apiKey, properties.getModel(),
+                    connectTimeout, readTimeout, observationRegistry);
         }
-        return ModelBuilders.openAiDefault(baseUrl, apiKey, properties.getModel(), readTimeout, observationRegistry);
+        return ModelBuilders.openAiDefault(baseUrl, apiKey, properties.getModel(),
+                connectTimeout, readTimeout, observationRegistry);
     }
 
     /**

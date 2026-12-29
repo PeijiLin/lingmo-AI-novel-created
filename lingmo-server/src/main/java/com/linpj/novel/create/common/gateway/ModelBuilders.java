@@ -37,18 +37,26 @@ public final class ModelBuilders {
         return openAiDefault(baseUrl, apiKey, model, LlmHttpClients.DEFAULT_PIPELINE_READ_TIMEOUT, ObservationRegistry.NOOP);
     }
 
-    /** 平台默认通道：支持自定义读超时与 ObservationRegistry（null registry 回落 NOOP）。 */
+    /** 平台默认通道：默认 10s 建连超时，支持自定义读超时与 ObservationRegistry（null registry 回落 NOOP）。 */
     public static ChatModel openAiDefault(String baseUrl, String apiKey, String model,
                                           Duration readTimeout, ObservationRegistry observationRegistry) {
+        return openAiDefault(baseUrl, apiKey, model, LlmHttpClients.DEFAULT_CONNECT_TIMEOUT,
+                readTimeout, observationRegistry);
+    }
+
+    /** 平台默认通道：支持自定义建连超时、读超时与 ObservationRegistry（null registry 回落 NOOP）。 */
+    public static ChatModel openAiDefault(String baseUrl, String apiKey, String model,
+                                          Duration connectTimeout, Duration readTimeout,
+                                          ObservationRegistry observationRegistry) {
         ObservationRegistry registry = observationRegistry == null ? ObservationRegistry.NOOP : observationRegistry;
         Duration effectiveReadTimeout = readTimeout == null ? LlmHttpClients.DEFAULT_PIPELINE_READ_TIMEOUT : readTimeout;
         OpenAiApi api = OpenAiApi.builder()
                 .baseUrl(baseUrl)
                 .apiKey(apiKey)
                 .restClientBuilder(RestClient.builder()
-                        .requestFactory(LlmHttpClients.requestFactory(effectiveReadTimeout)))
+                        .requestFactory(LlmHttpClients.requestFactory(connectTimeout, effectiveReadTimeout)))
                 .webClientBuilder(WebClient.builder()
-                        .clientConnector(LlmHttpClients.clientConnector(effectiveReadTimeout)))
+                        .clientConnector(LlmHttpClients.clientConnector(connectTimeout, effectiveReadTimeout)))
                 .build();
         return OpenAiChatModel.builder()
                 .openAiApi(api)
@@ -62,10 +70,18 @@ public final class ModelBuilders {
         return singleAttempt(baseUrl, apiKey, model, DEFAULT_BOOK_LEDGER_READ_TIMEOUT, ObservationRegistry.NOOP);
     }
 
-    /** 单次尝试通道：支持自定义读超时与 ObservationRegistry（null registry 回落 NOOP）。 */
+    /** 单次尝试通道：默认 10s 建连超时，支持自定义读超时与 ObservationRegistry（null registry 回落 NOOP）。 */
     public static ChatModel singleAttempt(String baseUrl, String apiKey, String model,
                                           Duration readTimeout, ObservationRegistry observationRegistry) {
+        return singleAttempt(baseUrl, apiKey, model, LlmHttpClients.DEFAULT_CONNECT_TIMEOUT,
+                readTimeout, observationRegistry);
+    }
+
+    /** 单次尝试通道：支持自定义建连超时、读超时与 ObservationRegistry（null registry 回落 NOOP）。 */
+    public static ChatModel singleAttempt(String baseUrl, String apiKey, String model,
+                                          Duration connectTimeout, Duration readTimeout,
+                                          ObservationRegistry observationRegistry) {
         Duration effectiveReadTimeout = readTimeout == null ? DEFAULT_BOOK_LEDGER_READ_TIMEOUT : readTimeout;
-        return BookChatModel.create(baseUrl, apiKey, model, effectiveReadTimeout, observationRegistry);
+        return BookChatModel.create(baseUrl, apiKey, model, connectTimeout, effectiveReadTimeout, observationRegistry);
     }
 }

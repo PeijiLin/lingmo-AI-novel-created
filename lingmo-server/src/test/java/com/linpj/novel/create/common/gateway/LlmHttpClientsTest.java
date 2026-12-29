@@ -15,6 +15,7 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
@@ -56,6 +57,26 @@ class LlmHttpClientsTest {
         assertSharedClientAndReadTimeout(firstBook, shared, Duration.ofSeconds(33));
         assertSharedClientAndReadTimeout(secondBook, shared, Duration.ofSeconds(44));
         assertSharedClientAndReadTimeout(pipeline, shared, LlmHttpClients.DEFAULT_PIPELINE_READ_TIMEOUT);
+    }
+
+    @Test
+    void customConnectTimeoutCreatesDistinctSharedClientsPerValue() {
+        HttpClient defaultClient = LlmHttpClients.shared();
+        Duration custom17 = Duration.ofSeconds(17);
+        Duration custom23 = Duration.ofSeconds(23);
+
+        assertSame(defaultClient, LlmHttpClients.shared(null));
+        assertSame(defaultClient, LlmHttpClients.shared(LlmHttpClients.DEFAULT_CONNECT_TIMEOUT));
+
+        HttpClient client17A = LlmHttpClients.shared(custom17);
+        HttpClient client17B = LlmHttpClients.shared(custom17);
+        HttpClient client23 = LlmHttpClients.shared(custom23);
+
+        assertSame(client17A, client17B);
+        assertNotSame(defaultClient, client17A);
+        assertNotSame(client17A, client23);
+        assertEquals(Optional.of(custom17), client17A.connectTimeout());
+        assertEquals(Optional.of(custom23), client23.connectTimeout());
     }
 
     private static void assertSharedClientAndReadTimeout(ChatModel chatModel,

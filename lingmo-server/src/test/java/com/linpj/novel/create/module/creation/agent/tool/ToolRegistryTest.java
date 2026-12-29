@@ -375,6 +375,16 @@ class ToolRegistryTest {
         assertEquals(0, canonRegistry.executionCount("canon_query"));
         assertEquals(0, canonRegistry.executionCount("canon.query"));
 
+        // 传入规范名同样必须命中历史点号成功回执，零重复执行
+        ToolRegistry.ToolExecution replayedByCanonical = canonRegistry.execute(
+                "canon_query", "{}", AgentToolContext.of(7L, "CRITIC:1", null), replayReceipts);
+        assertTrue(replayedByCanonical.ok());
+        assertFalse(replayedByCanonical.executedNow(), "规范名调用必须命中历史点号成功回执幂等重放");
+        assertEquals(88L, replayedByCanonical.receiptId());
+        assertTrue(replayedByCanonical.resultText().contains("ev:88#1"));
+        assertEquals(0, canonRegistry.executionCount("canon_query"));
+        assertEquals(0, canonRegistry.executionCount("canon.query"));
+
         // 无历史回执时传点号别名 → 执行规范工具并以规范名落账
         ToolReceiptService freshReceipts = mock(ToolReceiptService.class);
         when(freshReceipts.hasSucceeded(anyLong(), anyString(), anyString(), anyString())).thenReturn(false);

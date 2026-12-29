@@ -189,29 +189,32 @@ public class LettuceRedisChatMemoryRepository implements ChatMemoryRepository {
                 log.warn("跳过非对象对话记忆条目: conversationId={}, index={}", conversationId, index);
                 return null;
             }
-            String rawType = readFirstText(node, "messageType", "role");
+            String rawType = readFirstText(node, "messageType", "role", "type");
             if (rawType == null || rawType.isBlank()) {
                 log.warn("跳过缺少消息类型的对话记忆条目: conversationId={}, index={}", conversationId, index);
                 return null;
             }
-            String text = readFirstText(node, "text", "content");
+            String text = readFirstText(node, "text", "content", "textContent");
             Map<String, Object> metadata = readMetadata(node);
             String normalizedType = rawType.trim().toUpperCase(Locale.ROOT);
             return buildMessage(conversationId, index, normalizedType, text == null ? "" : text, metadata);
         } catch (JsonProcessingException | IllegalArgumentException e) {
-            // 避免在日志中打印原始消息正文，仅保留定位所需的会话与索引信息
+            // 仅记录异常类名而非 e.getMessage()，防止解析报错文本带出聊天正文片段
             log.warn("跳过损坏的对话记忆条目: conversationId={}, index={}, reason={}",
-                    conversationId, index, e.getMessage());
+                    conversationId, index, e.getClass().getSimpleName());
             return null;
         }
     }
 
-    private String readFirstText(JsonNode node, String primaryField, String fallbackField) {
-        if (node.hasNonNull(primaryField)) {
-            return node.get(primaryField).asText();
-        }
-        if (node.hasNonNull(fallbackField)) {
-            return node.get(fallbackField).asText();
+    private String readFirstText(JsonNode node, String... fieldNames) {
+        for (String fieldName : fieldNames) {
+            JsonNode field = node.get(fieldName);
+            if (field != null && field.isTextual()) {
+                String value = field.asText();
+                if (!value.isBlank()) {
+                    return value;
+                }
+            }
         }
         return null;
     }

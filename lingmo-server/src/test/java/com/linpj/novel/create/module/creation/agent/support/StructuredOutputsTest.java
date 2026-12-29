@@ -17,6 +17,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 /**
  * {@link StructuredOutputs} 单元测试：统一结构化输出解析与可选 JSON_OBJECT 模式。
@@ -53,6 +54,17 @@ class StructuredOutputsTest {
                 converter, "{\"title\":\"风起\",\"count\":3}", "章节规划");
         assertEquals("风起", payload.title());
         assertEquals(3, payload.count());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void parseOrThrowRejectsNullConverterResult() {
+        BeanOutputConverter<SamplePayload> nullReturning = mock(BeanOutputConverter.class);
+        when(nullReturning.convert(any(String.class))).thenReturn(null);
+
+        IllegalStateException ex = assertThrows(IllegalStateException.class,
+                () -> StructuredOutputs.parseOrThrow(nullReturning, "{}", "章节规划"));
+        assertEquals("章节规划响应解析失败：结果为空", ex.getMessage());
     }
 
     @Test

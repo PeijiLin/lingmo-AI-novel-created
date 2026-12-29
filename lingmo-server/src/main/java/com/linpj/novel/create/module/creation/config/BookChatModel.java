@@ -25,14 +25,23 @@ public record BookChatModel(ChatModel model) {
         return create(baseUrl, apiKey, model, readTimeout, ObservationRegistry.NOOP);
     }
 
-    /** 创建（透传读超时与 ObservationRegistry，null registry 回落 NOOP） */
+    /** 创建（默认 10s 建连超时，透传读超时与 ObservationRegistry，null registry 回落 NOOP） */
     public static ChatModel create(String baseUrl, String apiKey, String model,
                                    Duration readTimeout, ObservationRegistry observationRegistry) {
+        return create(baseUrl, apiKey, model, LlmHttpClients.DEFAULT_CONNECT_TIMEOUT, readTimeout, observationRegistry);
+    }
+
+    /** 创建（透传建连超时、读超时与 ObservationRegistry，null registry 回落 NOOP） */
+    public static ChatModel create(String baseUrl, String apiKey, String model,
+                                   Duration connectTimeout, Duration readTimeout,
+                                   ObservationRegistry observationRegistry) {
         ObservationRegistry registry = observationRegistry == null ? ObservationRegistry.NOOP : observationRegistry;
-        // 复用 JVM 共享 HttpClient，避免每次创建 ChatModel 泄漏 selector 线程与连接池
+        // 复用 JVM 共享 HttpClient（按建连超时复用），避免每次创建 ChatModel 泄漏 selector 线程与连接池
         var api = OpenAiApi.builder().baseUrl(baseUrl).apiKey(apiKey)
-                .restClientBuilder(RestClient.builder().requestFactory(LlmHttpClients.requestFactory(readTimeout)))
-                .webClientBuilder(WebClient.builder().clientConnector(LlmHttpClients.clientConnector(readTimeout)))
+                .restClientBuilder(RestClient.builder()
+                        .requestFactory(LlmHttpClients.requestFactory(connectTimeout, readTimeout)))
+                .webClientBuilder(WebClient.builder()
+                        .clientConnector(LlmHttpClients.clientConnector(connectTimeout, readTimeout)))
                 .responseErrorHandler(new DefaultResponseErrorHandler()).build();
         return OpenAiChatModel.builder().openAiApi(api)
                 .defaultOptions(OpenAiChatOptions.builder().model(model).internalToolExecutionEnabled(false).build())

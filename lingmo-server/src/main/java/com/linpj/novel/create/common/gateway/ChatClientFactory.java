@@ -15,7 +15,7 @@ import org.springframework.ai.chat.model.ChatModel;
  *   <li>{@link #recorded}：Planner / Critic / Extraction / Book 系列 / Director / 三个 L2Gateway
  *       （挂 {@link ModelCallRecorder}，agentName 进录制条目）；</li>
  *   <li>{@link #withMemory}：Writer 旧拼接路径（assembler 关闭时）与 FAST 入口
- *       （只挂记忆 advisor，不挂 recorder；Writer 计量走流内 {@code BookModelUsage.observe}）；</li>
+ *       （只挂记忆 advisor，不挂 recorder；Writer 计量走流内 {@code BookModelUsage.Capture.beginStream()}）；</li>
  *   <li>{@link #plain}：Writer 候选通道、Polisher 等（无任何默认 advisor）。</li>
  * </ul>
  *

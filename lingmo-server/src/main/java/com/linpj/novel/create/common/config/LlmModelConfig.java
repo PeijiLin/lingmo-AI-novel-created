@@ -39,7 +39,7 @@ public class LlmModelConfig {
         LlmHttpTimeoutProperties timeouts = resolveTimeouts(timeoutsProvider);
         ObservationRegistry registry = resolveObservationRegistry(observationRegistryProvider);
         return new BookChatModel(ModelBuilders.singleAttempt(
-                baseUrl, apikey, model, timeouts.getBookLedgerReadTimeout(), registry));
+                baseUrl, apikey, model, timeouts.getConnectTimeout(), timeouts.getBookLedgerReadTimeout(), registry));
     }
 
     /** Critic 独立 60s 通道对话模型（包装为 CriticChatModel，避免新增第二个裸 ChatModel bean 引发歧义） */
@@ -49,7 +49,7 @@ public class LlmModelConfig {
         LlmHttpTimeoutProperties timeouts = resolveTimeouts(timeoutsProvider);
         ObservationRegistry registry = resolveObservationRegistry(observationRegistryProvider);
         return new CriticChatModel(ModelBuilders.openAiDefault(
-                baseUrl, apikey, model, timeouts.getCriticReadTimeout(), registry));
+                baseUrl, apikey, model, timeouts.getConnectTimeout(), timeouts.getCriticReadTimeout(), registry));
     }
 
     /** 为自动装配的 RestClient.Builder（含 openAiChatModel）统一绑定共享 HttpClient 与 PIPELINE 读超时 */

@@ -15,7 +15,6 @@ import org.springframework.stereotype.Component;
 
 import java.util.List;
 import java.util.Optional;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -44,10 +43,6 @@ public class RagAdvisorFactory {
 
     /** Spring AI JSON Schema 实例说明前缀 */
     private static final String JSON_SCHEMA_MARKER = "Here is the JSON Schema instance your output must adhere to:";
-
-    /** 尾随 JSON 代码块 Schema 标记（限制单代码块内匹配，避免跨越正文里的其他代码围栏） */
-    private static final Pattern JSON_SCHEMA_FENCE_PATTERN = Pattern.compile(
-            "\\s*```json\\s*\\{(?:(?!```)[\\s\\S])*\"(\\$schema|properties|type)\"(?:(?!```)[\\s\\S])*}\\s*```\\s*$");
 
     /** 向量存储 */
     private final VectorStore vectorStore;
@@ -181,8 +176,39 @@ public class RagAdvisorFactory {
             cut = schemaIdx;
         }
         String stripped = text.substring(0, cut);
-        stripped = JSON_SCHEMA_FENCE_PATTERN.matcher(stripped).replaceFirst("");
+        stripped = stripTrailingJsonSchemaFence(stripped);
         return stripped.strip();
+    }
+
+    /**
+     * 线性时间剥离尾随 JSON Schema 代码围栏，避免未闭合围栏引发正则回溯放大。
+     */
+    private static String stripTrailingJsonSchemaFence(String text) {
+        String trimmed = text.stripTrailing();
+        if (!trimmed.endsWith("```")) {
+            return text;
+        }
+        int fenceStart = trimmed.lastIndexOf("```json");
+        if (fenceStart < 0) {
+            return text;
+        }
+        int closeStart = trimmed.length() - 3;
+        if (closeStart <= fenceStart + 7) {
+            return text;
+        }
+        String inside = trimmed.substring(fenceStart + 7, closeStart);
+        // 拒绝跨越正文内其他代码围栏，确保仅剥离最后一个独立的 JSON Schema 围栏
+        if (inside.contains("```")) {
+            return text;
+        }
+        String body = inside.strip();
+        if (!body.startsWith("{") || !body.endsWith("}")) {
+            return text;
+        }
+        if (body.contains("\"$schema\"") || body.contains("\"properties\"") || body.contains("\"type\"")) {
+            return trimmed.substring(0, fenceStart).stripTrailing();
+        }
+        return text;
     }
 
     /**

@@ -239,6 +239,51 @@ class ModelCallRecorderTest {
     }
 
     @Test
+    void L2响应文本为null且含toolCalls时正常录制并可经ReplayChatModel回放() throws IOException {
+        ModelCallLog callLog = new ModelCallLog(props(true));
+        ModelCallRecorder recorder = new ModelCallRecorder("CRITIC_L2", callLog);
+
+        Prompt prompt = new Prompt(List.of(
+                new SystemMessage("L2 审查系统提示"),
+                new UserMessage("请核查时间线")));
+        ChatClientRequest request = ChatClientRequest.builder()
+                .prompt(prompt)
+                .context(new HashMap<>())
+                .build();
+
+        AssistantMessage.ToolCall toolCall = new AssistantMessage.ToolCall(
+                "call_null_resp", "function", "wiki_get", "{\"entity\":\"顾昭\"}");
+        ChatResponse chatResponse = new ChatResponse(List.of(new Generation(
+                AssistantMessage.builder().content(null).toolCalls(List.of(toolCall)).build())));
+        ChatClientResponse clientResponse = ChatClientResponse.builder()
+                .chatResponse(chatResponse)
+                .context(new HashMap<>())
+                .build();
+
+        CallAdvisorChain chain = mock(CallAdvisorChain.class);
+        when(chain.nextCall(any())).thenReturn(clientResponse);
+
+        recorder.adviseCall(request, chain);
+
+        Path file = dir.resolve("recordings.jsonl");
+        List<String> lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+        assertEquals(1, lines.size());
+        JsonObject entry = JsonParser.parseString(lines.get(0)).getAsJsonObject();
+        assertTrue(entry.get("response").isJsonNull(), "content 为 null 时 JSONL 应显式记录 response:null");
+        assertTrue(entry.has("toolCalls") && entry.getAsJsonArray("toolCalls").size() == 1);
+
+        ModelReplay replay = ModelReplay.load(file);
+        assertEquals(1, replay.size(), "response:null 且 toolCalls 非空的 L2 条目必须保留在回放索引中");
+        ReplayChatModel replayModel = new ReplayChatModel(replay);
+
+        ChatResponse replayed = replayModel.call(prompt);
+        AssistantMessage output = replayed.getResult().getOutput();
+        assertTrue(output.hasToolCalls());
+        assertEquals(List.of(toolCall), output.getToolCalls());
+        assertEquals("", output.getText());
+    }
+
+    @Test
     void 同时多次调用_追加写入互不覆盖() throws IOException {
         ModelCallLog callLog = new ModelCallLog(props(true));
         ModelCallRecorder recorder = new ModelCallRecorder("PLANNER", callLog);

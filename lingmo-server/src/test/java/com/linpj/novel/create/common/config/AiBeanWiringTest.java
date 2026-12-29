@@ -33,6 +33,9 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.reactive.function.client.WebClient;
 
 import javax.sql.DataSource;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.Map;
@@ -46,6 +49,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 /**
  * AI 核心配置装配测试：验证关闭全局 Bean 覆盖后配置类可独立装配、
@@ -147,21 +151,32 @@ class AiBeanWiringTest {
     }
 
     @Test
-    void vectorStoreConfigHonorsInitializeSchemaOverride() {
-        VectorStoreConfig config = new VectorStoreConfig();
-        ReflectionTestUtils.setField(config, "embeddingDimensions", 1024);
-        ReflectionTestUtils.setField(config, "embeddingMaxBatchSize", 10);
-        ReflectionTestUtils.setField(config, "embeddingMaxBatchTokens", 6000);
-        ReflectionTestUtils.setField(config, "initializeSchema", true);
+    void vectorStoreConfigHonorsInitializeSchemaOverrideViaPropertySource() throws SQLException {
+        DataSource dataSource = mock(DataSource.class);
+        Connection connection = mock(Connection.class);
+        Statement statement = mock(Statement.class);
+        when(dataSource.getConnection()).thenReturn(connection);
+        when(connection.createStatement()).thenReturn(statement);
 
-        VectorStore store = config.pgVectorStore(mock(DataSource.class), mock(EmbeddingModel.class), null);
-        PgVectorStore pgStore = assertInstanceOf(PgVectorStore.class, store,
-                "VectorStoreConfig.pgVectorStore 返回的底层实例必须为 PgVectorStore");
+        try (AnnotationConfigApplicationContext ctx = new AnnotationConfigApplicationContext()) {
+            ctx.setAllowBeanDefinitionOverriding(false);
+            ctx.getEnvironment().getPropertySources().addFirst(new MapPropertySource("overrideProps", Map.of(
+                    "novel.kb.vector-store.initialize-schema", "true"
+            )));
+            ctx.registerBean("novelDataSource", DataSource.class, () -> dataSource);
+            ctx.registerBean("embeddingModel", EmbeddingModel.class, () -> mock(EmbeddingModel.class));
+            ctx.register(VectorStoreConfig.class);
 
-        assertEquals(Boolean.TRUE, ReflectionTestUtils.getField(pgStore, "initializeSchema"),
-                "显式配置 novel.kb.vector-store.initialize-schema=true 时应透传给 PgVectorStore");
-        assertSame(ObservationRegistry.NOOP, ReflectionTestUtils.getField(pgStore, "observationRegistry"),
-                "未注入 ObservationRegistry 时应回落 NOOP");
+            ctx.refresh();
+
+            VectorStore store = ctx.getBean(VectorStore.class);
+            PgVectorStore pgStore = assertInstanceOf(PgVectorStore.class, store,
+                    "VectorStoreConfig.pgVectorStore 返回的底层实例必须为 PgVectorStore");
+            assertEquals(Boolean.TRUE, ReflectionTestUtils.getField(pgStore, "initializeSchema"),
+                    "通过 MapPropertySource 绑定 novel.kb.vector-store.initialize-schema=true 时应透传给 PgVectorStore");
+            assertSame(ObservationRegistry.NOOP, ReflectionTestUtils.getField(pgStore, "observationRegistry"),
+                    "未注入 ObservationRegistry 时应回落 NOOP");
+        }
     }
 
     @Test

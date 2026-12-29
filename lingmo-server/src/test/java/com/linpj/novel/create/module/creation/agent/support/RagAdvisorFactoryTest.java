@@ -156,6 +156,15 @@ class RagAdvisorFactoryTest {
         String withFenceFooter = "林澈抽剑而出。\n```json\n{\"type\":\"object\",\"properties\":{\"ok\":{\"type\":\"boolean\"}}}\n```";
         assertEquals("林澈抽剑而出。", RagAdvisorFactory.stripSchemaNoise(withFenceFooter));
 
+        String nonSchemaFence = "正文样例：\n```json\n{\"name\":\"林砚\"}\n```";
+        assertEquals(nonSchemaFence, RagAdvisorFactory.stripSchemaNoise(nonSchemaFence));
+
+        String unclosedFence = "长文本开头\n```json\n" + "{\"properties\":".repeat(2000);
+        assertEquals(unclosedFence, RagAdvisorFactory.stripSchemaNoise(unclosedFence));
+
+        String multiFence = "段落一\n```json\n{\"type\":\"object\"}\n```\n段落二\n```";
+        assertEquals(multiFence, RagAdvisorFactory.stripSchemaNoise(multiFence));
+
         assertEquals("", RagAdvisorFactory.truncateForEmbedding(null, 1000));
         assertEquals("短文本", RagAdvisorFactory.truncateForEmbedding("  短文本  ", 1000));
         assertEquals("不截断", RagAdvisorFactory.truncateForEmbedding("  不截断  ", 0));

@@ -1,9 +1,13 @@
 package com.linpj.novel.create.common.memory;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.SystemMessage;
@@ -200,5 +204,45 @@ class LettuceRedisChatMemoryRepositoryTest {
         assertEquals(1, mixed.size());
         assertEquals("保留", mixed.get(0).getText());
         assertEquals("v", mixed.get(0).getMetadata().get("k"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void findByConversationIdRequiresTextualNonBlankFallbackAndRedactsParseErrorMessage() {
+        StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
+        ListOperations<String, String> listOps = mock(ListOperations.class);
+        when(redisTemplate.opsForList()).thenReturn(listOps);
+        when(listOps.range("spring_ai_alibaba_chat_memory:fallback", 0, -1)).thenReturn(List.of(
+                "{\"messageType\":123,\"role\":\"   \",\"type\":\"USER\",\"text\":{\"nested\":1},\"content\":\"   \",\"textContent\":\"回退正文\"}",
+                "{\"messageType\":\"ASSISTANT\",\"text\":\"   \",\"content\":\"   \"}",
+                "{\"secret\":\"敏感聊天片段_DO_NOT_LOG\""
+        ));
+
+        Logger logger = (Logger) LoggerFactory.getLogger(LettuceRedisChatMemoryRepository.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            LettuceRedisChatMemoryRepository repository =
+                    new LettuceRedisChatMemoryRepository(redisTemplate, KEY_PREFIX, TTL);
+            List<Message> messages = repository.findByConversationId("fallback");
+
+            assertEquals(2, messages.size());
+            assertInstanceOf(UserMessage.class, messages.get(0));
+            assertEquals("回退正文", messages.get(0).getText());
+            assertInstanceOf(AssistantMessage.class, messages.get(1));
+            assertEquals("", messages.get(1).getText());
+
+            assertTrue(appender.list.stream().anyMatch(event ->
+                    event.getFormattedMessage().contains("JsonEOFException")
+                            || event.getFormattedMessage().contains("JsonParseException")),
+                    "解析失败日志应仅记录异常类名");
+            assertTrue(appender.list.stream().noneMatch(event ->
+                    event.getFormattedMessage().contains("敏感聊天片段_DO_NOT_LOG")),
+                    "解析失败日志绝不得泄露原始聊天片段");
+        } finally {
+            logger.detachAppender(appender);
+            appender.stop();
+        }
     }
 }

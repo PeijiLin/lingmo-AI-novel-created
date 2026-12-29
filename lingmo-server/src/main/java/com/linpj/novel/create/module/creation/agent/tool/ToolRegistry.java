@@ -161,7 +161,7 @@ public class ToolRegistry {
             }
             // 占位函数体永不被调（执行权归本类）；inputType 必填是 Spring AI 构建器约束，
             // String.class + 自定义 inputSchema：schema 生效、类型仅占位
-            callbacks.add(FunctionToolCallback.builder(tool.name(), (String args) -> "unused: execution-via-registry")
+            callbacks.add(FunctionToolCallback.builder(canonical, (String args) -> "unused: execution-via-registry")
                     .description(tool.description())
                     .inputType(String.class)
                     .inputSchema(tool.inputSchema())

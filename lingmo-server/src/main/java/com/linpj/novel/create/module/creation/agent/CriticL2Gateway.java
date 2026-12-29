@@ -144,7 +144,7 @@ public class CriticL2Gateway {
                 : observationRegistryProvider.getIfUnique(() -> ObservationRegistry.NOOP);
         this.chatClient = ChatClientFactory.recorded(
                 CriticAgent.resolveCriticModel(gateway.chatModel(ModelTask.PIPELINE), criticModelProperties,
-                        mainApiKey, mainBaseUrl, timeouts.getPipelineReadTimeout(), registry),
+                        mainApiKey, mainBaseUrl, timeouts.getConnectTimeout(), timeouts.getPipelineReadTimeout(), registry),
                 "CRITIC-L2", modelCallLog);
     }
 

@@ -1,6 +1,7 @@
 package com.linpj.novel.create.module.creation.agent;
 
 import com.linpj.novel.create.common.config.properties.PipelineCriticModelProperties;
+import com.linpj.novel.create.common.gateway.LlmHttpClients;
 import io.micrometer.observation.ObservationRegistry;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.model.ChatModel;
@@ -8,7 +9,9 @@ import org.springframework.ai.openai.api.OpenAiApi;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.net.http.HttpClient;
 import java.time.Duration;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -62,19 +65,23 @@ class CriticModelRoutingTest {
     }
 
     @Test
-    void 异源模型透传读超时与ObservationRegistry() {
+    void 异源模型透传建连与读超时及ObservationRegistry() {
         PipelineCriticModelProperties properties = new PipelineCriticModelProperties();
         properties.setModel("qwen3.8-max-0902");
         ObservationRegistry registry = ObservationRegistry.create();
+        Duration customConnect = Duration.ofSeconds(21);
 
         ChatModel resolved = CriticAgent.resolveCriticModel(
-                primary, properties, "main-key", "https://main-gw", Duration.ofSeconds(60), registry);
+                primary, properties, "main-key", "https://main-gw", customConnect, Duration.ofSeconds(60), registry);
 
         assertSame(registry, ReflectionTestUtils.getField(resolved, "observationRegistry"));
         OpenAiApi api = (OpenAiApi) ReflectionTestUtils.getField(resolved, "openAiApi");
         Object restClient = ReflectionTestUtils.getField(api, "restClient");
         Object factory = ReflectionTestUtils.getField(restClient, "clientRequestFactory");
         assertInstanceOf(JdkClientHttpRequestFactory.class, factory);
+        HttpClient client = (HttpClient) ReflectionTestUtils.getField(factory, "httpClient");
+        assertSame(LlmHttpClients.shared(customConnect), client);
+        assertEquals(Optional.of(customConnect), client.connectTimeout());
         assertEquals(Duration.ofSeconds(60), ReflectionTestUtils.getField(factory, "readTimeout"));
     }
 
