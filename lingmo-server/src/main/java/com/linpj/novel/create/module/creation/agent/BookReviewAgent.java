@@ -10,10 +10,13 @@ import com.linpj.novel.create.module.creation.bookcreation.model.VolumeReviewInp
 import com.linpj.novel.create.common.utils.JsonUtil;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.converter.BeanOutputConverter;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 import com.linpj.novel.create.module.creation.agent.support.ModelCallLog;
 import com.linpj.novel.create.module.creation.agent.support.ModelCallRecorder;
+import com.linpj.novel.create.module.creation.agent.support.StructuredOutputs;
 
 /**
  * L5 卷末审查 Agent：只依据逐章摘要包（章节卡、连续性事实、确定性预检提示）做跨章审查，
@@ -31,6 +34,15 @@ public class BookReviewAgent {
     private final LlmGateway gateway;
     /** 日志 */
     private final ModelCallLog log;
+    /** 是否开启 OpenAI 兼容 JSON_OBJECT 模式（默认关闭） */
+    private boolean jsonObjectModeEnabled = false;
+
+    /** JSON_OBJECT 模式开关 setter 注入 */
+    @Autowired
+    void setJsonObjectModeEnabled(
+            @Value("${novel.llm.structured-output.json-object-mode:false}") boolean jsonObjectModeEnabled) {
+        this.jsonObjectModeEnabled = jsonObjectModeEnabled;
+    }
 
     public BookReviewAgent(LlmGateway gateway, ModelCallLog log) {
         this.gateway = gateway;
@@ -53,15 +65,12 @@ public class BookReviewAgent {
 
     /** 生成 */
     public VolumeReviewContent generate(VolumeReviewInput input, ModelRef ref) {
-        var response = clientFor(ref).prompt()
+        ChatClient.ChatClientRequestSpec spec = clientFor(ref).prompt()
                 .system(PromptLibrary.text("book.review.system"))
-                .user(JsonUtil.toJson(input) + "\n\n" + converter.getFormat())
-                .call()
-                .chatResponse();
+                .user(JsonUtil.toJson(input) + "\n\n" + converter.getFormat());
+        StructuredOutputs.applyJsonObjectModeIfEnabled(spec, jsonObjectModeEnabled);
+        var response = spec.call().chatResponse();
         String text = WriterAgent.extractText(response);
-        if (text == null || text.isBlank()) {
-            throw new IllegalStateException("卷末审查模型返回空响应");
-        }
-        return converter.convert(text);
+        return StructuredOutputs.parseOrThrow(converter, text, "卷末审查");
     }
 }

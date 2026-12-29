@@ -106,6 +106,12 @@ minio:
 # JWT 认证配置（原硬编码密钥 hzy123 外部化）
 novel:
   llm:
+    stream-usage:
+      # 默认开启流式 usage 回传，便于真实 token 计量（网关不支持时可置 false 回退估算）
+      enabled: true
+    structured-output:
+      # 默认关闭 JSON_OBJECT response_format（避免不兼容网关报错），确认网关支持后可显式置 true
+      json-object-mode: false
     http:
       connect-timeout: 10s
       pipeline-read-timeout: 90s

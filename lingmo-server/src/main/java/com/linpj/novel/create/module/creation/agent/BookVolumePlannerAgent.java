@@ -13,12 +13,15 @@ import com.linpj.novel.create.module.creation.pojo.BookPlanVo;
 import com.linpj.novel.create.common.utils.JsonUtil;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.converter.BeanOutputConverter;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
 import com.linpj.novel.create.module.creation.agent.support.ModelCallLog;
 import com.linpj.novel.create.module.creation.agent.support.ModelCallRecorder;
+import com.linpj.novel.create.module.creation.agent.support.StructuredOutputs;
 
 /**
  * L1 卷细化 Agent：只细化当前卷的章节卡，不改写全书主线、锁定约束与后续卷概要。
@@ -37,6 +40,15 @@ public class BookVolumePlannerAgent {
     private final LlmGateway gateway;
     /** 日志 */
     private final ModelCallLog log;
+    /** 是否开启 OpenAI 兼容 JSON_OBJECT 模式（默认关闭） */
+    private boolean jsonObjectModeEnabled = false;
+
+    /** JSON_OBJECT 模式开关 setter 注入 */
+    @Autowired
+    void setJsonObjectModeEnabled(
+            @Value("${novel.llm.structured-output.json-object-mode:false}") boolean jsonObjectModeEnabled) {
+        this.jsonObjectModeEnabled = jsonObjectModeEnabled;
+    }
 
     public BookVolumePlannerAgent(LlmGateway gateway, ModelCallLog log) {
         this.gateway = gateway;
@@ -59,7 +71,7 @@ public class BookVolumePlannerAgent {
 
     /** 生成 */
     public VolumePlanContent generate(BookInfo book, BookPlanVo plan, VolumeSummary volume, ModelRef ref) {
-        var response = clientFor(ref).prompt()
+        ChatClient.ChatClientRequestSpec spec = clientFor(ref).prompt()
                 .system(PromptLibrary.text("book.volume-planner.system"))
                 .user(JsonUtil.toJson(new Material(book.getBookName(), book.getBookDesc(), book.getWorldSetting(),
                         plan.intent(), plan.content() == null ? null : plan.content().mainPlot(),
@@ -68,14 +80,11 @@ public class BookVolumePlannerAgent {
                                 .filter(item -> !item.equals(volume)).toList(),
                         plan.content() == null ? List.of() : plan.content().chapters().stream()
                                 .filter(card -> card.targetWords() != null).limit(3).toList()))
-                        + "\n\n" + converter.getFormat())
-                .call()
-                .chatResponse();
+                        + "\n\n" + converter.getFormat());
+        StructuredOutputs.applyJsonObjectModeIfEnabled(spec, jsonObjectModeEnabled);
+        var response = spec.call().chatResponse();
         String text = WriterAgent.extractText(response);
-        if (text == null || text.isBlank()) {
-            throw new IllegalStateException("卷细化模型返回空响应");
-        }
-        return converter.convert(text);
+        return StructuredOutputs.parseOrThrow(converter, text, "卷细化");
     }
 
     /** Material记录类 */

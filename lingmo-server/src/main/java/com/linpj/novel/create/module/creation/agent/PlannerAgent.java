@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Objects;
 import com.linpj.novel.create.module.creation.agent.support.ModelCallLog;
 import com.linpj.novel.create.module.creation.agent.support.ModelCallRecorder;
+import com.linpj.novel.create.module.creation.agent.support.StructuredOutputs;
 
 /**
  * 策划编辑 Agent：将用户意图转成结构化章节大纲
@@ -50,6 +51,15 @@ public class PlannerAgent {
     private final ModelCallLog modelCallLog;
     /** 上下文装配器（null = 旧字符串拼接路径） */
     private final PromptAssembler assembler;
+    /** 是否开启 OpenAI 兼容 JSON_OBJECT 模式（默认关闭） */
+    private boolean jsonObjectModeEnabled = false;
+
+    /** JSON_OBJECT 模式开关 setter 注入 */
+    @Autowired
+    void setJsonObjectModeEnabled(
+            @Value("${novel.llm.structured-output.json-object-mode:false}") boolean jsonObjectModeEnabled) {
+        this.jsonObjectModeEnabled = jsonObjectModeEnabled;
+    }
 
     /** 旧构造：走旧拼接路径 */
     public PlannerAgent(LlmGateway gateway, ModelCallLog modelCallLog) {
@@ -88,16 +98,16 @@ public class PlannerAgent {
         String systemPrompt = assembled != null ? assembled.system() : buildSystemPrompt();
         String userPrompt = assembled != null ? assembled.user() : buildUserPrompt(context);
 
+        ChatClient.ChatClientRequestSpec spec = clientFor(context.getModelRef()).prompt()
+                .system(systemPrompt)
+                .user(userPrompt);
+        StructuredOutputs.applyJsonObjectModeIfEnabled(spec, jsonObjectModeEnabled);
         ChatResponse response = Objects.requireNonNull(
-                clientFor(context.getModelRef()).prompt()
-                        .system(systemPrompt)
-                        .user(userPrompt)
-                        .call()
-                        .chatResponse(),
+                spec.call().chatResponse(),
                 "Planner 响应为空");
 
         String json = WriterAgent.extractText(response);
-        ChapterOutline outline = converter.convert(Objects.requireNonNullElse(json, ""));
+        ChapterOutline outline = StructuredOutputs.parseOrThrow(converter, json, "大纲规划");
         long tokens = WriterAgent.usageOf(response);
         if (tokens <= 0) {
             tokens = WriterAgent.estimateTokens(json);

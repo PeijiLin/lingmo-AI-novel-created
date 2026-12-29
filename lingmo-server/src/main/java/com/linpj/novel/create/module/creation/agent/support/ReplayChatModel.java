@@ -36,8 +36,7 @@ public class ReplayChatModel implements ChatModel {
     public ChatResponse call(Prompt prompt) {
         ModelReplay.RecordedCall call = replay.find(prompt);
         if (call == null) {
-            throw new IllegalStateException("回放未命中（拒绝编造响应）: key=" + ModelReplay.keyOf(
-                            PromptTexts.systemOf(prompt), PromptTexts.userOf(prompt))
+            throw new IllegalStateException("回放未命中（拒绝编造响应）: key=" + ModelReplay.keyOf(prompt)
                     + ", systemHead=" + head(PromptTexts.systemOf(prompt))
                     + ", userHead=" + head(PromptTexts.userOf(prompt)));
         }
@@ -45,7 +44,13 @@ public class ReplayChatModel implements ChatModel {
                 .model(call.model() == null ? "replay" : call.model())
                 .usage(new DefaultUsage(null, null, (int) Math.min(Integer.MAX_VALUE, call.tokens())))
                 .build();
-        return new ChatResponse(List.of(new Generation(new AssistantMessage(call.response()))), metadata);
+        AssistantMessage message = !call.toolCalls().isEmpty()
+                ? AssistantMessage.builder()
+                        .content(call.response() == null ? "" : call.response())
+                        .toolCalls(call.toolCalls())
+                        .build()
+                : new AssistantMessage(call.response());
+        return new ChatResponse(List.of(new Generation(message)), metadata);
     }
 
     @Override

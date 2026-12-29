@@ -1,5 +1,6 @@
 package com.linpj.novel.create.module.creation.agent.support;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.linpj.novel.create.common.config.properties.PipelineRecordingProperties;
@@ -13,6 +14,7 @@ import org.springframework.ai.chat.client.advisor.api.StreamAdvisorChain;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.SystemMessage;
+import org.springframework.ai.chat.messages.ToolResponseMessage;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
@@ -145,6 +147,95 @@ class ModelCallRecorderTest {
         assertEquals("EXTRACTION", entry.get("agent").getAsString());
         assertTrue(entry.get("error").getAsString().contains("网关超时"));
         assertTrue(entry.get("response").isJsonNull(), "失败调用 response 为 null");
+    }
+
+    @Test
+    void L2工具调用_录制轨迹与ToolCall并可经ReplayChatModel精确回放() throws IOException {
+        ModelCallLog callLog = new ModelCallLog(props(true));
+        ModelCallRecorder recorder = new ModelCallRecorder("CRITIC_L2", callLog);
+
+        AssistantMessage.ToolCall priorCall = new AssistantMessage.ToolCall(
+                "call_0", "function", "wiki_get", "{\"entity\":\"林砚\"}");
+        AssistantMessage assistantWithCall = AssistantMessage.builder()
+                .content("")
+                .toolCalls(List.of(priorCall))
+                .build();
+        ToolResponseMessage toolResp = ToolResponseMessage.builder()
+                .responses(List.of(new ToolResponseMessage.ToolResponse(
+                        "call_0", "wiki_get", "{\"role\":\"主角\"}")))
+                .build();
+        Prompt l2Prompt = new Prompt(List.of(
+                new SystemMessage("L2 审查系统提示"),
+                new UserMessage("请审查本章"),
+                assistantWithCall,
+                toolResp,
+                new UserMessage("请继续下一步")));
+        ChatClientRequest request = ChatClientRequest.builder()
+                .prompt(l2Prompt)
+                .context(new HashMap<>())
+                .build();
+
+        AssistantMessage.ToolCall returnedCall = new AssistantMessage.ToolCall(
+                "call_1", "function", "canon_query", "{\"type\":\"TIMELINE\"}");
+        ChatResponse chatResponse = new ChatResponse(List.of(new Generation(
+                AssistantMessage.builder().content("").toolCalls(List.of(returnedCall)).build())));
+        ChatClientResponse clientResponse = ChatClientResponse.builder()
+                .chatResponse(chatResponse)
+                .context(new HashMap<>())
+                .build();
+
+        CallAdvisorChain chain = mock(CallAdvisorChain.class);
+        when(chain.nextCall(any())).thenReturn(clientResponse);
+
+        recorder.adviseCall(request, chain);
+
+        // 再录一条相同 system/user 但不同工具历史的步骤，验证不会键碰撞
+        ToolResponseMessage differentToolResp = ToolResponseMessage.builder()
+                .responses(List.of(new ToolResponseMessage.ToolResponse(
+                        "call_0", "wiki_get", "{\"role\":\"反派\"}")))
+                .build();
+        Prompt secondL2Prompt = new Prompt(List.of(
+                new SystemMessage("L2 审查系统提示"),
+                new UserMessage("请审查本章"),
+                assistantWithCall,
+                differentToolResp,
+                new UserMessage("请继续下一步")));
+        ChatClientRequest secondRequest = ChatClientRequest.builder()
+                .prompt(secondL2Prompt)
+                .context(new HashMap<>())
+                .build();
+        when(chain.nextCall(any())).thenReturn(response("第二步终判"));
+        recorder.adviseCall(secondRequest, chain);
+
+        Path file = dir.resolve("recordings.jsonl");
+        List<String> lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+        assertEquals(2, lines.size());
+
+        JsonObject firstEntry = JsonParser.parseString(lines.get(0)).getAsJsonObject();
+        assertTrue(firstEntry.has("messages") && firstEntry.get("messages").isJsonArray(), "L2 录制必须包含 messages 轨迹");
+        JsonArray messages = firstEntry.getAsJsonArray("messages");
+        assertEquals(5, messages.size());
+        assertEquals("ASSISTANT", messages.get(2).getAsJsonObject().get("type").getAsString());
+        assertEquals("TOOL", messages.get(3).getAsJsonObject().get("type").getAsString());
+        assertTrue(firstEntry.has("toolCalls") && firstEntry.get("toolCalls").isJsonArray(), "L2 响应必须录制 toolCalls");
+        JsonObject recordedToolCall = firstEntry.getAsJsonArray("toolCalls").get(0).getAsJsonObject();
+        assertEquals("call_1", recordedToolCall.get("id").getAsString());
+        assertEquals("function", recordedToolCall.get("type").getAsString());
+        assertEquals("canon_query", recordedToolCall.get("name").getAsString());
+        assertEquals("{\"type\":\"TIMELINE\"}", recordedToolCall.get("arguments").getAsString());
+
+        ModelReplay replay = ModelReplay.load(file);
+        assertEquals(2, replay.size(), "不同工具历史的两条 L2 步骤不得键碰撞");
+        ReplayChatModel replayModel = new ReplayChatModel(replay);
+
+        ChatResponse replayedFirst = replayModel.call(l2Prompt);
+        AssistantMessage outFirst = replayedFirst.getResult().getOutput();
+        assertTrue(outFirst.hasToolCalls());
+        assertEquals(List.of(returnedCall), outFirst.getToolCalls());
+
+        ChatResponse replayedSecond = replayModel.call(secondL2Prompt);
+        assertFalse(replayedSecond.getResult().getOutput().hasToolCalls());
+        assertEquals("第二步终判", replayedSecond.getResult().getOutput().getText());
     }
 
     @Test

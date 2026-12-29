@@ -28,8 +28,6 @@ import org.springframework.ai.rag.advisor.RetrievalAugmentationAdvisor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
@@ -39,6 +37,7 @@ import java.util.Objects;
 import com.linpj.novel.create.module.creation.agent.support.ModelCallLog;
 import com.linpj.novel.create.module.creation.agent.support.ModelCallRecorder;
 import com.linpj.novel.create.module.creation.agent.support.RagAdvisorFactory;
+import com.linpj.novel.create.module.creation.agent.support.StructuredOutputs;
 
 /**
  * 责编 Agent：一致性审查，输出结构化问题清单（本架构的价值核心）
@@ -70,9 +69,6 @@ public class CriticAgent {
         }
     }
 
-    /** 日志 */
-    private static final Logger log = LoggerFactory.getLogger(CriticAgent.class);
-
     /** 对话客户端 */
     private final ChatClient chatClient;
     /** 候选客户端 */
@@ -87,6 +83,15 @@ public class CriticAgent {
     private final PromptAssembler assembler;
     /** 转换器 */
     private final BeanOutputConverter<ReviewReport> converter = new BeanOutputConverter<>(ReviewReport.class);
+    /** 是否开启 OpenAI 兼容 JSON_OBJECT 模式（默认关闭） */
+    private boolean jsonObjectModeEnabled = false;
+
+    /** JSON_OBJECT 模式开关 setter 注入 */
+    @Autowired
+    void setJsonObjectModeEnabled(
+            @Value("${novel.llm.structured-output.json-object-mode:false}") boolean jsonObjectModeEnabled) {
+        this.jsonObjectModeEnabled = jsonObjectModeEnabled;
+    }
 
     /**
      * 生产装配（B2-3：异源 Critic）——未配置专用模型时回退主模型（现状行为）。
@@ -237,11 +242,12 @@ public class CriticAgent {
                     });
         }
 
+        StructuredOutputs.applyJsonObjectModeIfEnabled(spec, jsonObjectModeEnabled);
         ChatResponse response = Objects.requireNonNull(
                 spec.call().chatResponse(), "Critic 响应为空");
 
         String json = WriterAgent.extractText(response);
-        ReviewReport report = parseReport(json);
+        ReviewReport report = StructuredOutputs.parseOrNull(converter, json, "Critic 审查");
         if (candidate && (report == null || report.getOverallScore() == null
                 || report.getOverallScore() < 0 || report.getOverallScore() > 10
                 || !WriterAgent.notBlank(report.getSummary()))) {
@@ -292,16 +298,16 @@ public class CriticAgent {
                 【原稿】
                 """ + originalDraft + "\n\n【润色稿】\n" + context.getDraft();
 
+        ChatClient.ChatClientRequestSpec spec = clientFor(false, context.getModelRef()).prompt()
+                .system("你是审校复核员。原稿已定稿，润色只允许改文风与冗余。逐段比对两稿，只报告事实性改动。")
+                .user(userPrompt);
+        StructuredOutputs.applyJsonObjectModeIfEnabled(spec, jsonObjectModeEnabled);
         ChatResponse response = Objects.requireNonNull(
-                clientFor(false, context.getModelRef()).prompt()
-                        .system("你是审校复核员。原稿已定稿，润色只允许改文风与冗余。逐段比对两稿，只报告事实性改动。")
-                        .user(userPrompt)
-                        .call()
-                        .chatResponse(),
+                spec.call().chatResponse(),
                 "复核响应为空");
 
         String json = WriterAgent.extractText(response);
-        ReviewReport report = parseReport(json);
+        ReviewReport report = StructuredOutputs.parseOrNull(converter, json, "Critic 润色复核");
         long tokens = WriterAgent.usageOf(response);
         if (tokens <= 0) {
             tokens = WriterAgent.estimateTokens(json);
@@ -337,17 +343,17 @@ public class CriticAgent {
                 + "\n\n【B 稿（擂主/既有稿）】\n" + nullSafe(draftB) + "\n\n"
                 + buildFactualBase(context);
 
+        ChatClient.ChatClientRequestSpec spec = clientFor(false, context.getModelRef()).prompt()
+                .system("""
+                        你是严苛的小说责编，做两稿判优。只依据给定事实材料（设定/角色/摘要/伏笔/大纲），
+                        只比较一致性、情节因果、人物行为可信度与信息密度；文笔好坏不作主要依据。
+                        胜者仅限 A/B；两稿接近难分时判 TIE（保守：判 TIE 即保持 B 稿）。
+                        winner 只能输出 A、B 或 TIE，reason 一句话给出胜因。
+                        """)
+                .user(userPrompt);
+        StructuredOutputs.applyJsonObjectModeIfEnabled(spec, jsonObjectModeEnabled);
         ChatResponse response = Objects.requireNonNull(
-                clientFor(false, context.getModelRef()).prompt()
-                        .system("""
-                                你是严苛的小说责编，做两稿判优。只依据给定事实材料（设定/角色/摘要/伏笔/大纲），
-                                只比较一致性、情节因果、人物行为可信度与信息密度；文笔好坏不作主要依据。
-                                胜者仅限 A/B；两稿接近难分时判 TIE（保守：判 TIE 即保持 B 稿）。
-                                winner 只能输出 A、B 或 TIE，reason 一句话给出胜因。
-                                """)
-                        .user(userPrompt)
-                        .call()
-                        .chatResponse(),
+                spec.call().chatResponse(),
                 "比较响应为空");
 
         String json = WriterAgent.extractText(response);
@@ -355,7 +361,7 @@ public class CriticAgent {
         if (tokens <= 0) {
             tokens = WriterAgent.estimateTokens(json);
         }
-        CompareVerdict verdict = parseVerdict(verdictConverter, json);
+        CompareVerdict verdict = StructuredOutputs.parseOrNull(verdictConverter, json, "Critic 判优");
         if (verdict == null || verdict.winner() == null) {
             // 判优解析失败：保守归 TIE（保持擂主，不引入新控制流风险）
             return new CompareResult("TIE", "判优响应解析失败，保守保持既有稿", tokens);
@@ -567,30 +573,6 @@ public class CriticAgent {
         }
         prompt.append(converter.getFormat());
         return prompt.toString();
-    }
-
-    /** 结构化输出的健壮性兜底：空值归一 */
-    /**
-     * 结构化响应安全解析：Spring AI 1.1.2 的 BeanOutputConverter 在空响应/非法 JSON 时抛
-     * RuntimeException 而非返回 null；在此统一兜底为 null，使调用方的降级分支可达。
-     */
-    private ReviewReport parseReport(String json) {
-        try {
-            return converter.convert(Objects.requireNonNullElse(json, ""));
-        } catch (RuntimeException e) {
-            log.warn("Critic 审查响应解析失败，按降级策略处理: {}", e.getMessage());
-            return null;
-        }
-    }
-
-    /** 解析裁决 */
-    private <T> T parseVerdict(BeanOutputConverter<T> outputConverter, String json) {
-        try {
-            return outputConverter.convert(Objects.requireNonNullElse(json, ""));
-        } catch (RuntimeException e) {
-            log.warn("Critic 判优响应解析失败，保守判 TIE: {}", e.getMessage());
-            return null;
-        }
     }
 
     /** 规范化 */

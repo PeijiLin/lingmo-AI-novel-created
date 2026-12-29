@@ -7,6 +7,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClientRequest;
 import org.springframework.ai.chat.client.ChatClientResponse;
+import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -16,15 +17,17 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardOpenOption;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import com.linpj.novel.create.module.creation.agent.WriterAgent;
 
 /**
  * 模型调用录制器：JSONL 落盘，作为回放与 POC 探针（S1/S4/S6）的数据源
  *
- * - 落盘字段：ts / agent / system / user / model / tokens / response / elapsedMs / error
- *   —— 含输入哈希所需的完整 prompt 与响应文本（书稿正文属本地实验数据，目录默认 .temp/）
+ * - 落盘字段：ts / agent / system / user / model / tokens / response / elapsedMs / error / messages / toolCalls
+ *   —— 前 9 个字段顺序与口径保持不变；messages/toolCalls 仅在 L2 工具调用场景非空
  * - 写盘失败仅告警不中断管道（录制是观测能力，不参与主链路）
  * - 线程安全：单文件追加写 + 对象锁（Agent 并发调用量级低，无需无锁结构）
  *
@@ -114,7 +117,32 @@ public class ModelCallLog {
         map.put("response", response == null ? null : WriterAgent.extractText(response.chatResponse()));
         map.put("elapsedMs", elapsedMs);
         map.put("error", error == null ? null : error.toString());
+        map.put("messages", request == null ? null : PromptTexts.toolTrajectoryOf(request.prompt()));
+        map.put("toolCalls", toolCallsOf(response));
         return map;
+    }
+
+    /** 抽取响应中的工具调用列表（无工具调用时返回 null，保持纯文本录制精简） */
+    private static List<Map<String, String>> toolCallsOf(ChatClientResponse response) {
+        if (response == null || response.chatResponse() == null
+                || response.chatResponse().getResult() == null
+                || response.chatResponse().getResult().getOutput() == null) {
+            return null;
+        }
+        AssistantMessage output = response.chatResponse().getResult().getOutput();
+        if (!output.hasToolCalls()) {
+            return null;
+        }
+        List<Map<String, String>> calls = new ArrayList<>();
+        for (AssistantMessage.ToolCall tc : output.getToolCalls()) {
+            Map<String, String> item = new LinkedHashMap<>();
+            item.put("id", tc.id());
+            item.put("type", tc.type());
+            item.put("name", tc.name());
+            item.put("arguments", tc.arguments());
+            calls.add(item);
+        }
+        return calls;
     }
 
     /** 模型标识（响应元数据；网关不回传时为 null） */

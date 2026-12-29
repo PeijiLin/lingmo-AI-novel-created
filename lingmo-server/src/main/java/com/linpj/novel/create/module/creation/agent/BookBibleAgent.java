@@ -10,10 +10,13 @@ import com.linpj.novel.create.module.creation.pipeline.model.ModelRef;
 import com.linpj.novel.create.common.utils.JsonUtil;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.converter.BeanOutputConverter;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 import com.linpj.novel.create.module.creation.agent.support.ModelCallLog;
 import com.linpj.novel.create.module.creation.agent.support.ModelCallRecorder;
+import com.linpj.novel.create.module.creation.agent.support.StructuredOutputs;
 
 /**
  * 设定集生成 Agent（P1）：依据书名/简介/世界观生成设定草稿。
@@ -30,6 +33,15 @@ public class BookBibleAgent {
     private final LlmGateway gateway;
     /** 日志 */
     private final ModelCallLog log;
+    /** 是否开启 OpenAI 兼容 JSON_OBJECT 模式（默认关闭） */
+    private boolean jsonObjectModeEnabled = false;
+
+    /** JSON_OBJECT 模式开关 setter 注入 */
+    @Autowired
+    void setJsonObjectModeEnabled(
+            @Value("${novel.llm.structured-output.json-object-mode:false}") boolean jsonObjectModeEnabled) {
+        this.jsonObjectModeEnabled = jsonObjectModeEnabled;
+    }
 
     public BookBibleAgent(LlmGateway gateway, ModelCallLog log) {
         this.gateway = gateway;
@@ -44,16 +56,13 @@ public class BookBibleAgent {
 
     /** 生成 */
     public BookBibleContent generate(BookBibleGenerationContext context, ModelRef ref) {
-        var response = clientFor(ref).prompt()
+        ChatClient.ChatClientRequestSpec spec = clientFor(ref).prompt()
                 .system(PromptLibrary.text("book.bible.system"))
-                .user(JsonUtil.toJson(context) + "\n\n" + converter.getFormat())
-                .call()
-                .chatResponse();
+                .user(JsonUtil.toJson(context) + "\n\n" + converter.getFormat());
+        StructuredOutputs.applyJsonObjectModeIfEnabled(spec, jsonObjectModeEnabled);
+        var response = spec.call().chatResponse();
         String text = WriterAgent.extractText(response);
-        if (text == null || text.isBlank()) {
-            throw new IllegalStateException("设定集模型返回空响应");
-        }
-        return converter.convert(text);
+        return StructuredOutputs.parseOrThrow(converter, text, "设定集");
     }
 
     /** 客户端 */

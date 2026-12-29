@@ -21,6 +21,7 @@ import java.util.concurrent.TimeoutException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -71,6 +72,59 @@ class WriterAgentOptionsTest {
         OpenAiChatOptions options = (OpenAiChatOptions) captor.getValue().getOptions();
         assertEquals(Boolean.TRUE, options.getStreamUsage(), "候选流式计量必须保留 streamUsage");
         assertEquals(0.9d, options.getTemperature(), "变体必须保留 temperature=0.9");
+    }
+
+    @Test
+    void normalStreamingEnablesStreamUsageByDefault() {
+        ChatModel model = stubModel();
+        WriterAgent agent = new WriterAgent(gateway(model), memory(), null);
+        WriterContext context = new WriterContext();
+        context.setChapterId(2L);
+        context.setTitle("测试书");
+        context.setUserInput("写第二章");
+
+        agent.write(context, chunk -> { });
+
+        ArgumentCaptor<Prompt> captor = ArgumentCaptor.forClass(Prompt.class);
+        verify(model).stream(captor.capture());
+        OpenAiChatOptions options = (OpenAiChatOptions) captor.getValue().getOptions();
+        assertEquals(Boolean.TRUE, options.getStreamUsage(), "常规流式写作默认必须开启 streamUsage");
+        assertNull(options.getTemperature(), "常规稿不应强制覆盖 temperature");
+    }
+
+    @Test
+    void normalVariantMergesStreamUsageAndTemperatureInSingleOptions() {
+        ChatModel model = stubModel();
+        WriterAgent agent = new WriterAgent(gateway(model), memory(), null);
+        WriterContext context = new WriterContext();
+        context.setChapterId(3L);
+        context.setTitle("测试书");
+        context.setUserInput("写第三章");
+
+        agent.writeVariant(context, 2, chunk -> { });
+
+        ArgumentCaptor<Prompt> captor = ArgumentCaptor.forClass(Prompt.class);
+        verify(model).stream(captor.capture());
+        OpenAiChatOptions options = (OpenAiChatOptions) captor.getValue().getOptions();
+        assertEquals(Boolean.TRUE, options.getStreamUsage(), "变体稿默认必须合并 streamUsage");
+        assertEquals(0.9d, options.getTemperature(), "变体稿必须保留 temperature=0.9");
+    }
+
+    @Test
+    void normalStreamingOmitsStreamUsageWhenDisabled() {
+        ChatModel model = stubModel();
+        WriterAgent agent = new WriterAgent(gateway(model), memory(), null);
+        agent.setStreamUsageEnabledForTest(false);
+        WriterContext context = new WriterContext();
+        context.setChapterId(4L);
+        context.setTitle("测试书");
+        context.setUserInput("写第四章");
+
+        agent.write(context, chunk -> { });
+
+        ArgumentCaptor<Prompt> captor = ArgumentCaptor.forClass(Prompt.class);
+        verify(model).stream(captor.capture());
+        assertNull(captor.getValue().getOptions(), "关闭 streamUsage 且非变体时不应附带 options");
     }
 
     @Test

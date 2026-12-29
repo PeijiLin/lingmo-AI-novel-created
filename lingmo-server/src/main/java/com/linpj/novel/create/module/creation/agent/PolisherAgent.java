@@ -6,6 +6,7 @@ import com.linpj.novel.create.module.creation.agent.context.PromptAssembler;
 import com.linpj.novel.create.module.creation.agent.context.PromptSection;
 import com.linpj.novel.create.module.creation.pipeline.model.ModelRef;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.openai.OpenAiChatOptions;
 import com.linpj.novel.create.common.gateway.LlmGateway;
 import com.linpj.novel.create.common.gateway.ModelTask;
 import com.linpj.novel.create.common.gateway.ChatClientFactory;
@@ -44,6 +45,8 @@ public class PolisherAgent {
     private final LlmGateway gateway;
     /** 上下文装配器（null = 旧拼接路径；setter 注入。润色无 Context 载体，manifest 本期不落盘） */
     private PromptAssembler assembler;
+    /** 流式响应是否默认请求回传 usage（默认开启，便于真实 token 计量） */
+    private boolean streamUsageEnabled = true;
 
     /** 装配器 setter 注入（总开关关时置 null 走旧拼接） */
     @Autowired
@@ -52,9 +55,20 @@ public class PolisherAgent {
         this.assembler = assemblerEnabled ? assembler : null;
     }
 
+    /** 流式 usage 开关 setter 注入 */
+    @Autowired
+    void setStreamUsageEnabled(@Value("${novel.llm.stream-usage.enabled:true}") boolean streamUsageEnabled) {
+        this.streamUsageEnabled = streamUsageEnabled;
+    }
+
     /** 测试直装装配器 */
     void setAssemblerForTest(PromptAssembler assembler) {
         this.assembler = assembler;
+    }
+
+    /** 测试覆盖流式 usage 开关 */
+    void setStreamUsageEnabledForTest(boolean streamUsageEnabled) {
+        this.streamUsageEnabled = streamUsageEnabled;
     }
 
     public PolisherAgent(LlmGateway gateway) {
@@ -92,10 +106,13 @@ public class PolisherAgent {
                         PromptSection.Role.REQUIRED, 100, buildSystemPrompt(style)),
                 new PromptSection("call.draft", ContextLayer.L3_CALL, PromptSection.Target.USER,
                         PromptSection.Role.REQUIRED, 100, buildUserPrompt(draft))));
-        clientFor(ref).prompt()
+        ChatClient.ChatClientRequestSpec spec = clientFor(ref).prompt()
                 .system(assembled != null ? assembled.system() : buildSystemPrompt(style))
-                .user(assembled != null ? assembled.user() : buildUserPrompt(draft))
-                .stream()
+                .user(assembled != null ? assembled.user() : buildUserPrompt(draft));
+        if (streamUsageEnabled) {
+            spec.options(OpenAiChatOptions.builder().streamUsage(true).build());
+        }
+        spec.stream()
                 .chatResponse()
                 .doOnNext(response -> {
                     String chunk = WriterAgent.extractText(response);

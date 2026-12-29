@@ -73,6 +73,20 @@ public class WriterAgent {
     private final Duration writeTimeout;
     /** 上下文装配器（null = 旧字符串拼接路径，与改造前逐字一致） */
     private final PromptAssembler assembler;
+    /** 流式响应是否默认请求回传 usage（默认开启，便于真实 token 计量） */
+    private boolean streamUsageEnabled = true;
+
+    /** 流式 usage 开关 setter 注入（保留既有构造签名兼容） */
+    @Autowired
+    void setStreamUsageEnabled(
+            @org.springframework.beans.factory.annotation.Value("${novel.llm.stream-usage.enabled:true}") boolean streamUsageEnabled) {
+        this.streamUsageEnabled = streamUsageEnabled;
+    }
+
+    /** 测试覆盖流式 usage 开关 */
+    void setStreamUsageEnabledForTest(boolean streamUsageEnabled) {
+        this.streamUsageEnabled = streamUsageEnabled;
+    }
 
     /** 默认构造：超时取 180s，走旧拼接路径 */
     public WriterAgent(LlmGateway gateway, MessageWindowChatMemory chatMemory, RagAdvisorFactory ragAdvisorFactory) {
@@ -262,9 +276,9 @@ public class WriterAgent {
         }
         var metered = candidate ? BookModelUsage.current() : null;
         var streamTracker = metered == null ? null : metered.beginStream();
-        // 单次构建选项：分两次 spec.options(...) 会互相覆盖（后一次覆盖前一次，候选流式计量或变体温度丢失）
+        // 单次构建选项：分两次 spec.options(...) 会互相覆盖（后一次覆盖前一次，流式计量或变体温度丢失）
         OpenAiChatOptions.Builder optionsBuilder = null;
-        if (metered != null) {
+        if (streamUsageEnabled || metered != null) {
             optionsBuilder = OpenAiChatOptions.builder().streamUsage(true);
         }
         // 变体稿提升温度，拉开双稿差异（避开趋同导致择优失去意义）

@@ -13,10 +13,13 @@ import com.linpj.novel.create.module.creation.pipeline.model.ModelRef;
 import com.linpj.novel.create.common.utils.JsonUtil;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.converter.BeanOutputConverter;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 import com.linpj.novel.create.module.creation.agent.support.ModelCallLog;
 import com.linpj.novel.create.module.creation.agent.support.ModelCallRecorder;
+import com.linpj.novel.create.module.creation.agent.support.StructuredOutputs;
 
 /** 书籍规划器智能体 */
 @Component
@@ -30,6 +33,15 @@ public class BookPlannerAgent {
     private final LlmGateway gateway;
     /** 日志 */
     private final ModelCallLog log;
+    /** 是否开启 OpenAI 兼容 JSON_OBJECT 模式（默认关闭） */
+    private boolean jsonObjectModeEnabled = false;
+
+    /** JSON_OBJECT 模式开关 setter 注入 */
+    @Autowired
+    void setJsonObjectModeEnabled(
+            @Value("${novel.llm.structured-output.json-object-mode:false}") boolean jsonObjectModeEnabled) {
+        this.jsonObjectModeEnabled = jsonObjectModeEnabled;
+    }
 
     public BookPlannerAgent(LlmGateway gateway, ModelCallLog log) {
         this.gateway = gateway;
@@ -53,17 +65,14 @@ public class BookPlannerAgent {
     /** 生成 */
     public BookPlanContent generate(BookInfo book, Intent intent, BookPlanContent source, BookPlanningContext context,
                                     ModelRef ref) {
-        var response = clientFor(ref).prompt()
+        ChatClient.ChatClientRequestSpec spec = clientFor(ref).prompt()
                 .system(PromptLibrary.text("book.planner.system"))
                 .user(JsonUtil.toJson(new PlanningContext(book.getBookName(), book.getBookDesc(),
-                        book.getWorldSetting(), intent, source, context)) + "\n\n" + converter.getFormat())
-                .call()
-                .chatResponse();
+                        book.getWorldSetting(), intent, source, context)) + "\n\n" + converter.getFormat());
+        StructuredOutputs.applyJsonObjectModeIfEnabled(spec, jsonObjectModeEnabled);
+        var response = spec.call().chatResponse();
         String text = WriterAgent.extractText(response);
-        if (text == null || text.isBlank()) {
-            throw new IllegalStateException("整书规划模型返回空响应");
-        }
-        return converter.convert(text);
+        return StructuredOutputs.parseOrThrow(converter, text, "整书规划");
     }
 
     /** 计划制定上下文记录类 */
@@ -77,17 +86,14 @@ public class BookPlannerAgent {
     public BookPlanContent extend(BookInfo book, Intent intent, BookPlanContent source,
                                   BookPlanExtensionContext extension, ModelRef ref) {
         int count = extension.appendTo() - extension.appendFrom() + 1;
-        var response = clientFor(ref).prompt()
+        ChatClient.ChatClientRequestSpec spec = clientFor(ref).prompt()
                 .system(PromptLibrary.text("book.planner.extend-system"))
                 .user(JsonUtil.toJson(new ExtensionPlanningContext(book.getBookName(), book.getBookDesc(),
-                        book.getWorldSetting(), intent, source, extension, count)) + "\n\n" + converter.getFormat())
-                .call()
-                .chatResponse();
+                        book.getWorldSetting(), intent, source, extension, count)) + "\n\n" + converter.getFormat());
+        StructuredOutputs.applyJsonObjectModeIfEnabled(spec, jsonObjectModeEnabled);
+        var response = spec.call().chatResponse();
         String text = WriterAgent.extractText(response);
-        if (text == null || text.isBlank()) {
-            throw new IllegalStateException("扩展规划模型返回空响应");
-        }
-        return converter.convert(text);
+        return StructuredOutputs.parseOrThrow(converter, text, "扩展规划");
     }
 
     /** 扩展计划制定上下文记录类 */
