@@ -82,14 +82,45 @@ describe('CreatorTopBar · 样张平铺', () => {
     expect(input.classes()).toContain('flex-1')
   })
 
-  it('「更多」在所有宽度都可用，且始终保留保存草稿与编辑作品信息入口', () => {
+  it('「更多」在所有宽度都可用，保留编辑作品信息入口；保存草稿已提升至顶栏常驻按钮', () => {
     const wrapper = mountBar()
 
-    // 宽屏平铺只覆盖常用入口；「更多」不能整体隐藏，否则保存/编辑作品信息在桌面端无入口
+    // 宽屏平铺只覆盖常用入口；「更多」不能整体隐藏，否则编辑作品信息在桌面端无入口
     expect(wrapper.find('[data-topbar-more]').classes()).not.toContain('lg:hidden')
+    const more = wrapper.find('[data-topbar-more]').element.parentElement!
+    expect(more.textContent).not.toContain('保存草稿')
     const labels = wrapper.findAll('button').map((b) => b.text())
-    expect(labels.some((t) => t.includes('保存草稿'))).toBe(true)
     expect(labels.some((t) => t.includes('编辑作品信息'))).toBe(true)
+  })
+
+  it('顶栏显式保存按钮常驻，区分未保存 / 失败 / 已保存状态且不占用朱砂主色', async () => {
+    const clean = mountBar({ dirty: false, saveHint: '已保存 10:20' })
+    const cleanBtn = clean.find('[data-creator-save]')
+    expect(cleanBtn.exists()).toBe(true)
+    expect(cleanBtn.text()).toContain('已保存')
+    expect(cleanBtn.classes().join(' ')).not.toContain('bg-cinnabar')
+    await cleanBtn.trigger('click')
+    expect(clean.emitted('save')).toHaveLength(1)
+
+    const dirty = mountBar({ dirty: true })
+    const dirtyBtn = dirty.find('[data-creator-save]')
+    expect(dirtyBtn.text()).toContain('保存草稿')
+    expect(dirtyBtn.text()).toContain('*')
+    expect(dirtyBtn.attributes('title')).toContain('Ctrl+S')
+    expect(dirtyBtn.classes().join(' ')).not.toContain('bg-cinnabar')
+    await dirtyBtn.trigger('click')
+    expect(dirty.emitted('save')).toHaveLength(1)
+
+    const errored = mountBar({ dirty: true, saveState: 'error' })
+    const errBtn = errored.find('[data-creator-save]')
+    expect(errBtn.text()).toContain('重试保存')
+    expect(errBtn.classes().join(' ')).not.toContain('bg-cinnabar')
+    await errBtn.trigger('click')
+    expect(errored.emitted('save')).toHaveLength(1)
+
+    const cinnabarButtons = dirty.findAll('button').filter((b) => b.classes().includes('bg-cinnabar'))
+    expect(cinnabarButtons).toHaveLength(1)
+    expect(cinnabarButtons[0].attributes('aria-label')).toBe('发布')
   })
 
   it('专注模式在任何宽度都可见（不进 lg 平铺组）', () => {

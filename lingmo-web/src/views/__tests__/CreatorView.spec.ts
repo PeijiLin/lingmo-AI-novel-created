@@ -188,7 +188,7 @@ describe('CreatorView · 保存后发布的实际点击流程', () => {
     api.updateChapter.mockRejectedValueOnce(new Error('保存不可用'))
     wrapper = mountCreator()
     await flushPromises()
-    await wrapper.get('[aria-label="保存草稿"]').trigger('click')
+    await wrapper.get('[data-creator-save]').trigger('click')
     await flushPromises()
     expect(toast.error).toHaveBeenCalledWith('保存失败', '保存不可用')
     expect(api.publishBook).not.toHaveBeenCalled()
@@ -282,7 +282,7 @@ describe('CreatorView · A1 自动保存与未保存保护', () => {
     expect(wrapper.find('[data-save-hint]').text()).toBe('保存失败')
 
     // 网络恢复后手动保存即可救回
-    await wrapper.get('[aria-label="保存草稿"]').trigger('click')
+    await wrapper.get('[data-creator-save]').trigger('click')
     await flushPromises()
     expect(toast.success).toHaveBeenCalledWith('草稿已保存', expect.any(String))
     expect(wrapper.find('[data-save-hint]').text()).toContain('已保存')

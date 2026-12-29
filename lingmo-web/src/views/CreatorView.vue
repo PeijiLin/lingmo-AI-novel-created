@@ -302,6 +302,7 @@ const replayOpen = ref(false)
         :book-title="book?.bookName"
         :canon-page-count="canonPageCount"
         :has-chapter="!!currentChapter"
+        :dirty="dirty"
         :save-hint="saveHint"
         :save-state="saveState"
         :saving="chapters.saving.value"

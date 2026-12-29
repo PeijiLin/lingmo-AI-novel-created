@@ -1,11 +1,13 @@
 <script setup lang="ts">
 /**
  * 创作台顶栏（纸墨 2.0 §6.3 · 样张 v2 平铺）
- * 宽屏：返回书名 / 章标题 / 保存状态 / 专注 · 目录 · 正典 · 人审 · 整书 · 发布；
- * 窄屏（<lg）：平铺组与目录/正典/人审/整书/流水线收进「更多」，发布常驻。
+ * 宽屏：返回书名 / 章标题 / 保存状态 / 专注 · 目录 · 正典 · 人审 · 整书 · 保存 · 发布；
+ * 窄屏（<lg）：平铺组与目录/正典/人审/整书/流水线收进「更多」，保存与发布常驻。
  */
+import { computed } from 'vue'
 import {
   BookOpen,
+  Check,
   Ellipsis,
   ListTree,
   Maximize2,
@@ -18,9 +20,10 @@ import {
 } from 'lucide-vue-next'
 import { Button, DropdownItem, DropdownMenu } from '@/components/ui'
 
-defineProps<{
+const props = defineProps<{
   bookTitle?: string
   hasChapter?: boolean
+  dirty?: boolean
   saveHint?: string
   saveState?: 'idle' | 'saving' | 'saved' | 'error'
   saving?: boolean
@@ -46,6 +49,22 @@ const emit = defineEmits<{
   'open-review': []
   'open-pipeline': []
 }>()
+
+const isSaving = computed(() => Boolean(props.saving || props.saveState === 'saving'))
+const isError = computed(() => props.saveState === 'error')
+const isDirty = computed(() => Boolean(props.dirty))
+const saveVariant = computed(() => (isDirty.value || isError.value ? 'outline' : 'ghost'))
+const saveLabel = computed(() => {
+  if (isSaving.value) return '保存中…'
+  if (isError.value) return '重试保存'
+  if (isDirty.value) return '保存草稿'
+  return '已保存'
+})
+const saveTitle = computed(() => {
+  if (isError.value) return '保存失败，点击重试（Ctrl+S）'
+  if (isDirty.value) return '保存草稿（Ctrl+S）'
+  return props.saveHint ? `${props.saveHint} · 点击手动保存（Ctrl+S）` : '已保存 · 点击手动保存（Ctrl+S）'
+})
 </script>
 
 <template>
@@ -118,6 +137,25 @@ const emit = defineEmits<{
       </Button>
     </div>
 
+    <!-- 显式保存状态/操作按钮（从「更多」提升至顶栏常驻，绝不占用朱砂主色） -->
+    <Button
+      data-creator-save
+      :variant="saveVariant"
+      size="sm"
+      class="shrink-0"
+      :class="isError ? 'border-cinnabar-line text-cinnabar hover:border-cinnabar hover:text-cinnabar' : !isDirty && !isSaving ? 'text-ink-tertiary hover:text-ink' : ''"
+      :aria-label="saveLabel"
+      :title="saveTitle"
+      :loading="isSaving"
+      :disabled="isSaving"
+      @click="emit('save')"
+    >
+      <Check v-if="!isSaving && !isDirty && !isError" class="size-3.5" />
+      <Save v-else-if="!isSaving" class="size-3.5" />
+      <span>{{ saveLabel }}</span>
+      <span v-if="isDirty && !isError && !isSaving" class="text-cinnabar" aria-hidden="true">*</span>
+    </Button>
+
     <!-- 发布（唯一朱砂主按钮，始终可见） -->
     <Button
       variant="cinnabar"
@@ -132,7 +170,7 @@ const emit = defineEmits<{
       <span class="hidden sm:inline">发布</span>
     </Button>
 
-    <!-- 「更多」：常驻（保存草稿/编辑作品信息只在菜单里）；与平铺重复的项在 lg 隐藏 -->
+    <!-- 「更多」：常驻（编辑作品信息在菜单里）；与平铺重复的项在 lg 隐藏 -->
     <DropdownMenu align="end">
       <template #trigger>
         <Button data-topbar-more variant="ghost" size="icon-sm" aria-label="更多操作" title="更多操作">
@@ -142,10 +180,6 @@ const emit = defineEmits<{
       <DropdownItem class="lg:hidden" aria-label="章节目录" @select="emit('open-chapters')">
         <ListTree class="size-3.5" />
         章节目录
-      </DropdownItem>
-      <DropdownItem :disabled="saving" aria-label="保存草稿" @select="emit('save')">
-        <Save class="size-3.5" />
-        {{ saving ? '保存中…' : '保存草稿' }}
       </DropdownItem>
       <DropdownItem data-edit-book aria-label="编辑作品信息" @select="emit('edit-book')">
         <PenLine class="size-3.5" />
