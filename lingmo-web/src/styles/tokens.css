@@ -93,7 +93,12 @@
   --ease-stamp: cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
-@theme {
+/*
+ * 主题动态变量必须使用 @theme inline：
+ * Tailwind v4 会在生成工具类时内联 var(...)，避免在 :root 提前求值，
+ * 否则 .reader-surface[data-theme='sepia'|'night'] 局部覆写无法重绘 bg-* / text-* / shadow-* 工具类。
+ */
+@theme inline {
   /* 色彩 → bg-* / text-* / border-* 工具类 */
   --color-paper: var(--paper);
   --color-paper-surface: var(--paper-surface);
@@ -111,6 +116,13 @@
   --color-cinnabar-wash: var(--cinnabar-wash);
   --color-cinnabar-line: var(--cinnabar-line);
 
+  /* 投影 → shadow-card / shadow-card-hover / shadow-overlay（引用主题动态阴影变量） */
+  --shadow-card: var(--surface-shadow-card);
+  --shadow-card-hover: var(--surface-shadow-card-hover);
+  --shadow-overlay: var(--surface-shadow-overlay);
+}
+
+@theme {
   /* 字体族 → font-* 工具类（写作用楷、阅读用宋、界面用黑；标题/阅读宋体自托管，界面黑体走系统字体） */
   --font-sans: "PingFang SC", "Microsoft YaHei", "Noto Sans SC", "Source Han Sans SC", ui-sans-serif, system-ui, sans-serif;
   --font-book: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "SimSun", "宋体", serif; /* 书名 / 章题 */
@@ -140,11 +152,6 @@
   --radius-md: 8px;
   --radius-lg: 12px;
   --radius-full: 9999px;
-
-  /* 投影 → shadow-card / shadow-card-hover / shadow-overlay（引用主题动态阴影变量） */
-  --shadow-card: var(--surface-shadow-card);
-  --shadow-card-hover: var(--surface-shadow-card-hover);
-  --shadow-overlay: var(--surface-shadow-overlay);
 
   /* 动效时长 */
   --ease-paper: cubic-bezier(0.4, 0, 0.2, 1);

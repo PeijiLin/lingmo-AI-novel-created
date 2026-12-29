@@ -129,7 +129,19 @@ describe('useAppTheme · 全局纸墨主题', () => {
       expect(sepiaBlock).toContain(token)
     }
 
-    const themeBlockMatch = css.match(/@theme\s*\{([\s\S]*?)\}/)
-    expect(themeBlockMatch?.[1] ?? '').toContain('--shadow-card: var(--surface-shadow-card)')
+    const themeInlineMatch = css.match(/@theme\s+inline\s*\{([\s\S]*?)\}/)
+    expect(themeInlineMatch).not.toBeNull()
+    const themeInlineBlock = themeInlineMatch?.[1] ?? ''
+    for (const entry of [
+      '--color-paper: var(--paper)',
+      '--color-paper-surface: var(--paper-surface)',
+      '--color-ink: var(--ink)',
+      '--color-mist-line: var(--mist-line)',
+      '--shadow-card: var(--surface-shadow-card)',
+      '--shadow-card-hover: var(--surface-shadow-card-hover)',
+      '--shadow-overlay: var(--surface-shadow-overlay)',
+    ]) {
+      expect(themeInlineBlock).toContain(entry)
+    }
   })
 })
