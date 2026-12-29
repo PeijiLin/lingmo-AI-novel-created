@@ -13,10 +13,13 @@ import org.springframework.ai.document.Document;
 import org.springframework.ai.vectorstore.SearchRequest;
 import org.springframework.ai.vectorstore.filter.Filter;
 import org.springframework.ai.vectorstore.pgvector.PgVectorStore;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -87,6 +90,8 @@ public class RetrievalRouter {
     private final PgVectorStore vectorStore;
     /** 结算 */
     private final BookSettlementMapper settlements;
+    /** 书级警告独立短事务模板（单测无事务管理器时为 null，直接执行） */
+    private final TransactionTemplate requiresNewTx;
 
     /** 是否RAG启用 */
     @Value("${novel.pipeline.rag.enabled:true}")
@@ -96,10 +101,27 @@ public class RetrievalRouter {
                            NovelRagChunkMapper chunkMapper,
                            PgVectorStore vectorStore,
                            BookSettlementMapper settlements) {
+        this(wikiPageService, chunkMapper, vectorStore, settlements, null);
+    }
+
+    @Autowired
+    public RetrievalRouter(WikiPageService wikiPageService,
+                           NovelRagChunkMapper chunkMapper,
+                           PgVectorStore vectorStore,
+                           BookSettlementMapper settlements,
+                           ObjectProvider<PlatformTransactionManager> txManagerProvider) {
         this.wikiPageService = wikiPageService;
         this.chunkMapper = chunkMapper;
         this.vectorStore = vectorStore;
         this.settlements = settlements;
+        PlatformTransactionManager txManager = txManagerProvider == null ? null : txManagerProvider.getIfAvailable();
+        if (txManager == null) {
+            this.requiresNewTx = null;
+        } else {
+            TransactionTemplate template = new TransactionTemplate(txManager);
+            template.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            this.requiresNewTx = template;
+        }
     }
 
     /**
@@ -115,8 +137,8 @@ public class RetrievalRouter {
     /** 检索记录类 */
     public record Retrieval(List<Evidence> evidence, List<Long> locatedPageIds, boolean similarityDegraded) {}
 
-    // 不设 readOnly：相似度鉴权失败时需在同事务登记书级警告（工作台显式提示）
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    // 不挂 @Transactional：相似度兜底会触发外部 Embedding HTTP，避免长占数据库连接；
+    // 仅书级警告的写入/清除通过 requiresNewTx 独立短事务提交。
     public Retrieval retrieveWithStatus(Long bookId, String query, Integer topK) {
         if (bookId == null || query == null || query.isBlank()) {
             return new Retrieval(List.of(), List.of(), false);
@@ -132,6 +154,7 @@ public class RetrievalRouter {
             for (NovelRagChunk chunk : chunkMapper.selectList(new LambdaQueryWrapper<NovelRagChunk>()
                             .in(NovelRagChunk::getPageId, pageIds)
                             .eq(NovelRagChunk::getChunkType, "SETTING")
+                            .eq(NovelRagChunk::getStatus, "READY")
                             .orderByAsc(NovelRagChunk::getPageId)
                             .orderByAsc(NovelRagChunk::getSeq)
                             .last("LIMIT " + limit))) {
@@ -215,7 +238,8 @@ public class RetrievalRouter {
             return;
         }
         try {
-            settlements.markRagWarning(bookId, EmbeddingAuthFailures.CODE, EmbeddingAuthFailures.MESSAGE, Instant.now());
+            runInRequiresNew(() -> settlements.markRagWarning(
+                    bookId, EmbeddingAuthFailures.CODE, EmbeddingAuthFailures.MESSAGE, Instant.now()));
         } catch (RuntimeException e) {
             log.warn("书级 RAG 警告登记失败（不影响检索）: bookId={}, error={}", bookId, e.getMessage());
         }
@@ -227,10 +251,19 @@ public class RetrievalRouter {
             return;
         }
         try {
-            settlements.clearRagWarning(bookId);
+            runInRequiresNew(() -> settlements.clearRagWarning(bookId));
         } catch (RuntimeException e) {
             log.warn("书级 RAG 警告清除失败（不影响检索）: bookId={}, error={}", bookId, e.getMessage());
         }
+    }
+
+    /** 在 REQUIRES_NEW 独立短事务中执行警告写操作；单测无事务管理器时直接执行。 */
+    private void runInRequiresNew(Runnable action) {
+        if (requiresNewTx == null) {
+            action.run();
+            return;
+        }
+        requiresNewTx.executeWithoutResult(status -> action.run());
     }
 
     /**

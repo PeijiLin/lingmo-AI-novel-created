@@ -33,6 +33,14 @@ public class VectorStoreConfig {
     @Value("${spring.ai.openai.embedding.options.dimensions:1024}")
     private int embeddingDimensions;
 
+    /** 单批向量化最大文档数（DashScope text-embedding-v4 上限 10） */
+    @Value("${novel.kb.embedding.max-batch-size:10}")
+    private int embeddingMaxBatchSize;
+
+    /** 单批向量化最大估算 token 数（混合中英文按字符数保守估算） */
+    @Value("${novel.kb.embedding.max-batch-tokens:6000}")
+    private int embeddingMaxBatchTokens;
+
     /** 书籍对话模型 */
     @Bean
     public BookChatModel bookChatModel() {
@@ -51,6 +59,14 @@ public class VectorStoreConfig {
                     "spring.ai.openai.embedding.options.dimensions=" + embeddingDimensions
                             + " 超出 pgvector HNSW 索引维度上限 2000，请改用 ≤2000 的维度（如 1024）");
         }
+        if (embeddingMaxBatchSize < 1) {
+            throw new IllegalStateException(
+                    "novel.kb.embedding.max-batch-size=" + embeddingMaxBatchSize + " 必须 >= 1");
+        }
+        if (embeddingMaxBatchTokens < 1) {
+            throw new IllegalStateException(
+                    "novel.kb.embedding.max-batch-tokens=" + embeddingMaxBatchTokens + " 必须 >= 1");
+        }
         JdbcTemplate jdbcTemplate = new JdbcTemplate(dataSource);
         return PgVectorStore.builder(jdbcTemplate, embeddingMode)
                 .dimensions(embeddingDimensions)
@@ -58,6 +74,7 @@ public class VectorStoreConfig {
                 .schemaName("public")
                 .indexType(PgVectorStore.PgIndexType.HNSW)
                 .initializeSchema(true)
+                .batchingStrategy(new MaxCountTokenBatchingStrategy(embeddingMaxBatchSize, embeddingMaxBatchTokens))
                 .build();
     }
 }

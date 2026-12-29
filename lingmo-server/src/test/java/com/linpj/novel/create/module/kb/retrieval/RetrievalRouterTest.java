@@ -28,6 +28,19 @@ import static org.mockito.Mockito.when;
 import org.mockito.ArgumentCaptor;
 import org.springframework.ai.vectorstore.SearchRequest;
 import org.springframework.ai.vectorstore.filter.Filter;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.TransactionStatus;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.lang.reflect.Method;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 
 /**
  * 检索路由单元测试：三段式主路径（实体定位→锚点下钻→相似度兜底）
@@ -360,5 +373,86 @@ class RetrievalRouterTest {
         ArgumentCaptor<SearchRequest> captor = ArgumentCaptor.forClass(SearchRequest.class);
         verify(vectorStore).similaritySearch(captor.capture());
         assertEquals(50, captor.getValue().getTopK());
+    }
+
+    @Test
+    void retrieveWithStatusIsNotAnnotatedTransactionalAndFiltersReadySettingChunks() throws Exception {
+        Method method = RetrievalRouter.class.getMethod("retrieveWithStatus", Long.class, String.class, Integer.class);
+        assertNull(method.getAnnotation(Transactional.class), "retrieveWithStatus 不得挂 @Transactional，避免外部 HTTP 长占数据库连接");
+
+        NovelWikiPage linChe = page(1L, "CHARACTER", "林澈");
+        when(wikiPageService.listCanonPages(1L)).thenReturn(List.of(linChe));
+        when(wikiPageService.aliasesByPageIds(any())).thenReturn(Map.of(1L, List.of("林澈")));
+        when(chunkMapper.selectList(any())).thenReturn(List.of(settingChunk(10L, 1L, "林澈设定。")));
+        when(vectorStore.similaritySearch(any(SearchRequest.class))).thenReturn(List.of());
+
+        router.retrieveWithStatus(1L, "林澈出剑", 4);
+
+        ArgumentCaptor<com.baomidou.mybatisplus.core.conditions.Wrapper<NovelRagChunk>> captor =
+                ArgumentCaptor.forClass(com.baomidou.mybatisplus.core.conditions.Wrapper.class);
+        verify(chunkMapper).selectList(captor.capture());
+        com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(
+                new org.apache.ibatis.builder.MapperBuilderAssistant(
+                        new org.apache.ibatis.session.Configuration(), ""),
+                NovelRagChunk.class);
+        String sql = captor.getValue().getSqlSegment();
+        var params = ((com.baomidou.mybatisplus.core.conditions.AbstractWrapper<?, ?, ?>) captor.getValue())
+                .getParamNameValuePairs();
+        assertTrue(sql.contains("status ="), "Step ② 须显式过滤 status 列，排除 PENDING/STALE 行: " + sql);
+        assertTrue(params.values().contains("READY"), "Step ② status 过滤值须为 READY: " + params);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void ragWarningWriteAndClearRunInsideRequiresNewTransaction() {
+        PlatformTransactionManager txManager = mock(PlatformTransactionManager.class);
+        TransactionStatus txStatus = mock(TransactionStatus.class);
+        ObjectProvider<PlatformTransactionManager> txProvider = mock(ObjectProvider.class);
+        when(txProvider.getIfAvailable()).thenReturn(txManager);
+        when(txManager.getTransaction(any(TransactionDefinition.class))).thenReturn(txStatus);
+
+        RetrievalRouter txRouter = new RetrievalRouter(
+                wikiPageService, chunkMapper, vectorStore, settlements, txProvider);
+        ReflectionTestUtils.setField(txRouter, "ragEnabled", true);
+
+        when(wikiPageService.listCanonPages(1L)).thenReturn(List.of());
+
+        // 场景一：相似度成功 -> similaritySearch 执行期间无事务，clearRagWarning 在 REQUIRES_NEW 中执行
+        AtomicInteger txCountDuringSearchSuccess = new AtomicInteger(-1);
+        when(vectorStore.similaritySearch(any(SearchRequest.class))).thenAnswer(invocation -> {
+            txCountDuringSearchSuccess.set(org.mockito.Mockito.mockingDetails(txManager).getInvocations().size());
+            return List.of();
+        });
+
+        txRouter.retrieveWithStatus(1L, "青锋剑的来历", 4);
+
+        assertEquals(0, txCountDuringSearchSuccess.get(), "similaritySearch 调用期间不得开启数据库事务");
+        ArgumentCaptor<TransactionDefinition> defCaptor = ArgumentCaptor.forClass(TransactionDefinition.class);
+        verify(txManager, times(1)).getTransaction(defCaptor.capture());
+        assertEquals(TransactionDefinition.PROPAGATION_REQUIRES_NEW, defCaptor.getValue().getPropagationBehavior());
+        verify(settlements, times(1)).clearRagWarning(1L);
+        verify(txManager, times(1)).commit(txStatus);
+
+        // 场景二：相似度 401 鉴权失败 -> similaritySearch 执行期间无新增事务，markRagWarning 在 REQUIRES_NEW 中执行
+        AtomicInteger txCountDuringSearchFailure = new AtomicInteger(-1);
+        when(vectorStore.similaritySearch(any(SearchRequest.class))).thenAnswer(invocation -> {
+            txCountDuringSearchFailure.set((int) org.mockito.Mockito.mockingDetails(txManager).getInvocations().stream()
+                    .filter(inv -> inv.getMethod().getName().equals("getTransaction"))
+                    .count());
+            throw new RuntimeException("401 Unauthorized: Incorrect API key provided");
+        });
+
+        txRouter.retrieveWithStatus(1L, "青锋剑的来历", 4);
+
+        assertEquals(1, txCountDuringSearchFailure.get(), "第二次 similaritySearch 调用期间不得开启新事务");
+        verify(txManager, times(2)).getTransaction(defCaptor.capture());
+        assertEquals(TransactionDefinition.PROPAGATION_REQUIRES_NEW, defCaptor.getValue().getPropagationBehavior());
+        verify(settlements, times(1)).markRagWarning(
+                org.mockito.ArgumentMatchers.eq(1L),
+                org.mockito.ArgumentMatchers.eq("EMBEDDING_AUTH"),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.any(java.time.Instant.class));
+        verify(txManager, times(2)).commit(txStatus);
+        verify(txManager, never()).rollback(any());
     }
 }

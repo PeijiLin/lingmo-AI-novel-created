@@ -107,6 +107,11 @@ minio:
 
 # JWT 认证配置（原硬编码密钥 hzy123 外部化）
 novel:
+  kb:
+    embedding:
+      # DashScope text-embedding-v4 单批最多 10 条输入；按字符数保守估算 token 上限
+      max-batch-size: 10
+      max-batch-tokens: 6000
   book-creation:
     enabled: false
     autonomous-enabled: false
