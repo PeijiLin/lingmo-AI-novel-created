@@ -3,7 +3,7 @@
  * 3 秒轮询只读拉取（GET dialogue），发送消息携带 clientMessageId 幂等；
  * 轮询/刷新失败保留上次成功数据并暴露 error，由面板展示内联错误条。
  */
-import { computed, getCurrentScope, onScopeDispose, ref, watch } from 'vue'
+import { computed, getCurrentScope, onScopeDispose, ref, watch, type Ref } from 'vue'
 import {
   getRunDialogue,
   postDialogueMessage,
@@ -21,8 +21,10 @@ function newClientMessageId(): string {
 }
 
 export interface UseRunDialogueOptions {
-  /** 是否继续轮询（默认 true）；任务已结束或页面隐藏时可返回 false */
+  /** 是否继续轮询（默认 true）；任务已结束、SSE 已连接或页面隐藏时可返回 false */
   shouldPoll?: () => boolean
+  /** 外部刷新信号（如 SSE todo 事件递增 tick）：变化时立即拉取一次 */
+  refreshSignal?: Ref<number>
 }
 
 export function useRunDialogue(
@@ -128,6 +130,12 @@ export function useRunDialogue(
     },
     { immediate: true },
   )
+
+  if (options.refreshSignal) {
+    watch(options.refreshSignal, () => {
+      if (getRunId()) void load()
+    })
+  }
 
   if (getCurrentScope()) onScopeDispose(stopPolling)
 

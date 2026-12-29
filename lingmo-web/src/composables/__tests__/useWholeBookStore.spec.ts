@@ -34,11 +34,35 @@ const api = vi.hoisted(() => ({
   getCreationCapabilities: vi.fn(),
   listDirectorDecisions: vi.fn(),
   listExecutionCards: vi.fn(),
+  listRunIssues: vi.fn(),
   // store 调用：与真实实现语义对齐（信封 code 40400 = 整书功能未启用）
   isWholeBookUnavailable: (err: unknown) => (err as { code?: number } | null)?.code === 40400,
 }))
 
 vi.mock('@/api/wholeBook', () => api)
+const streamMock = vi.hoisted(() => {
+  let latestOnEvent: ((ev: unknown) => void) | null = null
+  let latestOnOpen: (() => void) | null = null
+  let latestFail: ((err: Error) => void) | null = null
+  return {
+    streamBookRun: vi.fn((_bookId: number, _runId: number, onEvent: (ev: unknown) => void, opts?: { onOpen?: () => void }) => {
+      latestOnEvent = onEvent
+      latestOnOpen = opts?.onOpen ?? null
+      return new Promise<void>((_resolve, reject) => {
+        latestFail = reject
+      })
+    }),
+    emit: (ev: unknown) => latestOnEvent?.(ev),
+    open: () => latestOnOpen?.(),
+    fail: (err: Error) => latestFail?.(err),
+    reset: () => {
+      latestOnEvent = null
+      latestOnOpen = null
+      latestFail = null
+    },
+  }
+})
+vi.mock('@/api/wholeBookStream', () => ({ streamBookRun: streamMock.streamBookRun }))
 vi.mock('@/composables/useToast', () => ({
   toast: { error: vi.fn(), success: vi.fn(), warning: vi.fn(), info: vi.fn() },
 }))
@@ -133,6 +157,7 @@ function spineRun(
 describe('useWholeBookStore · 整书统一状态机', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    streamMock.reset()
     localStorage.clear()
     api.listBookPlans.mockResolvedValue([])
     api.listBookRuns.mockResolvedValue([])
@@ -424,29 +449,23 @@ describe('useWholeBookStore · 整书统一状态机', () => {
     expect(store.run.value?.run.version).toBe(99)
   })
 
-  it('待裁定扫描：并行拉取各章候选并汇总非通过项', async () => {
+  it('待裁定扫描：调用轻量 listRunIssues 接口汇总非通过项', async () => {
     api.listBookRuns.mockResolvedValue([{ id: 7, status: 'WAITING_CONFIRMATION' }])
     api.getBookRun.mockResolvedValue(runDetail('WAITING_CONFIRMATION'))
-    api.getRunChapterCandidate.mockImplementation(async (_bookId, _runId, chapterKey) => ({
-      id: chapterKey === 'k1' ? 11 : 12,
-      revision: 1,
-      continuity: {
-        report: {
-          checks: [
-            { checkId: `${chapterKey}-c1`, kind: 'TIMELINE', description: '时间线存疑', verdict: 'UNKNOWN' },
-            { checkId: `${chapterKey}-c2`, kind: 'POV', description: '视角漂移', verdict: 'PASS' },
-          ],
-        },
-      },
-    }))
+    api.listRunIssues.mockResolvedValue([
+      { chapterOrdinal: 1, chapterKey: 'k1', candidateId: 11, candidateRevision: 1, checkId: 'k1-c1', kind: 'TIMELINE', description: '时间线存疑', verdict: 'UNKNOWN', reason: null },
+      { chapterOrdinal: 2, chapterKey: 'k2', candidateId: 12, candidateRevision: 1, checkId: 'k2-c1', kind: 'TIMELINE', description: '时间线存疑', verdict: 'UNKNOWN', reason: null },
+    ])
 
     const store = createWholeBookStore(8)
     await store.init()
     await store.scanIssues()
 
-    expect(api.getRunChapterCandidate).toHaveBeenCalledTimes(2)
+    expect(api.listRunIssues).toHaveBeenCalledWith(8, 7)
+    expect(api.getRunChapterCandidate).not.toHaveBeenCalled()
     expect(store.pendingChecks.value).toHaveLength(2)
     expect(store.pendingChecks.value[0]).toMatchObject({ chapterKey: 'k1', checkId: 'k1-c1' })
+    expect(store.totalPendingContinuity.value).toBe(2)
   })
 
   it('旧版规划：按 run.planId 拉取 runPlan 并缓存，不覆盖当前查看的 plan', async () => {
@@ -648,5 +667,77 @@ describe('useWholeBookStore · 整书统一状态机', () => {
       mode: 'REWRITE', reason: '节奏太拖', confirmImpact: true,
     }))
     expect(store.rewrite.chapterKey).toBe('')
+  })
+
+  it('SSE 连接后轮询降频至 30s，断开重连立即恢复 3s；todo/conflict/chapter_done 触发对应联动', async () => {
+    vi.useFakeTimers()
+    try {
+      localStorage.setItem('guest:lingmo:book-plan:8', '31')
+      api.getBookPlan.mockResolvedValue(spinePlan(31))
+      api.listBookRuns.mockResolvedValue([{ id: 7, status: 'RUNNING' }])
+      api.getBookRun.mockResolvedValue(spineRun([chapter(1, 'RUNNING'), chapter(2, 'PENDING')], 'RUNNING'))
+      api.listRunIssues.mockResolvedValue([
+        { chapterOrdinal: 1, chapterKey: 'k1', candidateId: 11, candidateRevision: 1, checkId: 'c1', verdict: 'CONFLICT' },
+      ])
+      api.getRunChapterCandidate.mockResolvedValue({ id: 11, revision: 1, text: '新稿', snapshotId: 1, fingerprint: 'f' })
+
+      const store = createWholeBookStore(8)
+      await store.init()
+      expect(streamMock.streamBookRun).toHaveBeenCalledTimes(1)
+      expect(api.getBookRun).toHaveBeenCalledTimes(1)
+
+      // SSE 已连接：3s 不触发轮询，30s 触发安全对账
+      streamMock.open()
+      await Promise.resolve()
+      expect(store.streamState.value).toBe('connected')
+      await vi.advanceTimersByTimeAsync(29_999)
+      expect(api.getBookRun).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(api.getBookRun).toHaveBeenCalledTimes(2)
+
+      // SSE todo：递增 dialogueRefreshTick 并刷新 run
+      const beforeTodo = api.getBookRun.mock.calls.length
+      streamMock.emit({ type: 'todo', data: { runId: 7, ts: 1, kind: 'AUTHOR_REQUEST', id: 'r1', summary: '待确认' } })
+      await Promise.resolve()
+      expect(store.dialogueRefreshTick.value).toBe(1)
+      expect(api.getBookRun.mock.calls.length).toBeGreaterThan(beforeTodo)
+
+      // SSE conflict：调用轻量 listRunIssues 并更新 pendingChecks
+      streamMock.emit({ type: 'conflict', data: { runId: 7, ts: 2, chapterKey: 'k1', ordinal: 1, summary: '冲突', issueCount: 1 } })
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(api.listRunIssues).toHaveBeenCalledWith(8, 7)
+      expect(store.pendingChecks.value).toHaveLength(1)
+
+      // SSE chapter_done（选中章）：刷新 run 并打开最新候选
+      api.getBookRun.mockResolvedValue(spineRun([chapter(1, 'READY'), chapter(2, 'PENDING')], 'RUNNING'))
+      streamMock.emit({ type: 'chapter_done', data: { runId: 7, ts: 3, chapterKey: 'k1', ordinal: 1, status: 'READY', candidateId: 11, actualWords: 2000 } })
+      for (let i = 0; i < 10; i++) await Promise.resolve()
+      expect(api.getRunChapterCandidate).toHaveBeenCalledWith(8, 7, 'k1')
+
+      // SSE 断开重连：立即恢复 3s 轮询
+      const beforeDrop = api.getBookRun.mock.calls.length
+      streamMock.fail(new Error('dropped'))
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(store.streamState.value).toBe('reconnecting')
+      await vi.advanceTimersByTimeAsync(3000)
+      expect(api.getBookRun.mock.calls.length).toBeGreaterThan(beforeDrop)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('totalPendingContinuity 优先汇总章节 pendingContinuityCount', async () => {
+    api.listBookRuns.mockResolvedValue([{ id: 7, status: 'PAUSED' }])
+    api.getBookRun.mockResolvedValue(
+      spineRun([
+        chapter(1, 'READY', { pendingContinuityCount: 2 }),
+        chapter(2, 'READY', { pendingContinuityCount: 1 }),
+      ]),
+    )
+    const store = createWholeBookStore(8)
+    await store.init()
+    expect(store.totalPendingContinuity.value).toBe(3)
   })
 })

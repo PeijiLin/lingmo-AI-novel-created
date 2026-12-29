@@ -11,7 +11,7 @@
  * - 全部请求走 http 层 15s 超时（utils/http.ts），幂等 GET 自动重试一次。
  * - 批量采用 / 待裁定扫描：候选详情并行拉取（原来逐章串行，12 章要 12 次往返）。
  */
-import { computed, inject, onBeforeUnmount, provide, reactive, ref, type InjectionKey } from 'vue'
+import { computed, inject, onBeforeUnmount, provide, reactive, ref, watch, type InjectionKey } from 'vue'
 import {
   adoptBookRun,
   adoptionConflicts,
@@ -32,6 +32,7 @@ import {
   isWholeBookUnavailable,
   listBookPlans,
   listBookRuns,
+  listRunIssues,
   pauseBookRun,
   resumeBookRun,
   listDirectorDecisions,
@@ -63,6 +64,7 @@ import {
 import { scopedGetItem, scopedRemoveItem, scopedSetItem } from '@/utils/localScope'
 import { buildPlanSpine, defaultSelectedOrdinal } from '@/utils/planProgress'
 import { toast } from './useToast'
+import { useWholeBookStream } from './useWholeBookStream'
 
 /* ---------------- 展示常量与纯函数（原 runShared.ts，组件模板直接引用） ---------------- */
 
@@ -143,6 +145,7 @@ export function readStoredPlanId(bookId: number): number | null {
 /* ---------------- 轮询参数与错误提示 ---------------- */
 
 const POLL_MS = 3000
+const STREAM_POLL_MS = 30000
 const MAX_POLL_MS = 30000
 const ACTIVE_RUN_STATUSES = new Set(['QUEUED', 'RUNNING', 'WAITING_CONFIRMATION', 'PAUSING', 'NEEDS_ATTENTION'])
 
@@ -206,6 +209,8 @@ function createStore(bookId: number) {
   const activityTab = ref<'all' | 'chapter' | 'tools' | 'canon'>('all')
   const activityChapter = ref<number | null>(null)
   const reconnecting = ref(false)
+  const dialogueRefreshTick = ref(0)
+  let reloadChapterKey: string | null = null
 
   const review = ref<BookVolumeReview | null>(null)
   const reviewBusy = ref(false)
@@ -352,6 +357,12 @@ function createStore(bookId: number) {
     const report = review.value?.report
     return report ? [...(report.deterministicIssues ?? []), ...(report.modelIssues ?? [])] : []
   })
+  const totalPendingContinuity = computed(() => {
+    const counts = (run.value?.chapters ?? []).map((c) => c.pendingContinuityCount)
+    return counts.some((n) => n != null)
+      ? counts.reduce<number>((sum, n) => sum + (n ?? 0), 0)
+      : pendingChecks.value.length
+  })
 
   /* ---- 卷章选中与任务版规划缓存 ---- */
 
@@ -466,7 +477,13 @@ function createStore(bookId: number) {
       || (!!run.value && ACTIVE_RUN_STATUSES.has(run.value.run.status))
   }
 
-  function schedulePoll(delayMs = POLL_MS) {
+  function basePollMs(): number {
+    return stream.connectionState.value === 'connected' && plan.value?.status !== 'GENERATING'
+      ? STREAM_POLL_MS
+      : POLL_MS
+  }
+
+  function schedulePoll(delayMs = basePollMs()) {
     stopPolling()
     if (!needsPoll()) {
       reconnecting.value = false
@@ -477,6 +494,52 @@ function createStore(bookId: number) {
       void pollTick()
     }, delayMs)
   }
+
+  async function refreshRunIssues(): Promise<void> {
+    const id = run.value?.run.id
+    if (id == null) return
+    const list = await listRunIssues(bookId, id)
+    if (run.value?.run.id === id) {
+      pendingChecks.value = list
+      scanned.value = true
+    }
+  }
+
+  async function handleStreamRefresh(): Promise<void> {
+    const key = reloadChapterKey
+    reloadChapterKey = null
+    await refreshRun()
+    const target = key
+      ? run.value?.chapters.find((c) => c.chapterKey === key && (c.ordinal === openOrdinal.value || c.ordinal === selectedOrdinal.value))
+      : null
+    if (target) await openChapter(target)
+  }
+
+  const stream = useWholeBookStream({
+    bookId,
+    onRefreshRun: () => { void handleStreamRefresh().catch(() => {}) },
+    onConflict: () => {
+      void refreshRunIssues().catch(() => {})
+      void refreshRun().catch(() => {})
+    },
+    onTodo: () => {
+      dialogueRefreshTick.value += 1
+      void refreshRun().catch(() => {})
+    },
+    onChapterDone: (ev) => {
+      if (openOrdinal.value === ev.ordinal || selectedOrdinal.value === ev.ordinal) reloadChapterKey = ev.chapterKey
+    },
+  })
+
+  function syncStreamForRun() {
+    const current = run.value?.run
+    if (current && ACTIVE_RUN_STATUSES.has(current.status)) stream.connect(current.id)
+    else stream.disconnect(true)
+  }
+
+  watch(stream.connectionState, (next, prev) => {
+    if (next !== prev && needsPoll()) schedulePoll(basePollMs())
+  })
 
   /** 单个轮询节拍：生成中的规划 + 活跃任务详情/活动流合并到一个 tick 并行拉取 */
   async function pollTick() {
@@ -518,6 +581,7 @@ function createStore(bookId: number) {
             }
             await syncRunPlan()
             syncSelection()
+            syncStreamForRun()
             return true
           })
           .catch(() => false),
@@ -537,7 +601,7 @@ function createStore(bookId: number) {
       failCount += 1
       reconnecting.value = true
     }
-    schedulePoll(Math.min(POLL_MS * 2 ** failCount, MAX_POLL_MS))
+    schedulePoll(Math.min(basePollMs() * 2 ** failCount, MAX_POLL_MS))
   }
 
   function applyPlan(next: BookPlanVo, reschedule = true) {
@@ -642,6 +706,7 @@ function createStore(bookId: number) {
       runLoading.value = false
       if (run.value?.run.id != null) void loadReview().catch(() => {})
       void loadCapabilities()
+      syncStreamForRun()
       schedulePoll()
     }
   }
@@ -760,6 +825,7 @@ function createStore(bookId: number) {
     if (stream) activity.value = stream
     await syncRunPlan()
     syncSelection()
+    syncStreamForRun()
     schedulePoll()
   }
 
@@ -1016,32 +1082,8 @@ function createStore(bookId: number) {
     if (!current) return
     scanning.value = true
     confirmBatch.value = false
-    const found: PendingCheck[] = []
     try {
-      const chapters = current.chapters.filter((c) => c.candidateId != null)
-      // 并行拉取（原来逐章串行，章节多时极易排队超时）
-      const candidates = await Promise.all(
-        chapters.map((c) => getRunChapterCandidate(bookId, current.run.id, c.chapterKey).catch(() => null)),
-      )
-      chapters.forEach((chapter, i) => {
-        const candidateVo = candidates[i]
-        if (!candidateVo) return
-        for (const check of candidateVo.continuity?.report?.checks ?? []) {
-          if (check.verdict === 'PASS' || check.adjudicated || !check.checkId) continue
-          found.push({
-            chapterOrdinal: chapter.ordinal,
-            chapterKey: chapter.chapterKey,
-            candidateId: candidateVo.id,
-            candidateRevision: candidateVo.revision,
-            checkId: check.checkId,
-            kind: check.kind,
-            description: check.description,
-            verdict: check.verdict,
-            reason: check.reason,
-          })
-        }
-      })
-      pendingChecks.value = found
+      pendingChecks.value = await listRunIssues(bookId, current.run.id)
       scanned.value = true
     } finally {
       scanning.value = false
@@ -1271,133 +1313,32 @@ function createStore(bookId: number) {
 
   onBeforeUnmount(() => {
     stopPolling()
+    stream.disconnect(true)
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', onVisibilityChange)
     }
   })
 
   return {
-    bookId,
-    unavailable,
-    plan,
-    planLoading,
-    planError,
-    planBusy,
-    planVersions,
-    versionListLoading,
-
-    run,
-    runLoading,
-    runBusy,
-    runActions,
-    runPlan,
-    runPlanLoading,
-
-    activity,
-    activityError,
-    activityTab,
-    activityChapter,
-    reconnecting,
-
-    review,
-    reviewBusy,
-    maxPerRun,
-
-    selectedOrdinals,
-    openOrdinal,
-    candidate,
-    candidateLoading,
-    chapterActionError,
-    adjudicating,
-    conflicts,
-    pendingChecks,
-    scanning,
-    scanned,
-    batchBusy,
-    confirmBatch,
-    rewrite,
-
-    decisions,
-    directorBusy,
-    cards,
-    cardsChapterKey,
-    bindEvents: (sink: WholeBookEvent) => {
-      eventSink = sink
-    },
-
-    draftPlan,
-    confirmedPlan,
-    generating,
-    planStart,
-    planEnd,
-    progress,
-    progressPercent,
-    currentLine,
-    recentEvent,
-    filteredEvents,
-    knowledgeBaseHref,
-    planMatches,
-    spinePlan,
-    planSpine,
-    selectedOrdinal,
-    selectedChapter,
-    selectionNotice,
-    awaitingTrial,
-    pendingRequest,
-    pendingProposal,
-    firstAdoptableOrdinal,
-    blockingChapter,
-    adoptionBlocked,
-    selectionComplete,
-    planVolumes,
-    nextSegment,
-    planExhausted,
-    reviewIssues,
-
-    init,
-    syncRunPlan,
-    invalidateRunPlan,
-    syncSelection,
-    selectOrdinal,
-    applyDeepLinkChapter,
-    generatePlan,
-    saveDraft,
-    confirmPlan,
-    extendPlan,
-    refineVolume,
-    loadPlanVersions,
-    switchPlanVersion,
-
-    createRun,
-    refreshRun,
-    pauseRun,
-    resumeRun,
-    cancelRun,
-    restartRun,
-    switchRunMode,
-    startNextSegment,
-    createReview,
-
-    toggleSelect,
-    selectAllAdoptable,
-    adoptSelected,
-    adoptChapter,
-    openChapter,
-    adjudicateCheck,
-    scanIssues,
-    adjudicateAll,
-    openRewrite,
-    confirmRewrite,
-    cancelRewrite,
-    retryStep,
-    retryExtraction,
-
-    answerRequest,
-    decideRequest,
-    resolveProposal,
-    setDirectorActive,
-    loadDirector,
-    loadCards,
-    focusChapterActivity,
+    bookId, unavailable, plan, planLoading, planError, planBusy, planVersions, versionListLoading,
+    run, runLoading, runBusy, runActions, runPlan, runPlanLoading,
+    activity, activityError, activityTab, activityChapter, reconnecting,
+    streamState: stream.connectionState, liveDrafts: stream.liveDrafts, dialogueRefreshTick, totalPendingContinuity,
+    review, reviewBusy, maxPerRun,
+    selectedOrdinals, openOrdinal, candidate, candidateLoading, chapterActionError, adjudicating,
+    conflicts, pendingChecks, scanning, scanned, batchBusy, confirmBatch, rewrite,
+    decisions, directorBusy, cards, cardsChapterKey,
+    bindEvents: (sink: WholeBookEvent) => { eventSink = sink },
+    draftPlan, confirmedPlan, generating, planStart, planEnd, progress, progressPercent,
+    currentLine, recentEvent, filteredEvents, knowledgeBaseHref, planMatches, spinePlan, planSpine,
+    selectedOrdinal, selectedChapter, selectionNotice, awaitingTrial, pendingRequest, pendingProposal,
+    firstAdoptableOrdinal, blockingChapter, adoptionBlocked, selectionComplete, planVolumes,
+    nextSegment, planExhausted, reviewIssues,
+    init, syncRunPlan, invalidateRunPlan, syncSelection, selectOrdinal, applyDeepLinkChapter,
+    generatePlan, saveDraft, confirmPlan, extendPlan, refineVolume, loadPlanVersions, switchPlanVersion,
+    createRun, refreshRun, pauseRun, resumeRun, cancelRun, restartRun, switchRunMode, startNextSegment, createReview,
+    toggleSelect, selectAllAdoptable, adoptSelected, adoptChapter, openChapter, adjudicateCheck,
+    scanIssues, adjudicateAll, openRewrite, confirmRewrite, cancelRewrite, retryStep, retryExtraction,
+    answerRequest, decideRequest, resolveProposal, setDirectorActive, loadDirector, loadCards, focusChapterActivity,
   }
 }

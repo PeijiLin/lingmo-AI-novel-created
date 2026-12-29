@@ -147,10 +147,14 @@ export function createSseParser(onEvent: (event: SseEvent) => void): SseParser {
 }
 
 export interface StreamSseOptions {
+  /** HTTP 方法，默认 POST（整书 run 级实时流使用 GET） */
+  method?: 'GET' | 'POST'
   body?: unknown
   signal?: AbortSignal
   /** 空闲熔断：连续无字节到达即断流（毫秒） */
   idleTimeoutMs?: number
+  /** 流连接建立成功（HTTP 2xx 且响应体可读）时触发 */
+  onOpen?: () => void
   onEvent(event: SseEvent): void
   /** 注入用于测试 */
   fetchImpl?: typeof fetch
@@ -164,12 +168,14 @@ export class SseIdleTimeoutError extends Error {
   }
 }
 
-/** 发起带认证的 SSE POST 流（401 时单飞刷新后自动重连一次） */
+/** 发起带认证的 SSE 流（默认 POST；401 时单飞刷新后自动重连一次） */
 export async function streamSse(path: string, options: StreamSseOptions): Promise<void> {
   const {
+    method = 'POST',
     body,
     signal,
     idleTimeoutMs = 90_000,
+    onOpen,
     onEvent,
     fetchImpl = (input, init) => fetch(input, init),
     client = http,
@@ -184,14 +190,14 @@ export async function streamSse(path: string, options: StreamSseOptions): Promis
     const token = getAccessToken()
     const headers: Record<string, string> = {
       Accept: 'text/event-stream',
-      'Content-Type': 'application/json',
     }
+    if (method !== 'GET') headers['Content-Type'] = 'application/json'
     if (token) headers.Authorization = `Bearer ${token}`
 
     const res = await fetchImpl(url, {
-      method: 'POST',
+      method,
       headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: method === 'GET' || body === undefined ? undefined : JSON.stringify(body),
       signal,
     })
 
@@ -211,6 +217,7 @@ export async function streamSse(path: string, options: StreamSseOptions): Promis
       throw new Error(`流式请求失败：${detail}`)
     }
 
+    onOpen?.()
     const reader = res.body.getReader()
     const decoder = new TextDecoder('utf-8')
 

@@ -340,6 +340,23 @@ export interface BookRunChapter {
   currentStage?: string | null
   /** 本章当前尝试已结算 token（独立费用展示） */
   tokensUsed?: number
+  /** 本章未通过且未裁定的连续性问题数（轻量汇总） */
+  pendingContinuityCount?: number | null
+  /** 本章高危审校问题数（轻量汇总） */
+  highReviewIssueCount?: number | null
+}
+
+/** 待处理连续性问题摘要（轻量只读视图，不含正文） */
+export interface PendingIssueSummary {
+  chapterOrdinal: number
+  chapterKey: string
+  candidateId: number
+  candidateRevision: number
+  checkId: string
+  kind?: string
+  description?: string
+  verdict?: string
+  reason?: string | null
 }
 
 /** A4/A6 待处理作者请求（问询 / 重写授权） */
@@ -839,6 +856,11 @@ export function resolveContinuityIssue(
   payload: { expectedVersion: number; candidateId: number; candidateRevision: number; reason: string },
 ): Promise<unknown> {
   return http.post<unknown>(`/books/${bookId}/creation/runs/${runId}/chapters/${chapterKey}/issues/${issueId}/resolve`, payload)
+}
+
+/** 查询指定任务下未通过且未裁定的连续性问题轻量摘要（不含正文） */
+export function listRunIssues(bookId: number, runId: number): Promise<PendingIssueSummary[]> {
+  return http.get<PendingIssueSummary[]>(`/books/${bookId}/creation/runs/${runId}/issues`)
 }
 
 /** 批量语义误报裁定：整批校验通过后统一写入，返回实际生效数量 */

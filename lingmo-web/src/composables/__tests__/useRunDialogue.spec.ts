@@ -147,4 +147,18 @@ describe('useRunDialogue · HITL 对话时间线', () => {
     expect(api.postDialogueMessage).not.toHaveBeenCalled()
     scope.stop()
   })
+
+  it('refreshSignal 递增时立即触发对话刷新（配合 SSE todo 事件）', async () => {
+    const refreshSignal = ref(0)
+    const scope = effectScope()
+    scope.run(() => useRunDialogue(8, () => 31, { shouldPoll: () => false, refreshSignal }))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(api.getRunDialogue).toHaveBeenCalledTimes(1)
+
+    refreshSignal.value += 1
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(api.getRunDialogue).toHaveBeenCalledTimes(2)
+    scope.stop()
+  })
 })
