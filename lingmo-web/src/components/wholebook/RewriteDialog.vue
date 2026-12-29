@@ -15,7 +15,7 @@ const { rewrite, runBusy } = store
 const isOpen = computed(() => Boolean(rewrite.chapterKey))
 const isRetrying = computed(() => runBusy.value === 'retrying')
 const dialogTitle = computed(() => `换版重写第 ${rewrite.ordinal} 章`)
-const canConfirm = computed(() => Boolean(rewrite.reason.trim()) && !isRetrying.value)
+const canConfirm = computed(() => Boolean(rewrite.loaded && rewrite.reason.trim()) && !isRetrying.value)
 
 function onOpenChange(open: boolean) {
   if (!open && !isRetrying.value) store.cancelRewrite()

@@ -173,4 +173,35 @@ describe('RewriteDialog · 换版重写原位弹窗', () => {
     expect(document.body.querySelector('[data-rewrite-dialog]')).toBeNull()
     wrapper.unmount()
   })
+
+  it('预填 reason 但影响范围尚未加载完成（rewrite.loaded === false）时禁用确认按钮', async () => {
+    const { wrapper, store } = await mountDialog()
+
+    let resolveImpact!: (val: unknown) => void
+    api.getRewriteImpact.mockImplementationOnce(() => new Promise((resolve) => { resolveImpact = resolve }))
+
+    const opening = store.openRewrite(store.run.value!.chapters[0], '时间线冲突：铃声早于子时')
+    await flushPromises()
+
+    const confirmBtn = document.body.querySelector('[data-rewrite-confirm]') as HTMLButtonElement
+    expect(store.rewrite.reason).toBe('时间线冲突：铃声早于子时')
+    expect(store.rewrite.loaded).toBe(false)
+    expect(confirmBtn.disabled).toBe(true)
+
+    resolveImpact({
+      expectedVersion: 3,
+      candidateId: 11,
+      fromOrdinal: 1,
+      endOrdinal: 2,
+      laterCandidates: [21],
+      evidence: [],
+      conservative: true,
+    })
+    await opening
+    await flushPromises()
+
+    expect(store.rewrite.loaded).toBe(true)
+    expect(confirmBtn.disabled).toBe(false)
+    wrapper.unmount()
+  })
 })

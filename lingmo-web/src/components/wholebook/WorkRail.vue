@@ -83,7 +83,12 @@ const hasConflicts = computed(() => {
   const adopted = isChapterAdoptedState(selectedOrdinal.value, planSpine.value, currentChapter.value)
   const b1 = getB1Checks(resolved)
   const b2 = getB2HighIssues(resolved, adopted)
-  const other = getOtherPendingChecks(pendingChecks.value, currentChapter.value?.chapterKey ?? null, b1)
+  const other = getOtherPendingChecks(
+    pendingChecks.value,
+    currentChapter.value?.chapterKey ?? null,
+    b1,
+    resolved?.continuity?.report?.checks ?? [],
+  )
   return b1.length > 0 || b2.length > 0 || other.length > 0
 })
 

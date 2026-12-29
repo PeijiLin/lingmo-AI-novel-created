@@ -338,4 +338,63 @@ describe('ConflictActionPanel · 零滚动冲突与重写行动区', () => {
     }))
     wrapper.unmount()
   })
+
+  it('在 B1 裁定误报后，同一检查同时从 B1、Block C 与 pendingChecks 移除且不复活；若仅剩已裁定项则重置 confirmBatch', async () => {
+    const chk2 = {
+      chapterOrdinal: 2,
+      chapterKey: 'k2',
+      candidateId: 21,
+      candidateRevision: 2,
+      checkId: 'chk-block',
+      kind: 'TIMELINE',
+      description: '铃声早于子时',
+      verdict: 'BLOCKED',
+      reason: '第 1 章已写明子时敲钟',
+    }
+    const { wrapper, store } = await mountPanel({ pendingChecks: [chk2] })
+    store.confirmBatch.value = true
+
+    // 裁定后服务端返回的候选已将 chk-block 标记 adjudicated: true
+    api.getRunChapterCandidate.mockResolvedValueOnce(candidateWithIssues({
+      continuity: {
+        status: 'PASSED',
+        report: {
+          summary: '已裁定',
+          checks: [
+            { checkId: 'chk-block', kind: 'TIMELINE', description: '铃声早于子时', verdict: 'BLOCKED', adjudicated: true },
+          ],
+        },
+      },
+    }))
+
+    await wrapper.find('[data-b1-adjudicate]').trigger('click')
+    await flushPromises()
+
+    expect(store.pendingChecks.value).toEqual([])
+    expect(store.confirmBatch.value).toBe(false)
+    expect(wrapper.find('[data-conflict-b1]').exists()).toBe(false)
+    expect(wrapper.find('[data-conflict-c]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('纵深防御：若 pendingChecks 残留当前章已 adjudicated 的检查，Block C 也不将其复活展示', async () => {
+    const { wrapper } = await mountPanel({
+      pendingChecks: [
+        {
+          chapterOrdinal: 2,
+          chapterKey: 'k2',
+          candidateId: 21,
+          candidateRevision: 2,
+          checkId: 'chk-adj',
+          kind: 'PROP',
+          description: '红线已裁定',
+          verdict: 'WARN',
+        },
+      ],
+    })
+
+    expect(wrapper.find('[data-c-check="chk-adj"]').exists()).toBe(false)
+    expect(wrapper.find('[data-conflict-c]').exists()).toBe(false)
+    wrapper.unmount()
+  })
 })

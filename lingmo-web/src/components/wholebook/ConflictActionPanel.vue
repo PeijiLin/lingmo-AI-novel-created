@@ -75,19 +75,23 @@ export function getB2HighIssues(candidate: BookRunCandidate | null, adopted: boo
     }))
 }
 
-/** Block C：跨章未裁定项（剔除已在 B1 展示的当前章检查） */
+/** Block C：跨章未裁定项（剔除已在 B1 展示或当前章已裁定为误报的检查） */
 export function getOtherPendingChecks(
   pendingChecks: PendingCheck[],
   currentChapterKey: string | null,
   b1Checks: ContinuityCheckItem[],
+  currentChecks: ContinuityCheckItem[] = [],
 ): PendingCheck[] {
-  const shown = new Set<string>()
+  const excluded = new Set<string>()
   if (currentChapterKey) {
     for (const check of b1Checks) {
-      if (check.checkId) shown.add(`${currentChapterKey}::${check.checkId}`)
+      if (check.checkId) excluded.add(`${currentChapterKey}::${check.checkId}`)
+    }
+    for (const check of currentChecks) {
+      if (check.checkId && check.adjudicated) excluded.add(`${currentChapterKey}::${check.checkId}`)
     }
   }
-  return pendingChecks.filter((item) => !shown.has(`${item.chapterKey}::${item.checkId}`))
+  return pendingChecks.filter((item) => !excluded.has(`${item.chapterKey}::${item.checkId}`))
 }
 </script>
 
@@ -141,7 +145,12 @@ const isCurrentAdopted = computed(() =>
 const b1Checks = computed(() => getB1Checks(currentCandidate.value))
 const b2Issues = computed(() => getB2HighIssues(currentCandidate.value, isCurrentAdopted.value))
 const otherChecks = computed(() =>
-  getOtherPendingChecks(pendingChecks.value, currentChapter.value?.chapterKey ?? null, b1Checks.value),
+  getOtherPendingChecks(
+    pendingChecks.value,
+    currentChapter.value?.chapterKey ?? null,
+    b1Checks.value,
+    currentCandidate.value?.continuity?.report?.checks ?? [],
+  ),
 )
 
 function continuityRewriteReason(check: ContinuityCheckItem): string {

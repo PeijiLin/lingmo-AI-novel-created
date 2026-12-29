@@ -1068,6 +1068,10 @@ function createStore(bookId: number) {
         candidateRevision: candidate.value.revision,
         reason: '作者核对正文：该判定为误报，约束实际未违反',
       })
+      pendingChecks.value = pendingChecks.value.filter(
+        (item) => !(item.chapterKey === chapter.chapterKey && item.checkId === checkId),
+      )
+      if (!pendingChecks.value.length) confirmBatch.value = false
       await refreshRun()
       candidate.value = await getRunChapterCandidate(bookId, current.run.id, chapter.chapterKey)
     } catch (err) {
