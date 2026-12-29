@@ -8,9 +8,12 @@ import { createPinia } from 'pinia'
 import piniaPluginPersistedstate from 'pinia-plugin-persistedstate'
 
 import App from './App.vue'
+import { initAppTheme } from './composables/useAppTheme'
 import router from './router'
 
 // HTTP 单实例（utils/http.ts）在模块加载即生效，无需副作用导入
+
+initAppTheme()
 
 const pinia = createPinia()
 pinia.use(piniaPluginPersistedstate)

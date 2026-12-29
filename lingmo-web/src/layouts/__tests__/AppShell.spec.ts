@@ -1,5 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { defineComponent, h } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
 vi.mock('@/api/user', () => ({
@@ -43,9 +44,28 @@ function memoryRouter() {
   })
 }
 
+const DropdownMenuStub = defineComponent({
+  name: 'DropdownMenu',
+  props: { open: Boolean, align: String },
+  emits: ['update:open'],
+  setup(_, { slots }) {
+    return () => h('div', [slots.trigger?.(), slots.default?.()])
+  },
+})
+
+const DropdownItemStub = defineComponent({
+  name: 'DropdownItem',
+  emits: ['select'],
+  setup(_, { slots, emit }) {
+    return () => h('button', { type: 'button', onClick: (e: Event) => emit('select', e) }, slots.default?.())
+  },
+})
+
 describe('AppShell · 主导航完整性', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    localStorage.clear()
+    delete document.documentElement.dataset.theme
     notificationApi.getUnreadNotificationCount.mockResolvedValue({ count: 0 })
     notificationApi.listNotifications.mockResolvedValue([])
     notificationApi.markNotificationRead.mockResolvedValue(true)
@@ -183,6 +203,36 @@ describe('AppShell · 主导航完整性', () => {
 
     expect(notificationApi.markNotificationRead).toHaveBeenCalledWith(11)
     expect(router.currentRoute.value.path).toBe('/creation/6')
+    wrapper.unmount()
+  })
+
+  it('顶栏渲染主题切换入口 [data-theme-trigger]，选择「夜墨」后切换全局 data-theme 为 night', async () => {
+    const router = memoryRouter()
+    await router.push('/workbench')
+    await router.isReady()
+    const wrapper = mount(AppShell, {
+      global: {
+        plugins: [router],
+        stubs: {
+          DropdownMenu: DropdownMenuStub,
+          DropdownItem: DropdownItemStub,
+        },
+      },
+    })
+    await flushPromises()
+
+    const trigger = wrapper.find('[data-theme-trigger]')
+    expect(trigger.exists()).toBe(true)
+    await trigger.trigger('click')
+
+    const nightItem = wrapper
+      .findAll('button')
+      .find((btn) => btn.text().includes('夜墨'))
+    expect(nightItem).toBeDefined()
+    await nightItem!.trigger('click')
+    await flushPromises()
+
+    expect(document.documentElement.dataset.theme).toBe('night')
     wrapper.unmount()
   })
 })
