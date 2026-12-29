@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { CreationMode } from '@/api/types'
 import type { AiAction, RunChannel } from '@/composables/useAiCreation'
 import PipelineComposer from '../PipelineComposer.vue'
+import { Badge, Tabs, TabsPane, Textarea } from '@/components/ui'
 
 interface HarnessOptions {
   mode?: CreationMode
@@ -191,5 +192,41 @@ describe('PipelineComposer', () => {
     await abortBtn.trigger('click')
     expect(onAbort).toHaveBeenCalledTimes(1)
     wrapper.unmount()
+  })
+
+  it('ui 组件通过 cn() 合并外部 class，消除 Tailwind v4 基础类冲突', () => {
+    const textarea = mount(Textarea, {
+      props: { class: 'resize-none px-1.5 py-1 leading-5' },
+    })
+    expect(textarea.classes()).toContain('resize-none')
+    expect(textarea.classes()).toContain('px-1.5')
+    expect(textarea.classes()).toContain('py-1')
+    expect(textarea.classes()).toContain('leading-5')
+    expect(textarea.classes()).not.toContain('resize-y')
+    expect(textarea.classes()).not.toContain('px-3')
+    expect(textarea.classes()).not.toContain('py-2')
+    expect(textarea.classes()).not.toContain('leading-relaxed')
+    textarea.unmount()
+
+    const badge = mount(Badge, {
+      props: { variant: 'outline', class: 'border-cinnabar-line text-cinnabar' },
+      slots: { default: '2' },
+    })
+    expect(badge.classes()).toContain('text-cinnabar')
+    expect(badge.classes()).not.toContain('text-ink-secondary')
+    expect(badge.classes()).toContain('border-cinnabar-line')
+    expect(badge.classes()).not.toContain('border-mist-line')
+    badge.unmount()
+
+    const tabs = mount(
+      defineComponent({
+        components: { Tabs, TabsPane },
+        template: '<Tabs model-value="a"><TabsPane value="a" class="mt-0">内容</TabsPane></Tabs>',
+      }),
+    )
+    const pane = tabs.find('[role="tabpanel"]')
+    expect(pane.classes()).toContain('mt-0')
+    expect(pane.classes()).not.toContain('mt-3')
+    tabs.unmount()
   })
 })

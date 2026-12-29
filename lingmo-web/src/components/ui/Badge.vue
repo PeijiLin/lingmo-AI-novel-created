@@ -33,11 +33,16 @@ export type BadgeSize = VariantProps<typeof badgeVariants>['size']
 </script>
 
 <script setup lang="ts">
+import type { HTMLAttributes } from 'vue'
 import { cn } from '@/utils/cn'
 
-defineProps<{ variant?: BadgeVariant; size?: BadgeSize }>()
+const props = defineProps<{
+  variant?: BadgeVariant
+  size?: BadgeSize
+  class?: HTMLAttributes['class']
+}>()
 </script>
 
 <template>
-  <span :class="cn(badgeVariants({ variant, size }))"><slot /></span>
+  <span :class="cn(badgeVariants({ variant, size }), props.class)"><slot /></span>
 </template>

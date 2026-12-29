@@ -182,8 +182,8 @@ onMounted(() => {
 
       <!-- 对照（QA #02）：采纳前看「将改什么」 -->
       <NoteDiffPreview
-        v-if="diffOpen && props.diff && !streaming && !draft"
-        v-bind="props.diff"
+        v-if="diffOpen && activeDiff && !streaming && !draft"
+        v-bind="activeDiff"
       />
     </div>
 

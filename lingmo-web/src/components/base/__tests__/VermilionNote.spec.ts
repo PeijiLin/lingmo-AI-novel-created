@@ -107,6 +107,30 @@ describe('VermilionNote 对照与定位（QA #02）', () => {
     wrapper.unmount()
   })
 
+  it('仅提供 diffFor 时点击「对照」惰性求值并渲染 NoteDiffPreview', async () => {
+    let calls = 0
+    const wrapper = mount(VermilionNote, {
+      props: {
+        note: noteWith('暮色四合。', 'ready'),
+        diffFor: () => {
+          calls += 1
+          return diff
+        },
+      },
+    })
+    expect(calls).toBe(0)
+    expect(wrapper.find('[data-note-diff]').exists()).toBe(false)
+
+    await wrapper.get('[aria-label="查看对照"]').trigger('click')
+    expect(calls).toBe(1)
+    const diffBox = wrapper.find('[data-note-diff]')
+    expect(diffBox.exists()).toBe(true)
+    expect(diffBox.text()).toContain('原选区')
+    expect(diffBox.text()).toContain('润色稿')
+    expect(diffBox.text()).toContain('夜色渐沉')
+    wrapper.unmount()
+  })
+
   it('不提供对照信息时没有对照按钮', () => {
     const wrapper = mount(VermilionNote, { props: { note: noteWith('稿', 'ready') } })
     expect(wrapper.find('[aria-label="查看对照"]').exists()).toBe(false)

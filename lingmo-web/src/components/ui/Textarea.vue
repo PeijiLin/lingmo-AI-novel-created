@@ -1,12 +1,14 @@
 <script setup lang="ts">
+import type { HTMLAttributes } from 'vue'
 import { cn } from '@/utils/cn'
 
-defineProps<{
+const props = defineProps<{
   placeholder?: string
   rows?: number
   disabled?: boolean
   readonly?: boolean
   maxlength?: string | number
+  class?: HTMLAttributes['class']
 }>()
 
 const model = defineModel<string>()
@@ -25,6 +27,7 @@ const model = defineModel<string>()
       'placeholder:text-ink-tertiary transition-colors duration-150 ease-[var(--ease-paper)]',
       'hover:border-mist focus:border-ink-indigo/50 focus:outline-none focus:ring-2 focus:ring-ink-indigo/20',
       'disabled:cursor-not-allowed disabled:bg-paper disabled:opacity-60',
+      props.class,
     )"
   />
 </template>

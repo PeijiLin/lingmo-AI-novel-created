@@ -278,6 +278,36 @@ describe('PipelinePanel 错误分类与降级重试（QA #06）', () => {
     expect(wrapper.find('[data-fast-retry]').exists()).toBe(false)
     wrapper.unmount()
   })
+
+  it('提交指令后在 running 真正变为 true 前保留输入；running 启动后清空，重试与降级重试沿用上次指令', async () => {
+    const wrapper = mountPanel({ error: 'request timed out' })
+    const input = wrapper.get('[data-pipeline-directive]')
+
+    await input.setValue('保留悬念')
+    await wrapper.get('[data-composer-submit]').trigger('click')
+
+    // 若前置校验拦截（running 未变为 true），不清空用户输入
+    expect((input.element as HTMLTextAreaElement).value).toBe('保留悬念')
+    expect(wrapper.emitted('run')?.[0]).toEqual(['续写', undefined, '保留悬念'])
+
+    // 报错重试与降级 FAST 重试仍携带上次指令
+    const retryBtn = wrapper.findAll('button').find((b) => b.text().trim() === '重试续写')
+    await retryBtn!.trigger('click')
+    expect(wrapper.emitted('run')?.[1]).toEqual(['续写', undefined, '保留悬念'])
+
+    await wrapper.get('[data-fast-retry]').trigger('click')
+    expect(wrapper.emitted('run')?.[2]).toEqual(['续写', 'FAST', '保留悬念'])
+
+    // 真正开始运行后自动清空输入框
+    await wrapper.setProps({
+      state: stateWith({
+        running: true,
+        stages: [{ code: 'WRITING', status: 'RUNNING', index: 1, total: 2 }],
+      }),
+    })
+    expect((input.element as HTMLTextAreaElement).value).toBe('')
+    wrapper.unmount()
+  })
 })
 
 describe('useCreatorAi handleRun 透传 authorDirective', () => {

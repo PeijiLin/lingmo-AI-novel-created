@@ -69,6 +69,9 @@ const emit = defineEmits<{
 type CopilotTab = 'assistant' | 'notes' | 'drafts'
 const activeTab = ref<CopilotTab>('assistant')
 const directive = ref('')
+/** 最近一次提交/起笔的指令：校验拦截时不丢输入，报错重试时继续透传 */
+const lastDirective = ref<string | undefined>(undefined)
+const submittedPending = ref(false)
 
 const pendingNotes = computed(() =>
   (props.notes ?? []).filter((n) => n.status === 'streaming' || n.status === 'ready'),
@@ -79,7 +82,11 @@ const nowTick = ref(Date.now())
 let waitTimer: ReturnType<typeof setInterval> | null = null
 watch(
   () => props.state.running,
-  (running) => {
+  (running, wasRunning) => {
+    if (running && !wasRunning && submittedPending.value) {
+      directive.value = ''
+      submittedPending.value = false
+    }
     if (running && waitTimer === null) {
       nowTick.value = Date.now()
       waitTimer = setInterval(() => {
@@ -203,14 +210,24 @@ const starterCards = computed<StarterCard[]>(() => [
 function runStarter(card: StarterCard) {
   action.value = card.action
   if (card.action === '润色' && !props.hasSelection) return
+  lastDirective.value = card.directive
+  submittedPending.value = false
   emit('run', card.action, undefined, card.directive)
 }
 
 function onComposerSubmit() {
   const trimmed = directive.value.trim()
+  lastDirective.value = trimmed || undefined
+  submittedPending.value = !!trimmed
   if (trimmed) emit('run', action.value, undefined, trimmed)
   else emit('run', action.value)
-  directive.value = ''
+}
+
+function retryRun(forceMode?: CreationMode) {
+  if (forceMode && lastDirective.value) emit('run', action.value, forceMode, lastDirective.value)
+  else if (forceMode) emit('run', action.value, forceMode)
+  else if (lastDirective.value) emit('run', action.value, undefined, lastDirective.value)
+  else emit('run', action.value)
 }
 
 /* ---------------- 作者判断 HITL：只消费真实审校结果 ---------------- */
@@ -446,7 +463,7 @@ const modelSourceHint = computed(() => {
             {{ errorClass?.message ?? state.error }}<span v-if="errorClass?.waitSec">（建议等待约 {{ errorClass.waitSec }} 秒）</span>
           </p>
           <div v-if="state.error && !state.running" class="flex items-center gap-2">
-            <Button variant="outline" size="sm" @click="emit('run', action)">
+            <Button variant="outline" size="sm" @click="retryRun()">
               重试{{ action }}
             </Button>
             <Button
@@ -455,7 +472,7 @@ const modelSourceHint = computed(() => {
               variant="outline"
               size="sm"
               title="限流/超时场景改用 FAST 单链路直写，绕开多阶段调用"
-              @click="emit('run', action, 'FAST')"
+              @click="retryRun('FAST')"
             >
               <Zap class="size-3.5" aria-hidden="true" />
               降级 FAST 重试
