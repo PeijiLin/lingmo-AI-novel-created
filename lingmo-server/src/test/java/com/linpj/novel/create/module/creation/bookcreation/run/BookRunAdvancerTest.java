@@ -438,6 +438,68 @@ public class BookRunAdvancerTest {
         verify(wakeup).afterTransition(31L, 5L);
     }
 
+    @Test
+    void publishesRunStatusAndTrialTodoAndIsolatesPublisherFailures() {
+        var publisher = mock(BookRunEventPublisher.class);
+        advancer.setEventPublisher(publisher);
+
+        // 1) QUEUED -> RUNNING (WAITING_CHILD)
+        when(runs.lock(31L)).thenReturn(run("QUEUED", false, null));
+        when(runs.chapters(31L)).thenReturn(List.of(pending(FIRST, 5), pending(SECOND, 6)));
+        when(executor.execute(any())).thenAnswer(call -> {
+            ValidatedCreationAction action = call.getArgument(0);
+            return new ActionReceipt(action.actionId(), 31L, 71L, ActionReceipt.Status.DISPATCHED);
+        });
+        when(runs.markRunning(31L, FIRST.toString(), 71L)).thenReturn(1);
+        when(runs.transition(31L, 4L, "RUNNING", "WAITING_CHILD", null)).thenReturn(1);
+        advancer.advance(new BookRunWakeup.Event(31L, 4L));
+        verify(publisher).publishRunStatus(31L, "RUNNING", "WAITING_CHILD");
+
+        // 2) QUEUED -> WAITING_CONFIRMATION (TRIAL) -> run_status + todo(TRIAL)
+        var checked = new Chapter(FIRST.toString(), 5, "READY", 1, 71L, "COMPLETED", null, 19L, 17L,
+                "试写正文", true, 1600);
+        when(runs.lock(31L)).thenReturn(run("QUEUED", false, "CONTINUITY"));
+        when(runs.chapters(31L)).thenReturn(List.of(checked, pending(SECOND, 6)));
+        when(runs.transition(31L, 4L, "WAITING_CONFIRMATION", "TRIAL", null)).thenReturn(1);
+        advancer.advance(new BookRunWakeup.Event(31L, 4L));
+        verify(publisher).publishRunStatus(31L, "WAITING_CONFIRMATION", "TRIAL");
+        verify(publisher).publishTodo(31L, "TRIAL", "trial:31", "试写章节已就绪，请确认是否继续");
+
+        // 3) QUEUED -> NEEDS_ATTENTION (publisher throws -> still does not break advance)
+        when(runs.lock(31L)).thenReturn(run("QUEUED", true, null));
+        when(runs.chapters(31L)).thenReturn(List.of(pending(FIRST, 5)));
+        when(runs.transition(anyLong(), anyLong(), any(), any(), any())).thenReturn(1);
+        org.mockito.Mockito.doThrow(new RuntimeException("sse boom"))
+                .when(publisher).publishRunStatus(31L, "NEEDS_ATTENTION", null);
+        advancer.advance(new BookRunWakeup.Event(31L, 4L));
+        verify(runs).transition(31L, 4L, "NEEDS_ATTENTION", null, "任务章序与确认范围不一致");
+        verify(publisher).publishRunStatus(31L, "NEEDS_ATTENTION", null);
+    }
+
+    @Test
+    void publishesReadyWhenAllChaptersComplete() {
+        var publisher = mock(BookRunEventPublisher.class);
+        advancer.setEventPublisher(publisher);
+        var checked = new Chapter(FIRST.toString(), 5, "READY", 1, 71L, "COMPLETED", null, 19L, 17L,
+                "终稿正文", true, 1600);
+        var confirmed = new Run(31L, 8L, 12L, 3L, null, "WORKFLOW", "STANDARD", 5, 5, "{}", "{}",
+                "QUEUED", 4L, true, true, null, null, "fp");
+        when(runs.lock(31L)).thenReturn(confirmed);
+        when(runs.chapters(31L)).thenReturn(List.of(checked));
+        var item = mock(BookChapterExecutionMapper.Item.class);
+        when(inputs.lockConfirmedItem(31L, FIRST)).thenReturn(item);
+        when(inputs.freeze(item)).thenReturn(new BookCreationContextService.Frozen(17L, "snapshot"));
+        when(executor.execute(any())).thenAnswer(call -> {
+            ValidatedCreationAction action = call.getArgument(0);
+            return new ActionReceipt(action.actionId(), 31L, null, ActionReceipt.Status.FINISH_VERIFIED);
+        });
+        when(runs.transition(31L, 4L, "READY", null, null)).thenReturn(1);
+
+        advancer.advance(new BookRunWakeup.Event(31L, 4L));
+
+        verify(publisher).publishRunStatus(31L, "READY", null);
+    }
+
     private static Chapter pending(UUID key, int ordinal) {
         return new Chapter(key.toString(), ordinal, "PENDING", 0, null, null, null, null, null, null, false, 1600);
     }

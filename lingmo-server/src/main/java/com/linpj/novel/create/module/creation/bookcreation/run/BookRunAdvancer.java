@@ -48,10 +48,17 @@ public class BookRunAdvancer {
 
     /** T7 站内通知（setter 注入，存量单测构造不受影响；未注入则跳过通知） */
     private NotificationService notificationService;
+    /** 整书 run 级 SSE 事件发布器（可选注入；未注入时不发布） */
+    private BookRunEventPublisher eventPublisher;
 
     @Autowired
     public void setNotificationService(NotificationService notificationService) {
         this.notificationService = notificationService;
+    }
+
+    @Autowired(required = false)
+    public void setEventPublisher(BookRunEventPublisher eventPublisher) {
+        this.eventPublisher = eventPublisher;
     }
     /** 书籍创建运行数据访问接口 */
     private final BookCreationRunMapper runs;
@@ -399,6 +406,25 @@ public class BookRunAdvancer {
     private void transition(Run run, String status, String reason, String detail) {
         requireWrite(runs.transition(run.id(), run.version(), status, reason, detail));
         notifyStateChanged(run, status, detail);
+        publishStateChanged(run, status, reason, detail);
+    }
+
+    /** 发布推进器触发的 run 状态与试写待办事件（异常隔离，不阻断主事务）。 */
+    private void publishStateChanged(Run run, String status, String reason, String detail) {
+        if (eventPublisher == null) {
+            return;
+        }
+        try {
+            eventPublisher.publishRunStatus(run.id(), status, reason);
+            if ("WAITING_CONFIRMATION".equals(status) && "TRIAL".equals(reason)) {
+                String summary = detail != null && !detail.isBlank()
+                        ? detail : "试写章节已就绪，请确认是否继续";
+                eventPublisher.publishTodo(run.id(), "TRIAL", "trial:" + run.id(), summary);
+            }
+        } catch (RuntimeException e) {
+            log.warn("发布 run={} status={} reason={} SSE 事件失败，已忽略: {}",
+                    run.id(), status, reason, e.getMessage());
+        }
     }
 
     /** T7：进入待处理/等待确认是作者必须行动的状态，落站内通知（失败不阻断推进）。 */
