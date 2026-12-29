@@ -8,8 +8,8 @@ import org.springframework.ai.rag.Query;
 import org.springframework.ai.rag.advisor.RetrievalAugmentationAdvisor;
 import org.springframework.ai.rag.retrieval.search.DocumentRetriever;
 import org.springframework.ai.rag.retrieval.search.VectorStoreDocumentRetriever;
+import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.ai.vectorstore.filter.Filter;
-import org.springframework.ai.vectorstore.pgvector.PgVectorStore;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -50,7 +50,7 @@ public class RagAdvisorFactory {
             "\\s*```json\\s*\\{(?:(?!```)[\\s\\S])*\"(\\$schema|properties|type)\"(?:(?!```)[\\s\\S])*}\\s*```\\s*$");
 
     /** 向量存储 */
-    private final PgVectorStore vectorStore;
+    private final VectorStore vectorStore;
     /** 检索Router类 */
     private final RetrievalRouter retrievalRouter;
 
@@ -62,7 +62,7 @@ public class RagAdvisorFactory {
     @Value("${spring.ai.openai.embedding.api-key:}")
     private String embeddingApiKey;
 
-    public RagAdvisorFactory(PgVectorStore vectorStore, RetrievalRouter retrievalRouter) {
+    public RagAdvisorFactory(VectorStore vectorStore, RetrievalRouter retrievalRouter) {
         this.vectorStore = vectorStore;
         this.retrievalRouter = retrievalRouter;
     }

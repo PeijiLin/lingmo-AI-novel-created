@@ -55,6 +55,12 @@ class WriterPromptAssemblyTest {
             }
             return sb.toString();
         }
+
+        /** 校验并取出捕获的最后一次 Prompt 对象 */
+        Prompt capturedPrompt() {
+            org.mockito.Mockito.verify(model, org.mockito.Mockito.atLeastOnce()).stream(captor.capture());
+            return captor.getAllValues().get(captor.getAllValues().size() - 1);
+        }
     }
 
     /** 按模式构造 WriterAgent（assembler=null 为旧拼接路径） */
@@ -155,5 +161,41 @@ class WriterPromptAssemblyTest {
         agent(assemblerContinueModel, new PromptAssembler())
                 .continueDraft(fullContext(), "他站在门口。风吹进", 0, review, "原稿正文", 2, chunk -> { });
         assertEquals(legacyContinue, assemblerContinueModel.capturedText(), "续写（重写变体）prompt 须逐字一致");
+    }
+
+    @Test
+    void rewriteWithAuthorDirectiveParityBetweenLegacyAndAssembler() {
+        var issue = new Issue();
+        issue.setSeverity("HIGH");
+        issue.setType("INTERNAL_CONTRADICTION");
+        issue.setProblem("前后知情状态冲突");
+        issue.setSuggestion("统一林岸知情时机");
+        var review = new ReviewReport();
+        review.setIssues(List.of(issue));
+
+        var legacyContext = fullContext();
+        legacyContext.setAuthorDirective("保留钢厂冷雨意象，先交代林岸已察觉埋伏。");
+        var legacyModel = new CapturingModel();
+        agent(legacyModel, null).rewrite(legacyContext, "原稿正文", review, 1, chunk -> { });
+        var legacyPrompt = legacyModel.capturedPrompt();
+
+        var assemblerContext = fullContext();
+        assemblerContext.setAuthorDirective("保留钢厂冷雨意象，先交代林岸已察觉埋伏。");
+        var assemblerModel = new CapturingModel();
+        agent(assemblerModel, new PromptAssembler()).rewrite(assemblerContext, "原稿正文", review, 1, chunk -> { });
+        var assemblerPrompt = assemblerModel.capturedPrompt();
+
+        assertEquals(legacyPrompt.getSystemMessage().getText(),
+                assemblerPrompt.getSystemMessage().getText(),
+                "带 authorDirective 的重写 system prompt 须逐字一致");
+        assertEquals(legacyPrompt.getUserMessage().getText(),
+                assemblerPrompt.getUserMessage().getText(),
+                "带 authorDirective 的重写 user prompt 须逐字一致");
+        String userText = assemblerPrompt.getUserMessage().getText();
+        int draftPos = userText.indexOf("【原稿】");
+        int directivePos = userText.indexOf("【作者修订指令（修改时优先落实，但不得违反系统硬约束）】");
+        int issuesPos = userText.indexOf("【责编审查问题清单");
+        assertTrue(draftPos >= 0 && draftPos < directivePos && directivePos < issuesPos,
+                "call.authorDirective 须位于 call.draft 与 call.issues 之间");
     }
 }

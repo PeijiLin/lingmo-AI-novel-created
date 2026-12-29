@@ -201,4 +201,24 @@ class CriticL2GatewayTest {
                   {"type":"STYLE_DRIFT","severity":"MEDIUM","evidence":"文风微漂"}]}}""";
         assertTrue(contract.verifyCitations(mediumNoId, 3).ok());
     }
+
+    @Test
+    void 审查报告Schema包含全部六类问题枚举含INTERNAL_CONTRADICTION() {
+        var schema = com.google.gson.JsonParser.parseString(CriticL2Gateway.reviewReportSchema()).getAsJsonObject();
+        var enumArray = schema.getAsJsonObject("properties")
+                .getAsJsonObject("issues")
+                .getAsJsonObject("items")
+                .getAsJsonObject("properties")
+                .getAsJsonObject("type")
+                .getAsJsonArray("enum");
+        var values = new java.util.ArrayList<String>();
+        enumArray.forEach(el -> values.add(el.getAsString()));
+        assertEquals(java.util.List.of(
+                "CHARACTER_OOC",
+                "TIMELINE",
+                "PLOT_HOLE",
+                "INTERNAL_CONTRADICTION",
+                "WORLDVIEW_CONFLICT",
+                "STYLE_DRIFT"), values);
+    }
 }

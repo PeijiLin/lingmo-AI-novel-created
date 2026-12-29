@@ -487,6 +487,12 @@ public class WriterAgent {
         }
         sections.add(new PromptSection("call.draft", ContextLayer.L3_CALL, PromptSection.Target.USER,
                 PromptSection.Role.REQUIRED, 100, "【原稿】\n" + draft + "\n\n"));
+        if (notBlank(context.getAuthorDirective())) {
+            sections.add(new PromptSection("call.authorDirective", ContextLayer.L3_CALL, PromptSection.Target.USER,
+                    PromptSection.Role.REQUIRED, 100,
+                    "【作者修订指令（修改时优先落实，但不得违反系统硬约束）】\n"
+                            + context.getAuthorDirective() + "\n\n"));
+        }
         StringBuilder issues = new StringBuilder();
         issues.append("【责编审查问题清单（第 ").append(round).append(" 轮）】\n");
         if (review != null && review.getIssues() != null) {

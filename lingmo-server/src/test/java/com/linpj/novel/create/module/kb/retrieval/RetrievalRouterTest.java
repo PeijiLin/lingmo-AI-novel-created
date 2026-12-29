@@ -54,7 +54,7 @@ class RetrievalRouterTest {
     @Mock private WikiPageService wikiPageService;
     @Mock private NovelRagChunkMapper chunkMapper;
     @Mock private BookSettlementMapper settlements;
-    @Mock private org.springframework.ai.vectorstore.pgvector.PgVectorStore vectorStore;
+    @Mock private org.springframework.ai.vectorstore.VectorStore vectorStore;
 
     private RetrievalRouter router;
 

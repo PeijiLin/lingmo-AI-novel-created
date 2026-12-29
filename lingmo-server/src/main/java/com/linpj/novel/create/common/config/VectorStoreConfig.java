@@ -2,6 +2,7 @@ package com.linpj.novel.create.common.config;
 
 import io.micrometer.observation.ObservationRegistry;
 import org.springframework.ai.embedding.EmbeddingModel;
+import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.ai.vectorstore.pgvector.PgVectorStore;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -37,9 +38,9 @@ public class VectorStoreConfig {
 
     /** pg向量存储 */
     @Bean
-    public PgVectorStore pgVectorStore(@Qualifier("novelDataSource") DataSource dataSource,
-                                       EmbeddingModel embeddingMode,
-                                       ObjectProvider<ObservationRegistry> observationRegistryProvider) {
+    public VectorStore pgVectorStore(@Qualifier("novelDataSource") DataSource dataSource,
+                                     EmbeddingModel embeddingMode,
+                                     ObjectProvider<ObservationRegistry> observationRegistryProvider) {
         // pgvector 的 HNSW/IVFFlat 索引维度上限为 2000：配置超限时在启动期给出明确的配置错误，
         // 而不是让建表/建索引在框架深处以晦涩的 SQL 错误崩溃（实测 2048 维即触发）。
         if (embeddingDimensions <= 0 || embeddingDimensions > 2000) {

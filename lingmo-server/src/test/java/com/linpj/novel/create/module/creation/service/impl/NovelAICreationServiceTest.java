@@ -17,7 +17,7 @@ import org.springframework.ai.document.Document;
 import org.springframework.ai.rag.Query;
 import org.springframework.ai.rag.advisor.RetrievalAugmentationAdvisor;
 import org.springframework.ai.rag.generation.augmentation.QueryAugmenter;
-import org.springframework.ai.vectorstore.pgvector.PgVectorStore;
+import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.test.util.ReflectionTestUtils;
 import reactor.core.publisher.Flux;
 
@@ -91,7 +91,7 @@ class NovelAICreationServiceTest {
         cards = mock(CharacterCardsService.class);
         when(cards.getCharacterCardsByProjectId(anyLong())).thenReturn(List.of());
         ragFactory = new com.linpj.novel.create.module.creation.agent.support.RagAdvisorFactory(
-                mock(PgVectorStore.class), mock(com.linpj.novel.create.module.kb.retrieval.RetrievalRouter.class));
+                mock(VectorStore.class), mock(com.linpj.novel.create.module.kb.retrieval.RetrievalRouter.class));
         service = new NovelAICreationService(chatClient, cards,
                 mock(CreateBookService.class), mock(BookInfoService.class), ragFactory);
     }

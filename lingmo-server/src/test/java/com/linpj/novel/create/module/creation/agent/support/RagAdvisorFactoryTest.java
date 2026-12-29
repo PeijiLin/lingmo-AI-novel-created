@@ -10,7 +10,7 @@ import org.springframework.ai.document.Document;
 import org.springframework.ai.rag.Query;
 import org.springframework.ai.rag.advisor.RetrievalAugmentationAdvisor;
 import org.springframework.ai.vectorstore.SearchRequest;
-import org.springframework.ai.vectorstore.pgvector.PgVectorStore;
+import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.ArrayList;
@@ -109,7 +109,7 @@ class RagAdvisorFactoryTest {
 
     @Test
     void 门面关闭时挂载方法返回空() {
-        RagAdvisorFactory off = new RagAdvisorFactory(org.mockito.Mockito.mock(PgVectorStore.class),
+        RagAdvisorFactory off = new RagAdvisorFactory(org.mockito.Mockito.mock(VectorStore.class),
                 org.mockito.Mockito.mock(com.linpj.novel.create.module.kb.retrieval.RetrievalRouter.class));
         // 默认（未注入属性）：ragEnabled=false → 关闭
         assertFalse(off.enabled());
@@ -125,7 +125,7 @@ class RagAdvisorFactoryTest {
 
     @Test
     void 门面开启时返回顾问() {
-        RagAdvisorFactory on = new RagAdvisorFactory(org.mockito.Mockito.mock(PgVectorStore.class),
+        RagAdvisorFactory on = new RagAdvisorFactory(org.mockito.Mockito.mock(VectorStore.class),
                 org.mockito.Mockito.mock(com.linpj.novel.create.module.kb.retrieval.RetrievalRouter.class));
         ReflectionTestUtils.setField(on, "ragEnabled", true);
         ReflectionTestUtils.setField(on, "embeddingApiKey", "sk-real-key-123");
@@ -167,7 +167,7 @@ class RagAdvisorFactoryTest {
 
     @Test
     void routedAndDirectAdvisorsUseRagQueryParamWithoutClobberingOriginalUserPrompt() {
-        PgVectorStore vectorStore = mock(PgVectorStore.class);
+        VectorStore vectorStore = mock(VectorStore.class);
         RetrievalRouter retrievalRouter = mock(RetrievalRouter.class);
         RagAdvisorFactory on = new RagAdvisorFactory(vectorStore, retrievalRouter);
         ReflectionTestUtils.setField(on, "ragEnabled", true);
@@ -240,7 +240,7 @@ class RagAdvisorFactoryTest {
         assertTrue(fallbackAfter.prompt().getUserMessage().getText().startsWith(longUserPrompt));
 
         // 4) 纯 Schema 噪声查询不抛 IllegalArgumentException 且不触发向量/路由检索
-        PgVectorStore cleanStore = mock(PgVectorStore.class);
+        VectorStore cleanStore = mock(VectorStore.class);
         RetrievalRouter cleanRouter = mock(RetrievalRouter.class);
         RagAdvisorFactory cleanFactory = new RagAdvisorFactory(cleanStore, cleanRouter);
         ReflectionTestUtils.setField(cleanFactory, "ragEnabled", true);

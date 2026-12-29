@@ -14,6 +14,7 @@ import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.ai.openai.OpenAiChatModel;
 import org.springframework.ai.openai.api.OpenAiApi;
+import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.ai.vectorstore.pgvector.PgVectorStore;
 import org.springframework.ai.vectorstore.pgvector.autoconfigure.PgVectorStoreAutoConfiguration;
 import org.springframework.beans.factory.config.BeanDefinition;
@@ -86,7 +87,9 @@ class AiBeanWiringTest {
             assertEquals(1, chatModels.size(), "上下文中必须仅存在唯一 ChatModel bean，避免按类型注入歧义");
             assertTrue(chatModels.containsKey("openAiChatModel"));
 
-            PgVectorStore pgVectorStore = ctx.getBean(PgVectorStore.class);
+            VectorStore vectorStore = ctx.getBean(VectorStore.class);
+            PgVectorStore pgVectorStore = assertInstanceOf(PgVectorStore.class, vectorStore,
+                    "VectorStore bean 底层实例必须为 PgVectorStore");
             assertEquals(Boolean.FALSE, ReflectionTestUtils.getField(pgVectorStore, "initializeSchema"),
                     "PgVectorStore initializeSchema 默认必须为 false");
             assertInstanceOf(MaxCountTokenBatchingStrategy.class,
@@ -151,11 +154,13 @@ class AiBeanWiringTest {
         ReflectionTestUtils.setField(config, "embeddingMaxBatchTokens", 6000);
         ReflectionTestUtils.setField(config, "initializeSchema", true);
 
-        PgVectorStore store = config.pgVectorStore(mock(DataSource.class), mock(EmbeddingModel.class), null);
+        VectorStore store = config.pgVectorStore(mock(DataSource.class), mock(EmbeddingModel.class), null);
+        PgVectorStore pgStore = assertInstanceOf(PgVectorStore.class, store,
+                "VectorStoreConfig.pgVectorStore 返回的底层实例必须为 PgVectorStore");
 
-        assertEquals(Boolean.TRUE, ReflectionTestUtils.getField(store, "initializeSchema"),
+        assertEquals(Boolean.TRUE, ReflectionTestUtils.getField(pgStore, "initializeSchema"),
                 "显式配置 novel.kb.vector-store.initialize-schema=true 时应透传给 PgVectorStore");
-        assertSame(ObservationRegistry.NOOP, ReflectionTestUtils.getField(store, "observationRegistry"),
+        assertSame(ObservationRegistry.NOOP, ReflectionTestUtils.getField(pgStore, "observationRegistry"),
                 "未注入 ObservationRegistry 时应回落 NOOP");
     }
 

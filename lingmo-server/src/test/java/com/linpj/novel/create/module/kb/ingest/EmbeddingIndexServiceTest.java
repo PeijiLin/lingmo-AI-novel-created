@@ -18,8 +18,8 @@ import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.ai.document.Document;
+import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.ai.vectorstore.filter.Filter;
-import org.springframework.ai.vectorstore.pgvector.PgVectorStore;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -61,7 +61,7 @@ import static org.mockito.Mockito.when;
 class EmbeddingIndexServiceTest {
 
     @Mock private NovelRagChunkMapper chunkMapper;
-    @Mock private PgVectorStore vectorStore;
+    @Mock private VectorStore vectorStore;
     @Mock private PlatformTransactionManager txManager;
     @Mock private ObjectProvider<PlatformTransactionManager> txManagerProvider;
     @Captor private ArgumentCaptor<List<Document>> documentsCaptor;

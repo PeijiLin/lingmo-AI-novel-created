@@ -7,9 +7,9 @@ import com.linpj.novel.create.module.kb.mapper.NovelRagChunkMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.document.Document;
+import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.ai.vectorstore.filter.Filter;
 import org.springframework.ai.vectorstore.filter.FilterExpressionBuilder;
-import org.springframework.ai.vectorstore.pgvector.PgVectorStore;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -59,7 +59,7 @@ public class EmbeddingIndexService {
     /** 块映射器 */
     private final NovelRagChunkMapper chunkMapper;
     /** 向量存储 */
-    private final PgVectorStore vectorStore;
+    private final VectorStore vectorStore;
     /** Chunking服务 */
     private final ChunkingService chunkingService;
     /** 短事务模板（单测无事务管理器时为 null，直接执行回调） */
@@ -74,14 +74,14 @@ public class EmbeddingIndexService {
     private int embeddingDim;
 
     public EmbeddingIndexService(NovelRagChunkMapper chunkMapper,
-                                 PgVectorStore vectorStore,
+                                 VectorStore vectorStore,
                                  ChunkingService chunkingService) {
         this(chunkMapper, vectorStore, chunkingService, null);
     }
 
     @Autowired
     public EmbeddingIndexService(NovelRagChunkMapper chunkMapper,
-                                 PgVectorStore vectorStore,
+                                 VectorStore vectorStore,
                                  ChunkingService chunkingService,
                                  ObjectProvider<PlatformTransactionManager> txManagerProvider) {
         this.chunkMapper = chunkMapper;

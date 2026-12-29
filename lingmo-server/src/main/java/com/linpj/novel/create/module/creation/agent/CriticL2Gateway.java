@@ -294,7 +294,7 @@ public class CriticL2Gateway {
                   "overallScore":{"type":"integer","minimum":1,"maximum":10},
                   "summary":{"type":"string"},
                   "issues":{"type":"array","items":{"type":"object","properties":{
-                    "type":{"type":"string","enum":["CHARACTER_OOC","TIMELINE","PLOT_HOLE","WORLDVIEW_CONFLICT","STYLE_DRIFT"]},
+                    "type":{"type":"string","enum":["CHARACTER_OOC","TIMELINE","PLOT_HOLE","INTERNAL_CONTRADICTION","WORLDVIEW_CONFLICT","STYLE_DRIFT"]},
                     "severity":{"type":"string","enum":["HIGH","MEDIUM","LOW"]},
                     "problem":{"type":"string","description":"问题描述（一句话讲清矛盾是什么）"},
                     "evidence":{"type":"string"},

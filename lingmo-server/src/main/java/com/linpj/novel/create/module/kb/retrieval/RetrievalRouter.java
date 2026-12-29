@@ -12,8 +12,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.vectorstore.SearchRequest;
+import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.ai.vectorstore.filter.Filter;
-import org.springframework.ai.vectorstore.pgvector.PgVectorStore;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -91,7 +91,7 @@ public class RetrievalRouter {
     /** 块映射器 */
     private final NovelRagChunkMapper chunkMapper;
     /** 向量存储 */
-    private final PgVectorStore vectorStore;
+    private final VectorStore vectorStore;
     /** 结算 */
     private final BookSettlementMapper settlements;
     /** 书级警告独立短事务模板（单测无事务管理器时为 null，直接执行） */
@@ -103,7 +103,7 @@ public class RetrievalRouter {
 
     public RetrievalRouter(WikiPageService wikiPageService,
                            NovelRagChunkMapper chunkMapper,
-                           PgVectorStore vectorStore,
+                           VectorStore vectorStore,
                            BookSettlementMapper settlements) {
         this(wikiPageService, chunkMapper, vectorStore, settlements, null);
     }
@@ -111,7 +111,7 @@ public class RetrievalRouter {
     @Autowired
     public RetrievalRouter(WikiPageService wikiPageService,
                            NovelRagChunkMapper chunkMapper,
-                           PgVectorStore vectorStore,
+                           VectorStore vectorStore,
                            BookSettlementMapper settlements,
                            ObjectProvider<PlatformTransactionManager> txManagerProvider) {
         this.wikiPageService = wikiPageService;
