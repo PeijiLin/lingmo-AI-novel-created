@@ -1,5 +1,6 @@
 package com.linpj.novel.create.module.creation.agent.runtime;
 
+import com.linpj.novel.create.module.creation.agent.tool.ToolRegistry;
 import com.linpj.novel.create.module.worldstate.pojo.NovelAgentStep;
 import com.linpj.novel.create.module.worldstate.pojo.NovelToolReceipt;
 import com.linpj.novel.create.common.utils.JsonUtil;
@@ -105,16 +106,24 @@ public final class AgentMessages {
             return; // 账行损坏：防御跳过（重放缺该步消息，宁可少喂不喂错）
         }
         List<AssistantMessage.ToolCall> toolCalls = decision.calls().stream()
-                .map(c -> new AssistantMessage.ToolCall(c.get("id") == null ? "call_" + c.get("name") : String.valueOf(c.get("id")),
-                        "function", String.valueOf(c.get("name")),
-                        String.valueOf(c.getOrDefault("args", "{}"))))
+                .map(c -> {
+                    String rawName = c.get("name") == null ? null : String.valueOf(c.get("name"));
+                    String canonical = ToolRegistry.canonicalName(rawName);
+                    String safeName = canonical == null ? "unknown" : canonical;
+                    String callId = c.get("id") == null
+                            ? "call_" + safeName.replace('.', '_')
+                            : String.valueOf(c.get("id"));
+                    return new AssistantMessage.ToolCall(callId, "function", safeName,
+                            String.valueOf(c.getOrDefault("args", "{}")));
+                })
                 .toList();
         messages.add(AssistantMessage.builder().content("").toolCalls(toolCalls).build());
 
         List<ToolResponseMessage.ToolResponse> responses = new ArrayList<>();
         for (Map<String, Object> receiptRef : decision.receipts()) {
             String callId = String.valueOf(receiptRef.getOrDefault("callId", "call_unknown"));
-            String name = String.valueOf(receiptRef.getOrDefault("name", "unknown"));
+            String rawName = receiptRef.get("name") == null ? "unknown" : String.valueOf(receiptRef.get("name"));
+            String name = ToolRegistry.canonicalName(rawName);
             // 回执重建优先级：receiptId 落盘回执（幂等重放，结构化原文重打 evidenceId
             // ——纯函数保 kill-resume 序列与不中断运行一致，R1b 引文协议）
             // → 内联 result（deferred/拒绝场景）→ 缺省占位

@@ -15,7 +15,7 @@ import com.linpj.novel.create.module.creation.bookcreation.chapter.EvidenceSearc
 
 /**
  * A3.4 工具绑定注入测试：整书上下文存在时 toolContext 携带快照绑定与回执作用域，
- * evidence.search 进入白名单；单章路径不注入、白名单不变。
+ * evidence_search 进入白名单；单章路径不注入、白名单不变。
  *
  * applyBookBinding/writerTools 的真实读取点在模型调用线程内（BookModelUsage.capture 作用域），
  * 测试同样在作用域内断言，作用域外验证清除语义。
@@ -73,16 +73,16 @@ class WriterToolBindingTest {
     @Test
     void evidenceSearchOnlyWhitelistedUnderBookBinding() {
         withoutBinding(() -> {
-            assertFalse(WriterL2Gateway.writerTools().contains("evidence.search"), "单章路径不开放快照检索");
-            assertFalse(WriterL2Gateway.readerTools().contains("evidence.search"));
+            assertFalse(WriterL2Gateway.writerTools().contains("evidence_search"), "单章路径不开放快照检索");
+            assertFalse(WriterL2Gateway.readerTools().contains("evidence_search"));
         });
         withBinding(55L, () -> {
             assertTrue(WriterL2Gateway.writerTools().contains(EvidenceSearchTool.NAME));
             assertTrue(WriterL2Gateway.readerTools().contains(EvidenceSearchTool.NAME));
-            assertTrue(WriterL2Gateway.readerToolsWithRuleCheck().contains("rulecheck.run"));
+            assertTrue(WriterL2Gateway.readerToolsWithRuleCheck().contains("rulecheck_run"));
             // 基础工具不因绑定丢失
-            assertTrue(WriterL2Gateway.writerTools().contains("canon.query"));
-            assertTrue(WriterL2Gateway.readerTools().contains("wiki.get"));
+            assertTrue(WriterL2Gateway.writerTools().contains("canon_query"));
+            assertTrue(WriterL2Gateway.readerTools().contains("wiki_get"));
         });
     }
 

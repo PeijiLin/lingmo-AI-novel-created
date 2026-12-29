@@ -13,7 +13,7 @@ import java.util.HexFormat;
 import java.util.List;
 
 /**
- * 正典提案暂存服务（自主性改造 R2a：proposal.emit 只暂存不写入）
+ * 正典提案暂存服务（自主性改造 R2a：proposal_emit 只暂存不写入）
  *
  * 语义：
  * - <b>内容寻址幂等</b>：UNIQUE(run, node, proposalHash)——同提案重复 emit 跳过

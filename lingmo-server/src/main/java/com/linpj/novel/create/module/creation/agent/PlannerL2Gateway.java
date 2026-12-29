@@ -40,11 +40,11 @@ import com.linpj.novel.create.module.creation.agent.support.ModelCallRecorder;
  * Planner L2 网关（自主性改造 R2b：§3——大纲规划位试点，绞杀者单点包装）
  *
  * <p>把 PlannerAgent 的"单次大纲调用"升级为 AgentRuntime 有界循环：
- * 大纲草案 → rulecheck.run 验可行性（确定性零 LLM）→ 自主修订 → 再验 → 收口。
+ * 大纲草案 → rulecheck_run 验可行性（确定性零 LLM）→ 自主修订 → 再验 → 收口。
  * 产出与 L1 同构（PlannerAgent.PlanResult{outline, tokens}），编排器消费零改动。
  *
  * <p>结构差异（对齐 Writer 网关）：主模型 + PLANNER-L2 录制；不挂记忆/RAG
- * （序列确定性——kill-resume 重放约束）；<b>rulecheck.run 是唯一"验证工具"</b>
+ * （序列确定性——kill-resume 重放约束）；<b>rulecheck_run 是唯一"验证工具"</b>
  * ——大纲的结构可行性不靠模型自评，靠确定性规则回执（判定确定化原则的节点内延伸）。
  *
  * @author HL
@@ -218,7 +218,7 @@ public class PlannerL2Gateway {
             @Override
             public String expectations() {
                 return "交付本章大纲（chapterTitle + scenes）；每场景必填 location/conflict/outcome"
-                        + "（目标·阻力·状态变化）；rulecheck.run 有 blocking 违规时必须修订后再收口";
+                        + "（目标·阻力·状态变化）；rulecheck_run 有 blocking 违规时必须修订后再收口";
             }
 
             @Override
@@ -295,8 +295,8 @@ public class PlannerL2Gateway {
 
                 【规划约束】
                 1. 每场景必填 location / conflict（阻力）/ outcome（状态变化，不可逆推进）。
-                2. 产出大纲草案后调用 rulecheck.run 验证（确定性规则）：有 blocking 违规必须修订大纲再验，直至通过。
-                3. 需要角色/前文/时间轴事实时调用 canon.query / summary.get 查证，不得凭空虚构；涉及设定时调用 wiki.get 查正典页。
+                2. 产出大纲草案后调用 rulecheck_run 验证（确定性规则）：有 blocking 违规必须修订大纲再验，直至通过。
+                3. 需要角色/前文/时间轴事实时调用 canon_query / summary_get 查证，不得凭空虚构；涉及设定时调用 wiki_get 查正典页。
                 4. rulecheck 通过且场景完整后调用 agent_finish 收口。
                 """;
     }

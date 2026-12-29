@@ -44,8 +44,8 @@ import com.linpj.novel.create.module.creation.agent.support.ModelCallRecorder;
  * Writer L2 网关（自主性改造 R2a：§3——首写位试点，绞杀者单点包装）
  *
  * <p>把 WriterAgent 的"单次生成调用"升级为 AgentRuntime 有界循环：
- * 按场景节拍起草 → 自主补查角色态/前文（canon.query/summary.get）→
- * 暂存正典提案（proposal.emit）→ 收口。产出与 L1 同构
+ * 按场景节拍起草 → 自主补查角色态/前文（canon_query/summary_get）→
+ * 暂存正典提案（proposal_emit）→ 收口。产出与 L1 同构
  * （WriterAgent.WriteResult{text, tokens}），编排器消费零改动。
  *
  * <p>与 CriticL2Gateway 的结构差异：
@@ -58,7 +58,7 @@ import com.linpj.novel.create.module.creation.agent.support.ModelCallRecorder;
  *       POST gate（gateBeforeFinalize 消费点不变）；</li>
  *   <li><b>claims[] 校验</b>（R2a 落地）：finish 的 claims[].evidenceId 逐条
  *       确定性校验 + 引文账落账（空数组不强制——Writer 的引文对象是前文证据）；</li>
- *   <li><b>提案合规</b>：proposal.emit 只暂存（PENDING），提交门消费 R3 接入。</li>
+ *   <li><b>提案合规</b>：proposal_emit 只暂存（PENDING），提交门消费 R3 接入。</li>
  * </ul>
  *
  * @author HL
@@ -450,8 +450,8 @@ public class WriterL2Gateway {
 
                 【写作约束】
                 1. 正文必须覆盖本章大纲的全部场景（目标·阻力·选择·状态变化）。
-                2. 涉及角色状态/前文事实时，先调用 canon.query / summary.get 查证再落笔——不得凭空虚构正典事实；涉及设定时调用 wiki.get 查正典页。
-                3. 写作中产生的新状态变更（伤势变化/位置转移等）用 proposal.emit 暂存提案（不会立即入正典）。
+                2. 涉及角色状态/前文事实时，先调用 canon_query / summary_get 查证再落笔——不得凭空虚构正典事实；涉及设定时调用 wiki_get 查正典页。
+                3. 写作中产生的新状态变更（伤势变化/位置转移等）用 proposal_emit 暂存提案（不会立即入正典）。
                 4. 正文一次性完整交付（finish 的 text 字段），不要分段。
                 5. 引用前文事实时在 claims 绑定 evidenceId（工具回执中的证据地址）。
                 """;
@@ -511,7 +511,7 @@ public class WriterL2Gateway {
         return ctx;
     }
 
-    /** A3.4：整书绑定存在时向白名单追加 evidence.search（快照内证据检索）；单章路径维持原集合 */
+    /** A3.4：整书绑定存在时向白名单追加 evidence_search（快照内证据检索）；单章路径维持原集合 */
     public static Set<String> writerTools() {
         var capture = com.linpj.novel.create.module.creation.bookcreation.model.BookModelUsage.current();
         var binding = capture == null ? null : capture.binding();

@@ -1,13 +1,27 @@
 package com.linpj.novel.create.module.creation.agent.tool;
 
+import com.linpj.novel.create.module.creation.agent.runtime.AgentProtocol;
+import com.linpj.novel.create.module.creation.agent.runtime.DeliverableContract;
+import com.linpj.novel.create.module.creation.bookcreation.chapter.EvidenceSearchTool;
+import com.linpj.novel.create.module.creation.bookcreation.chapter.SnapshotEvidenceSearcher;
+import com.linpj.novel.create.module.creation.bookcreation.director.BookBlackboardService;
+import com.linpj.novel.create.module.creation.bookcreation.run.BookCreationContextService;
+import com.linpj.novel.create.module.kb.wiki.WikiPageService;
 import com.linpj.novel.create.module.worldstate.pojo.NovelToolReceipt;
+import com.linpj.novel.create.module.worldstate.rule.RuleChecker;
+import com.linpj.novel.create.module.worldstate.service.CanonProposalService;
+import com.linpj.novel.create.module.worldstate.service.EventTimelineService;
+import com.linpj.novel.create.module.worldstate.service.StateHistoryService;
+import com.linpj.novel.create.module.worldstate.service.SummaryTreeService;
 import com.linpj.novel.create.module.worldstate.service.ToolReceiptService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.tool.ToolCallback;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -255,5 +269,131 @@ class ToolRegistryTest {
         assertTrue(execution.ok());
         assertTrue(execution.executedNow(), "attempt 0→1 是合法重试（真实执行）");
         assertEquals(1, registry.executionCount("echo.tool"));
+    }
+
+    @Test
+    void allRegisteredToolCallbacksSatisfyOpenAiNamePattern() {
+        Pattern openAiToolName = Pattern.compile("^[a-zA-Z0-9_-]+$");
+        ToolRegistry allToolsRegistry = new ToolRegistry(List.of(
+                new CanonQueryTool(mock(StateHistoryService.class), mock(EventTimelineService.class)),
+                new SummaryGetTool(mock(SummaryTreeService.class)),
+                new WikiGetTool(mock(WikiPageService.class)),
+                new ProposalEmitTool(mock(CanonProposalService.class)),
+                new RuleCheckTool(mock(RuleChecker.class)),
+                new BlackboardReadTool(mock(BookBlackboardService.class)),
+                new EvidenceSearchTool(mock(BookCreationContextService.class), mock(SnapshotEvidenceSearcher.class))
+        ));
+        Set<String> expectedNames = Set.of(
+                "canon_query", "summary_get", "wiki_get", "proposal_emit",
+                "rulecheck_run", "blackboard_read", "evidence_search");
+
+        List<ToolCallback> callbacks = allToolsRegistry.callbacksFor(expectedNames);
+        assertEquals(7, callbacks.size(), "7 个真实工具全部应按规范名注册回调");
+        for (ToolCallback callback : callbacks) {
+            String name = callback.getToolDefinition().name();
+            assertTrue(openAiToolName.matcher(name).matches(),
+                    "工具名必须满足 OpenAI 函数名正则: " + name);
+        }
+
+        // 同时传入点号别名与规范名时应去重
+        List<ToolCallback> deduped = allToolsRegistry.callbacksFor(Set.of("canon.query", "canon_query"));
+        assertEquals(1, deduped.size());
+        assertEquals("canon_query", deduped.get(0).getToolDefinition().name());
+
+        DeliverableContract dummyContract = new DeliverableContract() {
+            @Override
+            public String finishSchema() {
+                return "{\"type\":\"object\"}";
+            }
+
+            @Override
+            public String expectations() {
+                return "测试";
+            }
+
+            @Override
+            public ContractCheck validate(String deliverableJson) {
+                return ContractCheck.passed();
+            }
+        };
+        assertTrue(openAiToolName.matcher(
+                AgentProtocol.finishCallback(dummyContract).getToolDefinition().name()).matches());
+        assertTrue(openAiToolName.matcher(
+                AgentProtocol.askHumanCallback().getToolDefinition().name()).matches());
+    }
+
+    @Test
+    void legacyDottedToolNameResolvesToCanonicalAndReplaysExistingDottedReceipt() {
+        assertEquals("canon_query", ToolRegistry.canonicalName("canon.query"));
+        assertEquals("echo.tool", ToolRegistry.canonicalName("echo.tool"));
+        assertEquals(null, ToolRegistry.canonicalName(null));
+        assertEquals("canon.query", ToolRegistry.legacyAliasOf("canon_query"));
+        assertEquals(null, ToolRegistry.legacyAliasOf("custom_tool"));
+
+        ToolRegistry canonRegistry = new ToolRegistry();
+        AgentTool canonStub = new AgentTool() {
+            @Override
+            public String name() {
+                return "canon_query";
+            }
+
+            @Override
+            public String description() {
+                return "正典查询桩";
+            }
+
+            @Override
+            public String inputSchema() {
+                return "{\"type\":\"object\"}";
+            }
+
+            @Override
+            public Object execute(AgentToolContext context, String argumentsJson) {
+                return List.of(Map.of("text", "fresh"));
+            }
+        };
+        canonRegistry.register(canonStub);
+        assertTrue(canonRegistry.has("canon.query"));
+        assertTrue(canonRegistry.has("canon_query"));
+
+        // 历史账本存在点号成功回执 → 幂等重放，零真实执行
+        ToolReceiptService replayReceipts = mock(ToolReceiptService.class);
+        NovelToolReceipt legacyReceipt = new NovelToolReceipt();
+        legacyReceipt.setId(88L);
+        legacyReceipt.setOk(true);
+        legacyReceipt.setResult("[{\"text\":\"legacy\"}]");
+        when(replayReceipts.hasSucceeded(eq(7L), eq("CRITIC:1"), eq("canon_query"), anyString())).thenReturn(false);
+        when(replayReceipts.hasSucceeded(eq(7L), eq("CRITIC:1"), eq("canon.query"), anyString())).thenReturn(true);
+        when(replayReceipts.latest(eq(7L), eq("CRITIC:1"), eq("canon.query"), anyString())).thenReturn(legacyReceipt);
+
+        ToolRegistry.ToolExecution replayed = canonRegistry.execute(
+                "canon.query", "{}", AgentToolContext.of(7L, "CRITIC:1", null), replayReceipts);
+        assertTrue(replayed.ok());
+        assertFalse(replayed.executedNow(), "历史点号回执必须命中幂等重放");
+        assertEquals(88L, replayed.receiptId());
+        assertTrue(replayed.resultText().contains("ev:88#1"));
+        assertEquals(0, canonRegistry.executionCount("canon_query"));
+        assertEquals(0, canonRegistry.executionCount("canon.query"));
+
+        // 无历史回执时传点号别名 → 执行规范工具并以规范名落账
+        ToolReceiptService freshReceipts = mock(ToolReceiptService.class);
+        when(freshReceipts.hasSucceeded(anyLong(), anyString(), anyString(), anyString())).thenReturn(false);
+        when(freshReceipts.record(anyLong(), anyString(), anyString(), anyString(), anyInt(),
+                any(), anyBoolean(), anyInt(), anyLong())).thenAnswer(inv -> {
+            NovelToolReceipt saved = new NovelToolReceipt();
+            saved.setId(99L);
+            saved.setOk(true);
+            saved.setResult(inv.getArgument(5));
+            return saved;
+        });
+
+        ToolRegistry.ToolExecution executed = canonRegistry.execute(
+                "canon.query", "{}", AgentToolContext.of(7L, "CRITIC:1", null), freshReceipts);
+        assertTrue(executed.ok());
+        assertTrue(executed.executedNow());
+        assertEquals(1, canonRegistry.executionCount("canon_query"));
+        assertEquals(1, canonRegistry.executionCount("canon.query"));
+        org.mockito.Mockito.verify(freshReceipts).record(eq(7L), eq("CRITIC:1"), eq("canon_query"),
+                anyString(), eq(0), any(), eq(true), eq(0), anyLong());
     }
 }

@@ -44,7 +44,7 @@ class AgentMessagesTest {
                 return ContractCheck.passed();
             }
         };
-        return AgentTask.of(7L, "CRITIC:1", AgentFence.of(maxSteps, 1000, 60_000, java.util.Set.of("canon.query")),
+        return AgentTask.of(7L, "CRITIC:1", AgentFence.of(maxSteps, 1000, 60_000, java.util.Set.of("canon_query")),
                 null, "系统提示", "任务材料", contract);
     }
 
@@ -78,8 +78,8 @@ class AgentMessagesTest {
     void 同输入必产同输出纯函数确定性() {
         List<NovelAgentStep> history = List.of(
                 step(1, "TOOL_CALL", "DONE",
-                        Map.of("calls", List.of(Map.of("id", "c1", "name", "canon.query", "args", "{\"type\":\"TIMELINE\"}")),
-                                "receipts", List.of(Map.of("callId", "c1", "name", "canon.query", "receiptId", 55L))),
+                        Map.of("calls", List.of(Map.of("id", "c1", "name", "canon_query", "args", "{\"type\":\"TIMELINE\"}")),
+                                "receipts", List.of(Map.of("callId", "c1", "name", "canon_query", "receiptId", 55L))),
                         55L, 100));
 
         List<Message> first = AgentMessages.build(task(8), history, NO_RECEIPT, 2);
@@ -98,8 +98,8 @@ class AgentMessagesTest {
         receipt.setResult("{\"events\":[]}");
 
         List<NovelAgentStep> history = List.of(step(1, "TOOL_CALL", "DONE",
-                Map.of("calls", List.of(Map.of("id", "c1", "name", "canon.query", "args", "{\"type\":\"TIMELINE\"}")),
-                        "receipts", List.of(Map.of("callId", "c1", "name", "canon.query", "receiptId", 55L))),
+                Map.of("calls", List.of(Map.of("id", "c1", "name", "canon_query", "args", "{\"type\":\"TIMELINE\"}")),
+                        "receipts", List.of(Map.of("callId", "c1", "name", "canon_query", "receiptId", 55L))),
                 55L, 100));
 
         List<Message> messages = AgentMessages.build(task(8), history, id -> receipt, 2);
@@ -107,7 +107,7 @@ class AgentMessagesTest {
         assertEquals(5, messages.size(), "system+任务user协议 | assistant(toolCalls)+tool回执 | user(stepHint)");
         AssistantMessage assistant = assertInstanceOf(AssistantMessage.class, messages.get(2));
         assertEquals(1, assistant.getToolCalls().size());
-        assertEquals("canon.query", assistant.getToolCalls().get(0).name());
+        assertEquals("canon_query", assistant.getToolCalls().get(0).name());
 
         ToolResponseMessage toolMessage = assertInstanceOf(ToolResponseMessage.class, messages.get(3));
         assertEquals(1, toolMessage.getResponses().size());
@@ -161,10 +161,10 @@ class AgentMessagesTest {
                         Map.of(
                                 "calls", List.of(
                                         Map.of("id", "c1", "name", "rejected:foo", "args", "{}"),
-                                        Map.of("id", "c2", "name", "canon.query", "args", "{}")),
+                                        Map.of("id", "c2", "name", "canon_query", "args", "{}")),
                                 "receipts", List.of(
                                         Map.of("callId", "c1", "name", "rejected:foo", "result", "拒绝执行：工具 foo 不在白名单"),
-                                        Map.of("callId", "c2", "name", "canon.query", "receiptId", 99L))),
+                                        Map.of("callId", "c2", "name", "canon_query", "receiptId", 99L))),
                         null, 100));
 
         List<Message> messages = AgentMessages.build(task(8), history, id -> null, 2);
@@ -173,5 +173,34 @@ class AgentMessagesTest {
                 "无 receiptId（拒绝/deferred）用内联 result 重建——协议逐调用应答不缺");
         assertTrue(toolMessage.getResponses().get(1).responseData().contains("回执缺失"),
                 "回执表读不到时缺省占位（不中断重放）");
+    }
+
+    @Test
+    void historicalDottedToolNamesAreNormalizedToUnderscoreOnReplay() {
+        NovelToolReceipt receipt = new NovelToolReceipt();
+        receipt.setId(55L);
+        receipt.setResult("{\"events\":[]}");
+
+        Map<String, Object> callWithoutId = new java.util.HashMap<>();
+        callWithoutId.put("name", "canon.query");
+        callWithoutId.put("args", "{}");
+
+        List<NovelAgentStep> history = List.of(step(1, "TOOL_CALL", "DONE",
+                Map.of("calls", List.of(
+                                Map.of("id", "c1", "name", "canon.query", "args", "{\"type\":\"TIMELINE\"}"),
+                                callWithoutId),
+                        "receipts", List.of(
+                                Map.of("callId", "c1", "name", "canon.query", "receiptId", 55L))),
+                55L, 100));
+
+        List<Message> messages = AgentMessages.build(task(8), history, id -> receipt, 2);
+
+        AssistantMessage assistant = assertInstanceOf(AssistantMessage.class, messages.get(2));
+        assertEquals("canon_query", assistant.getToolCalls().get(0).name());
+        assertEquals("canon_query", assistant.getToolCalls().get(1).name());
+        assertEquals("call_canon_query", assistant.getToolCalls().get(1).id());
+
+        ToolResponseMessage toolMessage = assertInstanceOf(ToolResponseMessage.class, messages.get(3));
+        assertEquals("canon_query", toolMessage.getResponses().get(0).name());
     }
 }

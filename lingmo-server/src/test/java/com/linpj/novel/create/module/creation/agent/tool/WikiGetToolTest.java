@@ -18,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.when;
 
 /**
- * wiki.get 工具单元测试（M4：实体定位入口——检索路由的工具面）
+ * wiki_get 工具单元测试（M4：实体定位入口——检索路由的工具面）
  *
  * @author HL
  */

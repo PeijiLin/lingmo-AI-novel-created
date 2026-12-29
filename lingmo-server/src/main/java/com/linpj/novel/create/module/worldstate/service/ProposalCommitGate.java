@@ -11,7 +11,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 正典提案提交门（自主性改造 R3：§2——proposal.emit 暂存的闭环消费）
+ * 正典提案提交门（自主性改造 R3：§2——proposal_emit 暂存的闭环消费）
  *
  * <p>Writer L2 节点产出被采纳（章终稿落定）后，统一裁定该 run 暂存的 PENDING 提案：
  * <ul>

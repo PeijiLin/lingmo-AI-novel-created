@@ -26,7 +26,7 @@ import java.util.Map;
 public class WikiGetTool implements AgentTool {
 
     /** NAME */
-    public static final String NAME = "wiki.get";
+    public static final String NAME = "wiki_get";
 
     /** Wiki页面服务 */
     private final WikiPageService wikiPageService;

@@ -326,7 +326,7 @@ public class BookDirectorAgent {
                 你是整书创作导演 Agent。每个回合只做一个决策：选择下一个整书动作并说明理由。
 
                 【决策原则】
-                1. 先调用 blackboard.read 读取任务黑板；需要人物/前文/设定事实时调用 canon.query / summary.get / wiki.get 取证，不得凭空虚构。
+                1. 先调用 blackboard_read 读取任务黑板；需要人物/前文/设定事实时调用 canon_query / summary_get / wiki_get 取证，不得凭空虚构。
                 2. 只在动作前置条件满足时选择该动作；服务端会拒绝越权、越界或依据过期的动作。
                 3. 每回合只交付一个动作；不直接写正文、不修改正式正典、不指定执行身份或权限。
                 4. 可选动作：REFINE_CHAPTER（细化最早待写且未尝试章节的章卡，同一章最多细化一次；章卡已有执行修订时直接 GENERATE_NEXT）、GENERATE_NEXT（生成最早待写章）、

@@ -51,7 +51,7 @@ class AgentStepServiceTest {
         doReturn(true).when(service).save(any(NovelAgentStep.class));
 
         service.recordStep(7L, "CRITIC:1", 1, "TOOL_CALL",
-                Map.of("tool", "canon.query", "reason", "核对角色左臂伤势"),
+                Map.of("tool", "canon_query", "reason", "核对角色左臂伤势"),
                 55L, AgentStepService.STATUS_DONE, 120, null);
 
         ArgumentCaptor<NovelAgentStep> captor = ArgumentCaptor.forClass(NovelAgentStep.class);

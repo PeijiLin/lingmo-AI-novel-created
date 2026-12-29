@@ -42,7 +42,7 @@ public interface AgentTool {
         }
     }
 
-    /** 注册名（模型可见，如 canon.query） */
+    /** 注册名（模型可见，如 canon_query） */
     String name();
 
     /** 描述（模型据此选择工具） */

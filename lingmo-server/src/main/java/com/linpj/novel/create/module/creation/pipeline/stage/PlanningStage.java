@@ -189,7 +189,7 @@ public final class PlanningStage {
      * Planner 执行（自主性改造 R2b：L2/L1 单点分发）。
      *
      * L2 分支（autonomy.enabled + 矩阵命中）：PlannerL2Gateway 有界循环
-     *（大纲草案→rulecheck.run 验可行性→修订→收口）；L2 故障/返空走安全网回 L1
+     *（大纲草案→rulecheck_run 验可行性→修订→收口）；L2 故障/返空走安全网回 L1
      *（现有降级链：Planner 失败→直接续写——上游 try-catch 语义保留）。
      */
     private PlannerAgent.PlanResult planDraft(PipelineRequest request, Long taskId,

@@ -51,22 +51,22 @@ class ToolReceiptServiceTest {
         doReturn(List.of()).when(service).list(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
         doReturn(true).when(service).save(any(NovelToolReceipt.class));
 
-        service.record(7L, "CRITIC:1", "canon.query", "hash-a", 0,
+        service.record(7L, "CRITIC:1", "canon_query", "hash-a", 0,
                 Map.of("facts", List.of()), true, 0, 35L);
-        service.record(7L, "CRITIC:1", "evidence.search", "hash-b", 0,
+        service.record(7L, "CRITIC:1", "evidence_search", "hash-b", 0,
                 null, false, 0, 5L);
 
         ArgumentCaptor<NovelToolReceipt> captor = ArgumentCaptor.forClass(NovelToolReceipt.class);
         verify(service, org.mockito.Mockito.times(2)).save(captor.capture());
         List<NovelToolReceipt> saved = captor.getAllValues();
 
-        assertEquals("canon.query", saved.get(0).getTool());
+        assertEquals("canon_query", saved.get(0).getTool());
         assertEquals("hash-a", saved.get(0).getArgsHash());
         assertEquals(0, saved.get(0).getAttempt());
         assertEquals(Boolean.TRUE, saved.get(0).getOk());
         assertEquals(35L, saved.get(0).getCostMs());
 
-        assertEquals("evidence.search", saved.get(1).getTool());
+        assertEquals("evidence_search", saved.get(1).getTool());
         assertEquals(Boolean.FALSE, saved.get(1).getOk(), "失败回照样落盘（留痕不留成功）");
     }
 
@@ -79,7 +79,7 @@ class ToolReceiptServiceTest {
         existing.setOk(true);
         doReturn(List.of(existing)).when(service).list(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
 
-        NovelToolReceipt result = service.record(7L, "CRITIC:1", "canon.query", "hash-a", 0,
+        NovelToolReceipt result = service.record(7L, "CRITIC:1", "canon_query", "hash-a", 0,
                 Map.of("facts", List.of()), true, 0, 35L);
 
         assertSame(existing, result);
@@ -97,7 +97,7 @@ class ToolReceiptServiceTest {
                 .list(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
         doThrow(new DuplicateKeyException("dup")).when(service).save(any(NovelToolReceipt.class));
 
-        NovelToolReceipt result = service.record(7L, "CRITIC:1", "canon.query", "hash-a", 0,
+        NovelToolReceipt result = service.record(7L, "CRITIC:1", "canon_query", "hash-a", 0,
                 Map.of("facts", List.of()), true, 0, 35L);
 
         assertSame(existing, result, "竞态冲突回读既有回执，不把重复键当失败");
@@ -108,17 +108,17 @@ class ToolReceiptServiceTest {
         doReturn(List.of()).when(service).list(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
         doThrow(new DuplicateKeyException("dup")).when(service).save(any(NovelToolReceipt.class));
 
-        assertNull(service.record(7L, "CRITIC:1", "canon.query", "hash-a", 0,
+        assertNull(service.record(7L, "CRITIC:1", "canon_query", "hash-a", 0,
                 Map.of(), true, 0, 35L), "竞态回读失败返回 null");
     }
 
     @Test
     void 无效参数拒绝落账() {
-        assertNull(service.record(null, "CRITIC:1", "canon.query", "h", 0, null, true, 0, 0));
-        assertNull(service.record(7L, " ", "canon.query", "h", 0, null, true, 0, 0));
+        assertNull(service.record(null, "CRITIC:1", "canon_query", "h", 0, null, true, 0, 0));
+        assertNull(service.record(7L, " ", "canon_query", "h", 0, null, true, 0, 0));
         assertNull(service.record(7L, "CRITIC:1", "  ", "h", 0, null, true, 0, 0));
-        assertNull(service.record(7L, "CRITIC:1", "canon.query", null, 0, null, true, 0, 0));
-        assertNull(service.record(7L, "CRITIC:1", "canon.query", "h", -1, null, true, 0, 0), "attempt 从 0 起");
+        assertNull(service.record(7L, "CRITIC:1", "canon_query", null, 0, null, true, 0, 0));
+        assertNull(service.record(7L, "CRITIC:1", "canon_query", "h", -1, null, true, 0, 0), "attempt 从 0 起");
         verify(service, never()).save(any(NovelToolReceipt.class));
     }
 
@@ -126,10 +126,10 @@ class ToolReceiptServiceTest {
     void 读故障预检查不盲写且读到侧宁可重做() {
         doThrow(new RuntimeException("库不可用")).when(service).list(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
 
-        assertNull(service.record(7L, "CRITIC:1", "canon.query", "h", 0, null, true, 0, 0));
+        assertNull(service.record(7L, "CRITIC:1", "canon_query", "h", 0, null, true, 0, 0));
         verify(service, never()).save(any(NovelToolReceipt.class));
-        assertNull(service.latest(7L, "CRITIC:1", "canon.query", "h"), "读不到回执=重新执行工具");
-        assertFalse(service.hasSucceeded(7L, "CRITIC:1", "canon.query", "h"),
+        assertNull(service.latest(7L, "CRITIC:1", "canon_query", "h"), "读不到回执=重新执行工具");
+        assertFalse(service.hasSucceeded(7L, "CRITIC:1", "canon_query", "h"),
                 "绝不把读不到当已成功（防假成功另一面）");
     }
 
@@ -145,9 +145,9 @@ class ToolReceiptServiceTest {
         doReturn(List.of(attempt0, attempt1)).when(service)
                 .list(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
 
-        assertEquals(1, service.latest(7L, "CRITIC:1", "canon.query", "h").getAttempt());
+        assertEquals(1, service.latest(7L, "CRITIC:1", "canon_query", "h").getAttempt());
         assertFalse(attempt1.getOk(), "最新失败=允许 attempt+1（重试预算未耗尽）");
-        assertTrue(service.hasSucceeded(7L, "CRITIC:1", "canon.query", "h"),
+        assertTrue(service.hasSucceeded(7L, "CRITIC:1", "canon_query", "h"),
                 "任一 attempt 成功即重放短路");
     }
 
@@ -159,8 +159,8 @@ class ToolReceiptServiceTest {
         doReturn(List.of(attempt0)).when(service)
                 .list(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
 
-        assertFalse(service.hasSucceeded(7L, "CRITIC:1", "canon.query", "h"));
-        assertEquals(0, service.latest(7L, "CRITIC:1", "canon.query", "h").getAttempt());
+        assertFalse(service.hasSucceeded(7L, "CRITIC:1", "canon_query", "h"));
+        assertEquals(0, service.latest(7L, "CRITIC:1", "canon_query", "h").getAttempt());
         assertNull(service.latest(null, null, null, null));
     }
 }

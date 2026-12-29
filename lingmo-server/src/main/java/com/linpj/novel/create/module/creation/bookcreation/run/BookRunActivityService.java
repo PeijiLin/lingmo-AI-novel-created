@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonParser;
 import com.linpj.novel.create.common.exception.ErrorCode;
 import com.linpj.novel.create.common.exception.ThrowsUtils;
+import com.linpj.novel.create.module.creation.agent.tool.ToolRegistry;
 import com.linpj.novel.create.module.creation.mapper.BookCreationRunMapper;
 import com.linpj.novel.create.module.creation.mapper.BookCreationRunMapper.Run;
 import com.linpj.novel.create.module.creation.mapper.BookRunActivityMapper;
@@ -254,20 +255,21 @@ public class BookRunActivityService {
         };
     }
 
-    /** 工具标签 */
+    /** 工具标签（兼容历史点号工具名账本行） */
     static String toolLabel(String tool) {
         if (tool == null) {
             return "工具调用";
         }
-        return switch (tool) {
-            case "blackboard.read" -> "读取任务黑板";
-            case "canon.query" -> "查询正典事实";
-            case "summary.get" -> "查询前情摘要";
-            case "wiki.get" -> "查询正典页";
-            case "evidence.search" -> "检索证据";
-            case "proposal.emit" -> "提交设定提案";
-            case "rulecheck.run" -> "规则校验";
-            default -> tool;
+        String canonical = ToolRegistry.canonicalName(tool);
+        return switch (canonical) {
+            case "blackboard_read" -> "读取任务黑板";
+            case "canon_query" -> "查询正典事实";
+            case "summary_get" -> "查询前情摘要";
+            case "wiki_get" -> "查询正典页";
+            case "evidence_search" -> "检索证据";
+            case "proposal_emit" -> "提交设定提案";
+            case "rulecheck_run" -> "规则校验";
+            default -> canonical;
         };
     }
 

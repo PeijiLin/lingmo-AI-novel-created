@@ -11,9 +11,9 @@ import java.io.Serializable;
 import java.util.Date;
 
 /**
- * 正典提案暂存账本（自主性改造 R2a：§2 proposal.emit 协议——只暂存不写入）
+ * 正典提案暂存账本（自主性改造 R2a：§2 proposal_emit 协议——只暂存不写入）
  *
- * Writer L2 通过 proposal.emit 工具暂存正典提案（状态变更事实等）；
+ * Writer L2 通过 proposal_emit 工具暂存正典提案（状态变更事实等）；
  * 提交门在节点 SUCCESS 后统一提交（消费端 R3 接入；PENDING→ADOPTED/REJECTED 裁定）。
  * 读范围≠写授权：任何 Agent 无正典直写工具，只有提案通道。
  *
@@ -36,7 +36,7 @@ public class NovelCanonProposal implements Serializable {
     /** 提案发起步号（可空——工具调用步） */
     private Integer stepNo;
 
-    /** 关联工具回执（proposal.emit 调用的审计链） */
+    /** 关联工具回执（proposal_emit 调用的审计链） */
     private Long receiptId;
 
     /** 提案内容（{type, characterId, state, note}——对应 novel_state_fact 结构） */

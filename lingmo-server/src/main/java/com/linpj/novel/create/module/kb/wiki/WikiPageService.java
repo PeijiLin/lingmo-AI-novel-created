@@ -36,7 +36,7 @@ public interface WikiPageService {
     /** 批量按页取别名（一次 IN 查询；无别名的页在结果中缺省，调用方按空处理） */
     Map<Long, List<String>> aliasesByPageIds(Collection<Long> pageIds);
 
-    /** 按页取依据锚点（M4：wiki.get 工具与引文回指的数据源） */
+    /** 按页取依据锚点（M4：wiki_get 工具与引文回指的数据源） */
     List<NovelWikiAnchor> anchorsOf(Long pageId);
 
     /** 同页 + 同来源 + 同字段只保留一条依据锚点（幂等） */

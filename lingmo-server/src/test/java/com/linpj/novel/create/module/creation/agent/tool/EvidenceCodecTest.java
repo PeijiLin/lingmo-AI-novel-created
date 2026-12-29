@@ -58,7 +58,7 @@ class EvidenceCodecTest {
 
     @Test
     void 字符串条目包装为单字段条目() {
-        // summary.get 返回 List<String>（章摘要文本）——条目包装为 {"text": ..., evidenceId}
+        // summary_get 返回 List<String>（章摘要文本）——条目包装为 {"text": ..., evidenceId}
         String wrapped = EvidenceCodec.wrap(3L, List.of("第一章摘要", "第二章摘要"));
 
         assertTrue(wrapped.contains("第一章摘要"));
@@ -111,7 +111,7 @@ class EvidenceCodecTest {
 
     @Test
     void 嵌套条目与复合引文真实冒烟场景() {
-        // 真实冒烟暴露的形态：canon.query 回执条目是嵌套 fact 对象（含 id/时间戳噪音 + state 子对象），
+        // 真实冒烟暴露的形态：canon_query 回执条目是嵌套 fact 对象（含 id/时间戳噪音 + state 子对象），
         // 模型 evidence 是复合引文（正文片段 + 正典切片）——判定必须下钻到叶子值级
         String items = com.linpj.novel.create.common.utils.JsonUtil.toJson(List.of(
                 Map.of("fact", Map.of(

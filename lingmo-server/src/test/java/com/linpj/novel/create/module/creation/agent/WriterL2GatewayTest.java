@@ -95,7 +95,7 @@ class WriterL2GatewayTest {
         assertTrue(fence.toolWhitelist().contains(ProposalEmitTool.NAME), "提案暂存工具在白名单（R2a）");
         assertEquals(5, fence.maxSteps(), "REFINED 默认矩阵 Writer maxSteps=5");
         assertEquals(60_000L, fence.tokenBudget());
-        assertTrue(task.systemPrompt().contains("proposal.emit"));
+        assertTrue(task.systemPrompt().contains("proposal_emit"));
     }
 
     @Test

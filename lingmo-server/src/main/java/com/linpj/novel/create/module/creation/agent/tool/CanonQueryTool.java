@@ -30,7 +30,7 @@ import java.util.Map;
 public class CanonQueryTool implements AgentTool {
 
     /** NAME */
-    public static final String NAME = "canon.query";
+    public static final String NAME = "canon_query";
 
     /** 状态历史服务 */
     private final StateHistoryService stateHistoryService;

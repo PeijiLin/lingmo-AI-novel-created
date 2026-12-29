@@ -23,7 +23,7 @@ import com.linpj.novel.create.module.creation.bookcreation.run.BookCreationConte
 import com.linpj.novel.create.module.creation.bookcreation.run.BookCreationSnapshot;
 
 /**
- * A3.3 evidence.search 工具测试：作用域拒绝、快照缺失语义、集合内检索与证据条目。
+ * A3.3 evidence_search 工具测试：作用域拒绝、快照缺失语义、集合内检索与证据条目。
  */
 class EvidenceSearchToolTest {
 

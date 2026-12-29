@@ -1,5 +1,6 @@
 package com.linpj.novel.create.module.creation.agent.tool;
 
+import com.linpj.novel.create.module.creation.bookcreation.chapter.EvidenceSearchTool;
 import com.linpj.novel.create.module.worldstate.pojo.NovelToolReceipt;
 import com.linpj.novel.create.common.utils.JsonUtil;
 import com.linpj.novel.create.module.worldstate.service.ToolReceiptService;
@@ -13,6 +14,7 @@ import jakarta.annotation.PreDestroy;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.HexFormat;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -54,6 +56,28 @@ public class ToolRegistry {
     /** 工具执行专用池大小：与公共 ForkJoinPool 隔离，避免阻塞 IO 污染公共池（J-7） */
     private static final int TOOL_POOL_SIZE = 4;
 
+    /** 历史点号工具名 → OpenAI 合规下划线规范名 */
+    private static final Map<String, String> LEGACY_TO_CANONICAL = Map.of(
+            "canon.query", CanonQueryTool.NAME,
+            "summary.get", SummaryGetTool.NAME,
+            "wiki.get", WikiGetTool.NAME,
+            "proposal.emit", ProposalEmitTool.NAME,
+            "rulecheck.run", RuleCheckTool.NAME,
+            "blackboard.read", BlackboardReadTool.NAME,
+            "evidence.search", EvidenceSearchTool.NAME
+    );
+
+    /** OpenAI 合规下划线规范名 → 历史点号别名（幂等回查旧回执账本） */
+    private static final Map<String, String> CANONICAL_TO_LEGACY = Map.of(
+            CanonQueryTool.NAME, "canon.query",
+            SummaryGetTool.NAME, "summary.get",
+            WikiGetTool.NAME, "wiki.get",
+            ProposalEmitTool.NAME, "proposal.emit",
+            RuleCheckTool.NAME, "rulecheck.run",
+            BlackboardReadTool.NAME, "blackboard.read",
+            EvidenceSearchTool.NAME, "evidence.search"
+    );
+
     /** Atomic整数类 */
     private static final AtomicInteger THREAD_SEQ = new AtomicInteger();
 
@@ -87,17 +111,33 @@ public class ToolRegistry {
     public ToolRegistry() {
     }
 
+    /** 归一化历史点号工具名为 OpenAI 合规下划线规范名（未收录名原样返回，null 安全） */
+    public static String canonicalName(String rawName) {
+        if (rawName == null) {
+            return null;
+        }
+        return LEGACY_TO_CANONICAL.getOrDefault(rawName, rawName);
+    }
+
+    /** 返回规范名对应的历史点号别名；无别名时返回 null（null 安全） */
+    public static String legacyAliasOf(String canonicalName) {
+        if (canonicalName == null) {
+            return null;
+        }
+        return CANONICAL_TO_LEGACY.get(canonicalName);
+    }
+
     /** 注册 */
     public void register(AgentTool tool) {
         if (tool == null || tool.name() == null || tool.name().isBlank()) {
             return;
         }
-        tools.put(tool.name(), tool);
+        tools.put(canonicalName(tool.name()), tool);
     }
 
     /** 判断是否拥有 */
     public boolean has(String name) {
-        return name != null && tools.containsKey(name);
+        return name != null && tools.containsKey(canonicalName(name));
     }
 
     /**
@@ -109,8 +149,13 @@ public class ToolRegistry {
         if (whitelist == null) {
             return callbacks;
         }
+        Set<String> seen = new LinkedHashSet<>();
         for (String name : whitelist) {
-            AgentTool tool = tools.get(name);
+            String canonical = canonicalName(name);
+            if (canonical == null || !seen.add(canonical)) {
+                continue;
+            }
+            AgentTool tool = tools.get(canonical);
             if (tool == null) {
                 continue;
             }
@@ -132,72 +177,81 @@ public class ToolRegistry {
      */
     public ToolExecution execute(String toolName, String argumentsJson,
                                  AgentToolContext context, ToolReceiptService receiptService) {
+        String canonical = canonicalName(toolName);
+        String legacyAlias = legacyAliasOf(canonical);
         AgentTool.AgentContext agentContext = context.toAgentContext();
         String argsHash = sha256(argumentsJson == null ? "" : argumentsJson);
         // A3.1：快照/黑板换版时回执不能复用——作用域并入回执节点键（旧调用无 receiptScope 不变）
         String receiptNode = receiptNode(context);
 
         // ---- 白名单拒绝（未注册工具：拒绝留痕 + 拒因回喂，不执行） ----
-        if (!has(toolName)) {
+        if (!has(canonical)) {
             NovelToolReceipt receipt = null;
             try {
                 receipt = receiptService.record(context.runId(), receiptNode,
-                        "rejected:" + toolName, argsHash, 0,
-                        "工具不在白名单：" + toolName, false, 0, 0);
+                        "rejected:" + canonical, argsHash, 0,
+                        "工具不在白名单：" + canonical, false, 0, 0);
             } catch (Exception e) {
-                log.warn("拒绝回执落账失败（拒因直接回喂）: tool={}, error={}", toolName, e.getMessage());
+                log.warn("拒绝回执落账失败（拒因直接回喂）: tool={}, error={}", canonical, e.getMessage());
             }
             log.info("拒绝未授权工具调用: run={}, node={}, tool={}",
-                    context.runId(), context.nodeId(), toolName);
+                    context.runId(), context.nodeId(), canonical);
             return new ToolExecution(receipt == null ? null : receipt.getId(), false,
-                    "拒绝执行：工具 " + toolName + " 不在白名单", false);
+                    "拒绝执行：工具 " + canonical + " 不在白名单", false);
         }
 
         // ---- A3.1 授权：角色白名单 + 作品/快照作用域（执行与回执重放前同校验） ----
-        ToolAccessPolicy.Decision access = ToolAccessPolicy.check(tools.get(toolName), agentContext);
+        ToolAccessPolicy.Decision access = ToolAccessPolicy.check(tools.get(canonical), agentContext);
         if (!access.allowed()) {
             NovelToolReceipt receipt = null;
             try {
                 receipt = receiptService.record(context.runId(), receiptNode,
-                        "denied:" + toolName, argsHash, 0,
+                        "denied:" + canonical, argsHash, 0,
                         "拒绝执行：" + access.reason(), false, 0, 0);
             } catch (Exception e) {
-                log.warn("授权拒绝回执落账失败（拒因直接回喂）: tool={}, error={}", toolName, e.getMessage());
+                log.warn("授权拒绝回执落账失败（拒因直接回喂）: tool={}, error={}", canonical, e.getMessage());
             }
             log.info("授权拒绝工具调用: run={}, node={}, tool={}, reason={}",
-                    context.runId(), context.nodeId(), toolName, access.reason());
+                    context.runId(), context.nodeId(), canonical, access.reason());
             return new ToolExecution(receipt == null ? null : receipt.getId(), false,
                     "拒绝执行：" + access.reason(), false);
         }
 
-        // ---- 幂等重放：任意成功回执直接复用（不执行不计费）；
+        // ---- 幂等重放：先查规范名成功回执，未命中且存在历史点号别名时回查旧账本；
         //      结构化回执重打 evidenceId（回执存原文，模型文本带 id——纯函数保序列一致） ----
         try {
-            if (receiptService.hasSucceeded(context.runId(), receiptNode, toolName, argsHash)) {
+            String replayTool = null;
+            if (receiptService.hasSucceeded(context.runId(), receiptNode, canonical, argsHash)) {
+                replayTool = canonical;
+            } else if (legacyAlias != null
+                    && receiptService.hasSucceeded(context.runId(), receiptNode, legacyAlias, argsHash)) {
+                replayTool = legacyAlias;
+            }
+            if (replayTool != null) {
                 NovelToolReceipt latest = receiptService.latest(
-                        context.runId(), receiptNode, toolName, argsHash);
-                log.debug("工具回执幂等重放: run={}, tool={}, receipt={}",
-                        context.runId(), toolName, latest == null ? null : latest.getId());
+                        context.runId(), receiptNode, replayTool, argsHash);
+                log.debug("工具回执幂等重放: run={}, tool={}, receiptTool={}, receipt={}",
+                        context.runId(), canonical, replayTool, latest == null ? null : latest.getId());
                 String replayText = latest == null ? "（回执缺失）"
                         : EvidenceCodec.rewrap(latest.getId(), String.valueOf(latest.getResult()));
                 return new ToolExecution(latest == null ? null : latest.getId(), true,
                         replayText, false);
             }
         } catch (Exception e) {
-            log.warn("幂等预检故障（按未执行处理，走真实执行）: tool={}, error={}", toolName, e.getMessage());
+            log.warn("幂等预检故障（按未执行处理，走真实执行）: tool={}, error={}", canonical, e.getMessage());
         }
 
         // ---- attempt 推导：最新 attempt 失败才允许 +1（依赖 R0 回执账本） ----
         int attempt = 0;
         try {
             NovelToolReceipt latest = receiptService.latest(
-                    context.runId(), receiptNode, toolName, argsHash);
+                    context.runId(), receiptNode, canonical, argsHash);
             if (latest != null && !Boolean.TRUE.equals(latest.getOk())) {
                 attempt = (latest.getAttempt() == null ? 0 : latest.getAttempt()) + 1;
                 if (attempt > 1) {
                     // 重试预算（≤1）已耗尽：直接失败回执，不再执行
                     NovelToolReceipt exhausted = receiptService.record(context.runId(), receiptNode,
-                            toolName, argsHash, latest.getAttempt() == null ? 1 : latest.getAttempt(),
+                            canonical, argsHash, latest.getAttempt() == null ? 1 : latest.getAttempt(),
                             "重试预算已耗尽（上次执行失败）", false, 0, 0);
                     return new ToolExecution(exhausted == null ? null : exhausted.getId(), false,
                             "工具执行失败（重试预算已耗尽）", false);
@@ -210,7 +264,7 @@ public class ToolRegistry {
 
         // ---- 真实执行（超时硬上限；异常/超时落失败回执）；
         //      结构化条目：回执存原文 → 注入 evidenceId 喂模型（引文协议 R1b） ----
-        AgentTool tool = tools.get(toolName);
+        AgentTool tool = tools.get(canonical);
         long startAt = System.currentTimeMillis();
         Object rawResult;
         boolean ok = true;
@@ -223,7 +277,7 @@ public class ToolRegistry {
             ok = false;
             rawResult = "工具执行失败：" + e.getMessage();
             log.warn("工具执行失败（落失败回执）: run={}, tool={}, error={}",
-                    context.runId(), toolName, e.getMessage());
+                    context.runId(), canonical, e.getMessage());
         }
         long costMs = System.currentTimeMillis() - startAt;
         String receiptPayload = rawResult instanceof List list
@@ -232,16 +286,16 @@ public class ToolRegistry {
         Long receiptId = null;
         try {
             NovelToolReceipt receipt = receiptService.record(context.runId(), receiptNode,
-                    toolName, argsHash, attempt, receiptPayload, ok, 0, costMs);
+                    canonical, argsHash, attempt, receiptPayload, ok, 0, costMs);
             receiptId = receipt == null ? null : receipt.getId();
         } catch (Exception e) {
             log.warn("回执落账失败（结果仍回喂模型，审计缺失由步账兜底）: tool={}, error={}",
-                    toolName, e.getMessage());
+                    canonical, e.getMessage());
         }
         String resultText = rawResult instanceof List && receiptId != null
                 ? EvidenceCodec.wrap(receiptId, rawResult)
                 : receiptPayload;
-        executionCounts.computeIfAbsent(toolName, k -> new AtomicInteger()).incrementAndGet();
+        executionCounts.computeIfAbsent(canonical, k -> new AtomicInteger()).incrementAndGet();
         return new ToolExecution(receiptId, ok, resultText, true);
     }
 
@@ -279,7 +333,10 @@ public class ToolRegistry {
 
     /** 真实执行计数（含失败执行；幂等重放/白名单拒绝不计）——测试红线断言依据 */
     public int executionCount(String toolName) {
-        AtomicInteger counter = executionCounts.get(toolName);
+        if (toolName == null) {
+            return 0;
+        }
+        AtomicInteger counter = executionCounts.get(canonicalName(toolName));
         return counter == null ? 0 : counter.get();
     }
 

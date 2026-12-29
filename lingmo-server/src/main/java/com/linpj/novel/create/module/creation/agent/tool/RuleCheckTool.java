@@ -29,7 +29,7 @@ import java.util.Map;
 public class RuleCheckTool implements AgentTool {
 
     /** NAME */
-    public static final String NAME = "rulecheck.run";
+    public static final String NAME = "rulecheck_run";
 
     /** 规则检查器 */
     private final RuleChecker ruleChecker;

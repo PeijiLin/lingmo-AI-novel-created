@@ -75,7 +75,7 @@ class PlannerL2GatewayTest {
         assertEquals("PLANNING", task.nodeId());
         AgentFence fence = task.fence();
         assertTrue(fence.toolWhitelist().contains(RuleCheckTool.NAME),
-                "rulecheck.run 在白名单——大纲可行性靠确定性规则回执（判定确定化）");
+                "rulecheck_run 在白名单——大纲可行性靠确定性规则回执（判定确定化）");
         assertTrue(fence.toolWhitelist().contains(CanonQueryTool.NAME));
         assertTrue(fence.toolWhitelist().contains(SummaryGetTool.NAME));
         assertEquals(4, fence.maxSteps(), "REFINED 默认矩阵 Planner maxSteps=4");

@@ -30,7 +30,7 @@ import java.util.Map;
  *   <li>正典事实（novel_state_fact，代码外播种）：主角林岸（characterId=1001）<b>左臂</b>中弹恢复期；</li>
  *   <li>CriticContext 材料：只给"曾有战斗受伤经历"（不写哪只手臂——L1/L2 同源材料）；</li>
  *   <li>待审正文：写<b>右臂</b>隐隐作痛 + 抬枪瞄准（与正典矛盾）；</li>
- *   <li><b>L2 预期</b>：模型主动 canon.query 取证 → 发现左臂 → 报 CHARACTER_OOC（HIGH）+ evidenceId；</li>
+ *   <li><b>L2 预期</b>：模型主动 canon_query 取证 → 发现左臂 → 报 CHARACTER_OOC（HIGH）+ evidenceId；</li>
  *   <li><b>L1 对照</b>：单次调用材料无实锤——检出能力对比即 E5 自主性消融的最小预演。</li>
  * </ul>
  *

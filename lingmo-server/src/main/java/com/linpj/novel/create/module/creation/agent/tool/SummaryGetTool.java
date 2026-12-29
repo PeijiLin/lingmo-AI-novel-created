@@ -19,7 +19,7 @@ import java.util.Map;
 public class SummaryGetTool implements AgentTool {
 
     /** NAME */
-    public static final String NAME = "summary.get";
+    public static final String NAME = "summary_get";
 
     /** 摘要Tree服务 */
     private final SummaryTreeService summaryTreeService;

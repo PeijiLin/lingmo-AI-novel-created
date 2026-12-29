@@ -253,10 +253,10 @@ class ProgressEmitterTest {
 
         emitter.emitContent("夜色渐沉");
         emitter.emitAgent(com.linpj.novel.create.module.creation.pipeline.model.AgentEvent.toolCall(
-                9L, "CRITIC:1", 1, "canon.query",
+                9L, "CRITIC:1", 1, "canon_query",
                 java.util.Map.of("reason", "核对角色左臂伤势")));
         emitter.emitAgent(com.linpj.novel.create.module.creation.pipeline.model.AgentEvent.toolResult(
-                9L, "CRITIC:1", 1, 55L, "canon.query", true, null));
+                9L, "CRITIC:1", 1, 55L, "canon_query", true, null));
         emitter.emitAgent(null); // null 事件直接吞掉
         emitter.complete();
 
@@ -264,7 +264,7 @@ class ProgressEmitterTest {
         assertEquals(3, received.size());
         assertEquals("agent", received.get(1).event());
         assertTrue(received.get(1).data().contains("\"kind\":\"TOOL_CALL\""));
-        assertTrue(received.get(1).data().contains("canon.query"));
+        assertTrue(received.get(1).data().contains("canon_query"));
         assertTrue(received.get(1).data().contains("\"nodeId\":\"CRITIC:1\""));
         assertEquals("agent", received.get(2).event());
         assertTrue(received.get(2).data().contains("\"kind\":\"TOOL_RESULT\""));

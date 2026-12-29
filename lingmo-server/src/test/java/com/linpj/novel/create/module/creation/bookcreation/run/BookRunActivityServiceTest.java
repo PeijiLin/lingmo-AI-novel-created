@@ -43,7 +43,7 @@ class BookRunActivityServiceTest {
         when(activity.stageEvents(RUN_ID, 50)).thenReturn(List.of(
                 new StageRow(1, "WRITING", 2, 1200L, 1500L, NOW, 5, "k5")));
         when(activity.toolEvents(RUN_ID, 50)).thenReturn(List.of(
-                new ToolRow(2, "wiki.get", true, 8L, "DIRECTOR:71", NOW, 5, "k5")));
+                new ToolRow(2, "wiki_get", true, 8L, "DIRECTOR:71", NOW, 5, "k5")));
         when(activity.decisionEvents(RUN_ID, 50)).thenReturn(List.of(
                 new DecisionRow(3, "GENERATE_NEXT", "推进下一章", "EXECUTED", NOW, 5, "k5", null, null)));
         when(activity.settlementEvents(BOOK_ID, 1, 12, 50)).thenReturn(List.of(
@@ -70,7 +70,7 @@ class BookRunActivityServiceTest {
 
         var tool = vo.events().stream().filter(e -> "TOOL".equals(e.kind())).findFirst().orElseThrow();
         assertEquals("查询正典页", tool.label());
-        assertEquals("wiki.get", tool.data().get("tool"));
+        assertEquals("wiki_get", tool.data().get("tool"));
 
         var decision = vo.events().stream().filter(e -> "DECISION".equals(e.kind())).findFirst().orElseThrow();
         assertEquals("生成下一章", decision.label());
@@ -136,6 +136,8 @@ class BookRunActivityServiceTest {
         assertEquals("准备中", BookRunActivityService.stageLabel(null, null));
         assertEquals("写作完成", BookRunActivityService.stageLabel("WRITING", 0));
         assertEquals("custom.tool", BookRunActivityService.toolLabel("custom.tool"));
+        assertEquals("查询正典页", BookRunActivityService.toolLabel("wiki.get"));
+        assertEquals("查询正典页", BookRunActivityService.toolLabel("wiki_get"));
         assertEquals("CUSTOM_ACTION", BookRunActivityService.decisionLabel("CUSTOM_ACTION"));
         assertEquals("POLISHER", BookRunActivityService.roleOf("POLISHING"));
     }

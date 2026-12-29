@@ -19,7 +19,7 @@ public final class BookModelUsage {
     /**
      * 整书执行的工具绑定（A3.4）：与预算捕获同线程同生命周期。
      * 网关的 toolContext 据此注入快照身份（bookRunId/chapterKey/fingerprint/planId/snapshotId/receiptScope），
-     * evidence.search 等快照工具据此越权校验与回执隔离。
+     * evidence_search 等快照工具据此越权校验与回执隔离。
      */
     public record Binding(long bookRunId, long planId, String chapterKey, long snapshotId, String fingerprint) {}
 

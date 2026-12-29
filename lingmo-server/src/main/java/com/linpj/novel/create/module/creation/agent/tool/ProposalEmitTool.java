@@ -10,7 +10,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 正典提案工具（自主性改造 R2a：§2——proposal.emit，只暂存不写入）
+ * 正典提案工具（自主性改造 R2a：§2——proposal_emit，只暂存不写入）
  *
  * <p>Writer L2 在起草中产生的状态变更事实（角色伤势/位置等）通过本工具暂存
  * （novel_canon_proposal，PENDING）；提交门在节点 SUCCESS 后统一裁定——
@@ -25,7 +25,7 @@ import java.util.Map;
 public class ProposalEmitTool implements AgentTool {
 
     /** NAME */
-    public static final String NAME = "proposal.emit";
+    public static final String NAME = "proposal_emit";
 
     /** 工具上下文键：步号（步账 receipt 关联用；由 Gateway 注入，缺省 null） */
     public static final String CTX_STEP_NO = "l2StepNo";

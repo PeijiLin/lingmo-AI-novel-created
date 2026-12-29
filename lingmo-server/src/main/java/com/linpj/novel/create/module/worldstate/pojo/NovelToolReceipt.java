@@ -40,7 +40,7 @@ public class NovelToolReceipt implements Serializable {
     /** 节点标识：阶段:轮次（与 novel_node_checkpoint 同命名空间） */
     private String nodeId;
 
-    /** 工具名（ToolRegistry 注册名，如 canon.query / evidence.search） */
+    /** 工具名（ToolRegistry 注册名，如 canon_query / evidence_search） */
     private String tool;
 
     /** 参数内容哈希（SHA-256；与 run/node/tool/attempt 构成唯一键） */

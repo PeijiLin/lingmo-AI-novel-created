@@ -19,7 +19,7 @@ import java.util.Map;
 public class BlackboardReadTool implements AgentTool {
 
     /** NAME */
-    public static final String NAME = "blackboard.read";
+    public static final String NAME = "blackboard_read";
 
     /** 黑板 */
     private final BookBlackboardService blackboard;

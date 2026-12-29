@@ -17,7 +17,7 @@ import com.linpj.novel.create.module.creation.bookcreation.run.BookCreationConte
 import com.linpj.novel.create.module.creation.bookcreation.run.BookCreationSnapshot;
 
 /**
- * A3.3 主动 RAG 工具 evidence.search：在章快照冻结的证据集合内检索（设计 4.4）。
+ * A3.3 主动 RAG 工具 evidence_search：在章快照冻结的证据集合内检索（设计 4.4）。
  *
  * 快照内检索的意义：章内 Agent（Writer/Critic L2 或兼容 L1 适配）取到的证据
  * 与写作时实际使用的是同一不可变版本——不回读最新源、不混入其他版本，
@@ -31,7 +31,7 @@ import com.linpj.novel.create.module.creation.bookcreation.run.BookCreationSnaps
 public class EvidenceSearchTool implements AgentTool {
 
     /** NAME */
-    public static final String NAME = "evidence.search";
+    public static final String NAME = "evidence_search";
 
     /** 快照 */
     private final BookCreationContextService snapshots;
