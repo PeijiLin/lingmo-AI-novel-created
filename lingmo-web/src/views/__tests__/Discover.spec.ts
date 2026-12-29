@@ -1,7 +1,13 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { Select } from '@/components/ui'
 
-const booksApi = vi.hoisted(() => ({ listCategories: vi.fn(), pageBooks: vi.fn(), searchBooks: vi.fn() }))
+const booksApi = vi.hoisted(() => ({
+  listCategories: vi.fn(),
+  listRanking: vi.fn(),
+  pageBooks: vi.fn(),
+  searchBooks: vi.fn(),
+}))
 vi.mock('@/api/books', () => booksApi)
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: vi.fn() }),
@@ -22,6 +28,7 @@ describe('Discover · B5 标签筛选', () => {
     vi.useFakeTimers()
     vi.clearAllMocks()
     booksApi.listCategories.mockResolvedValue({})
+    booksApi.listRanking.mockResolvedValue([])
     booksApi.pageBooks.mockResolvedValue({ records: [], total: 0 })
     booksApi.searchBooks.mockResolvedValue({ records: [], total: 0 })
   })
@@ -113,14 +120,22 @@ describe('Discover · B5 标签筛选', () => {
     wrapper.unmount()
   })
 
-  it('切换排序后按新排序重新拉取第一页', async () => {
+  it('不存在原生 <select>，通过 [data-sort-select] 切换排序后按新排序重新拉取第一页', async () => {
     const wrapper = mount(Discover, {
       global: { stubs: { AppShell: { template: '<div><slot /></div>' } } },
     })
     await flushPromises()
+    expect(wrapper.find('[data-discover-filter-bar]').exists()).toBe(true)
+    expect(wrapper.find('select').exists()).toBe(false)
     expect(booksApi.pageBooks).toHaveBeenLastCalledWith(expect.objectContaining({ sortMode: 'LATEST', pageNum: 1 }))
 
-    await wrapper.get('select[aria-label="排序方式"]').setValue('HOTTEST')
+    const sortSelect = wrapper.get('[data-sort-select]').findComponent(Select)
+    expect(sortSelect.props('options')).toEqual([
+      { label: '最新', value: 'LATEST' },
+      { label: '最热', value: 'HOTTEST' },
+      { label: '字数最多', value: 'WORD_COUNT' },
+    ])
+    sortSelect.vm.$emit('update:modelValue', 'HOTTEST')
     await flushPromises()
 
     expect(booksApi.pageBooks).toHaveBeenLastCalledWith(expect.objectContaining({ sortMode: 'HOTTEST', pageNum: 1 }))
@@ -128,7 +143,7 @@ describe('Discover · B5 标签筛选', () => {
   })
 
   it('在途慢响应回来时不会覆盖更新的请求结果（序号守卫）', async () => {
-    const resolvers: Array<(v: any) => void> = []
+    const resolvers: Array<(v: { records: Array<{ id: number; bookName: string }>; total: number }) => void> = []
     booksApi.pageBooks.mockImplementation(() => new Promise((resolve) => { resolvers.push(resolve) }))
     const wrapper = mount(Discover, {
       global: { stubs: { AppShell: { template: '<div><slot /></div>' } } },
@@ -139,8 +154,11 @@ describe('Discover · B5 标签筛选', () => {
     expect(wrapper.text()).toContain('初始结果')
 
     // 连续切换两次排序：产生两个在途请求 A（旧）、B（新）
-    await wrapper.get('select[aria-label="排序方式"]').setValue('HOTTEST')
-    await wrapper.get('select[aria-label="排序方式"]').setValue('WORD_COUNT')
+    const sortSelect = wrapper.get('[data-sort-select]').findComponent(Select)
+    sortSelect.vm.$emit('update:modelValue', 'HOTTEST')
+    await wrapper.vm.$nextTick()
+    sortSelect.vm.$emit('update:modelValue', 'WORD_COUNT')
+    await wrapper.vm.$nextTick()
     expect(resolvers.length).toBe(3)
 
     // 新请求 B 先回，旧请求 A 后回（乱序到达）
@@ -151,6 +169,80 @@ describe('Discover · B5 标签筛选', () => {
 
     expect(wrapper.text()).toContain('新排序结果')
     expect(wrapper.text()).not.toContain('旧排序结果')
+    wrapper.unmount()
+  })
+
+  it('默认无筛选且 listRanking 返回 >= 2 本时渲染热门作品条带与 /ranking 链接', async () => {
+    booksApi.listRanking.mockResolvedValue([
+      { id: 101, bookName: '热榜甲', authorName: '作者A' },
+      { id: 102, bookName: '热榜乙', authorName: '作者B' },
+    ])
+    const wrapper = mount(Discover, {
+      global: { stubs: { AppShell: { template: '<div><slot /></div>' } } },
+    })
+    await flushPromises()
+
+    expect(booksApi.listRanking).toHaveBeenCalledWith(6, 'TOTAL')
+    const featured = wrapper.get('[data-discover-featured]')
+    expect(featured.text()).toContain('热门作品')
+    expect(featured.text()).toContain('热榜甲')
+    expect(featured.text()).toContain('热榜乙')
+    expect(featured.get('a[href="/ranking"]').text()).toContain('查看全部排行')
+    wrapper.unmount()
+  })
+
+  it('listRanking 返回 0-1 本或失败时静默隐藏热门作品条带且不阻塞主书目', async () => {
+    booksApi.listRanking.mockResolvedValueOnce([{ id: 101, bookName: '孤本' }])
+    booksApi.pageBooks.mockResolvedValueOnce({ records: [{ id: 1, bookName: '主书目一' }], total: 1 })
+    const wrapper1 = mount(Discover, {
+      global: { stubs: { AppShell: { template: '<div><slot /></div>' } } },
+    })
+    await flushPromises()
+    expect(wrapper1.find('[data-discover-featured]').exists()).toBe(false)
+    expect(wrapper1.text()).toContain('主书目一')
+    wrapper1.unmount()
+
+    booksApi.listRanking.mockRejectedValueOnce(new Error('ranking unavailable'))
+    booksApi.pageBooks.mockResolvedValueOnce({ records: [{ id: 2, bookName: '主书目二' }], total: 1 })
+    const wrapper2 = mount(Discover, {
+      global: { stubs: { AppShell: { template: '<div><slot /></div>' } } },
+    })
+    await flushPromises()
+    expect(wrapper2.find('[data-discover-featured]').exists()).toBe(false)
+    expect(wrapper2.text()).toContain('主书目二')
+    wrapper2.unmount()
+  })
+
+  it('切换分类、输入搜索或输入标签后隐藏热门作品条带，清空后恢复', async () => {
+    booksApi.listCategories.mockResolvedValue({ 男频: [{ id: 7, categoryName: '玄幻' }] })
+    booksApi.listRanking.mockResolvedValue([
+      { id: 101, bookName: '热榜甲', authorName: '作者A' },
+      { id: 102, bookName: '热榜乙', authorName: '作者B' },
+    ])
+    const wrapper = mount(Discover, {
+      global: { stubs: { AppShell: { template: '<div><slot /></div>' } } },
+    })
+    await flushPromises()
+    expect(wrapper.find('[data-discover-featured]').exists()).toBe(true)
+
+    await wrapper.findAll('nav[aria-label="分类筛选"] button').find((b) => b.text() === '玄幻')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-discover-featured]').exists()).toBe(false)
+
+    await wrapper.findAll('nav[aria-label="分类筛选"] button').find((b) => b.text() === '全部')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-discover-featured]').exists()).toBe(true)
+
+    await wrapper.get('input[data-book-search]').setValue('雾港')
+    expect(wrapper.find('[data-discover-featured]').exists()).toBe(false)
+    await wrapper.get('input[data-book-search]').setValue('')
+    expect(wrapper.find('[data-discover-featured]').exists()).toBe(true)
+
+    await wrapper.get('input[data-tag-filter]').setValue('悬疑')
+    expect(wrapper.find('[data-discover-featured]').exists()).toBe(false)
+    await wrapper.get('input[data-tag-filter]').setValue('')
+    expect(wrapper.find('[data-discover-featured]').exists()).toBe(true)
+
     wrapper.unmount()
   })
 })

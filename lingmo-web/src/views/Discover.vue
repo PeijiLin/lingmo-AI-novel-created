@@ -4,14 +4,15 @@
  * 加载失败走 InkError，与空态严格区分。
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
-import { RefreshCw } from 'lucide-vue-next'
-import { Button, Input, PageHeader, SegmentedControl, Skeleton } from '@/components/ui'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { Flame, RefreshCw } from 'lucide-vue-next'
+import { Button, Input, PageHeader, SegmentedControl, Select, Skeleton, type SelectOption } from '@/components/ui'
 import BookScrollCard from '@/components/base/BookScrollCard.vue'
 import InkEmpty from '@/components/base/InkEmpty.vue'
 import InkError from '@/components/base/InkError.vue'
 import { useToast } from '@/composables/useToast'
-import { listCategories, pageBooks, searchBooks } from '@/api/books'
+import { listCategories, listRanking, pageBooks, searchBooks } from '@/api/books'
+import { sanitizeRanking } from '@/utils/ranking'
 import type { BookCategoryVo, BookInfoVo } from '@/api/types'
 
 const route = useRoute()
@@ -93,11 +94,29 @@ async function loadCategories() {
 
 /* ---------------- T8 分页与排序：筛选条件变化回第一页，「加载更多」追加下一页 ---------------- */
 
+type SortMode = 'LATEST' | 'HOTTEST' | 'WORD_COUNT'
+
+const SORT_OPTIONS: SelectOption[] = [
+  { label: '最新', value: 'LATEST' },
+  { label: '最热', value: 'HOTTEST' },
+  { label: '字数最多', value: 'WORD_COUNT' },
+]
+
 const PAGE_SIZE = 24
 const pageNum = ref(1)
 const totalBooks = ref(0)
-const sortMode = ref<'LATEST' | 'HOTTEST' | 'WORD_COUNT'>('LATEST')
+const sortMode = ref<SortMode>('LATEST')
 const hasMore = computed(() => books.value.length < totalBooks.value)
+
+/* 热门作品条带：仅默认无筛选且榜单 ≥ 2 本时显示，失败静默隐藏不阻塞书目 */
+const featuredBooks = ref<BookInfoVo[]>([])
+const showFeatured = computed(
+  () =>
+    activeCategory.value === null &&
+    !searchKeyword.value.trim() &&
+    !tagKeyword.value.trim() &&
+    featuredBooks.value.length >= 2,
+)
 
 /* 在途请求序号：筛选/排序/关键词多路触发并发拉取时，只有最新一次的响应可生效，
    否则慢到的旧响应会覆盖新结果、甚至把旧分类的一页拼进新列表（同 useBookRun 轮询守卫口径） */
@@ -139,22 +158,37 @@ function loadMore() {
   void loadBooks(true)
 }
 
+function onSortChange(value: string | undefined) {
+  if (!value) return
+  const next = value as SortMode
+  if (next === sortMode.value) return
+  sortMode.value = next
+  void loadBooks()
+}
+
 function pickCategory(id: number | null) {
   activeCategory.value = id
-  loadBooks()
+  void loadBooks()
 }
 
 function tabClass(active: boolean): string {
   return [
-    'inline-flex h-8 items-center rounded-md px-3 text-body-sm font-medium transition-colors duration-150 ease-[var(--ease-paper)]',
+    'inline-flex h-8 shrink-0 items-center rounded-md px-3 text-body-sm font-medium transition-colors duration-150 ease-[var(--ease-paper)]',
     'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40',
-    active ? 'bg-ink-indigo/10 text-ink-indigo' : 'text-ink-secondary hover:bg-paper hover:text-ink',
+    active ? 'bg-ink-indigo/10 text-ink-indigo' : 'text-ink-secondary hover:bg-paper-surface hover:text-ink',
   ].join(' ')
 }
 
+async function loadFeatured() {
+  try {
+    featuredBooks.value = sanitizeRanking(await listRanking(6, 'TOTAL'))
+  } catch {
+    featuredBooks.value = []
+  }
+}
+
 onMounted(async () => {
-  await loadCategories()
-  await loadBooks()
+  await Promise.all([loadCategories(), loadFeatured(), loadBooks()])
 })
 </script>
 
@@ -175,64 +209,97 @@ onMounted(async () => {
       </template>
     </PageHeader>
 
-    <!-- 分类筛选 -->
-    <nav class="mt-5 flex flex-wrap items-center gap-2" aria-label="分类筛选">
-      <button
-        type="button"
-        :class="tabClass(activeCategory === null)"
-        @click="pickCategory(null)"
-      >
-        全部
-      </button>
-      <button
-        v-for="cat in categories"
-        :key="cat.id"
-        type="button"
-        :class="tabClass(activeCategory === cat.id)"
-        @click="pickCategory(cat.id ?? null)"
-      >
-        {{ cat.categoryName }}
-      </button>
-    </nav>
-
-    <!-- 搜索（C1）+ 标签筛选（B5） -->
-    <div class="mt-3 flex flex-wrap items-center gap-3">
-      <div class="w-64 max-w-full">
-        <Input
-          v-model="searchKeyword"
-          placeholder="搜书名或作者，如 雾港"
-          maxlength="50"
-          data-book-search
-          aria-label="搜索书名或作者"
-          @input="onSearchInput"
-          @keyup.enter="onSearchEnter"
-        />
-      </div>
-      <div class="w-64 max-w-full">
-        <Input
-          v-model="tagKeyword"
-          placeholder="按标签筛选，如 悬疑"
-          maxlength="20"
-          data-tag-filter
-          aria-label="按标签筛选"
-          @input="onTagInput"
-          @keyup.enter="onTagEnter"
-        />
-      </div>
-      <label class="flex items-center gap-2 text-body-sm text-ink-secondary">
-        排序
-        <select
-          v-model="sortMode"
-          aria-label="排序方式"
-          class="h-9 rounded-md border border-mist-line bg-paper-surface px-2 text-body-sm text-ink focus:border-ink-indigo/50 focus:outline-none focus:ring-2 focus:ring-ink-indigo/20"
-          @change="loadBooks()"
+    <!-- 吸顶统一筛选栏：左侧横向可滚分类胶囊 + 右侧搜索/标签/排序 -->
+    <div
+      data-discover-filter-bar
+      class="sticky top-14 z-20 -mx-4 mt-5 border-b border-mist-line/80 bg-paper/95 px-4 py-3 backdrop-blur-sm sm:-mx-6 sm:px-6"
+    >
+      <div class="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+        <nav
+          class="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto whitespace-nowrap pb-0.5 lg:pb-0"
+          aria-label="分类筛选"
         >
-          <option value="LATEST">最新</option>
-          <option value="HOTTEST">最热</option>
-          <option value="WORD_COUNT">字数最多</option>
-        </select>
-      </label>
+          <button
+            type="button"
+            :class="tabClass(activeCategory === null)"
+            @click="pickCategory(null)"
+          >
+            全部
+          </button>
+          <button
+            v-for="cat in categories"
+            :key="cat.id"
+            type="button"
+            :class="tabClass(activeCategory === cat.id)"
+            @click="pickCategory(cat.id ?? null)"
+          >
+            {{ cat.categoryName }}
+          </button>
+        </nav>
+
+        <div class="flex shrink-0 flex-wrap items-center gap-2 sm:flex-nowrap">
+          <div class="w-44 min-w-0 flex-1 sm:w-48 sm:flex-none">
+            <Input
+              v-model="searchKeyword"
+              placeholder="搜书名或作者，如 雾港"
+              maxlength="50"
+              data-book-search
+              aria-label="搜索书名或作者"
+              @input="onSearchInput"
+              @keyup.enter="onSearchEnter"
+            />
+          </div>
+          <div class="w-36 min-w-0 flex-1 sm:w-40 sm:flex-none">
+            <Input
+              v-model="tagKeyword"
+              placeholder="按标签筛选，如 悬疑"
+              maxlength="20"
+              data-tag-filter
+              aria-label="按标签筛选"
+              @input="onTagInput"
+              @keyup.enter="onTagEnter"
+            />
+          </div>
+          <div data-sort-select aria-label="排序方式" class="w-28 shrink-0">
+            <Select
+              :model-value="sortMode"
+              :options="SORT_OPTIONS"
+              placeholder="排序"
+              @update:model-value="onSortChange"
+            />
+          </div>
+        </div>
+      </div>
     </div>
+
+    <!-- 热门作品精选条带（默认无筛选且实时榜单 ≥ 2 本时展示） -->
+    <section
+      v-if="showFeatured"
+      data-discover-featured
+      class="mt-6"
+      aria-label="热门作品"
+    >
+      <div class="mb-3 flex items-center justify-between gap-2">
+        <h2 class="flex items-center gap-1.5 font-book text-body-lg font-semibold text-ink">
+          <Flame class="size-4 text-cinnabar" aria-hidden="true" />
+          <span>热门作品</span>
+        </h2>
+        <RouterLink
+          to="/ranking"
+          class="rounded-sm text-body-sm font-medium text-ink-indigo transition-colors hover:text-ink-indigo/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+        >
+          查看全部排行 →
+        </RouterLink>
+      </div>
+      <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        <BookScrollCard
+          v-for="book in featuredBooks"
+          :key="book.id"
+          :book="book"
+          :link-to="`/book/${book.id}`"
+        />
+      </div>
+    </section>
 
     <!-- 书卷陈列 -->
     <section class="mt-6" aria-label="书目">
