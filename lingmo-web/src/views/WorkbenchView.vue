@@ -9,11 +9,13 @@ import { BookOpen, Feather, Plus, RefreshCw } from 'lucide-vue-next'
 import { Button, Combobox, ConfirmDialog, Dialog, Input, PageHeader, SegmentedControl, Skeleton, Textarea } from '@/components/ui'
 import BookScrollCard from '@/components/base/BookScrollCard.vue'
 import BookEditDialog from '@/components/base/BookEditDialog.vue'
+import WorkbenchHero from '@/components/workbench/WorkbenchHero.vue'
 import InkEmpty from '@/components/base/InkEmpty.vue'
 import InkError from '@/components/base/InkError.vue'
 import { useToast } from '@/composables/useToast'
 import { useAuth } from '@/composables/useAuth'
-import { createBook, deleteBook as deleteBookApi, exportBook as exportBookApi, listAuthorBooks, listCategories, updateBook } from '@/api/books'
+import { createBook, deleteBook as deleteBookApi, exportBook as exportBookApi, getWorkbenchSummary, listAuthorBooks, listCategories, updateBook } from '@/api/books'
+import type { BookWorkbenchSummaryItem, WorkbenchSummaryVo } from '@/api/books'
 import { downloadBlobFile } from '@/utils/download'
 import { createBookPlan, isWholeBookUnavailable } from '@/api/wholeBook'
 import { clearStoredPlanId, writeStoredPlanId } from '@/composables/useWholeBookStore'
@@ -30,6 +32,23 @@ const toast = useToast()
 const { store } = useAuth()
 
 const books = ref<BookInfoVo[]>([])
+const workbenchSummary = ref<WorkbenchSummaryVo | null>(null)
+const summaryMap = computed<Record<number, BookWorkbenchSummaryItem>>(() => {
+  const map: Record<number, BookWorkbenchSummaryItem> = {}
+  for (const item of workbenchSummary.value?.items ?? []) {
+    map[item.bookId] = item
+  }
+  return map
+})
+const heroBook = computed<BookInfoVo | null>(() => {
+  if (books.value.length === 0) return null
+  const lastEditedBookId = workbenchSummary.value?.lastEditedBookId
+  if (lastEditedBookId != null) {
+    const matched = books.value.find((book) => book.id === lastEditedBookId)
+    if (matched) return matched
+  }
+  return books.value[0] ?? null
+})
 const loading = ref(false)
 const loadError = ref<string | null>(null)
 const creating = ref(false)
@@ -163,20 +182,34 @@ async function loadCategories() {
   }
 }
 
+async function fetchWorkbenchSummarySafe(): Promise<WorkbenchSummaryVo | null> {
+  try {
+    return await getWorkbenchSummary()
+  } catch {
+    // 摘要接口失败不影响作品列表展示与基础创作入口
+    return null
+  }
+}
+
 async function loadBooks() {
   if (!store.userId) return
   clearRetry()
   loading.value = true
   loadError.value = null
   try {
-    const list = await listAuthorBooks(store.userId)
+    const [list, summary] = await Promise.all([
+      listAuthorBooks(store.userId),
+      fetchWorkbenchSummarySafe(),
+    ])
     await loadCategories()
     books.value = list ?? []
+    workbenchSummary.value = summary
     serviceUnavailable.value = false
     serviceRetryExhausted.value = false
     retryAttempt.value = 0
   } catch (err) {
     books.value = []
+    workbenchSummary.value = null
     if (isServiceUnavailable(err)) {
       // 后端还没起来/代理 500：不弹技术黑话，给连接态并自动退避重试
       serviceUnavailable.value = true
@@ -332,6 +365,15 @@ async function confirmDelete() {
     // 就地移除，不整页重拉
     const idx = books.value.findIndex((b) => b.id === target.id)
     if (idx !== -1) books.value.splice(idx, 1)
+    if (workbenchSummary.value) {
+      workbenchSummary.value = {
+        lastEditedBookId:
+          workbenchSummary.value.lastEditedBookId === target.id
+            ? null
+            : workbenchSummary.value.lastEditedBookId,
+        items: workbenchSummary.value.items.filter((item) => item.bookId !== target.id),
+      }
+    }
     // 清理整书规划恢复键，避免残留指向已删书的入口
     clearStoredPlanId(target.id)
     deleteTarget.value = null
@@ -500,8 +542,15 @@ async function handleWholeCreate() {
       <Button variant="ghost" size="sm" class="ml-auto" @click="retryNow">立即重试</Button>
     </div>
 
-    <!-- AI 整书创作说明卡（无实心按钮；入口并入统一「新建作品」弹窗的 AI 整书分支） -->
-    <section class="mt-4" aria-label="AI 整书创作">
+    <!-- 有作品时展示双栏创作焦点卡；无作品/加载失败时保留原整书说明卡 -->
+    <WorkbenchHero
+      v-if="!loadError && books.length > 0 && heroBook"
+      class="mt-4"
+      :book="heroBook"
+      :summary="heroBook.id != null ? summaryMap[heroBook.id] ?? null : null"
+      @open-whole-create="openWholeCreate"
+    />
+    <section v-else class="mt-4" aria-label="AI 整书创作">
       <div class="flex flex-col items-start gap-3 rounded-lg border border-mist-line bg-paper-surface px-5 py-4 shadow-card sm:flex-row sm:items-center">
         <span class="flex size-10 shrink-0 items-center justify-center rounded-md bg-ink-indigo/10 text-ink-indigo" data-whole-book-entry-icon>
           <BookOpen class="size-5" />
@@ -544,6 +593,7 @@ async function handleWholeCreate() {
           v-for="(book, index) in books"
           :key="book.id"
           :book="book"
+          :workbench-summary="book.id ? summaryMap[book.id] ?? null : null"
           editable
           deletable
           exportable

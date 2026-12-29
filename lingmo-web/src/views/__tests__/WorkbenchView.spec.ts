@@ -19,6 +19,7 @@ const books = vi.hoisted(() => ({
   updateBook: vi.fn(),
   deleteBook: vi.fn(),
   exportBook: vi.fn(),
+  getWorkbenchSummary: vi.fn(),
 }))
 const wholeBook = vi.hoisted(() => ({
   createBookPlan: vi.fn(),
@@ -49,6 +50,7 @@ import WorkbenchView from '../WorkbenchView.vue'
 describe('WorkbenchView 服务未启动错误态', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    books.getWorkbenchSummary.mockResolvedValue({ lastEditedBookId: null, items: [] })
   })
 
   it('连接失败时显示“服务连接中”而不是 HTTP 500', async () => {
@@ -98,6 +100,7 @@ describe('WorkbenchView AI 整书创作入口', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     localStorage.clear()
+    books.getWorkbenchSummary.mockResolvedValue({ lastEditedBookId: null, items: [] })
   })
 
   function mountView() {
@@ -186,6 +189,7 @@ describe('WorkbenchView · A3 删除作品', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     localStorage.clear()
+    books.getWorkbenchSummary.mockResolvedValue({ lastEditedBookId: null, items: [] })
   })
   afterEach(() => {
     document.body.innerHTML = ''
@@ -225,6 +229,7 @@ describe('WorkbenchView · A2 编辑作品信息', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     localStorage.clear()
+    books.getWorkbenchSummary.mockResolvedValue({ lastEditedBookId: null, items: [] })
   })
   afterEach(() => {
     document.body.innerHTML = ''
@@ -314,6 +319,7 @@ describe('WorkbenchView · B3 分类贯通', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     localStorage.clear()
+    books.getWorkbenchSummary.mockResolvedValue({ lastEditedBookId: null, items: [] })
   })
   afterEach(() => {
     document.body.innerHTML = ''
@@ -397,6 +403,129 @@ describe('WorkbenchView · B3 分类贯通', () => {
     await flushPromises()
 
     expect(books.createBook).toHaveBeenCalledWith(expect.objectContaining({ categoryId: null }))
+    wrapper.unmount()
+  })
+})
+
+describe('WorkbenchView · 工作台焦点卡与批量摘要', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    localStorage.clear()
+  })
+  afterEach(() => {
+    document.body.innerHTML = ''
+  })
+
+  const bookA = { id: 7, bookName: '雾港夜行', bookDesc: '悬疑', workDirection: '男频' }
+  const bookB = { id: 9, bookName: '青灯录', bookDesc: '志怪', workDirection: '男频' }
+
+  function mountView() {
+    return mount(WorkbenchView, {
+      attachTo: document.body,
+      global: { stubs: { AppShell: { template: '<div><slot /></div>' } } },
+    })
+  }
+
+  it('按 lastEditedBookId 高亮焦点作品，并把每本书的摘要透传给 BookScrollCard', async () => {
+    books.listAuthorBooks.mockResolvedValue([bookA, bookB])
+    books.listCategories.mockResolvedValue({})
+    books.getWorkbenchSummary.mockResolvedValue({
+      lastEditedBookId: 9,
+      items: [
+        {
+          bookId: 7,
+          chapterCount: 5,
+          totalWordCount: 12000,
+          latestChapter: { chapterId: 71, number: 5, title: '雨夜码头', wordCount: 2400, updatedTime: '2026-12-28T10:00:00Z' },
+          activeRun: null,
+        },
+        {
+          bookId: 9,
+          chapterCount: 14,
+          totalWordCount: 38200,
+          latestChapter: { chapterId: 94, number: 14, title: '渡口借灯', wordCount: 2950, updatedTime: '2026-12-29T05:00:00Z' },
+          activeRun: {
+            runId: 31,
+            status: 'READY',
+            waitingReason: null,
+            startOrdinal: 1,
+            endOrdinal: 6,
+            totalChapters: 6,
+            completedChapters: 6,
+            adoptedChapters: 3,
+            blockedChapters: 0,
+          },
+        },
+      ],
+    })
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(books.getWorkbenchSummary).toHaveBeenCalledTimes(1)
+
+    const hero = wrapper.get('[data-workbench-continue]')
+    expect(hero.text()).toContain('青灯录')
+    expect(hero.text()).toContain('第 14 章 · 渡口借灯 · 2,950 字')
+    expect(hero.get('[data-continue-write]').attributes('href')).toBe('/creator/9?chapter=94')
+    expect(hero.get('[data-workbench-run-pill]').text()).toContain('✓ 待采用 3 章')
+
+    const footers = wrapper.findAll('[data-book-workbench-footer]')
+    expect(footers).toHaveLength(2)
+    expect(footers[0].text()).toContain('共 5 章 · 12,000 字')
+    expect(footers[1].text()).toContain('共 14 章 · 38,200 字')
+    expect(footers[1].get('[data-book-run-pill]').text()).toContain('✓ 待采用 3 章')
+    wrapper.unmount()
+  })
+
+  it('getWorkbenchSummary 失败时静默降级：正常渲染作品列表，焦点卡回退到 books[0] 且不显示错误态', async () => {
+    books.listAuthorBooks.mockResolvedValue([bookA, bookB])
+    books.listCategories.mockResolvedValue({})
+    books.getWorkbenchSummary.mockRejectedValue(new Error('summary service timeout'))
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.find('[data-ink-error]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('作品列表加载失败')
+
+    const hero = wrapper.get('[data-workbench-continue]')
+    expect(hero.text()).toContain('雾港夜行')
+    expect(hero.text()).toContain('尚未落笔 · 共 0 章')
+    expect(hero.get('[data-continue-write]').attributes('href')).toBe('/creator/7')
+    expect(wrapper.findAll('[data-book-workbench-footer]')).toHaveLength(0)
+    expect(wrapper.text()).toContain('青灯录')
+    wrapper.unmount()
+  })
+
+  it('删除焦点作品时同步清除 summaryMap 对应项并清空 lastEditedBookId，焦点卡切换到剩余首本', async () => {
+    books.listAuthorBooks.mockResolvedValue([bookA, bookB])
+    books.listCategories.mockResolvedValue({})
+    books.deleteBook.mockResolvedValue(undefined)
+    books.getWorkbenchSummary.mockResolvedValue({
+      lastEditedBookId: 9,
+      items: [
+        { bookId: 7, chapterCount: 5, totalWordCount: 12000, latestChapter: null, activeRun: null },
+        { bookId: 9, chapterCount: 14, totalWordCount: 38200, latestChapter: null, activeRun: null },
+      ],
+    })
+
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.get('[data-workbench-continue]').text()).toContain('青灯录')
+
+    const vm = wrapper.vm as unknown as {
+      deleteTarget: typeof bookB | null
+      confirmDelete: () => Promise<void>
+      summaryMap: Record<number, unknown>
+    }
+    vm.deleteTarget = bookB
+    await vm.confirmDelete()
+    await flushPromises()
+
+    expect(vm.summaryMap[9]).toBeUndefined()
+    expect(vm.summaryMap[7]).toBeTruthy()
+    expect(wrapper.get('[data-workbench-continue]').text()).toContain('雾港夜行')
     wrapper.unmount()
   })
 })
