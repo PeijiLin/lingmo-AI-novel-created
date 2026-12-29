@@ -175,3 +175,119 @@ describe('DraftPaper 稿纸挂载', () => {
     wrapper.unmount()
   })
 })
+
+describe('DraftPaper 单一朱批来源、微工具栏与选区悬浮条（Task 10）', () => {
+  it('默认 marginNotes=false 且存在待采纳朱批时，不渲染浮动朱批卡且不保留 19.5rem 右边距', async () => {
+    const notes = [
+      { id: 1, kind: '续写', label: '本章末尾', text: '风雪夜归人', anchorPos: 1, status: 'ready' },
+    ] as VermilionNote[]
+    const wrapper = mount(DraftPaper, { props: { notes }, attachTo: document.body })
+    await vi.waitFor(() => expect(wrapper.find('.paper-editor .ProseMirror').exists()).toBe(true))
+
+    expect(wrapper.find('[data-note-layer]').exists()).toBe(false)
+    expect(wrapper.find('.vermilion-note').exists()).toBe(false)
+    const column = wrapper.find('.paper-column')
+    expect(column.classes().some((c) => c.includes('19.5rem'))).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('marginNotes=true 但无待采纳朱批时，仍回收 19.5rem 右边距', async () => {
+    const notes = [
+      { id: 2, kind: '续写', label: '旧稿', text: '已采纳', anchorPos: 1, status: 'adopted' },
+    ] as VermilionNote[]
+    const wrapper = mount(DraftPaper, { props: { notes, marginNotes: true }, attachTo: document.body })
+    await vi.waitFor(() => expect(wrapper.find('.paper-editor .ProseMirror').exists()).toBe(true))
+
+    expect(wrapper.find('[data-note-layer]').exists()).toBe(false)
+    const column = wrapper.find('.paper-column')
+    expect(column.classes().some((c) => c.includes('19.5rem'))).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('移除常驻全宽格式化工具栏，改为纸内右上紧凑微工具（含撤销/重做/小节/分隔线/字数）', async () => {
+    const wrapper = mount(DraftPaper, { props: { notes: [] }, attachTo: document.body })
+    await vi.waitFor(() => expect(wrapper.find('.paper-editor .ProseMirror').exists()).toBe(true))
+
+    // 不再渲染常驻全宽 border-b 格式工具栏
+    const oldBar = wrapper.find('.paper-shell > div.border-b')
+    expect(oldBar.exists()).toBe(false)
+
+    // 纸卡内右上紧凑微工具
+    const micro = wrapper.find('[data-paper-micro-tools]')
+    expect(micro.exists()).toBe(true)
+    expect(wrapper.find('[data-paper-card]').element.contains(micro.element)).toBe(true)
+    for (const label of ['撤销', '重做', '章内小节', '分隔线']) {
+      expect(micro.find(`button[aria-label="${label}"]`).exists()).toBe(true)
+    }
+    expect(micro.text()).toContain('字')
+
+    // 无选区时不渲染悬浮选区工具条
+    expect(wrapper.find('[data-selection-toolbar]').exists()).toBe(false)
+    expect(wrapper.find('button[aria-label="加粗"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('选中非空文本时显示悬浮选区工具条（加粗/斜体/删除线/引文/AI 润色这段），点击发射 ai-polish-selection', async () => {
+    const wrapper = mount(DraftPaper, { props: { notes: [] }, attachTo: document.body })
+    await vi.waitFor(() => expect(wrapper.find('.paper-editor .ProseMirror').exists()).toBe(true))
+
+    wrapper.vm.setDoc({
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: '暮色四合，长街寂静。' }] }],
+    })
+    await nextTick()
+
+    const pm = wrapper.find('.ProseMirror').element as HTMLElement
+    // 聚焦编辑器并通过 Selection API 触发非空选区
+    pm.focus()
+    const textNode = pm.querySelector('p')?.firstChild
+    expect(textNode).toBeTruthy()
+    const range = document.createRange()
+    range.setStart(textNode!, 0)
+    range.setEnd(textNode!, 4)
+    const sel = window.getSelection()!
+    sel.removeAllRanges()
+    sel.addRange(range)
+    document.dispatchEvent(new Event('selectionchange'))
+    await vi.waitFor(() => expect(wrapper.find('[data-selection-toolbar]').exists()).toBe(true))
+
+    const bar = wrapper.get('[data-selection-toolbar]')
+    for (const label of ['加粗', '斜体', '删除线', '引文']) {
+      expect(bar.find(`button[aria-label="${label}"]`).exists()).toBe(true)
+    }
+    const polishBtn = bar.get('[data-selection-ai-polish]')
+    expect(polishBtn.text()).toContain('AI 润色这段')
+    await polishBtn.trigger('click')
+
+    const emitted = wrapper.emitted('ai-polish-selection')
+    expect(emitted).toBeTruthy()
+    expect(emitted).toHaveLength(1)
+    expect(emitted![0][0]).toMatchObject({ text: '暮色四合' })
+    wrapper.unmount()
+  })
+
+  it('点击朱批锚定段落发射 select-note(noteId)，并暴露 scrollToNote(noteId)', async () => {
+    const notes = [
+      { id: 42, kind: '续写', label: '本章末尾', text: '锚定新稿', anchorPos: 2, status: 'ready' },
+    ] as VermilionNote[]
+    const wrapper = mount(DraftPaper, { props: { notes }, attachTo: document.body })
+    await vi.waitFor(() => expect(wrapper.find('.paper-editor .ProseMirror').exists()).toBe(true))
+
+    wrapper.vm.setDoc({
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: '长街风起，灯影摇曳。' }] }],
+    })
+    await nextTick()
+
+    const anchorParagraph = wrapper.find('.paper-editor .vermilion-anchor')
+    expect(anchorParagraph.exists()).toBe(true)
+    await anchorParagraph.trigger('click')
+    expect(wrapper.emitted('select-note')).toEqual([[42]])
+
+    const vm = wrapper.vm as unknown as { scrollToNote: (id: number) => void }
+    expect(typeof vm.scrollToNote).toBe('function')
+    expect(() => vm.scrollToNote(42)).not.toThrow()
+    expect(() => vm.scrollToNote(999)).not.toThrow()
+    wrapper.unmount()
+  })
+})

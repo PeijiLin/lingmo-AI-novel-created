@@ -148,6 +148,12 @@ function onDocumentPointerDown(event: PointerEvent) {
   closePopover()
 }
 
+function focusDirective() {
+  rootEl.value?.querySelector<HTMLTextAreaElement>('[data-pipeline-directive]')?.focus()
+}
+
+defineExpose({ focusDirective })
+
 onMounted(() => {
   document.addEventListener('pointerdown', onDocumentPointerDown)
 })

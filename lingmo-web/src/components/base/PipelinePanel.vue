@@ -5,7 +5,7 @@
  * - 下区：固定吸底 PipelineComposer（折叠参数 chip + 动作胶囊 + 指令输入框）。
  * 指令直接透传 authorDirective，完整保留用户所选 mode / maxRewriteRounds / action。
  */
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
   FileCheck2,
   GitCompareArrows,
@@ -68,7 +68,31 @@ const emit = defineEmits<{
 
 type CopilotTab = 'assistant' | 'notes' | 'drafts'
 const activeTab = ref<CopilotTab>('assistant')
+const composerRef = ref<InstanceType<typeof PipelineComposer> | null>(null)
+const activeNoteId = ref<number | null>(null)
+let noteHighlightTimer: ReturnType<typeof setTimeout> | null = null
 const directive = ref('')
+
+function focusComposer() {
+  void nextTick(() => composerRef.value?.focusDirective())
+}
+
+function openNotesTab(noteId?: number) {
+  activeTab.value = 'notes'
+  if (noteId == null) return
+  activeNoteId.value = noteId
+  if (noteHighlightTimer !== null) clearTimeout(noteHighlightTimer)
+  noteHighlightTimer = setTimeout(() => {
+    if (activeNoteId.value === noteId) activeNoteId.value = null
+  }, 2400)
+  void nextTick(() => {
+    document
+      .querySelector<HTMLElement>(`[data-note-card-id="${noteId}"]`)
+      ?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
+  })
+}
+
+defineExpose({ focusComposer, openNotesTab })
 /** 最近一次提交/起笔的指令：校验拦截时不丢输入，报错重试时继续透传 */
 const lastDirective = ref<string | undefined>(undefined)
 const submittedPending = ref(false)
@@ -101,6 +125,7 @@ watch(
 )
 onUnmounted(() => {
   if (waitTimer !== null) clearInterval(waitTimer)
+  if (noteHighlightTimer !== null) clearTimeout(noteHighlightTimer)
 })
 const waitSeconds = computed(() =>
   props.state.running && props.state.lastEventAt
@@ -491,7 +516,9 @@ const modelSourceHint = computed(() => {
           <VermilionNoteCard
             v-for="note in pendingNotes"
             :key="note.id"
+            :data-note-card-id="note.id"
             class="w-full [&_.connector]:hidden"
+            :class="activeNoteId === note.id ? 'ring-2 ring-cinnabar ring-offset-2 ring-offset-paper-surface' : ''"
             :note="note"
             :diff-for="diffFor"
             show-locate
@@ -530,6 +557,7 @@ const modelSourceHint = computed(() => {
 
     <!-- 底部吸底 Copilot 输入区 -->
     <PipelineComposer
+      ref="composerRef"
       v-model:mode="mode"
       v-model:max-rewrite-rounds="maxRewriteRounds"
       v-model:channel="channel"

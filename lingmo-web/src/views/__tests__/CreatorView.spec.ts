@@ -24,11 +24,16 @@ vi.mock('@/composables/useToast', () => ({ useToast: () => toast }))
 
 import CreatorView from '../CreatorView.vue'
 
-/** 显式 stub 流水线面板，方便在用例里模拟采纳事件 */
+const pipelineSpy = { focusComposer: vi.fn(), openNotesTab: vi.fn() }
+/** 显式 stub 流水线面板，方便在用例里模拟采纳事件与方法调用 */
 const PipelinePanelStub = defineComponent({
   name: 'PipelinePanel',
-  emits: ['run', 'abort', 'adopt-draft', 'adopt-note', 'dismiss-note', 'locate-note'],
-  template: '<div data-test="pipeline-panel" />',
+  props: ['action'],
+  emits: ['run', 'abort', 'adopt-draft', 'adopt-note', 'dismiss-note', 'locate-note', 'update:action'],
+  setup(_, { expose }) {
+    expose(pipelineSpy)
+    return () => h('div', { 'data-test': 'pipeline-panel' })
+  },
 })
 
 const doc = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: '当前正文' }] }] }
@@ -36,7 +41,10 @@ const chapter: ChapterDraft = {
   id: 11, bookId: 1, number: 1, title: '第一章', content: doc, wordCount: 4, contentRevision: 2,
 }
 const paper = defineComponent({
-  setup(_, { expose }) {
+  name: 'DraftPaper',
+  props: ['notes', 'chapterTitle', 'hasChapter', 'authorName', 'marginNotes'],
+  emits: ['change', 'word-count-change', 'selection-change', 'adopt', 'dismiss', 'cite-click', 'ai-polish-selection', 'select-note'],
+  setup(_, { expose, slots }) {
     expose({
       getDoc: () => doc,
       setDoc: () => {},
@@ -46,10 +54,11 @@ const paper = defineComponent({
       getEndPos: () => 0,
       textBetween: () => '',
       scrollToAnchor: () => {},
+      scrollToNote: () => {},
       focus: () => {},
       wordCount: 4,
     })
-    return () => h('div')
+    return () => h('div', { 'data-test': 'draft-paper' }, slots['micro-tools']?.())
   },
 })
 
@@ -453,6 +462,64 @@ describe('CreatorView · 正典徽标与纸卡署名接线', () => {
     expect(badge.exists()).toBe(true)
     expect(badge.text()).toBe('正典 3 页')
     expect(wrapper.findComponent(CreatorTopBar).props('canonPageCount')).toBe(3)
+    wrapper.unmount()
+  })
+})
+
+describe('CreatorView · 边批开关、选区润色联动与锚点回指（Task 10）', () => {
+  const originalWidth = window.innerWidth
+  beforeEach(() => {
+    vi.clearAllMocks()
+    localStorage.clear()
+    api.getBookInfo.mockResolvedValue({ id: 1, bookName: '测试作品' })
+    api.pageChapterDrafts.mockResolvedValue({ records: [chapter], total: 1 })
+    wiki.listWikiPages.mockResolvedValue([])
+  })
+  afterEach(() => {
+    Object.defineProperty(window, 'innerWidth', { value: originalWidth, configurable: true, writable: true })
+    localStorage.clear()
+  })
+
+  it('视口 < 1536px 时不显示边批模式开关且 marginNotes 为 false', async () => {
+    Object.defineProperty(window, 'innerWidth', { value: 1280, configurable: true, writable: true })
+    const wrapper = mountCreator()
+    await flushPromises()
+
+    expect(wrapper.find('[data-margin-notes-toggle]').exists()).toBe(false)
+    expect(wrapper.findComponent(paper).props('marginNotes')).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('视口 >= 1536px 时默认关闭边批，点击开关切换并持久化到 localStorage', async () => {
+    Object.defineProperty(window, 'innerWidth', { value: 1600, configurable: true, writable: true })
+    const wrapper = mountCreator()
+    await flushPromises()
+
+    const toggle = wrapper.find('[data-margin-notes-toggle]')
+    expect(toggle.exists()).toBe(true)
+    expect(toggle.attributes('aria-pressed')).toBe('false')
+    expect(wrapper.findComponent(paper).props('marginNotes')).toBe(false)
+
+    await toggle.trigger('click')
+    expect(toggle.attributes('aria-pressed')).toBe('true')
+    expect(wrapper.findComponent(paper).props('marginNotes')).toBe(true)
+    expect(localStorage.getItem('lingmo:creator-margin-notes')).toBe('1')
+    wrapper.unmount()
+  })
+
+  it('ai-polish-selection 切到润色、展开右栏并聚焦输入框；select-note 展开右栏并切到朱批页签', async () => {
+    Object.defineProperty(window, 'innerWidth', { value: 1200, configurable: true, writable: true })
+    const wrapper = mountCreator()
+    await flushPromises()
+
+    wrapper.findComponent(paper).vm.$emit('ai-polish-selection', { from: 1, to: 5, text: '夜色微凉' })
+    await flushPromises()
+    expect(wrapper.findComponent(PipelinePanelStub).props('action')).toBe('润色')
+    expect(pipelineSpy.focusComposer).toHaveBeenCalledTimes(1)
+
+    wrapper.findComponent(paper).vm.$emit('select-note', 42)
+    await flushPromises()
+    expect(pipelineSpy.openNotesTab).toHaveBeenCalledWith(42)
     wrapper.unmount()
   })
 })

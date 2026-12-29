@@ -28,6 +28,7 @@ import { useCreatorAi } from '@/composables/useCreatorAi'
 import { useUnsavedGuard } from '@/composables/useUnsavedGuard'
 import { useChapterOps } from '@/composables/useChapterOps'
 import { useCreatorBookInfo } from '@/composables/useCreatorBookInfo'
+import { useCreatorMarginNotes } from '@/composables/useCreatorMarginNotes'
 import type { ChapterDraft } from '@/api/types'
 import { sanitizeTiptapContent } from '@/utils/draftText'
 import { consumePendingContext } from '@/utils/wikiGraphV2'
@@ -60,9 +61,11 @@ const {
 const chapterTitle = ref('')
 const chapters = useChapters(bookId)
 const paperRef = ref<InstanceType<typeof DraftPaper> | null>(null)
+const pipelinePanelRef = ref<InstanceType<typeof PipelinePanel> | null>(null)
 const focusMode = ref(false)
 /** 1024–1279px 右栏默认折叠为图标条；≥1280 默认展开 */
 const pipelineCollapsed = ref(typeof window !== 'undefined' && window.innerWidth < 1280)
+const { isUltraWide, marginNotesPref, marginNotesActive, toggleMarginNotes } = useCreatorMarginNotes()
 
 const currentChapter = computed<ChapterDraft | null>(() => chapters.currentChapter.value)
 
@@ -107,12 +110,6 @@ const pendingReviewCount = computed(() => {
   if (!counts) return 0
   return (counts.conflict ?? 0) + (counts.assertion ?? 0) + (counts.safety ?? 0) + (counts.unmet ?? 0)
 })
-
-/* ---------------- 整书创作（独立工作室页面） ---------------- */
-
-function openBookCreation() {
-  router.push(`/creation/${bookId}`)
-}
 
 onMounted(async () => {
   await Promise.all([loadBook(), chapters.loadAll()])
@@ -270,6 +267,20 @@ watch(
   },
 )
 
+function handleAiPolishSelection(payload: { from: number; to: number; text: string }) {
+  Object.assign(selection, { ...payload, empty: false })
+  action.value = '润色'
+  if (typeof window !== 'undefined' && window.innerWidth < 1024) pipelineSheetOpen.value = true
+  else pipelineCollapsed.value = false
+  void nextTick(() => pipelinePanelRef.value?.focusComposer())
+}
+
+function handleSelectNote(noteId: number) {
+  if (typeof window !== 'undefined' && window.innerWidth < 1024) pipelineSheetOpen.value = true
+  else pipelineCollapsed.value = false
+  void nextTick(() => pipelinePanelRef.value?.openNotesTab(noteId))
+}
+
 const pipelineSheetOpen = ref(false)
 const runInspectorOpen = ref(false)
 /** T15：运行回放（DemoMode 组件此前未接线入口） */
@@ -303,7 +314,7 @@ const replayOpen = ref(false)
         @open-chapters="chapterSheetOpen = true"
         @edit-book="bookEditOpen = true"
         @open-canon="canonOpen = true"
-        @open-creation="openBookCreation"
+        @open-creation="router.push(`/creation/${bookId}`)"
         @open-review="reviewSheetOpen = true"
         @open-pipeline="pipelineSheetOpen = true"
       />
@@ -323,21 +334,35 @@ const replayOpen = ref(false)
       />
     </template>
 
-    <!-- 中央稿纸：朱批浮层 + 采纳/放弃 -->
+    <!-- 中央稿纸：朱批锚定 + 悬浮选区工具条 + 可选边批模式 -->
     <DraftPaper
       ref="paperRef"
       :notes="ai.notes"
       :chapter-title="chapterTitle"
       :has-chapter="!!currentChapter"
       :author-name="book?.authorName"
-      margin-notes
+      :margin-notes="marginNotesActive"
       @change="markDirty"
       @word-count-change="onWordCountChange"
       @selection-change="Object.assign(selection, $event)"
+      @ai-polish-selection="handleAiPolishSelection"
+      @select-note="handleSelectNote"
       @adopt="handleAdopt"
       @dismiss="handleDismiss"
       @cite-click="(pageId) => router.push(`/wiki/${bookId}?page=${pageId}`)"
-    />
+    >
+      <template v-if="isUltraWide" #micro-tools>
+        <button
+          type="button"
+          data-margin-notes-toggle
+          :aria-pressed="marginNotesPref ? 'true' : 'false'"
+          title="边批模式（仅 ≥1536px 宽屏可用）"
+          class="ml-1 inline-flex h-6 items-center rounded-sm border px-1.5 text-caption whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+          :class="marginNotesPref ? 'border-cinnabar-line bg-cinnabar-wash text-cinnabar' : 'border-mist-line text-ink-tertiary hover:text-ink'"
+          @click="toggleMarginNotes"
+        >边批模式</button>
+      </template>
+    </DraftPaper>
 
     <template #right>
       <div class="flex h-full min-h-0 w-full">
@@ -370,6 +395,7 @@ const replayOpen = ref(false)
             @collapse="pipelineCollapsed = true"
           />
           <PipelinePanel
+            ref="pipelinePanelRef"
             v-model:mode="mode"
             v-model:max-rewrite-rounds="maxRewriteRounds"
             v-model:channel="channel"

@@ -151,6 +151,26 @@ describe('PipelinePanel Mira Copilot 页签与朱批', () => {
     expect(wrapper.findComponent({ name: 'DraftCompare' }).exists()).toBe(true)
     wrapper.unmount()
   })
+
+  it('暴露 openNotesTab(noteId) 与 focusComposer() 供创作台联动', async () => {
+    const notes: VermilionNote[] = [
+      { id: 201, kind: '续写', label: '本章末尾', text: '高亮朱批', anchorPos: 2, status: 'ready' },
+    ]
+    const wrapper = mountPanel({ stages: [] }, vi.fn(), { notes })
+    document.body.appendChild(wrapper.element)
+    const vm = wrapper.vm as unknown as { openNotesTab: (id?: number) => void; focusComposer: () => void }
+
+    vm.openNotesTab(201)
+    await flushPromises()
+    const card = wrapper.get('[data-note-card-id="201"]')
+    expect(card.classes()).toContain('ring-cinnabar')
+
+    vm.focusComposer()
+    await flushPromises()
+    expect(document.activeElement).toBe(wrapper.get('[data-pipeline-directive]').element)
+
+    wrapper.unmount()
+  })
 })
 
 describe('PipelinePanel 步骤轨迹入口', () => {

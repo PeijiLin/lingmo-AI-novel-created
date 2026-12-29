@@ -22,6 +22,7 @@ import {
   Undo2,
   Redo2,
   Minus,
+  Sparkles,
 } from 'lucide-vue-next'
 import { cn } from '@/utils/cn'
 import { countWords, textToTiptapDoc, tiptapDocToPlainText } from '@/utils/tiptap'
@@ -30,8 +31,13 @@ import type { VermilionNote as VermilionNoteData } from '@/composables/useAiCrea
 
 /* ---------------- 朱批锚点 decoration 插件（不入文档数据） ---------------- */
 
+interface AnchorItem {
+  id: number
+  pos: number
+}
+
 interface AnchorMeta {
-  positions: number[]
+  anchors: AnchorItem[]
 }
 
 const anchorKey = new PluginKey<DecorationSet>('vermilionAnchor')
@@ -47,18 +53,32 @@ const VermilionAnchor = Extension.create({
           apply(tr, old) {
             const meta = tr.getMeta(anchorKey) as AnchorMeta | undefined
             if (meta) {
-              const decos: Decoration[] = []
-              for (const pos of meta.positions) {
-                const clamped = Math.min(Math.max(pos, 0), tr.doc.content.size)
+              const grouped = new Map<number, { end: number; ids: number[] }>()
+              for (const anchor of meta.anchors) {
+                const clamped = Math.min(Math.max(anchor.pos, 0), tr.doc.content.size)
                 const $pos = tr.doc.resolve(clamped)
                 for (let depth = $pos.depth; depth >= 0; depth -= 1) {
                   const node = $pos.node(depth)
                   if (node.type.name === 'paragraph' || node.type.name === 'heading') {
                     const start = $pos.before(depth)
-                    decos.push(Decoration.node(start, start + node.nodeSize, { class: 'vermilion-anchor' }))
+                    const existing = grouped.get(start)
+                    if (existing) {
+                      if (!existing.ids.includes(anchor.id)) existing.ids.push(anchor.id)
+                    } else {
+                      grouped.set(start, { end: start + node.nodeSize, ids: [anchor.id] })
+                    }
                     break
                   }
                 }
+              }
+              const decos: Decoration[] = []
+              for (const [start, info] of grouped) {
+                decos.push(
+                  Decoration.node(start, info.end, {
+                    class: 'vermilion-anchor',
+                    'data-note-id': String(info.ids[0]),
+                  }),
+                )
               }
               return DecorationSet.create(tr.doc, decos)
             }
@@ -116,18 +136,21 @@ const CiteMark = Mark.create({
   },
 })
 
-const props = defineProps<{
-  /** 朱批列表（浮动层渲染 + 段落锚定） */
-  notes: VermilionNoteData[]
-  /** 稿纸右侧边际是否渲染浮动朱批层（宽屏）；窄屏由父级收进侧栏 */
-  marginNotes?: boolean
-  /** 纸内章标题（样张：标题在纸卡顶部居中；空则不渲染） */
-  chapterTitle?: string
-  /** 是否已选中章节：标题可空，署名只要在章节里就显示 */
-  hasChapter?: boolean
-  /** 署名作者（样张：作者 · 草稿；缺省只显示草稿） */
-  authorName?: string
-}>()
+const props = withDefaults(
+  defineProps<{
+    /** 朱批列表（段落锚定；仅在 marginNotes=true 时渲染浮动旁注层） */
+    notes: VermilionNoteData[]
+    /** 是否在稿纸右侧边际渲染浮动朱批层（默认关闭，朱批统一由右栏「朱批」页签承载） */
+    marginNotes?: boolean
+    /** 纸内章标题（样张：标题在纸卡顶部居中；空则不渲染） */
+    chapterTitle?: string
+    /** 是否已选中章节：标题可空，署名只要在章节里就显示 */
+    hasChapter?: boolean
+    /** 署名作者（样张：作者 · 草稿；缺省只显示草稿） */
+    authorName?: string
+  }>(),
+  { marginNotes: false },
+)
 
 const byline = computed(() => (props.authorName ? `${props.authorName} · 草稿` : '草稿'))
 
@@ -138,6 +161,10 @@ const emit = defineEmits<{
   change: []
   /** 点击引文角标：父级据此回指 wiki 页 */
   'cite-click': [pageId: string]
+  /** 点击朱批锚定段落：通知父级切换到右栏「朱批」页签并高亮对应卡片 */
+  'select-note': [noteId: number]
+  /** 点击悬浮选区条「AI 润色这段」：联动右栏进入润色态并聚焦输入框 */
+  'ai-polish-selection': [payload: { from: number; to: number; text: string }]
   adopt: [noteId: number]
   dismiss: [noteId: number]
 }>()
@@ -179,11 +206,18 @@ const editor = useEditor({
     },
     handleDOMEvents: {
       click: (_view, event) => {
-        const el = (event.target as HTMLElement | null)?.closest?.('[data-cite-page]') as HTMLElement | null
+        const target = event.target as HTMLElement | null
+        const el = target?.closest?.('[data-cite-page]') as HTMLElement | null
         const pageId = el?.getAttribute('data-cite-page')
         if (pageId) {
           emit('cite-click', pageId)
           return true
+        }
+        const anchorEl = target?.closest?.('.vermilion-anchor[data-note-id]') as HTMLElement | null
+        const rawNoteId = anchorEl?.getAttribute('data-note-id')
+        if (rawNoteId) {
+          const noteId = Number(rawNoteId)
+          if (Number.isFinite(noteId)) emit('select-note', noteId)
         }
         return false
       },
@@ -208,12 +242,9 @@ const editor = useEditor({
   },
   onSelectionUpdate({ editor }) {
     const { from, to, empty } = editor.state.selection
-    emit('selection-change', {
-      from,
-      to,
-      empty,
-      text: editor.state.doc.textBetween(from, to, '\n'),
-    })
+    const text = editor.state.doc.textBetween(from, to, '\n')
+    emit('selection-change', { from, to, empty, text })
+    updateSelectionBar(editor, from, to, empty, text)
   },
 })
 
@@ -292,7 +323,26 @@ function getEndPos(): number {
   return editor.value?.state.doc.content.size ?? 0
 }
 
-defineExpose({ setDoc, getDoc, getPlainText, appendText, replaceRange, textBetween, scrollToAnchor, focus, getEndPos, wordCount })
+/** 根据朱批 ID 反向定位到稿纸对应锚点段落 */
+function scrollToNote(noteId: number) {
+  const note = props.notes.find((n) => n.id === noteId)
+  if (!note) return
+  scrollToAnchor(note.anchorPos)
+}
+
+defineExpose({
+  setDoc,
+  getDoc,
+  getPlainText,
+  appendText,
+  replaceRange,
+  textBetween,
+  scrollToAnchor,
+  scrollToNote,
+  focus,
+  getEndPos,
+  wordCount,
+})
 
 /* ---------------- 锚点定位（QA #02：朱批列表点击后跳到稿纸落点并闪一下） ---------------- */
 
@@ -303,13 +353,17 @@ function scrollToAnchor(pos: number) {
   const el = scrollEl.value
   if (!view || !el) return
   const p = Math.min(Math.max(pos, 0), view.state.doc.content.size)
+  const applyScroll = (top: number) => {
+    if (typeof el.scrollTo === 'function') el.scrollTo({ top, behavior: 'smooth' })
+    else el.scrollTop = top
+  }
   try {
     const coords = view.coordsAtPos(p)
     const elRect = el.getBoundingClientRect()
-    el.scrollTo({ top: el.scrollTop + (coords.top - elRect.top) - 96, behavior: 'smooth' })
+    applyScroll(el.scrollTop + (coords.top - elRect.top) - 96)
   } catch {
     // 锚点越界（文档已变）：尽力滚到末尾
-    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
+    applyScroll(el.scrollHeight)
   }
   flashAnchor(p)
 }
@@ -332,6 +386,72 @@ function flashAnchor(pos: number) {
   }
 }
 
+/* ---------------- 浮动选区工具条（非空选区时出现） ---------------- */
+
+const selectionBar = ref({
+  visible: false,
+  top: 8,
+  left: 140,
+  from: 0,
+  to: 0,
+  text: '',
+})
+
+function updateSelectionBarPosition(target: Editor, from: number, to: number) {
+  const view = target.view
+  const shell = paperEl.value
+  if (!view || !shell) return
+  try {
+    const start = view.coordsAtPos(from)
+    const end = view.coordsAtPos(to)
+    const shellRect = shell.getBoundingClientRect()
+    if (shellRect && (start.top !== 0 || start.left !== 0 || end.left !== 0)) {
+      const centerX = (start.left + end.right) / 2 - shellRect.left
+      const halfBar = Math.min(148, Math.max(0, (shellRect.width - 16) / 2))
+      const maxLeft = Math.max(halfBar + 8, shellRect.width - halfBar - 8)
+      selectionBar.value.top = Math.max(8, start.top - shellRect.top - 42)
+      selectionBar.value.left = Math.min(Math.max(centerX, halfBar + 8), maxLeft)
+    }
+  } catch {
+    // jsdom 或视图暂未完成布局时沿用安全默认位置
+  }
+}
+
+function updateSelectionBar(target: Editor, from: number, to: number, empty: boolean, text: string) {
+  if (empty || text.trim().length === 0) {
+    selectionBar.value.visible = false
+    selectionBar.value.text = ''
+    return
+  }
+  selectionBar.value.from = from
+  selectionBar.value.to = to
+  selectionBar.value.text = text
+  selectionBar.value.visible = true
+  updateSelectionBarPosition(target, from, to)
+}
+
+function hideSelectionBar() {
+  selectionBar.value.visible = false
+}
+
+function onPolishSelection() {
+  if (!selectionBar.value.text.trim()) return
+  const payload = {
+    from: selectionBar.value.from,
+    to: selectionBar.value.to,
+    text: selectionBar.value.text,
+  }
+  selectionBar.value.visible = false
+  emit('ai-polish-selection', payload)
+}
+
+function onPaperScroll() {
+  scheduleRecompute()
+  if (selectionBar.value.visible && editor.value) {
+    updateSelectionBarPosition(editor.value, selectionBar.value.from, selectionBar.value.to)
+  }
+}
+
 /* ---------------- 浮动朱批层定位 ---------------- */
 
 interface NoteLayout {
@@ -349,7 +469,7 @@ function scheduleRecompute() {
 
 function recomputeNoteLayouts() {
   const view = editor.value?.view
-  if (!view || !paperEl.value) {
+  if (!view || !paperEl.value || !hasMarginNotes.value) {
     noteLayouts.value = []
     return
   }
@@ -375,10 +495,10 @@ function recomputeNoteLayouts() {
 function syncAnchors() {
   const view = editor.value?.view
   if (!view) return
-  const positions = props.notes
+  const anchors: AnchorItem[] = props.notes
     .filter((n) => n.status === 'streaming' || n.status === 'ready')
-    .map((n) => Math.min(Math.max(n.anchorPos, 0), view.state.doc.content.size))
-  view.dispatch(view.state.tr.setMeta(anchorKey, { positions }))
+    .map((n) => ({ id: n.id, pos: Math.min(Math.max(n.anchorPos, 0), view.state.doc.content.size) }))
+  view.dispatch(view.state.tr.setMeta(anchorKey, { anchors }))
 }
 
 watch(
@@ -390,13 +510,20 @@ watch(
   { deep: false },
 )
 
+watch(
+  () => props.marginNotes,
+  () => {
+    void nextTick(() => scheduleRecompute())
+  },
+)
+
 let resizeObserver: ResizeObserver | null = null
 let scrollHandler: (() => void) | null = null
 
 onMounted(() => {
   resizeObserver = new ResizeObserver(() => scheduleRecompute())
   if (editor.value?.view?.dom) resizeObserver.observe(editor.value.view.dom)
-  scrollHandler = () => scheduleRecompute()
+  scrollHandler = () => onPaperScroll()
   window.addEventListener('scroll', scrollHandler, { passive: true })
   window.addEventListener('resize', scrollHandler, { passive: true })
 })
@@ -427,18 +554,25 @@ interface ToolButton {
   disabled: boolean
 }
 
-const toolbar = computed<ToolButton[]>(() => {
+const microTools = computed<ToolButton[]>(() => {
   const e = editor.value
   if (!e) return []
   return [
     { title: '撤销', icon: Undo2, run: () => e.chain().focus().undo().run(), active: false, disabled: !e.can().undo() },
     { title: '重做', icon: Redo2, run: () => e.chain().focus().redo().run(), active: false, disabled: !e.can().redo() },
+    { title: '章内小节', icon: Heading2, run: () => e.chain().focus().toggleHeading({ level: 2 }).run(), active: e.isActive('heading', { level: 2 }), disabled: false },
+    { title: '分隔线', icon: Minus, run: () => e.chain().focus().setHorizontalRule().run(), active: false, disabled: false },
+  ]
+})
+
+const selectionTools = computed<ToolButton[]>(() => {
+  const e = editor.value
+  if (!e) return []
+  return [
     { title: '加粗', icon: Bold, run: () => e.chain().focus().toggleBold().run(), active: e.isActive('bold'), disabled: false },
     { title: '斜体', icon: Italic, run: () => e.chain().focus().toggleItalic().run(), active: e.isActive('italic'), disabled: false },
     { title: '删除线', icon: Strikethrough, run: () => e.chain().focus().toggleStrike().run(), active: e.isActive('strike'), disabled: false },
-    { title: '章内小节', icon: Heading2, run: () => e.chain().focus().toggleHeading({ level: 2 }).run(), active: e.isActive('heading', { level: 2 }), disabled: false },
     { title: '引文', icon: Quote, run: () => e.chain().focus().toggleBlockquote().run(), active: e.isActive('blockquote'), disabled: false },
-    { title: '分隔线', icon: Minus, run: () => e.chain().focus().setHorizontalRule().run(), active: false, disabled: false },
   ]
 })
 </script>
@@ -449,32 +583,49 @@ const toolbar = computed<ToolButton[]>(() => {
     class="paper-shell relative flex h-full min-h-0 w-full flex-col bg-paper-surface"
     @dragover.prevent
     @drop.prevent="onDrop"
+    @keydown.escape="hideSelectionBar"
   >
-    <!-- 工具栏 -->
-    <div v-if="editor" class="flex items-center gap-0.5 border-b border-mist-line px-3 py-1.5">
-      <template v-for="(btn, i) in toolbar" :key="btn.title">
-        <span v-if="i === 2 || i === 6" class="mx-1 h-4 w-px bg-mist-line" />
-        <button
-          type="button"
-          :title="btn.title"
-          :aria-label="btn.title"
-          :disabled="btn.disabled"
-          :class="cn(
-            'inline-flex size-7 items-center justify-center rounded-sm text-ink-secondary transition-colors duration-150 ease-[var(--ease-paper)]',
-            'hover:bg-paper hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40',
-            btn.active && 'bg-ink-indigo/10 text-ink-indigo',
-            btn.disabled && 'pointer-events-none opacity-40',
-          )"
-          @click="btn.run"
-        >
-          <component :is="btn.icon" class="size-3.5" />
-        </button>
-      </template>
-      <span class="ml-auto shrink-0 pr-1 text-xs text-ink-secondary">{{ wordCount }} 字</span>
+    <!-- 悬浮选区工具条：仅非空选区时出现在选区上方 -->
+    <div
+      v-if="editor && selectionBar.visible"
+      data-selection-toolbar
+      role="toolbar"
+      aria-label="选区快捷工具"
+      class="absolute z-20 flex -translate-x-1/2 items-center gap-0.5 rounded-full border border-mist-line bg-paper-surface/95 px-1.5 py-1 shadow-overlay backdrop-blur-sm"
+      :style="{ top: `${selectionBar.top}px`, left: `${selectionBar.left}px` }"
+      @mousedown.prevent
+    >
+      <button
+        v-for="btn in selectionTools"
+        :key="btn.title"
+        type="button"
+        :title="btn.title"
+        :aria-label="btn.title"
+        :class="cn(
+          'inline-flex size-7 items-center justify-center rounded-full text-ink-secondary transition-colors duration-150 ease-[var(--ease-paper)]',
+          'hover:bg-paper hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40',
+          btn.active && 'bg-ink-indigo/10 text-ink-indigo',
+        )"
+        @mousedown.prevent
+        @click="btn.run"
+      >
+        <component :is="btn.icon" class="size-3.5" />
+      </button>
+      <span class="mx-1 h-4 w-px bg-mist-line" aria-hidden="true" />
+      <button
+        type="button"
+        data-selection-ai-polish
+        class="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-full bg-cinnabar-wash px-2.5 text-xs font-medium text-cinnabar transition-colors duration-150 ease-[var(--ease-paper)] hover:bg-cinnabar/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cinnabar/40"
+        @mousedown.prevent
+        @click="onPolishSelection"
+      >
+        <Sparkles class="size-3.5" aria-hidden="true" />
+        AI 润色这段
+      </button>
     </div>
 
     <!-- 稿纸主体 -->
-    <div ref="scrollEl" class="relative min-h-0 flex-1 overflow-y-auto bg-paper">
+    <div ref="scrollEl" class="relative min-h-0 flex-1 overflow-y-auto bg-paper" @scroll="onPaperScroll">
       <div
         class="paper-column relative mx-auto w-full max-w-6xl px-4 py-6 lg:px-10"
         :class="hasMarginNotes ? 'lg:pr-[19.5rem]' : ''"
@@ -482,8 +633,36 @@ const toolbar = computed<ToolButton[]>(() => {
         <!-- 纸卡（样张：居中白纸、细边、轻阴影；标题与署名在纸内） -->
         <article
           data-paper-card
-          class="mx-auto w-full max-w-[620px] rounded-lg border border-mist-line bg-paper-surface px-5 py-7 shadow-card sm:px-11 sm:pt-[30px] sm:pb-9"
+          class="mx-auto w-full max-w-[620px] rounded-lg border border-mist-line bg-paper-surface px-5 pt-4 pb-7 shadow-card sm:px-11 sm:pt-4 sm:pb-9"
         >
+          <!-- 纸内右上紧凑微工具（替代旧常驻全宽 40px 工具栏） -->
+          <div
+            v-if="editor"
+            data-paper-micro-tools
+            class="mb-2 flex flex-wrap items-center justify-end gap-0.5"
+          >
+            <span class="pr-1 text-caption tabular-nums text-ink-tertiary">{{ wordCount }} 字</span>
+            <span class="mx-1 h-3.5 w-px bg-mist-line" aria-hidden="true" />
+            <button
+              v-for="btn in microTools"
+              :key="btn.title"
+              type="button"
+              :title="btn.title"
+              :aria-label="btn.title"
+              :disabled="btn.disabled"
+              :class="cn(
+                'inline-flex size-6 items-center justify-center rounded-sm text-ink-tertiary transition-colors duration-150 ease-[var(--ease-paper)]',
+                'hover:bg-paper hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40',
+                btn.active && 'bg-ink-indigo/10 text-ink-indigo',
+                btn.disabled && 'pointer-events-none opacity-40',
+              )"
+              @click="btn.run"
+            >
+              <component :is="btn.icon" class="size-3.5" />
+            </button>
+            <slot name="micro-tools" />
+          </div>
+
           <h2
             v-if="chapterTitle"
             data-paper-title
