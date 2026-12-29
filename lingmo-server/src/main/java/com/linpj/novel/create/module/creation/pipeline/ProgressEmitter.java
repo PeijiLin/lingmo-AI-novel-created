@@ -14,6 +14,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BiConsumer;
 
 /**
  * SSE 进度发射器：封装 Sinks.Many，向客户端推送 stage / content 混合事件流（设计 4.3 协议）
@@ -31,6 +32,9 @@ public class ProgressEmitter {
 
     /** sink */
     private final Sinks.Many<ServerSentEvent<String>> sink;
+
+    /** 可选桥接监听器（用于将攒批/过滤后的 stage 与 content 事件转接至外部枢纽） */
+    private final BiConsumer<String, String> bridgeListener;
 
     /** 可选正文过滤器（跨 chunk 的内部标记在出口被拦下） */
     private com.linpj.novel.create.common.utils.DraftStreamSanitizer contentFilter;
@@ -65,14 +69,21 @@ public class ProgressEmitter {
     /** 构造发射器（sink 为多播通道；合并/心跳参数决定攒批与心跳行为） */
     private ProgressEmitter(Sinks.Many<ServerSentEvent<String>> sink, Duration mergeWindow, int mergeChars,
                             Duration heartbeatInterval) {
+        this(sink, mergeWindow, mergeChars, heartbeatInterval, null);
+    }
+
+    /** 构造发射器（支持纯 sink、纯 bridgeListener 或丢弃模式） */
+    private ProgressEmitter(Sinks.Many<ServerSentEvent<String>> sink, Duration mergeWindow, int mergeChars,
+                            Duration heartbeatInterval, BiConsumer<String, String> bridgeListener) {
         this.sink = sink;
         this.mergeWindow = mergeWindow == null ? Duration.ZERO : mergeWindow;
         this.mergeChars = mergeChars;
         this.heartbeatInterval = heartbeatInterval == null ? Duration.ZERO : heartbeatInterval;
+        this.bridgeListener = bridgeListener;
     }
 
     /** 异步模式用：丢弃式发射器（不产生 SSE 流，仅驱动状态机） */
-    private static final ProgressEmitter DISCARDING = new ProgressEmitter(null, Duration.ZERO, 0, Duration.ZERO);
+    private static final ProgressEmitter DISCARDING = new ProgressEmitter(null, Duration.ZERO, 0, Duration.ZERO, null);
 
     /** 创建同步发射器（默认合并 50ms/64 字 + 心跳 20s，可经配置覆写） */
     public static ProgressEmitter create() {
@@ -87,7 +98,18 @@ public class ProgressEmitter {
     /** 按合并与心跳参数创建同步发射器（心跳间隔≤0 = 关闭） */
     public static ProgressEmitter create(Duration mergeWindow, int mergeChars, Duration heartbeatInterval) {
         return new ProgressEmitter(Sinks.many().unicast().onBackpressureBuffer(), mergeWindow, mergeChars,
-                heartbeatInterval);
+                heartbeatInterval, null);
+    }
+
+    /** 创建桥接发射器：复用攒批与正文过滤器管线，将事件转发给外部监听器（无自带 SSE sink/心跳） */
+    public static ProgressEmitter bridging(Duration mergeWindow, int mergeChars,
+                                           BiConsumer<String, String> listener) {
+        return new ProgressEmitter(null, mergeWindow, mergeChars, Duration.ZERO, listener);
+    }
+
+    /** 是否为丢弃模式（既无 SSE sink 也无桥接监听器） */
+    private boolean isDiscarding() {
+        return sink == null && bridgeListener == null;
     }
 
     /** 异步执行专用：所有事件丢弃（任务进度靠 creation_task 状态机查询） */
@@ -129,6 +151,9 @@ public class ProgressEmitter {
 
     /** 推送阶段事件（STARTED / REVISION / COMPLETED / FAILED）：先刷 content 缓冲保序 */
     public void emitStage(StageEvent event) {
+        if (isDiscarding()) {
+            return;
+        }
         if (event != null && event.getTaskId() == null && taskId != null) {
             // 入口绑定后，每个 stage 事件都携带 taskId：前端无需等 COMPLETED 才知道任务号（运行中可取消）
             event.setTaskId(taskId);
@@ -139,7 +164,7 @@ public class ProgressEmitter {
 
     /** 推送正文增量（Writer/Polisher 的 token 流）：攒批合并后发出；丢弃模式入口早退 */
     public void emitContent(String text) {
-        if (sink == null) {
+        if (isDiscarding()) {
             return; // 丢弃模式：连过滤与序列化一并省去（异步管道不消费文本）
         }
         if (text == null || text.isEmpty()) {
@@ -171,7 +196,7 @@ public class ProgressEmitter {
 
     /** 流收尾前放行过滤器里残留的安全文本，并刷出合并缓冲（过滤器尾巴先入缓冲再发出） */
     public void flushContent() {
-        if (sink == null) {
+        if (isDiscarding()) {
             return;
         }
         if (contentFilter != null) {
@@ -198,8 +223,19 @@ public class ProgressEmitter {
         emit("agent", JsonUtil.toJson(event));
     }
 
-    /** 发出原始事件（丢弃模式 sink 为空直接返回） */
+    /** 发出原始事件（丢弃模式 sink 与 bridgeListener 均为空时直接返回） */
     private void emit(String eventName, String data) {
+        if (isDiscarding()) {
+            return;
+        }
+        if (bridgeListener != null) {
+            try {
+                bridgeListener.accept(eventName, data);
+            } catch (Exception e) {
+                org.slf4j.LoggerFactory.getLogger(ProgressEmitter.class)
+                        .debug("SSE 桥接事件监听器异常，已忽略: event={}", eventName, e);
+            }
+        }
         if (sink == null) {
             return;
         }
@@ -258,10 +294,10 @@ public class ProgressEmitter {
         }
     }
 
-    /** 结束事件流（先停心跳、刷合并缓冲再发完成信号） */
+    /** 结束事件流（先停心跳、放行过滤器并刷合并缓冲再发完成信号） */
     public void complete() {
         stopHeartbeat();
-        flushBuffer();
+        flushContent();
         if (sink != null) {
             sink.tryEmitComplete();
         }

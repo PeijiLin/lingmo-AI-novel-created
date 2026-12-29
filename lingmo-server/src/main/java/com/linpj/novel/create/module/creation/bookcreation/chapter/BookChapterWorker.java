@@ -1,18 +1,25 @@
 package com.linpj.novel.create.module.creation.bookcreation.chapter;
 
 import com.linpj.novel.create.common.exception.BusinessException;
+import com.linpj.novel.create.common.utils.DraftStreamSanitizer;
+import com.linpj.novel.create.common.utils.JsonUtil;
 import com.linpj.novel.create.module.creation.pipeline.budget.BudgetExhaustedException;
 import com.linpj.novel.create.module.creation.pipeline.CreationPipelineService;
 import com.linpj.novel.create.module.creation.pipeline.CreationPipelineService.CandidateJournal;
 import com.linpj.novel.create.module.creation.pipeline.CreationPipelineService.CandidateCheckpoint;
 import com.linpj.novel.create.module.creation.pipeline.CreationPipelineService.CandidateOutcome;
 import com.linpj.novel.create.module.creation.pipeline.CreationPipelineService.CandidateRejected;
+import com.linpj.novel.create.module.creation.pipeline.ProgressEmitter;
 import com.linpj.novel.create.module.creation.pojo.AiChatRequest;
 import com.linpj.novel.create.module.creation.pipeline.model.StageCode;
+import com.linpj.novel.create.module.creation.pipeline.model.StageEvent;
 import com.linpj.novel.create.module.creation.security.InputGuard;
 import com.linpj.novel.create.module.creation.security.SafetyAuditService;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
+import java.time.Duration;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 
 import com.linpj.novel.create.module.creation.bookcreation.model.BookExecutionClaim;
@@ -22,6 +29,7 @@ import com.linpj.novel.create.module.creation.bookcreation.plan.BookAuthorReplyC
 import com.linpj.novel.create.module.creation.bookcreation.run.BookCreationSnapshot;
 import com.linpj.novel.create.module.creation.bookcreation.run.BookLeaseHeartbeat;
 import com.linpj.novel.create.module.creation.bookcreation.run.BookLeaseLost;
+import com.linpj.novel.create.module.creation.bookcreation.run.BookRunEventPublisher;
 import com.linpj.novel.create.module.creation.bookcreation.model.BookModelCalls;
 import com.linpj.novel.create.module.creation.bookcreation.model.BookModelFailure;
 import com.linpj.novel.create.module.creation.bookcreation.model.BookModelRefResolver;
@@ -47,6 +55,8 @@ public class BookChapterWorker {
     private final AuthorRequestService authorRequests;
     /** 用户模型引用解析（setter 注入；未注入/手工装配时保持平台模型路径） */
     private BookModelRefResolver modelRefs;
+    /** 整书 run 级 SSE 事件发布器（可选注入；未注入时保持丢弃模式） */
+    private BookRunEventPublisher eventPublisher;
 
     public BookChapterWorker(BookChapterExecutionService execution, CreationPipelineService pipeline,
                              InputGuard guard, SafetyAuditService audit, BookLeaseHeartbeat heartbeats,
@@ -63,6 +73,11 @@ public class BookChapterWorker {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setModelRefs(BookModelRefResolver modelRefs) {
         this.modelRefs = modelRefs;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setEventPublisher(BookRunEventPublisher eventPublisher) {
+        this.eventPublisher = eventPublisher;
     }
 
     /** 处理 */
@@ -131,6 +146,7 @@ public class BookChapterWorker {
 
     /** journal */
     private CandidateJournal journal(BookChapterExecutionService.Work work, BookLeaseHeartbeat.Watch watch) {
+        ProgressEmitter emitter = createProgressEmitter(work);
         return new CandidateJournal() {
             @Override
             public void renew() {
@@ -166,6 +182,48 @@ public class BookChapterWorker {
                 return BookModelUsage.capture(capture,
                         () -> modelCalls.execute(work.claim(), node, call));
             }
+
+            @Override
+            public ProgressEmitter progressEmitter() {
+                return emitter;
+            }
         };
+    }
+
+    /** 构造章节级桥接发射器（无 eventPublisher 时退化为丢弃模式，零性能/行为影响） */
+    private ProgressEmitter createProgressEmitter(BookChapterExecutionService.Work work) {
+        BookRunEventPublisher publisher = this.eventPublisher;
+        if (publisher == null) {
+            return ProgressEmitter.discarding();
+        }
+        long runId = work.binding().runId();
+        String chapterKey = work.binding().chapterKey() == null ? null : work.binding().chapterKey().toString();
+        int ordinal = work.snapshot() == null ? 0 : work.snapshot().ordinal();
+        AtomicBoolean pendingReset = new AtomicBoolean(false);
+        ProgressEmitter emitter = ProgressEmitter.bridging(Duration.ofMillis(60), 64, (event, data) -> {
+            if ("stage".equals(event)) {
+                StageEvent stageEvent = JsonUtil.fromJson(data, StageEvent.class);
+                if (stageEvent != null) {
+                    String code = stageEvent.getCode();
+                    String status = stageEvent.getStatus();
+                    int round = stageEvent.getRound() == null ? 0 : stageEvent.getRound();
+                    if ("REVISION".equals(status)) {
+                        pendingReset.set(true);
+                    }
+                    publisher.publishStage(runId, chapterKey, ordinal, code, status, round);
+                }
+            } else if ("content".equals(event)) {
+                @SuppressWarnings("unchecked")
+                Map<String, Object> payload = JsonUtil.fromJson(data, Map.class);
+                Object textObj = payload == null ? null : payload.get("text");
+                String text = textObj == null ? "" : textObj.toString();
+                if (!text.isEmpty()) {
+                    boolean reset = pendingReset.getAndSet(false);
+                    publisher.publishDelta(runId, chapterKey, ordinal, text, reset);
+                }
+            }
+        });
+        emitter.setContentFilter(new DraftStreamSanitizer());
+        return emitter;
     }
 }

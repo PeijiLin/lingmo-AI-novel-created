@@ -1,5 +1,6 @@
 package com.linpj.novel.create.module.creation.pipeline;
 
+import java.util.Objects;
 import java.util.function.Supplier;
 import com.linpj.novel.create.module.creation.agent.CriticAgent;
 import com.linpj.novel.create.module.creation.agent.PlannerAgent;
@@ -260,7 +261,7 @@ public class CreationPipelineService {
         var outline = snapshot.outline();
         var usage = new StageUsage();
         usage.addTokens(journal.recordedTokens());
-        var emitter = ProgressEmitter.discarding();
+        var emitter = Objects.requireNonNullElse(journal.progressEmitter(), ProgressEmitter.discarding());
         var candidate = new CandidateSession(snapshot, journal, modelRef);
         long started = System.currentTimeMillis();
         try {
@@ -317,6 +318,11 @@ public class CreationPipelineService {
         /** 模型 */
         default <T> T model(String node, Supplier<T> call) {
             return call.get();
+        }
+
+        /** 进度发射器（默认丢弃；整书创作流式桥接时由工作节点覆写） */
+        default ProgressEmitter progressEmitter() {
+            return ProgressEmitter.discarding();
         }
     }
 
