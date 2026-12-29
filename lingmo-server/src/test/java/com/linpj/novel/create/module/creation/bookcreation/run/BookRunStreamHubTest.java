@@ -460,4 +460,107 @@ class BookRunStreamHubTest {
         }
         assertEquals(0, hub.activeChannelCount());
     }
+
+    @Test
+    void terminalContinuityStage_evictsChannelAndDoesNotPolluteReconnectSnapshot() throws Exception {
+        BookRunStreamHub hub = new BookRunStreamHub(Duration.ZERO);
+        for (String terminalStatus : List.of("COMPLETED", "CONFLICT", "FAILED")) {
+            long runId = 200L + terminalStatus.hashCode();
+            // 1) 无订阅者场景：STARTED 建立缓冲，终态后自动回收通道
+            hub.publishStage(runId, "ch-1", 1, "CONTINUITY", "STARTED", 1);
+            assertEquals(1, hub.activeChannelCount());
+            hub.publishStage(runId, "ch-1", 1, "CONTINUITY", terminalStatus, 1);
+            assertEquals(0, hub.activeChannelCount(), "无订阅者时 CONTINUITY " + terminalStatus + " 应回收通道");
+
+            // 2) 有订阅者场景：订阅者收到终态事件，但重连快照不含已完成 CONTINUITY 缓冲，退订后通道归零
+            CopyOnWriteArrayList<ServerSentEvent<String>> received = new CopyOnWriteArrayList<>();
+            Disposable sub = hub.subscribe(runId).doOnNext(received::add).subscribe();
+            try {
+                hub.publishStage(runId, "ch-1", 1, "CONTINUITY", "STARTED", 1);
+                hub.publishStage(runId, "ch-1", 1, "CONTINUITY", terminalStatus, 1);
+                assertTrue(received.stream().anyMatch(sse ->
+                        BookRunStreamEvent.STAGE.equals(sse.event())
+                                && sse.data() != null
+                                && sse.data().contains("\"status\":\"" + terminalStatus + "\"")));
+
+                ServerSentEvent<String> reconnectSnapshot = hub.subscribe(runId).blockFirst(Duration.ofSeconds(2));
+                assertNotNull(reconnectSnapshot);
+                SnapshotPayload payload = JsonUtil.fromJson(reconnectSnapshot.data(), SnapshotPayload.class);
+                assertTrue(payload.chapters().isEmpty(),
+                        "重连快照不应残留已结束的 CONTINUITY(" + terminalStatus + ") 缓冲");
+            } finally {
+                sub.dispose();
+            }
+            assertEquals(0, hub.activeChannelCount(), "订阅者断开后 CONTINUITY " + terminalStatus + " 不应泄漏通道");
+        }
+    }
+
+    @Test
+    void publishStageAndClearChapterBuffer_deferUntilAfterCommit_andDiscardOnRollback() {
+        BookRunStreamHub hub = new BookRunStreamHub(Duration.ZERO);
+        long runId = 110L;
+        CopyOnWriteArrayList<ServerSentEvent<String>> received = new CopyOnWriteArrayList<>();
+        Disposable sub = hub.subscribe(runId).doOnNext(received::add).subscribe();
+        try {
+            received.clear();
+
+            // 1) 回滚事务内的 publishStage 不得推送事件或写入 liveBuffers
+            TransactionSynchronizationManager.initSynchronization();
+            hub.publishStage(runId, "ch-rb", 1, "WRITING", "STARTED", 1);
+            assertEquals(0, received.size());
+            for (TransactionSynchronization sync : TransactionSynchronizationManager.getSynchronizations()) {
+                sync.afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK);
+            }
+            TransactionSynchronizationManager.clearSynchronization();
+            assertEquals(0, received.size());
+            SnapshotPayload afterRollback = JsonUtil.fromJson(
+                    hub.subscribe(runId).blockFirst(Duration.ofSeconds(2)).data(), SnapshotPayload.class);
+            assertTrue(afterRollback.chapters().isEmpty(), "回滚的 stage 不应污染 liveBuffers");
+
+            // 2) 提交事务内的 publishStage 在 afterCommit 后推送并写入 liveBuffers
+            TransactionSynchronizationManager.initSynchronization();
+            hub.publishStage(runId, "ch-ok", 2, "CONTINUITY", "STARTED", 1);
+            assertEquals(0, received.size());
+            for (TransactionSynchronization sync : TransactionSynchronizationManager.getSynchronizations()) {
+                sync.afterCommit();
+            }
+            for (TransactionSynchronization sync : TransactionSynchronizationManager.getSynchronizations()) {
+                sync.afterCompletion(TransactionSynchronization.STATUS_COMMITTED);
+            }
+            TransactionSynchronizationManager.clearSynchronization();
+            assertEquals(1, received.size());
+            assertEquals(BookRunStreamEvent.STAGE, received.get(0).event());
+            SnapshotPayload afterCommit = JsonUtil.fromJson(
+                    hub.subscribe(runId).blockFirst(Duration.ofSeconds(2)).data(), SnapshotPayload.class);
+            assertEquals(1, afterCommit.chapters().size());
+            assertEquals("ch-ok", afterCommit.chapters().get(0).chapterKey());
+
+            // 3) 回滚事务内的 clearChapterBuffer 不得清掉在途缓冲；提交后才清理
+            TransactionSynchronizationManager.initSynchronization();
+            hub.clearChapterBuffer(runId, "ch-ok");
+            for (TransactionSynchronization sync : TransactionSynchronizationManager.getSynchronizations()) {
+                sync.afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK);
+            }
+            TransactionSynchronizationManager.clearSynchronization();
+            SnapshotPayload stillPresent = JsonUtil.fromJson(
+                    hub.subscribe(runId).blockFirst(Duration.ofSeconds(2)).data(), SnapshotPayload.class);
+            assertEquals(1, stillPresent.chapters().size(), "回滚的 clearChapterBuffer 不得清掉在途缓冲");
+
+            TransactionSynchronizationManager.initSynchronization();
+            hub.clearChapterBuffer(runId, "ch-ok");
+            for (TransactionSynchronization sync : TransactionSynchronizationManager.getSynchronizations()) {
+                sync.afterCommit();
+            }
+            for (TransactionSynchronization sync : TransactionSynchronizationManager.getSynchronizations()) {
+                sync.afterCompletion(TransactionSynchronization.STATUS_COMMITTED);
+            }
+            TransactionSynchronizationManager.clearSynchronization();
+            SnapshotPayload cleared = JsonUtil.fromJson(
+                    hub.subscribe(runId).blockFirst(Duration.ofSeconds(2)).data(), SnapshotPayload.class);
+            assertTrue(cleared.chapters().isEmpty(), "afterCommit 后 clearChapterBuffer 应清掉在途缓冲");
+        } finally {
+            sub.dispose();
+        }
+        assertEquals(0, hub.activeChannelCount());
+    }
 }

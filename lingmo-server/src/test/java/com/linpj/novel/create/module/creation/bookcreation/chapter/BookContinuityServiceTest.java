@@ -185,6 +185,56 @@ class BookContinuityServiceTest {
                         BookContinuity.Verdict.PASS, "ok", null)), List.of());
         service.finish(new BookContinuityService.Work(claim, row, null), passReport);
         verify(publisher).publishStage(31L, key.toString(), 4, "CONTINUITY", "COMPLETED", 1);
+        verify(publisher, times(2)).clearChapterBuffer(31L, key.toString());
+    }
+
+    @Test
+    void retryPublishesContinuityWaitingReasonAndFailClearsBuffer() {
+        var publisher = mock(com.linpj.novel.create.module.creation.bookcreation.run.BookRunEventPublisher.class);
+        service.setEventPublisher(publisher);
+        var blocked = BookRunAdvancerTest.run("NEEDS_ATTENTION", true, "CONTINUITY");
+        var failedCandidate = candidate(81L, "FAILED");
+        when(storage.chapter(31L, key.toString())).thenReturn(failedCandidate);
+        when(runs.chapters(31L)).thenReturn(List.of(
+                new BookCreationRunMapper.Chapter(key.toString(), 4, "READY", 1, 71L, "COMPLETED",
+                        null, null, 19L, 17L, "原稿", false, 1600)));
+        when(executions.enqueue(eq(12L), eq(31L), eq(KIND), eq(CreationMode.STANDARD),
+                eq("book-extraction:19:81"), any())).thenReturn(82L);
+        when(storage.attach(19L, 81L, 82L)).thenReturn(1);
+        when(runs.transition(31L, 4L, "QUEUED", "CONTINUITY", null)).thenReturn(1);
+
+        service.retry(blocked, key, 19L);
+        verify(publisher).publishStage(31L, key.toString(), 4, "CONTINUITY", "STARTED", 1);
+        verify(publisher).publishRunStatus(31L, "QUEUED", "CONTINUITY");
+
+        when(executions.fail(81L, KIND, 2L, "timeout", "TIMEOUT")).thenReturn(true);
+        when(storage.execution(81L)).thenReturn(failedCandidate);
+        service.fail(claim, "timeout", com.linpj.novel.create.module.creation.bookcreation.model.BookModelFailure.Kind.TIMEOUT);
+        verify(publisher).publishStage(31L, key.toString(), 4, "CONTINUITY", "FAILED", 1);
+        verify(publisher).clearChapterBuffer(31L, key.toString());
+    }
+
+    @Test
+    void adjudicationPassingClearsChapterBuffer() {
+        var publisher = mock(com.linpj.novel.create.module.creation.bookcreation.run.BookRunEventPublisher.class);
+        service.setEventPublisher(publisher);
+        var blocked = BookRunAdvancerTest.run("NEEDS_ATTENTION", true, "CONTINUITY");
+        when(runs.lockOwned(8L, 31L)).thenReturn(blocked);
+        when(runs.chapters(31L)).thenReturn(List.of(
+                new BookCreationRunMapper.Chapter(key.toString(), 1, "READY", 1, 71L, "COMPLETED",
+                        null, null, 19L, 17L, "原稿", false, 1600)));
+        when(storage.chapter(31L, key.toString()))
+                .thenReturn(candidateWithReport(reportJson(BookContinuity.Verdict.UNKNOWN)));
+        when(storage.updateReport(eq(19L), anyString())).thenReturn(1);
+        when(storage.updateState(eq(19L), anyString())).thenReturn(1);
+        when(runs.transition(31L, 4L, "QUEUED", null, null)).thenReturn(1);
+
+        service.adjudicate(8L, 31L, key, "c1",
+                new BookCreationIssueResolveRequest(4L, 19L, 1, "作者核对：误报"));
+
+        verify(publisher).publishStage(31L, key.toString(), 1, "CONTINUITY", "COMPLETED", 1);
+        verify(publisher).clearChapterBuffer(31L, key.toString());
+        verify(publisher).publishRunStatus(31L, "QUEUED", null);
     }
 
     private BookContinuityMapper.Current candidate(Long extractionId, String status) {

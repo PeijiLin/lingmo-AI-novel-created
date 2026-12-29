@@ -104,7 +104,7 @@ public class BookContinuityService {
         }
         long taskId = enqueue(run, candidate);
         requireWrite(runs.transition(run.id(), run.version(), "QUEUED", WAITING, null));
-        publishRunStatus(run.id(), "QUEUED", null);
+        publishRunStatus(run.id(), "QUEUED", WAITING);
         return taskId;
     }
 
@@ -255,6 +255,7 @@ public class BookContinuityService {
             requireWrite(storage.updateState(candidate.id(), JsonUtil.toJson(prepared.updated().state())));
             runs.bumpBlackboard(candidate.runId());
             publishStage(candidate.runId(), candidate.chapterKey(), "COMPLETED", candidate.revision());
+            clearChapterBuffer(candidate.runId(), candidate.chapterKey());
         } else {
             int remaining = countPending(prepared.updated());
             publishConflict(candidate.runId(), candidate.chapterKey(),
@@ -342,6 +343,7 @@ public class BookContinuityService {
                 publishConflictWithOrdinal(current.runId(), current.chapterKey(), ordinal,
                         conflictSummary(report, issueCount), issueCount);
             }
+            clearChapterBuffer(current.runId(), current.chapterKey());
         }
     }
 
@@ -350,6 +352,19 @@ public class BookContinuityService {
     public void fail(BookExecutionClaim claim, String reason, BookModelFailure.Kind kind) {
         if (executions.fail(claim.taskId(), KIND, claim.generation(), reason, kind == null ? null : kind.name())) {
             wakeup.afterChild(claim.runId(), claim.taskId());
+            if (eventPublisher != null && claim.runId() != null) {
+                try {
+                    Current current = storage.execution(claim.taskId());
+                    if (current != null && current.chapterKey() != null) {
+                        int ordinal = ordinalOf(current.runId(), current.chapterKey());
+                        publishStageWithOrdinal(current.runId(), current.chapterKey(), ordinal, "FAILED", current.revision());
+                        clearChapterBuffer(current.runId(), current.chapterKey());
+                    }
+                } catch (RuntimeException e) {
+                    log.warn("发布 run={} task={} CONTINUITY 失败事件失败，已忽略: {}",
+                            claim.runId(), claim.taskId(), e.getMessage());
+                }
+            }
         }
     }
 
@@ -406,6 +421,17 @@ public class BookContinuityService {
             eventPublisher.publishRunStatus(runId, status, waitingReason);
         } catch (RuntimeException e) {
             log.warn("发布 run={} 状态事件失败，已忽略: {}", runId, e.getMessage());
+        }
+    }
+
+    private void clearChapterBuffer(long runId, String chapterKey) {
+        if (eventPublisher == null || chapterKey == null) {
+            return;
+        }
+        try {
+            eventPublisher.clearChapterBuffer(runId, chapterKey);
+        } catch (RuntimeException e) {
+            log.warn("清理 run={} chapter={} 在途缓冲失败，已忽略: {}", runId, chapterKey, e.getMessage());
         }
     }
 

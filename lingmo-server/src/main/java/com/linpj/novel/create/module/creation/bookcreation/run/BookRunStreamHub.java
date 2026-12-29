@@ -166,11 +166,15 @@ public class BookRunStreamHub implements BookRunEventPublisher {
 
     @Override
     public void publishStage(long runId, String chapterKey, int ordinal, String stage, String status, int round) {
-        try {
+        runAfterCommit("stage", runId, () -> {
             String json = JsonUtil.toJson(
                     new StagePayload(runId, chapterKey, ordinal, stage, status, round, now()));
             if (chapterKey == null) {
                 emitIfSubscribed(runId, BookRunStreamEvent.STAGE, json);
+                return;
+            }
+            if (isTerminalContinuityStage(stage, status)) {
+                removeBufferAndEmitIfSubscribed(runId, chapterKey, BookRunStreamEvent.STAGE, json);
                 return;
             }
             while (true) {
@@ -186,9 +190,7 @@ public class BookRunStreamHub implements BookRunEventPublisher {
                     return;
                 }
             }
-        } catch (Exception e) {
-            log.warn("发布 run={} chapter={} stage 事件失败，已忽略: {}", runId, chapterKey, e.getMessage(), e);
-        }
+        });
     }
 
     @Override
@@ -248,42 +250,7 @@ public class BookRunStreamHub implements BookRunEventPublisher {
         runAfterCommit("chapter_done", runId, () -> {
             String json = JsonUtil.toJson(new ChapterDonePayload(
                     runId, chapterKey, ordinal, status, candidateId, actualWords, now()));
-            while (true) {
-                RunChannel target = channels.get(runId);
-                if (target == null) {
-                    return;
-                }
-                synchronized (target.emitLock) {
-                    boolean[] retry = {false};
-                    RunChannel remaining = channels.computeIfPresent(runId, (id, existing) -> {
-                        if (existing != target) {
-                            retry[0] = true;
-                            return existing;
-                        }
-                        synchronized (target.stateLock) {
-                            if (target.closed) {
-                                retry[0] = true;
-                                return existing;
-                            }
-                            if (chapterKey != null) {
-                                target.removeBufferLocked(chapterKey);
-                            }
-                            if (target.isIdleAndEmptyLocked()) {
-                                target.closed = true;
-                                return null;
-                            }
-                            return target;
-                        }
-                    });
-                    if (retry[0]) {
-                        continue;
-                    }
-                    if (remaining == target && target.subscribers.get() > 0) {
-                        target.emitLocked(BookRunStreamEvent.CHAPTER_DONE, json);
-                    }
-                    return;
-                }
-            }
+            removeBufferAndEmitIfSubscribed(runId, chapterKey, BookRunStreamEvent.CHAPTER_DONE, json);
         });
     }
 
@@ -297,23 +264,63 @@ public class BookRunStreamHub implements BookRunEventPublisher {
 
     @Override
     public void clearChapterBuffer(long runId, String chapterKey) {
-        try {
-            if (chapterKey == null) {
+        if (chapterKey == null) {
+            return;
+        }
+        runAfterCommit("clear_buffer", runId, () -> channels.computeIfPresent(runId, (id, existing) -> {
+            synchronized (existing.stateLock) {
+                existing.removeBufferLocked(chapterKey);
+                if (existing.isIdleAndEmptyLocked()) {
+                    existing.closed = true;
+                    return null;
+                }
+                return existing;
+            }
+        }));
+    }
+
+    private void removeBufferAndEmitIfSubscribed(long runId, String chapterKey, String eventName, String json) {
+        while (true) {
+            RunChannel target = channels.get(runId);
+            if (target == null) {
                 return;
             }
-            channels.computeIfPresent(runId, (id, existing) -> {
-                synchronized (existing.stateLock) {
-                    existing.removeBufferLocked(chapterKey);
-                    if (existing.isIdleAndEmptyLocked()) {
-                        existing.closed = true;
-                        return null;
+            synchronized (target.emitLock) {
+                boolean[] retry = {false};
+                RunChannel remaining = channels.computeIfPresent(runId, (id, existing) -> {
+                    if (existing != target) {
+                        retry[0] = true;
+                        return existing;
                     }
-                    return existing;
+                    synchronized (target.stateLock) {
+                        if (target.closed) {
+                            retry[0] = true;
+                            return existing;
+                        }
+                        if (chapterKey != null) {
+                            target.removeBufferLocked(chapterKey);
+                        }
+                        if (target.isIdleAndEmptyLocked()) {
+                            target.closed = true;
+                            return null;
+                        }
+                        return target;
+                    }
+                });
+                if (retry[0]) {
+                    continue;
                 }
-            });
-        } catch (Exception e) {
-            log.warn("清理 run={} chapter={} 在途缓冲失败，已忽略: {}", runId, chapterKey, e.getMessage(), e);
+                if (remaining == target && target.subscribers.get() > 0) {
+                    target.emitLocked(eventName, json);
+                }
+                return;
+            }
         }
+    }
+
+    private static boolean isTerminalContinuityStage(String stage, String status) {
+        return "CONTINUITY".equals(stage)
+                && ("COMPLETED".equals(status) || "CONFLICT".equals(status) || "FAILED".equals(status));
     }
 
     private RunChannel selectOpenOrNew(Long id, RunChannel existing) {
