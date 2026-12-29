@@ -68,6 +68,9 @@ public class ModelCallRecorder implements CallAdvisor, StreamAdvisor {
             long start = System.currentTimeMillis();
             StringBuilder aggregated = new StringBuilder();
             AtomicReference<ChatClientResponse> lastResponse = new AtomicReference<>();
+            // 订阅时捕获 ThreadLocal，避免流式切换线程后丢失预算作用域；单次流内覆盖末次 usage，终结时只入账一次
+            BookModelUsage.Capture usage = BookModelUsage.current();
+            BookModelUsage.StreamTracker tracker = usage == null ? null : usage.beginStream();
             return chain.nextStream(request)
                     .doOnNext(response -> {
                         if (response == null) {
@@ -76,9 +79,8 @@ public class ModelCallRecorder implements CallAdvisor, StreamAdvisor {
                         lastResponse.set(response);
                         ChatResponse chatResponse = response.chatResponse();
                         if (chatResponse != null) {
-                            var usage = BookModelUsage.current();
-                            if (usage != null) {
-                                usage.observe(chatResponse);
+                            if (tracker != null) {
+                                tracker.onChunk(chatResponse);
                             }
                             String chunk = WriterAgent.extractText(chatResponse);
                             if (chunk != null) {
@@ -92,7 +94,11 @@ public class ModelCallRecorder implements CallAdvisor, StreamAdvisor {
                     .doOnError(error -> callLog.record(agentName, request, null,
                             System.currentTimeMillis() - start,
                             error instanceof Exception exception ? exception : new RuntimeException(error)))
-                    ;
+                    .doFinally(signal -> {
+                        if (tracker != null) {
+                            tracker.finish();
+                        }
+                    });
         });
     }
 

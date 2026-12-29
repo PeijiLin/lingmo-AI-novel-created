@@ -261,6 +261,7 @@ public class WriterAgent {
             spec.advisors(a -> a.param(CONVERSATION_ID, memoryKey));
         }
         var metered = candidate ? BookModelUsage.current() : null;
+        var streamTracker = metered == null ? null : metered.beginStream();
         // 单次构建选项：分两次 spec.options(...) 会互相覆盖（后一次覆盖前一次，候选流式计量或变体温度丢失）
         OpenAiChatOptions.Builder optionsBuilder = null;
         if (metered != null) {
@@ -287,8 +288,8 @@ public class WriterAgent {
             spec.stream()
                     .chatResponse()
                     .doOnNext(response -> {
-                        if (metered != null) {
-                            metered.observe(response);
+                        if (streamTracker != null) {
+                            streamTracker.onChunk(response);
                         }
                         String chunk = extractText(response);
                         if (chunk != null && !chunk.isEmpty()) {
@@ -308,6 +309,11 @@ public class WriterAgent {
                     // 用 Reactor 显式 timeout：超时以 TimeoutException 进入 cause 链，
                     // 不再依赖 blockLast 的异常消息前缀判定
                     .timeout(writeTimeout)
+                    .doFinally(signal -> {
+                        if (streamTracker != null) {
+                            streamTracker.finish();
+                        }
+                    })
                     .blockLast();
         } catch (RuntimeException e) {
             // 超时单独抛 WriterTimeoutException（cause=TimeoutException），供分类为可重试 TIMEOUT；
@@ -317,6 +323,11 @@ public class WriterAgent {
                         new java.util.concurrent.TimeoutException(e.getMessage()));
             }
             throw e;
+        } finally {
+            // 防止 Reactor timeout 在其他线程唤醒 blockLast 后，doFinally 尚未执行完就返回/抛出
+            if (streamTracker != null) {
+                streamTracker.finish();
+            }
         }
 
         long totalTokens = tokens.get() > 0 ? tokens.get() : estimateTokens(aggregated.toString());

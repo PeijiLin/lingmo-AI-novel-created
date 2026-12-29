@@ -2,6 +2,7 @@ package com.linpj.novel.create.module.creation.bookcreation.model;
 
 import org.springframework.ai.chat.model.ChatResponse;
 
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
@@ -38,13 +39,56 @@ public final class BookModelUsage {
             return binding.get();
         }
 
-        /** 观察 */
+        /** 观察：按阻塞步/单次独立响应原子累加至当前 Capture */
         public void observe(ChatResponse response) {
-            var usage = response == null ? null : response.getMetadata().getUsage();
-            if (usage != null && usage.getTotalTokens() != null && usage.getTotalTokens() > 0) {
-                tokens.set(new Tokens(number(usage.getPromptTokens()), number(usage.getCompletionTokens()),
-                        usage.getTotalTokens()));
+            Tokens delta = extractTokens(response);
+            if (delta != null) {
+                accumulate(delta);
             }
+        }
+
+        /** 开启单次流式调用的记账句柄：流内覆盖末次 usage，终结时一次性累加进当前 Capture */
+        public StreamTracker beginStream() {
+            return new StreamTracker(this);
+        }
+
+        private void accumulate(Tokens delta) {
+            tokens.accumulateAndGet(delta, Capture::add);
+        }
+
+        private static Tokens extractTokens(ChatResponse response) {
+            if (response == null || response.getMetadata() == null) {
+                return null;
+            }
+            var usage = response.getMetadata().getUsage();
+            if (usage == null || usage.getTotalTokens() == null || usage.getTotalTokens() <= 0) {
+                return null;
+            }
+            return new Tokens(number(usage.getPromptTokens()), number(usage.getCompletionTokens()),
+                    usage.getTotalTokens());
+        }
+
+        private static Tokens add(Tokens current, Tokens delta) {
+            if (current == null) {
+                return delta;
+            }
+            if (delta == null) {
+                return current;
+            }
+            return new Tokens(
+                    sumNullable(current.input(), delta.input()),
+                    sumNullable(current.output(), delta.output()),
+                    current.total() + delta.total());
+        }
+
+        private static Long sumNullable(Long a, Long b) {
+            if (a == null) {
+                return b;
+            }
+            if (b == null) {
+                return a;
+            }
+            return a + b;
         }
 
         /** 数量 */
@@ -54,6 +98,39 @@ public final class BookModelUsage {
 
         Tokens tokens() {
             return tokens.get();
+        }
+    }
+
+    /** 单次流式调用记账句柄：流内以最新非零 usage 覆盖，终结时幂等提交一次 */
+    public static final class StreamTracker {
+        /** 所属账本捕获 */
+        private final Capture owner;
+        /** 当前流最新观测到的非零用量 */
+        private final AtomicReference<Tokens> latest = new AtomicReference<>();
+        /** 防止完成/异常/取消/兜底重复入账 */
+        private final AtomicBoolean committed = new AtomicBoolean(false);
+
+        private StreamTracker(Capture owner) {
+            this.owner = owner;
+        }
+
+        /** 记录当前流的一个响应块；仅当 totalTokens 大于 0 时覆盖本流最新用量 */
+        public void onChunk(ChatResponse response) {
+            Tokens observed = Capture.extractTokens(response);
+            if (observed != null) {
+                latest.set(observed);
+            }
+        }
+
+        /** 将本流最新观测用量一次性累加回所属 Capture；重复调用无副作用 */
+        public void finish() {
+            if (!committed.compareAndSet(false, true)) {
+                return;
+            }
+            Tokens streamTokens = latest.get();
+            if (streamTokens != null) {
+                owner.accumulate(streamTokens);
+            }
         }
     }
 
