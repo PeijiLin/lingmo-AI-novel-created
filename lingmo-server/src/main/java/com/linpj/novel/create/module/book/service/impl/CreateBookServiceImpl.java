@@ -180,6 +180,7 @@ public class CreateBookServiceImpl extends ServiceImpl<CreateBookMapper, CreateB
         createBook.setContent(sanitizeContent(createBook.getContent()));
         createBook.setWordCount(createBook.getContent() == null ? null
                 : ChapterText.countWords(ChapterText.plainText(createBook.getContent())));
+        createBook.setUpdatedTime(new java.util.Date());
         ThrowsUtils.throwIf(!this.updateById(createBook), ErrorCode.CONFLICT_ERROR,
                 "章节已被更新，请保留当前编辑内容并重新打开章节");
         // 章节内容定稿 -> 发 Kafka 事件异步结算（阶段4：滚动摘要 + 人物状态抽取 + 内联伏笔补账）。

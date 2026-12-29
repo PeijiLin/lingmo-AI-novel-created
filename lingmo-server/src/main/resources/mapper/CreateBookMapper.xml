@@ -28,6 +28,45 @@
         updated_time
     </sql>
 
+    <resultMap id="DraftSummaryRowMap" type="com.linpj.novel.create.module.book.mapper.CreateBookMapper$DraftSummaryRow">
+        <constructor>
+            <arg column="book_id" javaType="_long" jdbcType="BIGINT"/>
+            <arg column="chapter_count" javaType="_int" jdbcType="INTEGER"/>
+            <arg column="total_word_count" javaType="_long" jdbcType="BIGINT"/>
+            <arg column="latest_chapter_id" javaType="_long" jdbcType="BIGINT"/>
+            <arg column="latest_chapter_number" javaType="_int" jdbcType="INTEGER"/>
+            <arg column="latest_chapter_title" javaType="java.lang.String" jdbcType="VARCHAR"/>
+            <arg column="latest_chapter_word_count" javaType="_int" jdbcType="INTEGER"/>
+            <arg column="latest_chapter_updated_time" javaType="java.time.Instant" jdbcType="TIMESTAMP"/>
+        </constructor>
+    </resultMap>
+
+    <select id="summarizeDraftsByBookIds" resultMap="DraftSummaryRowMap">
+        SELECT DISTINCT ON (book_id)
+            book_id,
+            COUNT(*) OVER (PARTITION BY book_id)::int AS chapter_count,
+            COALESCE(SUM(COALESCE(word_count, 0)) OVER (PARTITION BY book_id), 0)::bigint AS total_word_count,
+            id AS latest_chapter_id,
+            COALESCE(number, 0)::int AS latest_chapter_number,
+            title AS latest_chapter_title,
+            COALESCE(word_count, 0)::int AS latest_chapter_word_count,
+            updated_time AS latest_chapter_updated_time
+        FROM create_book
+        WHERE
+        <choose>
+            <when test="bookIds != null and !bookIds.isEmpty()">
+                book_id IN
+                <foreach collection="bookIds" item="bookId" open="(" separator="," close=")">
+                    #{bookId}
+                </foreach>
+            </when>
+            <otherwise>
+                1 = 0
+            </otherwise>
+        </choose>
+        ORDER BY book_id, updated_time DESC NULLS LAST, id DESC
+    </select>
+
     <update id="recordPublication">
         UPDATE create_book SET published_time = #{publishedTime}
         WHERE id = #{draftId} AND content_revision = #{revision}

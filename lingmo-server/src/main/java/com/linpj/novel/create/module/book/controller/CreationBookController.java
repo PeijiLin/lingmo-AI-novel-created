@@ -12,11 +12,13 @@ import com.linpj.novel.create.module.book.pojo.CreateBookUpdateRequest;
 import com.linpj.novel.create.module.book.pojo.CreateBook;
 import com.linpj.novel.create.module.book.pojo.BookInfoListVo;
 import com.linpj.novel.create.module.book.pojo.CreateBookVo;
+import com.linpj.novel.create.module.book.pojo.WorkbenchSummaryVo;
 import com.linpj.novel.create.module.book.service.BookChapterService;
 import com.linpj.novel.create.module.book.service.BookInfoService;
 import com.linpj.novel.create.module.book.service.BookOwnershipService;
 import com.linpj.novel.create.common.context.UserStatusContext;
 import com.linpj.novel.create.module.book.service.CreateBookService;
+import com.linpj.novel.create.module.book.service.WorkbenchSummaryService;
 import com.linpj.novel.create.common.utils.CommonHandle;
 import com.linpj.novel.create.common.utils.JwtUtils;
 import jakarta.servlet.http.HttpServletRequest;
@@ -52,9 +54,17 @@ public class CreationBookController {
     /** T20：白名单路径的可选登录解析（setter 注入，存量单测构造不受影响） */
     private JwtUtils jwtUtils;
 
+    /** 工作台批量摘要服务（setter 注入，存量单测构造不受影响） */
+    private WorkbenchSummaryService workbenchSummaryService;
+
     @Autowired
     public void setJwtUtils(JwtUtils jwtUtils) {
         this.jwtUtils = jwtUtils;
+    }
+
+    @Autowired(required = false)
+    public void setWorkbenchSummaryService(WorkbenchSummaryService workbenchSummaryService) {
+        this.workbenchSummaryService = workbenchSummaryService;
     }
 
     /** 解析可选用户ID */
@@ -129,6 +139,14 @@ public class CreationBookController {
                 ErrorCode.PARAMS_ERROR, "请选择要调整顺序的章节");
         ownership.requireOwnedBook(request.bookId());
         return ResultUtils.success(createBookService.reorderChapters(request.bookId(), request.chapterIds()));
+    }
+
+    /** 查询当前登录作者的工作台作品批量摘要（禁止客户端自报 userId）。 */
+    @GetMapping("/workbench/summary")
+    public BaseResponse<WorkbenchSummaryVo> workbenchSummary() {
+        Long userId = ownership.requireCurrentUser();
+        ThrowsUtils.throwIf(workbenchSummaryService == null, ErrorCode.SYSTEM_ERROR, "工作台摘要服务不可用");
+        return ResultUtils.success(workbenchSummaryService.summarizeForUser(userId));
     }
 
     /** 按作者ID查询创建书籍列出 */
