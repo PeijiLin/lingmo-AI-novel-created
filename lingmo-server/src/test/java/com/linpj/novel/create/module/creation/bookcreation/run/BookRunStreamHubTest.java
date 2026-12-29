@@ -16,10 +16,16 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import reactor.core.Disposable;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -327,6 +333,130 @@ class BookRunStreamHubTest {
             assertEquals("AUTHOR_DECISION", status.waitingReason());
         } finally {
             sub.dispose();
+        }
+        assertEquals(0, hub.activeChannelCount());
+    }
+
+    @Test
+    void concurrentPublishAndSynchronousDisposeInOnNext_neverDeadlocks() throws Exception {
+        BookRunStreamHub hub = new BookRunStreamHub(Duration.ZERO);
+        long runId = 108L;
+        ExecutorService pool = Executors.newFixedThreadPool(4);
+        try {
+            List<Future<?>> futures = new ArrayList<>();
+            for (int p = 0; p < 2; p++) {
+                final int worker = p;
+                futures.add(pool.submit(() -> {
+                    for (int i = 0; i < 150; i++) {
+                        String key = "ch-" + worker;
+                        hub.publishStage(runId, key, worker + 1, "WRITING", "STARTED", 1);
+                        hub.publishDelta(runId, key, worker + 1, "片段" + i, false);
+                        hub.publishConflict(runId, key, worker + 1, "冲突检查", 1);
+                        if (i % 15 == 14) {
+                            hub.publishChapterDone(runId, key, worker + 1, "COMPLETED", (long) i, 100);
+                        }
+                    }
+                }));
+            }
+            for (int s = 0; s < 2; s++) {
+                futures.add(pool.submit(() -> {
+                    for (int i = 0; i < 80; i++) {
+                        // take(1) 在 snapshot onNext 中同步触发取消
+                        hub.subscribe(runId).take(1).subscribe();
+
+                        // 在第 2 帧 onNext 内显式同步 dispose（覆盖 sink.tryEmitNext -> onNext -> dispose 链路）
+                        AtomicReference<Disposable> subRef = new AtomicReference<>();
+                        AtomicInteger count = new AtomicInteger();
+                        Disposable d = hub.subscribe(runId)
+                                .doOnNext(sse -> {
+                                    if (count.incrementAndGet() >= 2) {
+                                        Disposable current = subRef.get();
+                                        if (current != null) {
+                                            current.dispose();
+                                        }
+                                    }
+                                })
+                                .subscribe();
+                        subRef.set(d);
+                        if (count.get() >= 2) {
+                            d.dispose();
+                        }
+                        d.dispose();
+                    }
+                }));
+            }
+            for (Future<?> f : futures) {
+                f.get(5, TimeUnit.SECONDS);
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+        hub.clearChapterBuffer(runId, "ch-0");
+        hub.clearChapterBuffer(runId, "ch-1");
+        assertEquals(0, hub.activeChannelCount());
+    }
+
+    @Test
+    void concurrentEventDuringSnapshotOnNext_isBufferedAndDeliveredInOrder() throws Exception {
+        BookRunStreamHub hub = new BookRunStreamHub(Duration.ZERO);
+        long runId = 109L;
+
+        hub.publishStage(runId, "ch-9", 9, "WRITING", "STARTED", 1);
+        hub.publishDelta(runId, "ch-9", 9, "初始文本", false);
+
+        CopyOnWriteArrayList<ServerSentEvent<String>> received = new CopyOnWriteArrayList<>();
+        CountDownLatch allReceived = new CountDownLatch(4);
+        CountDownLatch concurrentPublished = new CountDownLatch(1);
+        ExecutorService publisherExecutor = Executors.newSingleThreadExecutor();
+
+        Disposable sub = null;
+        try {
+            sub = hub.subscribe(runId)
+                    .doOnNext(sse -> {
+                        received.add(sse);
+                        if (BookRunStreamEvent.SNAPSHOT.equals(sse.event())) {
+                            // 在 snapshot 的 onNext 尚未返回时于另一线程触发实时事件，验证交接期零丢帧且保序
+                            publisherExecutor.submit(() -> {
+                                try {
+                                    hub.publishConflict(runId, "ch-9", 9, "交接期冲突", 1);
+                                    hub.publishDelta(runId, "ch-9", 9, "交接期增量", false);
+                                    hub.publishChapterDone(runId, "ch-9", 9, "COMPLETED", 77L, 8);
+                                } finally {
+                                    concurrentPublished.countDown();
+                                }
+                            });
+                            try {
+                                assertTrue(concurrentPublished.await(2, TimeUnit.SECONDS));
+                            } catch (InterruptedException e) {
+                                Thread.currentThread().interrupt();
+                                throw new AssertionError(e);
+                            }
+                        }
+                        allReceived.countDown();
+                    })
+                    .subscribe();
+
+            assertTrue(allReceived.await(2, TimeUnit.SECONDS));
+            assertEquals(4, received.size());
+            assertEquals(BookRunStreamEvent.SNAPSHOT, received.get(0).event());
+            assertEquals(BookRunStreamEvent.CONFLICT, received.get(1).event());
+            assertEquals(BookRunStreamEvent.DELTA, received.get(2).event());
+            assertEquals(BookRunStreamEvent.CHAPTER_DONE, received.get(3).event());
+
+            SnapshotPayload snapshot = JsonUtil.fromJson(received.get(0).data(), SnapshotPayload.class);
+            assertEquals("初始文本", snapshot.chapters().get(0).text());
+
+            long id0 = Long.parseLong(received.get(0).id());
+            long id1 = Long.parseLong(received.get(1).id());
+            long id2 = Long.parseLong(received.get(2).id());
+            long id3 = Long.parseLong(received.get(3).id());
+            assertTrue(id0 < id1 && id1 < id2 && id2 < id3,
+                    "交接期事件 id 必须严格递增: " + List.of(id0, id1, id2, id3));
+        } finally {
+            if (sub != null) {
+                sub.dispose();
+            }
+            publisherExecutor.shutdownNow();
         }
         assertEquals(0, hub.activeChannelCount());
     }

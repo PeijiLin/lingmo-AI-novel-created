@@ -18,16 +18,20 @@ import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import reactor.core.Disposable;
 import reactor.core.publisher.Flux;
-import reactor.core.publisher.Mono;
 import reactor.core.publisher.Sinks;
 
 import java.time.Duration;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Queue;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -36,6 +40,9 @@ import java.util.concurrent.atomic.AtomicLong;
  *
  * <p>为每个存在活跃订阅或在途文本缓冲的 {@code runId} 维护独立多播通道，
  * 支持订阅首帧下发在途章节快照、多订阅者共享实时流、20 秒心跳保活与空通道自动回收。
+ *
+ * <p>并发锁顺序严格单向：{@code emitLock -> CHM bucket -> stateLock}（以及 {@code emitLock -> handoffLock}），
+ * 避免订阅者同步取消与通道清理形成 AB-BA 死锁。
  */
 @Component
 @ConditionalOnProperty(name = "novel.book-creation.enabled", havingValue = "true")
@@ -65,25 +72,91 @@ public class BookRunStreamHub implements BookRunEventPublisher {
     /**
      * 订阅指定 {@code runId} 的实时 SSE 流。
      *
-     * <p>新订阅建立时立即收到一帧 {@code snapshot}（含所有在途章节的最新文本与字数），
-     * 随后持续接收实时事件及周期性 {@code ping} 心跳注释帧。
+     * <p>新订阅先在 {@code emitLock} 内原子完成实时通道挂接与在途快照抓取，
+     * 随后在无锁状态下发出 {@code snapshot} 并按序排空快照期间到达的实时事件，
+     * 确保 snapshot-to-live 交接零丢事件且不乱序。
      */
     public Flux<ServerSentEvent<String>> subscribe(long runId) {
-        return Flux.defer(() -> {
+        Flux<ServerSentEvent<String>> liveAndSnapshot = Flux.create(emitter -> {
             RunChannel channel = channels.compute(runId, (id, existing) -> {
-                RunChannel ch = existing != null ? existing : new RunChannel(id);
+                RunChannel ch = selectOpenOrNew(id, existing);
                 ch.subscribers.incrementAndGet();
                 return ch;
             });
-            ServerSentEvent<String> snapshot = channel.buildSnapshotEvent();
-            Flux<ServerSentEvent<String>> live = channel.sink.asFlux();
-            Flux<ServerSentEvent<String>> stream = hasHeartbeat()
-                    ? Flux.merge(live, Flux.interval(heartbeatInterval)
-                            .map(tick -> ServerSentEvent.<String>builder().comment("ping").build()))
-                    : live;
-            return Flux.concat(Mono.just(snapshot), stream)
-                    .doFinally(signal -> releaseChannel(runId, channel));
+
+            Object handoffLock = new Object();
+            Queue<ServerSentEvent<String>> pending = new ArrayDeque<>();
+            boolean[] snapshotEmitted = {false};
+
+            Disposable sinkSub;
+            long snapshotSeq;
+            List<ChapterSnapshot> chapters;
+            synchronized (channel.emitLock) {
+                sinkSub = channel.sink.asFlux().subscribe(sse -> {
+                    boolean passthrough;
+                    synchronized (handoffLock) {
+                        if (snapshotEmitted[0]) {
+                            passthrough = true;
+                        } else {
+                            pending.add(sse);
+                            passthrough = false;
+                        }
+                    }
+                    if (passthrough && !emitter.isCancelled()) {
+                        emitter.next(sse);
+                    }
+                });
+                snapshotSeq = channel.seq.incrementAndGet();
+                chapters = channel.snapshotChapters();
+            }
+
+            AtomicBoolean released = new AtomicBoolean(false);
+            emitter.onDispose(() -> {
+                sinkSub.dispose();
+                if (released.compareAndSet(false, true)) {
+                    releaseChannel(runId, channel);
+                }
+            });
+
+            if (emitter.isCancelled()) {
+                return;
+            }
+
+            String snapshotJson = JsonUtil.toJson(new SnapshotPayload(runId, chapters, now()));
+            ServerSentEvent<String> snapshotSse = ServerSentEvent.<String>builder()
+                    .id(Long.toString(snapshotSeq))
+                    .event(BookRunStreamEvent.SNAPSHOT)
+                    .data(snapshotJson)
+                    .build();
+            emitter.next(snapshotSse);
+
+            while (!emitter.isCancelled()) {
+                List<ServerSentEvent<String>> toFlush;
+                synchronized (handoffLock) {
+                    if (pending.isEmpty()) {
+                        snapshotEmitted[0] = true;
+                        break;
+                    }
+                    toFlush = new ArrayList<>(pending);
+                    pending.clear();
+                }
+                for (ServerSentEvent<String> sse : toFlush) {
+                    if (emitter.isCancelled()) {
+                        break;
+                    }
+                    if (parseSeq(sse.id()) > snapshotSeq) {
+                        emitter.next(sse);
+                    }
+                }
+            }
         });
+
+        if (hasHeartbeat()) {
+            Flux<ServerSentEvent<String>> heartbeat = Flux.interval(heartbeatInterval)
+                    .map(tick -> ServerSentEvent.<String>builder().comment("ping").build());
+            return Flux.merge(liveAndSnapshot, heartbeat);
+        }
+        return liveAndSnapshot;
     }
 
     /** 当前活跃通道数（供单元测试断言回收行为） */
@@ -94,17 +167,25 @@ public class BookRunStreamHub implements BookRunEventPublisher {
     @Override
     public void publishStage(long runId, String chapterKey, int ordinal, String stage, String status, int round) {
         try {
-            StagePayload payload = new StagePayload(runId, chapterKey, ordinal, stage, status, round, now());
+            String json = JsonUtil.toJson(
+                    new StagePayload(runId, chapterKey, ordinal, stage, status, round, now()));
             if (chapterKey == null) {
-                emitIfSubscribed(runId, BookRunStreamEvent.STAGE, payload);
+                emitIfSubscribed(runId, BookRunStreamEvent.STAGE, json);
                 return;
             }
-            RunChannel channel = channels.compute(runId, (id, existing) -> {
-                RunChannel ch = existing != null ? existing : new RunChannel(id);
-                ch.updateStage(chapterKey, ordinal, stage, status, round);
-                return ch;
-            });
-            channel.emit(BookRunStreamEvent.STAGE, payload);
+            while (true) {
+                RunChannel channel = channels.compute(runId, this::selectOpenOrNew);
+                synchronized (channel.emitLock) {
+                    synchronized (channel.stateLock) {
+                        if (channel.closed) {
+                            continue;
+                        }
+                        channel.updateStageLocked(chapterKey, ordinal, stage, status, round);
+                    }
+                    channel.emitLocked(BookRunStreamEvent.STAGE, json);
+                    return;
+                }
+            }
         } catch (Exception e) {
             log.warn("发布 run={} chapter={} stage 事件失败，已忽略: {}", runId, chapterKey, e.getMessage(), e);
         }
@@ -114,21 +195,30 @@ public class BookRunStreamHub implements BookRunEventPublisher {
     public void publishDelta(long runId, String chapterKey, int ordinal, String text, boolean reset) {
         try {
             String safeText = text == null ? "" : text;
+            boolean shouldEmit = !safeText.isEmpty() || reset;
+            String json = shouldEmit
+                    ? JsonUtil.toJson(new DeltaPayload(runId, chapterKey, ordinal, safeText, reset, now()))
+                    : null;
             if (chapterKey == null) {
-                if (!safeText.isEmpty() || reset) {
-                    emitIfSubscribed(runId, BookRunStreamEvent.DELTA,
-                            new DeltaPayload(runId, null, ordinal, safeText, reset, now()));
+                if (shouldEmit) {
+                    emitIfSubscribed(runId, BookRunStreamEvent.DELTA, json);
                 }
                 return;
             }
-            RunChannel channel = channels.compute(runId, (id, existing) -> {
-                RunChannel ch = existing != null ? existing : new RunChannel(id);
-                ch.appendDelta(chapterKey, ordinal, safeText, reset);
-                return ch;
-            });
-            if (!safeText.isEmpty() || reset) {
-                DeltaPayload payload = new DeltaPayload(runId, chapterKey, ordinal, safeText, reset, now());
-                channel.emit(BookRunStreamEvent.DELTA, payload);
+            while (true) {
+                RunChannel channel = channels.compute(runId, this::selectOpenOrNew);
+                synchronized (channel.emitLock) {
+                    synchronized (channel.stateLock) {
+                        if (channel.closed) {
+                            continue;
+                        }
+                        channel.appendDeltaLocked(chapterKey, ordinal, safeText, reset);
+                    }
+                    if (shouldEmit) {
+                        channel.emitLocked(BookRunStreamEvent.DELTA, json);
+                    }
+                    return;
+                }
             }
         } catch (Exception e) {
             log.warn("发布 run={} chapter={} delta 事件失败，已忽略: {}", runId, chapterKey, e.getMessage(), e);
@@ -137,44 +227,72 @@ public class BookRunStreamHub implements BookRunEventPublisher {
 
     @Override
     public void publishConflict(long runId, String chapterKey, int ordinal, String summary, int issueCount) {
-        runAfterCommit("conflict", runId, () -> emitIfSubscribed(
-                runId,
-                BookRunStreamEvent.CONFLICT,
-                new ConflictPayload(runId, chapterKey, ordinal, summary, issueCount, now())));
+        runAfterCommit("conflict", runId, () -> {
+            String json = JsonUtil.toJson(
+                    new ConflictPayload(runId, chapterKey, ordinal, summary, issueCount, now()));
+            emitIfSubscribed(runId, BookRunStreamEvent.CONFLICT, json);
+        });
     }
 
     @Override
     public void publishTodo(long runId, String kind, String id, String summary) {
-        runAfterCommit("todo", runId, () -> emitIfSubscribed(
-                runId,
-                BookRunStreamEvent.TODO,
-                new TodoPayload(runId, kind, id, summary, now())));
+        runAfterCommit("todo", runId, () -> {
+            String json = JsonUtil.toJson(new TodoPayload(runId, kind, id, summary, now()));
+            emitIfSubscribed(runId, BookRunStreamEvent.TODO, json);
+        });
     }
 
     @Override
     public void publishChapterDone(long runId, String chapterKey, int ordinal, String status,
                                    Long candidateId, int actualWords) {
         runAfterCommit("chapter_done", runId, () -> {
-            RunChannel channel = channels.computeIfPresent(runId, (id, existing) -> {
-                if (chapterKey != null) {
-                    existing.removeBuffer(chapterKey);
+            String json = JsonUtil.toJson(new ChapterDonePayload(
+                    runId, chapterKey, ordinal, status, candidateId, actualWords, now()));
+            while (true) {
+                RunChannel target = channels.get(runId);
+                if (target == null) {
+                    return;
                 }
-                return existing.isIdleAndEmpty() ? null : existing;
-            });
-            if (channel != null && channel.subscribers.get() > 0) {
-                ChapterDonePayload payload = new ChapterDonePayload(
-                        runId, chapterKey, ordinal, status, candidateId, actualWords, now());
-                channel.emit(BookRunStreamEvent.CHAPTER_DONE, payload);
+                synchronized (target.emitLock) {
+                    boolean[] retry = {false};
+                    RunChannel remaining = channels.computeIfPresent(runId, (id, existing) -> {
+                        if (existing != target) {
+                            retry[0] = true;
+                            return existing;
+                        }
+                        synchronized (target.stateLock) {
+                            if (target.closed) {
+                                retry[0] = true;
+                                return existing;
+                            }
+                            if (chapterKey != null) {
+                                target.removeBufferLocked(chapterKey);
+                            }
+                            if (target.isIdleAndEmptyLocked()) {
+                                target.closed = true;
+                                return null;
+                            }
+                            return target;
+                        }
+                    });
+                    if (retry[0]) {
+                        continue;
+                    }
+                    if (remaining == target && target.subscribers.get() > 0) {
+                        target.emitLocked(BookRunStreamEvent.CHAPTER_DONE, json);
+                    }
+                    return;
+                }
             }
         });
     }
 
     @Override
     public void publishRunStatus(long runId, String status, String waitingReason) {
-        runAfterCommit("run_status", runId, () -> emitIfSubscribed(
-                runId,
-                BookRunStreamEvent.RUN_STATUS,
-                new RunStatusPayload(runId, status, waitingReason, now())));
+        runAfterCommit("run_status", runId, () -> {
+            String json = JsonUtil.toJson(new RunStatusPayload(runId, status, waitingReason, now()));
+            emitIfSubscribed(runId, BookRunStreamEvent.RUN_STATUS, json);
+        });
     }
 
     @Override
@@ -184,11 +302,26 @@ public class BookRunStreamHub implements BookRunEventPublisher {
                 return;
             }
             channels.computeIfPresent(runId, (id, existing) -> {
-                existing.removeBuffer(chapterKey);
-                return existing.isIdleAndEmpty() ? null : existing;
+                synchronized (existing.stateLock) {
+                    existing.removeBufferLocked(chapterKey);
+                    if (existing.isIdleAndEmptyLocked()) {
+                        existing.closed = true;
+                        return null;
+                    }
+                    return existing;
+                }
             });
         } catch (Exception e) {
             log.warn("清理 run={} chapter={} 在途缓冲失败，已忽略: {}", runId, chapterKey, e.getMessage(), e);
+        }
+    }
+
+    private RunChannel selectOpenOrNew(Long id, RunChannel existing) {
+        if (existing == null) {
+            return new RunChannel(id);
+        }
+        synchronized (existing.stateLock) {
+            return existing.closed ? new RunChannel(id) : existing;
         }
     }
 
@@ -198,14 +331,29 @@ public class BookRunStreamHub implements BookRunEventPublisher {
 
     private void releaseChannel(long runId, RunChannel channel) {
         channel.subscribers.decrementAndGet();
-        channels.computeIfPresent(runId, (id, existing) ->
-                existing == channel && existing.isIdleAndEmpty() ? null : existing);
+        channels.computeIfPresent(runId, (id, existing) -> {
+            if (existing != channel) {
+                return existing;
+            }
+            synchronized (channel.stateLock) {
+                if (channel.isIdleAndEmptyLocked()) {
+                    channel.closed = true;
+                    return null;
+                }
+                return channel;
+            }
+        });
     }
 
-    private void emitIfSubscribed(long runId, String eventName, Object payload) {
+    private void emitIfSubscribed(long runId, String eventName, String jsonPayload) {
         RunChannel channel = channels.get(runId);
-        if (channel != null && channel.subscribers.get() > 0) {
-            channel.emit(eventName, payload);
+        if (channel == null || channel.subscribers.get() <= 0) {
+            return;
+        }
+        synchronized (channel.emitLock) {
+            if (!channel.closed && channel.subscribers.get() > 0) {
+                channel.emitLocked(eventName, jsonPayload);
+            }
         }
     }
 
@@ -235,6 +383,17 @@ public class BookRunStreamHub implements BookRunEventPublisher {
         }
     }
 
+    private static long parseSeq(String id) {
+        if (id == null) {
+            return -1L;
+        }
+        try {
+            return Long.parseLong(id);
+        } catch (NumberFormatException ignored) {
+            return -1L;
+        }
+    }
+
     private static long now() {
         return System.currentTimeMillis();
     }
@@ -245,49 +404,48 @@ public class BookRunStreamHub implements BookRunEventPublisher {
         private final Sinks.Many<ServerSentEvent<String>> sink = Sinks.many().multicast().directBestEffort();
         private final AtomicLong seq = new AtomicLong(0);
         private final AtomicInteger subscribers = new AtomicInteger(0);
+        private final Object stateLock = new Object();
+        private final Object emitLock = new Object();
         private final Map<String, ChapterBuffer> liveBuffers = new LinkedHashMap<>();
+        private volatile boolean closed;
 
         private RunChannel(long runId) {
             this.runId = runId;
         }
 
-        private synchronized void updateStage(String chapterKey, int ordinal, String stage, String status, int round) {
+        private void updateStageLocked(String chapterKey, int ordinal, String stage, String status, int round) {
             ChapterBuffer buffer = liveBuffers.computeIfAbsent(chapterKey, key -> new ChapterBuffer(key, ordinal));
             buffer.updateStage(ordinal, stage, status, round);
         }
 
-        private synchronized void appendDelta(String chapterKey, int ordinal, String text, boolean reset) {
+        private void appendDeltaLocked(String chapterKey, int ordinal, String text, boolean reset) {
             ChapterBuffer buffer = liveBuffers.computeIfAbsent(chapterKey, key -> new ChapterBuffer(key, ordinal));
             buffer.appendDelta(ordinal, text, reset);
         }
 
-        private synchronized void removeBuffer(String chapterKey) {
+        private void removeBufferLocked(String chapterKey) {
             liveBuffers.remove(chapterKey);
         }
 
-        private synchronized boolean isIdleAndEmpty() {
+        private boolean isIdleAndEmptyLocked() {
             return subscribers.get() <= 0 && liveBuffers.isEmpty();
         }
 
-        private synchronized ServerSentEvent<String> buildSnapshotEvent() {
-            List<ChapterSnapshot> chapters = liveBuffers.values().stream()
-                    .map(ChapterBuffer::toSnapshot)
-                    .sorted(Comparator.comparingInt(ChapterSnapshot::ordinal)
-                            .thenComparing(ChapterSnapshot::chapterKey, Comparator.nullsLast(String::compareTo)))
-                    .toList();
-            SnapshotPayload payload = new SnapshotPayload(runId, chapters, now());
-            return ServerSentEvent.<String>builder()
-                    .id(Long.toString(seq.incrementAndGet()))
-                    .event(BookRunStreamEvent.SNAPSHOT)
-                    .data(JsonUtil.toJson(payload))
-                    .build();
+        private List<ChapterSnapshot> snapshotChapters() {
+            synchronized (stateLock) {
+                return liveBuffers.values().stream()
+                        .map(ChapterBuffer::toSnapshot)
+                        .sorted(Comparator.comparingInt(ChapterSnapshot::ordinal)
+                                .thenComparing(ChapterSnapshot::chapterKey, Comparator.nullsLast(String::compareTo)))
+                        .toList();
+            }
         }
 
-        private synchronized void emit(String eventName, Object payload) {
+        private void emitLocked(String eventName, String jsonPayload) {
             ServerSentEvent<String> sse = ServerSentEvent.<String>builder()
                     .id(Long.toString(seq.incrementAndGet()))
                     .event(eventName)
-                    .data(JsonUtil.toJson(payload))
+                    .data(jsonPayload)
                     .build();
             Sinks.EmitResult result = sink.tryEmitNext(sse);
             if (result.isFailure() && result != Sinks.EmitResult.FAIL_ZERO_SUBSCRIBER) {
