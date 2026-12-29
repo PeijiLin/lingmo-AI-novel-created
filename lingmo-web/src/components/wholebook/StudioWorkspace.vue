@@ -10,6 +10,7 @@
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { Button } from '@/components/ui'
+import { useResizablePanes } from '@/composables/useResizablePanes'
 import { useWholeBook } from '@/composables/useWholeBookStore'
 import type { PlanSpineChapter } from '@/utils/planProgress'
 import PlanSpine from './PlanSpine.vue'
@@ -101,6 +102,19 @@ const selectedChapter = computed<PlanSpineChapter | null>(() => {
 })
 
 /* ---------------- 网格与右栏容器类 ---------------- */
+
+const panes = useResizablePanes({
+  storageKey: 'lingmo:studio-panes',
+  left: { defaultWidth: 292, min: 240, max: 380 },
+  right: { defaultWidth: 368, min: 320, max: 480 },
+})
+const { leftWidth, rightWidth } = panes
+const showSplitters = computed(() => isWide.value && !focusMode.value && !!run.value)
+const wideGridStyle = computed(() => (
+  showSplitters.value
+    ? { gridTemplateColumns: `${leftWidth.value}px 6px minmax(0,1fr) 6px ${rightWidth.value}px` }
+    : undefined
+))
 
 const gridClass = computed(() => {
   if (focusMode.value || isNarrow.value) return 'grid-cols-1'
@@ -217,6 +231,7 @@ function onPopState() {
 
 function onKeydown(event: KeyboardEvent) {
   if (event.key !== 'Escape') return
+  if (store.rewrite.chapterKey) return
   if (drawerOpen.value) {
     drawerOpen.value = false
     return
@@ -262,7 +277,12 @@ onBeforeUnmount(() => {
       @select-chapter="onLocateOrdinal"
     />
 
-    <div class="grid min-h-0 flex-1 overflow-hidden" :class="gridClass" data-studio-grid>
+    <div
+      class="grid min-h-0 flex-1 overflow-hidden"
+      :class="gridClass"
+      :style="wideGridStyle"
+      data-studio-grid
+    >
       <!-- 左栏：卷脊导航（独立滚动） -->
       <div
         v-show="!focusMode && (!isNarrow || mobileView === 'list')"
@@ -276,6 +296,25 @@ onBeforeUnmount(() => {
           @extend="emit('extend')"
           @derive="emit('derive')"
         />
+      </div>
+
+      <!-- 左侧分隔线（≥1280px 桌面三栏可拖拽/键盘调节/双击重置） -->
+      <div
+        v-if="showSplitters"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="调整左侧卷章导航宽度"
+        :aria-valuemin="240"
+        :aria-valuemax="380"
+        :aria-valuenow="leftWidth"
+        tabindex="0"
+        class="group relative z-10 flex cursor-col-resize items-center justify-center bg-transparent transition-colors hover:bg-ink-indigo/15 focus-visible:bg-ink-indigo/20 focus-visible:outline-none"
+        data-splitter="left"
+        @pointerdown="panes.startDragLeft"
+        @keydown="panes.onKeyResizeLeft"
+        @dblclick="panes.resetLeft"
+      >
+        <span class="h-8 w-px rounded-full bg-mist-line transition-colors group-hover:bg-ink-indigo group-focus-visible:bg-ink-indigo" aria-hidden="true" />
       </div>
 
       <!-- 中栏：注意力条 + 阅读流水线（独立滚动在 RunBoard 内） -->
@@ -352,6 +391,25 @@ onBeforeUnmount(() => {
           @open-todo="onOpenTodo"
           @select-chapter="onLocateOrdinal"
         />
+      </div>
+
+      <!-- 右侧分隔线（≥1280px 桌面三栏可拖拽/键盘调节/双击重置） -->
+      <div
+        v-if="showSplitters"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="调整右侧工作轨宽度"
+        :aria-valuemin="320"
+        :aria-valuemax="480"
+        :aria-valuenow="rightWidth"
+        tabindex="0"
+        class="group relative z-10 flex cursor-col-resize items-center justify-center bg-transparent transition-colors hover:bg-ink-indigo/15 focus-visible:bg-ink-indigo/20 focus-visible:outline-none"
+        data-splitter="right"
+        @pointerdown="panes.startDragRight"
+        @keydown="panes.onKeyResizeRight"
+        @dblclick="panes.resetRight"
+      >
+        <span class="h-8 w-px rounded-full bg-mist-line transition-colors group-hover:bg-ink-indigo group-focus-visible:bg-ink-indigo" aria-hidden="true" />
       </div>
 
       <!-- 右栏：决策轨（无任务时整体收起；宽屏常驻；中宽 / 专注态由抽屉承载同一实例） -->

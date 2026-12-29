@@ -590,10 +590,16 @@ describe('StudioWorkspace · 整书创作左右工作台', () => {
     const highlighted = wrapper.find('[data-candidate-text] [data-paragraph-index="1"]')
     expect(highlighted.attributes('data-evidence-highlighted')).toBe('true')
 
-    // 4. 根级 RewriteDialog 可由待办冲突卡触发打开
+    // 4. 根级 RewriteDialog 可由待办冲突卡触发打开，且打开时按 Escape 不应连带关闭抽屉
     await wrapper.find('[data-b1-rewrite]').trigger('click')
     await flushPromises()
     expect(document.body.querySelector('[data-rewrite-dialog]')).not.toBeNull()
+    expect(store.rewrite.chapterKey).toBe('k1')
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await nextTick()
+    expect(wrapper.find('[data-rail-scrim]').exists()).toBe(true)
+    store.cancelRewrite()
+    await flushPromises()
 
     // 5. WorkRail 「跳转第 N 章」桥接到 onLocateOrdinal
     store.pendingChecks.value = [{
@@ -610,6 +616,67 @@ describe('StudioWorkspace · 整书创作左右工作台', () => {
     await wrapper.find('[data-jump-chapter="2"]').trigger('click')
     await flushPromises()
     expect(store.selectedOrdinal.value).toBe(2)
+
+    wrapper.unmount()
+  })
+
+  it('宽屏（>=1280px）可拖拽分栏分隔线与键盘调节 + 全景进度表视图切换联动', async () => {
+    setInnerWidth(1440)
+    localStorage.setItem('guest:lingmo:book-plan:8', '31')
+    api.getBookPlan.mockResolvedValue(plan())
+    api.listBookRuns.mockResolvedValue([{ id: 7, status: 'NEEDS_ATTENTION' }])
+    api.getBookRun.mockResolvedValue(runDetail([
+      chapter(1, 'READY', { candidateId: 11, continuityReady: true, highReviewIssueCount: 0 }),
+      chapter(2, 'NEEDS_ATTENTION', { candidateId: 21, continuityReady: false, pendingContinuityCount: 1 }),
+      chapter(3, 'PENDING'),
+    ]))
+
+    const { wrapper, store } = await mountWorkspace()
+
+    // 1. 竖向分隔线可访问且支持键盘调整和双击重置
+    const leftSplitter = wrapper.find('[data-splitter="left"]')
+    const rightSplitter = wrapper.find('[data-splitter="right"]')
+    expect(leftSplitter.attributes('role')).toBe('separator')
+    expect(leftSplitter.attributes('aria-orientation')).toBe('vertical')
+    expect(rightSplitter.attributes('role')).toBe('separator')
+    expect(rightSplitter.attributes('aria-orientation')).toBe('vertical')
+
+    await leftSplitter.trigger('keydown', { key: 'ArrowRight' })
+    await nextTick()
+    expect(leftSplitter.attributes('aria-valuenow')).toBe('308')
+    expect(JSON.parse(localStorage.getItem('lingmo:studio-panes') || '{}')).toEqual({ left: 308, right: 368 })
+
+    await leftSplitter.trigger('dblclick')
+    await nextTick()
+    expect(leftSplitter.attributes('aria-valuenow')).toBe('292')
+
+    await rightSplitter.trigger('keydown', { key: 'ArrowLeft' })
+    await nextTick()
+    expect(rightSplitter.attributes('aria-valuenow')).toBe('384')
+
+    await rightSplitter.trigger('dblclick')
+    await nextTick()
+    expect(rightSplitter.attributes('aria-valuenow')).toBe('368')
+
+    // 2. 切换至全景进度表视图
+    await wrapper.find('[data-view-mode-matrix]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-run-matrix-pane]').exists()).toBe(true)
+
+    // 点击冲突按钮：切回阅读器、选中冲突章并打开待办页签
+    await wrapper.find('[data-matrix-conflict="2"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-run-matrix-pane]').exists()).toBe(false)
+    expect(store.selectedOrdinal.value).toBe(2)
+    expect(wrapper.find('[data-rail-tab="todo"]').attributes('aria-selected')).toBe('true')
+
+    // 再次切到全景表，点击第 1 行切回阅读器并选中第 1 章
+    await wrapper.find('[data-view-mode-matrix]').trigger('click')
+    await flushPromises()
+    await wrapper.find('[data-matrix-row="1"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-run-matrix-pane]').exists()).toBe(false)
+    expect(store.selectedOrdinal.value).toBe(1)
 
     wrapper.unmount()
   })

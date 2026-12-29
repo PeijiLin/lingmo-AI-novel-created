@@ -9,7 +9,7 @@
  * 数据：对话时间线由本组件唯一的 useRunDialogue 轮询，两处面板只做展示；
  * 卡点状态以服务端 pending 为准，提交走页面级 useWholeBook store。
  */
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { X } from 'lucide-vue-next'
 import { Badge, Button, Sheet, Tabs, TabsList, TabsPane, TabsTrigger } from '@/components/ui'
 import { toast } from '@/composables/useToast'
@@ -137,6 +137,20 @@ function openTodo() {
   activeTab.value = 'todo'
   void refreshDialogue()
 }
+
+function onSheetLocateEvidence(query: string) {
+  sheetOpen.value = false
+  emit('locate-evidence', query)
+}
+
+function onSheetJumpChapter(ordinal: number) {
+  sheetOpen.value = false
+  emit('jump-chapter', ordinal)
+}
+
+watch(() => store.rewrite.chapterKey, (key) => {
+  if (key && sheetOpen.value) sheetOpen.value = false
+})
 
 defineExpose({ openDialogue, openEvidence, openTodo })
 
@@ -323,15 +337,22 @@ const tabs: Array<{ key: RailTab; label: string }> = [
     </div>
   </Teleport>
 
-  <!-- 窄屏底部 Sheet：与右栏对话页签同一份时间线数据 -->
+  <!-- 窄屏底部 Sheet：冲突行动区置于对话面板上方，与右栏共享同一份数据 -->
   <Sheet
     v-model:open="sheetOpen"
     side="bottom"
     title="待办与对话"
     description="导演需要你决定时，这里会出现决策卡；提交后导演将在下一回合采纳。"
   >
-    <div class="flex h-full min-h-[52dvh] flex-col">
+    <div class="flex h-full min-h-[52dvh] flex-col gap-3">
+      <div v-if="hasConflicts" class="max-h-[42dvh] shrink-0 overflow-y-auto" data-sheet-conflicts>
+        <ConflictActionPanel
+          @locate-evidence="onSheetLocateEvidence"
+          @jump-chapter="onSheetJumpChapter"
+        />
+      </div>
       <DialoguePanel
+        class="min-h-0 flex-1"
         :items="dialogueItems"
         :pending-request="dialoguePendingRequest"
         :pending-proposal="dialoguePendingProposal"

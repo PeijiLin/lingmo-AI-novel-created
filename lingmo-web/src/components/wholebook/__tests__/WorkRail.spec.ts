@@ -223,16 +223,40 @@ describe('WorkRail · 决策轨（待办 / 对话 / 依据）', () => {
     wrapper.unmount()
   })
 
-  it('窄屏（<1024）：浮动待办胶囊出现，点击打开底部 Sheet', async () => {
+  it('窄屏（<1024）：浮动待办胶囊出现，点击打开底部 Sheet，并在对话上方渲染冲突处理面板', async () => {
     Object.defineProperty(window, 'innerWidth', { value: 600, configurable: true })
     const wrapper = await mountRail()
 
+    storeRef!.run.value!.chapters[0].pendingContinuityCount = 1
+    storeRef!.candidate.value = candidateVo({
+      continuity: {
+        status: 'BLOCKED',
+        report: {
+          checks: [{ checkId: 'chk-n1', kind: 'TIMELINE', description: '窄屏时间线冲突', verdict: 'BLOCKED', reason: '午夜钟声' }],
+        },
+      },
+    })
+    await flushPromises()
+
     const trigger = document.body.querySelector('[data-rail-sheet-trigger]') as HTMLButtonElement | null
     expect(trigger).not.toBeNull()
-    expect(trigger?.textContent).toContain('待办 1')
+    expect(trigger?.textContent).toContain('待办 2')
     trigger?.click()
     await flushPromises()
     expect(document.body.textContent).toContain('待办与对话')
+
+    const sheetConflicts = document.body.querySelector('[data-sheet-conflicts]')
+    expect(sheetConflicts).not.toBeNull()
+    expect(sheetConflicts?.textContent).toContain('窄屏时间线冲突')
+    const dialogueEl = sheetConflicts!.parentElement!.querySelector('[data-dialogue-panel]')
+    expect(dialogueEl).not.toBeNull()
+    expect(sheetConflicts!.compareDocumentPosition(dialogueEl!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+    const locateBtn = sheetConflicts!.querySelector('[data-b1-locate]') as HTMLButtonElement
+    locateBtn.click()
+    await flushPromises()
+    expect(wrapper.findComponent(WorkRail).emitted('locate-evidence')).toEqual([['午夜钟声']])
+    expect(document.body.querySelector('[data-sheet-conflicts]')).toBeNull()
     wrapper.unmount()
   })
 

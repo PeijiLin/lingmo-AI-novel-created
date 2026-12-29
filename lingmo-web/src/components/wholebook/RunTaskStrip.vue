@@ -6,7 +6,7 @@
  * - 卡点计数点击定位首个卡点章（事件交给 StudioWorkspace 选中并聚焦章标题）。
  */
 import { computed, ref } from 'vue'
-import { Ban, Pause, Play, RefreshCw, RotateCcw, ScrollText } from 'lucide-vue-next'
+import { Ban, Pause, Play, RefreshCw, RotateCcw, ScrollText, WifiOff } from 'lucide-vue-next'
 import { Badge, Button, Dialog } from '@/components/ui'
 import {
   RUN_STATUS_LABEL,
@@ -22,7 +22,7 @@ const emit = defineEmits<{
 const store = useWholeBook()
 const {
   run, runBusy, runActions, progress, progressPercent, selectedOrdinal,
-  reconnecting, awaitingTrial,
+  reconnecting, streamState, awaitingTrial,
 } = store
 
 const busy = (name: typeof runBusy.value) => runBusy.value === name
@@ -141,6 +141,24 @@ function retryStep() {
       >
         <RefreshCw class="size-3 motion-safe:animate-spin" aria-hidden="true" />
         自动重连中
+      </span>
+      <span
+        v-if="streamState === 'reconnecting'"
+        role="status"
+        class="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-warning/35 bg-warning-wash px-2 py-0.5 text-caption font-medium text-warning"
+        data-stream-status="reconnecting"
+      >
+        <RefreshCw class="size-3 motion-safe:animate-spin" aria-hidden="true" />
+        实时重连中
+      </span>
+      <span
+        v-else-if="streamState === 'fallback'"
+        role="status"
+        class="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-warning/35 bg-warning-wash px-2 py-0.5 text-caption font-medium text-warning"
+        data-stream-status="fallback"
+      >
+        <WifiOff class="size-3" aria-hidden="true" />
+        轮询模式
       </span>
       <button
         v-if="blockedCount > 0 && firstBlocked"

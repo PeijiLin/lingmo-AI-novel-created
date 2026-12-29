@@ -20,6 +20,9 @@ const api = vi.hoisted(() => ({
 }))
 
 vi.mock('@/api/wholeBook', () => api)
+vi.mock('@/api/wholeBookStream', () => ({
+  streamBookRun: vi.fn(() => new Promise(() => {})),
+}))
 vi.mock('@/composables/useToast', () => ({
   toast: { error: vi.fn(), success: vi.fn(), warning: vi.fn(), info: vi.fn() },
 }))
@@ -190,6 +193,41 @@ describe('RunTaskStrip · 全局任务胶囊条', () => {
       executionMode: 'AUTONOMOUS',
       trialEnabled: false,
     }))
+    wrapper.unmount()
+  })
+
+  it('SSE 连接状态徽章：connected/idle 静默，reconnecting 显示实时重连中，fallback 显示轮询模式', async () => {
+    localStorage.setItem('guest:lingmo:book-plan:8', '31')
+    api.getBookPlan.mockResolvedValue(plan())
+    api.listBookRuns.mockResolvedValue([{ id: 7, status: 'RUNNING' }])
+    api.getBookRun.mockResolvedValue(runDetail([chapter(1, 'RUNNING'), chapter(2, 'PENDING')]))
+    api.getRunActivity.mockResolvedValue({ current: {}, events: [] })
+    api.getBookReview.mockResolvedValue(null)
+    let storeRef!: ReturnType<typeof provideWholeBook>
+    const Host = defineComponent({
+      setup() {
+        storeRef = provideWholeBook(8)
+        void storeRef.init()
+        return () => h(RunTaskStrip)
+      },
+    })
+    const wrapper = mount(Host, { attachTo: document.body })
+    await flushPromises()
+
+    expect(wrapper.find('[data-stream-status]').exists()).toBe(false)
+
+    storeRef.streamState.value = 'connected'
+    await flushPromises()
+    expect(wrapper.find('[data-stream-status]').exists()).toBe(false)
+
+    storeRef.streamState.value = 'reconnecting'
+    await flushPromises()
+    expect(wrapper.find('[data-stream-status="reconnecting"]').text()).toContain('实时重连中')
+
+    storeRef.streamState.value = 'fallback'
+    await flushPromises()
+    expect(wrapper.find('[data-stream-status="fallback"]').text()).toContain('轮询模式')
+
     wrapper.unmount()
   })
 })

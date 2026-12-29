@@ -7,11 +7,12 @@
  * - 底部 36px 生成动态细条：播报后台生成中的章节进度，不占用正文流（窄屏隐藏）；
  * - 待裁定连续性与换版重写弹窗已迁往右栏 WorkRail 待办页签与 StudioWorkspace 根级。
  */
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { Check } from 'lucide-vue-next'
-import { Button } from '@/components/ui'
+import { Button, SegmentedControl, type SegmentedOption } from '@/components/ui'
 import { stageLabel, useWholeBook } from '@/composables/useWholeBookStore'
 import AttentionBar from './AttentionBar.vue'
+import RunMatrixView from './RunMatrixView.vue'
 import RunStartForm from './RunStartForm.vue'
 import ChapterWorkbench from './ChapterWorkbench.vue'
 import RunVolumeReview from './RunVolumeReview.vue'
@@ -90,6 +91,33 @@ function formatNumber(value: number | null | undefined): string {
   return value.toLocaleString('en-US')
 }
 
+/* ---------------- 视图切换：章节审阅 | 全景进度表 ---------------- */
+
+type BoardViewMode = 'reader' | 'matrix'
+const viewMode = ref<BoardViewMode>('reader')
+const viewOptions: SegmentedOption[] = [
+  { label: '章节审阅', value: 'reader', attrs: { 'data-view-mode-reader': '' } },
+  { label: '全景进度表', value: 'matrix', attrs: { 'data-view-mode-matrix': '' } },
+]
+const totalChapterCount = computed(() =>
+  planSpine.value.reduce((sum, group) => sum + group.chapters.length, 0),
+)
+
+function onViewModeChange(value: string) {
+  viewMode.value = value === 'matrix' ? 'matrix' : 'reader'
+}
+
+function onMatrixInspect(ordinal: number) {
+  viewMode.value = 'reader'
+  emit('select-chapter', ordinal)
+}
+
+function onMatrixConflict(ordinal: number) {
+  viewMode.value = 'reader'
+  emit('select-chapter', ordinal)
+  emit('open-todo')
+}
+
 /* ---------------- 卡点提醒「去处理」：直达右栏待办页签 -------- */
 
 function handleBlocked() {
@@ -119,8 +147,35 @@ function handleBlocked() {
         @locate="(ordinal: number) => emit('select-chapter', ordinal)"
       />
 
+      <!-- 视图切换栏：章节审阅 | 全景进度表 -->
+      <div
+        class="flex shrink-0 items-center justify-between gap-2 border-b border-mist-line bg-paper-surface/70 px-4 py-1.5"
+        data-run-view-switch
+      >
+        <SegmentedControl
+          :model-value="viewMode"
+          :options="viewOptions"
+          size="sm"
+          aria-label="切换阅读与全景进度表视图"
+          @update:model-value="onViewModeChange"
+        />
+        <span class="shrink-0 text-caption tabular-nums text-ink-tertiary">
+          共 {{ totalChapterCount }} 章
+        </span>
+      </div>
+
+      <!-- 全景进度表 -->
+      <div v-if="viewMode === 'matrix'" class="min-h-0 flex-1 overflow-hidden px-4 py-3" data-run-matrix-pane>
+        <RunMatrixView
+          @inspect-chapter="onMatrixInspect"
+          @handle-conflict="onMatrixConflict"
+          @rewrite-chapter="(chapter) => void store.openRewrite(chapter)"
+          @adopt-chapter="(chapter) => void store.adoptChapter(chapter)"
+        />
+      </div>
+
       <!-- 稿纸独立滚动区 -->
-      <div class="min-h-0 flex-1 overflow-y-auto" data-run-scroll>
+      <div v-else class="min-h-0 flex-1 overflow-y-auto" data-run-scroll>
         <div class="mx-auto w-full max-w-[760px] px-4">
           <ChapterWorkbench
             :highlight-query="props.highlightQuery"
