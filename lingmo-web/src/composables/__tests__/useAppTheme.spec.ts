@@ -106,8 +106,30 @@ describe('useAppTheme · 全局纸墨主题', () => {
       '--warning-wash',
       '--mist',
       '--mist-line',
+      '--surface-shadow-card',
+      '--surface-shadow-card-hover',
+      '--surface-shadow-overlay',
     ]) {
       expect(paperBlock).toContain(token)
     }
+
+    const sepiaMatch = css.match(
+      /:root\[data-theme='sepia'\]\s*,\s*\.reader-surface\[data-theme='sepia'\]\s*\{([\s\S]*?)\}/,
+    )
+    expect(sepiaMatch).not.toBeNull()
+    const sepiaBlock = sepiaMatch?.[1] ?? ''
+    for (const token of [
+      '--cinnabar',
+      '--cinnabar-wash',
+      '--cinnabar-line',
+      '--surface-shadow-card',
+      '--surface-shadow-card-hover',
+      '--surface-shadow-overlay',
+    ]) {
+      expect(sepiaBlock).toContain(token)
+    }
+
+    const themeBlockMatch = css.match(/@theme\s*\{([\s\S]*?)\}/)
+    expect(themeBlockMatch?.[1] ?? '').toContain('--shadow-card: var(--surface-shadow-card)')
   })
 })
