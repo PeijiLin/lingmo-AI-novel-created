@@ -1,5 +1,18 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+async function openCardMenu(wrapper: ReturnType<typeof mount>, bookName: string) {
+  const trigger = wrapper.get(`[data-book-card-menu][aria-label="更多操作 ${bookName}"]`)
+  await trigger.trigger('keydown', { key: 'Enter' })
+  await flushPromises()
+  return Array.from(document.body.querySelectorAll('[role="menuitem"]')) as HTMLElement[]
+}
+
+function findMenuItem(items: HTMLElement[], label: string): HTMLElement {
+  const item = items.find((el) => el.textContent?.includes(label))
+  if (!item) throw new Error(`未找到菜单项「${label}」`)
+  return item
+}
 
 const shelf = vi.hoisted(() => ({ listShelfBooks: vi.fn(), removeFromBookshelf: vi.fn() }))
 const progressApi = vi.hoisted(() => ({ listMyBookProgress: vi.fn() }))
@@ -28,6 +41,9 @@ describe('Bookshelf 书架状态', () => {
     shelf.removeFromBookshelf.mockResolvedValue(undefined)
     progressApi.listMyBookProgress.mockResolvedValue([])
     booksApi.getBookInfo.mockImplementation((id: number) => Promise.resolve({ id, bookName: `书${id}` }))
+  })
+  afterEach(() => {
+    document.body.innerHTML = ''
   })
 
   it('书架为空但有本地进度时显示继续阅读区（不再把在读藏起来）', async () => {
@@ -67,12 +83,14 @@ describe('Bookshelf 书架状态', () => {
       ],
     })
     const wrapper = mount(Bookshelf, {
+      attachTo: document.body,
       global: { stubs: { AppShell: { template: '<div><slot /></div>' } } },
     })
     await flushPromises()
     expect(wrapper.text()).toContain('墨卷')
 
-    await wrapper.get('[aria-label="移出书架 墨卷"]').trigger('click')
+    const items = await openCardMenu(wrapper, '墨卷')
+    findMenuItem(items, '移出书架').click()
     await flushPromises()
 
     expect(shelf.removeFromBookshelf).toHaveBeenCalledExactlyOnceWith(1)
@@ -86,11 +104,13 @@ describe('Bookshelf 书架状态', () => {
     shelf.listShelfBooks.mockResolvedValue({ records: [{ id: 1, bookName: '墨卷' }] })
     shelf.removeFromBookshelf.mockRejectedValue(new Error('网络断开'))
     const wrapper = mount(Bookshelf, {
+      attachTo: document.body,
       global: { stubs: { AppShell: { template: '<div><slot /></div>' } } },
     })
     await flushPromises()
 
-    await wrapper.get('[aria-label="移出书架 墨卷"]').trigger('click')
+    const items = await openCardMenu(wrapper, '墨卷')
+    findMenuItem(items, '移出书架').click()
     await flushPromises()
 
     expect(wrapper.text()).toContain('墨卷')

@@ -141,3 +141,45 @@ export function listRanking(limit = 20, period: RankingPeriod = 'TOTAL', categor
     params: { limit, period, ...(categoryId != null ? { categoryId } : {}) },
   })
 }
+
+/** 作者工作台摘要：最新更新草稿 */
+export interface WorkbenchLatestChapter {
+  chapterId: number
+  number: number
+  title: string | null
+  wordCount: number
+  updatedTime: string | null
+}
+
+/** 作者工作台摘要：进行中或含未采用章节的整书运行 */
+export interface WorkbenchActiveRun {
+  runId: number
+  status: string
+  waitingReason: string | null
+  startOrdinal: number
+  endOrdinal: number
+  totalChapters: number
+  completedChapters: number
+  adoptedChapters: number
+  blockedChapters: number
+}
+
+/** 作者工作台单本作品摘要 */
+export interface BookWorkbenchSummaryItem {
+  bookId: number
+  chapterCount: number
+  totalWordCount: number
+  latestChapter: WorkbenchLatestChapter | null
+  activeRun: WorkbenchActiveRun | null
+}
+
+/** 作者工作台批量摘要响应 */
+export interface WorkbenchSummaryVo {
+  lastEditedBookId: number | null
+  items: BookWorkbenchSummaryItem[]
+}
+
+/** 作者工作台批量摘要（章节数 / 总字数 / 最新草稿 / 进行中整书运行） */
+export function getWorkbenchSummary(): Promise<WorkbenchSummaryVo> {
+  return http.get<WorkbenchSummaryVo>('/creation/workbench/summary')
+}

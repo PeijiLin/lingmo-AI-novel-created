@@ -1,5 +1,16 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+async function openCardMenu(wrapper: ReturnType<typeof mount>, bookName: string) {
+  const trigger = wrapper.get(`[data-book-card-menu][aria-label="更多操作 ${bookName}"]`)
+  await trigger.trigger('keydown', { key: 'Enter' })
+  await flushPromises()
+  return Array.from(document.body.querySelectorAll('[role="menuitem"]')) as HTMLElement[]
+}
+
+function findMenuItem(items: HTMLElement[], label: string): HTMLElement | undefined {
+  return items.find((el) => el.textContent?.includes(label))
+}
 
 const books = vi.hoisted(() => ({
   listAuthorBooks: vi.fn(),
@@ -176,11 +187,15 @@ describe('WorkbenchView · A3 删除作品', () => {
     vi.clearAllMocks()
     localStorage.clear()
   })
+  afterEach(() => {
+    document.body.innerHTML = ''
+  })
 
   const myBook = { id: 7, bookName: '雾港夜行', bookDesc: '旧简介', workDirection: '男频' }
 
   function mountView() {
     return mount(WorkbenchView, {
+      attachTo: document.body,
       global: { stubs: { AppShell: { template: '<div><slot /></div>' } } },
     })
   }
@@ -197,8 +212,10 @@ describe('WorkbenchView · A3 删除作品', () => {
       deleteTarget: typeof myBook | null
       confirmDelete: () => Promise<void>
     }
-    // 点卡片垃圾桶 → 弹窗打开
-    await wrapper.find('[aria-label="删除作品 雾港夜行"]').trigger('click')
+    // 打开卡片 ⋯ 菜单并点删除作品 → 弹窗打开
+    const items = await openCardMenu(wrapper, '雾港夜行')
+    findMenuItem(items, '删除作品')!.click()
+    await flushPromises()
     expect(vm.deleteTarget?.id).toBe(7)
     wrapper.unmount()
   })
@@ -209,11 +226,15 @@ describe('WorkbenchView · A2 编辑作品信息', () => {
     vi.clearAllMocks()
     localStorage.clear()
   })
+  afterEach(() => {
+    document.body.innerHTML = ''
+  })
 
   const myBook = { id: 7, bookName: '雾港夜行', bookDesc: '旧简介', workDirection: '男频' }
 
   function mountView() {
     return mount(WorkbenchView, {
+      attachTo: document.body,
       global: { stubs: { AppShell: { template: '<div><slot /></div>' } } },
     })
   }
@@ -225,11 +246,13 @@ describe('WorkbenchView · A2 编辑作品信息', () => {
     const wrapper = mountView()
     await flushPromises()
 
-    const editBtn = wrapper.find(`[aria-label="编辑作品 雾港夜行"]`)
-    expect(editBtn.exists()).toBe(true)
+    const items = await openCardMenu(wrapper, '雾港夜行')
+    const editItem = findMenuItem(items, '编辑作品')
+    expect(editItem).toBeTruthy()
 
     // 打开编辑对话框（BookEditDialog 状态在父级）
-    await editBtn.trigger('click')
+    editItem!.click()
+    await flushPromises()
     const vm = wrapper.vm as unknown as {
       editTarget: { id: number } | null
       handleEditSave: (payload: Record<string, unknown>) => Promise<void>
@@ -262,7 +285,9 @@ describe('WorkbenchView · A2 编辑作品信息', () => {
       editTarget: { id: number } | null
       handleEditSave: (payload: Record<string, unknown>) => Promise<void>
     }
-    await wrapper.find(`[aria-label="编辑作品 雾港夜行"]`).trigger('click')
+    const items = await openCardMenu(wrapper, '雾港夜行')
+    findMenuItem(items, '编辑作品')!.click()
+    await flushPromises()
     await vm.handleEditSave({ bookId: 7, bookName: '别人的书', bookDesc: '', workDirection: null })
     await flushPromises()
 
@@ -279,7 +304,8 @@ describe('WorkbenchView · A2 编辑作品信息', () => {
     const wrapper = mountView()
     await flushPromises()
 
-    expect(wrapper.find('[aria-label="删除作品 雾港夜行"]').exists()).toBe(true)
+    const items = await openCardMenu(wrapper, '雾港夜行')
+    expect(findMenuItem(items, '删除作品')).toBeTruthy()
     wrapper.unmount()
   })
 })
@@ -289,9 +315,13 @@ describe('WorkbenchView · B3 分类贯通', () => {
     vi.clearAllMocks()
     localStorage.clear()
   })
+  afterEach(() => {
+    document.body.innerHTML = ''
+  })
 
   function mountView() {
     return mount(WorkbenchView, {
+      attachTo: document.body,
       global: { stubs: { AppShell: { template: '<div><slot /></div>' } } },
     })
   }
@@ -333,7 +363,8 @@ describe('WorkbenchView · B3 分类贯通', () => {
     const wrapper = mountView()
     await flushPromises()
 
-    await wrapper.get('[aria-label="导出全书 雾港夜行"]').trigger('click')
+    const items = await openCardMenu(wrapper, '雾港夜行')
+    findMenuItem(items, '导出全书')!.click()
     await flushPromises()
     // 弹窗四选项齐全，且未选格式前不发请求（reka Portal 内容挂载为异步，等其出现）
     expect(books.exportBook).not.toHaveBeenCalled()
