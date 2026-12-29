@@ -29,8 +29,10 @@ public final class DraftTextSanitizer {
     private static final Pattern CHAPTER_TITLE =
             Pattern.compile("^第[一二三四五六七八九十百千零〇两0-9]+[章节回卷部篇].{0,30}$");
 
-    /** P4 引文标记：存储层保留（展示层解析为 CiteMark），纯文本出口剥离。 */
-    private static final Pattern WIKI_CITATION = Pattern.compile("\\[wiki:\\d+\\]");
+    /** P4 引文标记：存储层仅保留数字页 id，纯文本出口剥离全部 [wiki:...]（含模型幻觉 slug）。 */
+    private static final Pattern WIKI_CITATION = Pattern.compile("\\[wiki:[^\\]\\r\\n]+\\]");
+    /** 模型误吐的非数字 [wiki:slug] 伪标记（无法映射到正典页 id），入库前直接剔除。 */
+    private static final Pattern INVALID_WIKI_CITATION = Pattern.compile("\\[wiki:(?!\\d+\\])[^\\]\\r\\n]+\\]");
 
     private DraftTextSanitizer() {
     }
@@ -48,7 +50,7 @@ public final class DraftTextSanitizer {
         if (text == null || text.isEmpty()) {
             return text;
         }
-        return stripMarkdown(stripComments(text), text);
+        return INVALID_WIKI_CITATION.matcher(stripMarkdown(stripComments(text), text)).replaceAll("");
     }
 
     /** 只删 HTML 注释（含流式中的半截），供结构化解析共用；不剥 Markdown 标记。 */

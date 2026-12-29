@@ -84,7 +84,7 @@ public class EventConsumer {
             }
         }
         if (transientFailure) {
-            ack.nack(java.time.Duration.ofSeconds(15));
+            ack.nack(0, java.time.Duration.ofSeconds(15));
         } else {
             ack.acknowledge();
         }

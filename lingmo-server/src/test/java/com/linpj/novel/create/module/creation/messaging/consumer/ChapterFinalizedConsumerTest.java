@@ -105,7 +105,7 @@ class ChapterFinalizedConsumerTest {
 
         verify(embeddingIndexService).indexChapter(any(), anyInt(), any());
         verify(ack, never()).acknowledge();
-        verify(ack).nack(java.time.Duration.ofSeconds(15));
+        verify(ack).nack(0, java.time.Duration.ofSeconds(15));
     }
 
     @Test
@@ -116,6 +116,6 @@ class ChapterFinalizedConsumerTest {
         consumer.onChapterFinalized(List.of(message()), ack);
 
         verify(ack, never()).acknowledge();
-        verify(ack).nack(java.time.Duration.ofSeconds(15));
+        verify(ack).nack(0, java.time.Duration.ofSeconds(15));
     }
 }

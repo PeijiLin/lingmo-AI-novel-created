@@ -15,6 +15,7 @@ import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.data.redis.serializer.SerializationException;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
@@ -64,7 +65,8 @@ class BookCategoryServiceImplTest {
 
         assertEquals("玄幻", result.get("男频").get(0).getCategoryName());
         verify(redisTemplate).delete(CACHE_KEY);
-        verify(valueOperations).set(org.mockito.ArgumentMatchers.eq(CACHE_KEY), any());
+        verify(valueOperations).set(org.mockito.ArgumentMatchers.eq(CACHE_KEY), any(),
+                org.mockito.ArgumentMatchers.eq(Duration.ofHours(1)));
     }
 
     @Test

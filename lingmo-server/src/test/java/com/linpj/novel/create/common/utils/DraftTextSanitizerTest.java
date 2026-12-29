@@ -32,13 +32,15 @@ class DraftTextSanitizerTest {
 
     @Test
     void cleanPreservesWikiCitationsForStorage() {
-        // 存储层保留 [wiki:id] 供展示层解析为 CiteMark；纯文本出口另行剥离（见下）
+        // 存储层保留数字 [wiki:id] 供展示层解析为 CiteMark；伪造的非数字 [wiki:slug] 直接剔除
         assertEquals("他走进青云宗[wiki:12]。", DraftTextSanitizer.clean("他走进青云宗[wiki:12]。"));
+        assertEquals("铜铃和青云宗[wiki:12]", DraftTextSanitizer.clean("铜铃[wiki:copper_bell]和青云宗[wiki:12]"));
     }
 
     @Test
     void stripCitationsRemovesWikiMarkersForPlainTextExits() {
         assertEquals("他走进青云宗。", DraftTextSanitizer.stripCitations("他走进青云宗[wiki:12]。"));
+        assertEquals("铜铃和青云宗", DraftTextSanitizer.stripCitations("铜铃[wiki:copper_bell]和青云宗[wiki:12]"));
         assertEquals("他走进青云宗。", ChapterText.plainText("他走进青云宗[wiki:12]。"));
         assertEquals("普通正文", ChapterText.plainText("普通正文"));
     }

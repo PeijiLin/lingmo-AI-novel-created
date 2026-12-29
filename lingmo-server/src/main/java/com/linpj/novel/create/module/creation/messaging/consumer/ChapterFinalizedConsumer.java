@@ -97,7 +97,7 @@ public class ChapterFinalizedConsumer {
             }
         }
         if (transientFailure) {
-            ack.nack(Duration.ofSeconds(15));
+            ack.nack(0, Duration.ofSeconds(15));
         } else {
             ack.acknowledge();
         }

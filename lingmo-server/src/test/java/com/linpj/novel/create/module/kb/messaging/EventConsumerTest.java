@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
@@ -70,7 +71,7 @@ class EventConsumerTest {
         consumer.onEvent(List.of("{}"), ack);
 
         verify(ack).acknowledge();
-        verify(ack, never()).nack(any(java.time.Duration.class));
+        verify(ack, never()).nack(anyInt(), any(java.time.Duration.class));
     }
 
     @Test
@@ -80,7 +81,7 @@ class EventConsumerTest {
         consumer.onEvent(List.of(EVENT), ack);
 
         verify(ack, never()).acknowledge();
-        verify(ack).nack(java.time.Duration.ofSeconds(15));
+        verify(ack).nack(0, java.time.Duration.ofSeconds(15));
     }
 
     @Test
@@ -93,7 +94,7 @@ class EventConsumerTest {
 
         verify(kbSourceService).markFailed(source);
         verify(ack, never()).acknowledge();
-        verify(ack).nack(java.time.Duration.ofSeconds(15));
+        verify(ack).nack(0, java.time.Duration.ofSeconds(15));
     }
 
     @Test
@@ -107,7 +108,7 @@ class EventConsumerTest {
         // 确定性超限：停泊确认，不 nack 死循环；也不建源行
         verify(kbSourceService, never()).upsertUpload(any(), any(), anyString(), anyString());
         verify(ack).acknowledge();
-        verify(ack, never()).nack(any(java.time.Duration.class));
+        verify(ack, never()).nack(anyInt(), any(java.time.Duration.class));
     }
 
     @Test
@@ -120,6 +121,6 @@ class EventConsumerTest {
         verify(kbSourceService).markReady(source, 3);
         verify(kbSourceService, never()).markFailed(any());
         verify(ack).acknowledge();
-        verify(ack, never()).nack(any(java.time.Duration.class));
+        verify(ack, never()).nack(anyInt(), any(java.time.Duration.class));
     }
 }

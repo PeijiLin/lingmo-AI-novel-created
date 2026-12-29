@@ -12,6 +12,7 @@ import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.serializer.SerializationException;
 import org.springframework.stereotype.Service;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -25,6 +26,9 @@ import java.util.stream.Collectors;
 @Service
 public class BookCategoryServiceImpl extends ServiceImpl<BookCategoryMapper, BookCategory>
     implements BookCategoryService {
+
+    /** 分类缓存有效期（避免库表重建或后台修改分类后长期滞留旧 ID） */
+    private static final Duration CACHE_TTL = Duration.ofHours(1);
 
     /** Redis模板 */
     private final RedisTemplate<String, Object> redisTemplate;
@@ -57,7 +61,7 @@ public class BookCategoryServiceImpl extends ServiceImpl<BookCategoryMapper, Boo
         Map<String, List<BookCategoryVo>> map = list.stream()
                 .filter(vo -> vo.getWorkDirection() != null && !vo.getWorkDirection().isBlank())
                 .collect(Collectors.groupingBy(BookCategoryVo::getWorkDirection));
-        redisTemplate.opsForValue().set(categoryKey, map);
+        redisTemplate.opsForValue().set(categoryKey, map, CACHE_TTL);
         return map;
     }
 }
