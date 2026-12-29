@@ -526,4 +526,91 @@ describe('StudioWorkspace · 整书创作左右工作台', () => {
     expect(wrapper.find('[data-rail-handle]').exists()).toBe(true)
     wrapper.unmount()
   })
+
+  it('根级 RewriteDialog、证据定位桥接与卡点直达待办抽屉', async () => {
+    setInnerWidth(1180)
+    localStorage.setItem('guest:lingmo:book-plan:8', '31')
+    api.getBookPlan.mockResolvedValue(plan())
+    api.listBookRuns.mockResolvedValue([{ id: 7, status: 'NEEDS_ATTENTION' }])
+    api.getBookRun.mockResolvedValue(runDetail([
+      chapter(1, 'NEEDS_ATTENTION', { candidateId: 11, continuityReady: false, failureReason: '旧信时间冲突' }),
+      chapter(2, 'READY', { candidateId: 21 }),
+    ]))
+    api.getRunChapterCandidate.mockImplementation((_bookId: number, _runId: number, chapterKey: string) => {
+      if (chapterKey === 'k1') {
+        return Promise.resolve({
+          id: 11,
+          revision: 1,
+          draftId: 61,
+          expectedContentRevision: 1,
+          text: '开篇雾色很浓。\n\n门缝里塞进一封雨夜密信。\n\n尾声归于沉寂。',
+          snapshotId: 1,
+          fingerprint: 'fp-11',
+          continuity: {
+            status: 'BLOCKED',
+            report: {
+              summary: '1 项阻断',
+              checks: [
+                { checkId: 'chk-1', kind: 'TIMELINE', description: '信件时间冲突', verdict: 'BLOCKED', reason: '雨夜密信' },
+              ],
+            },
+          },
+        } as BookRunCandidate)
+      }
+      return Promise.resolve(candidateVo(21))
+    })
+    api.getRewriteImpact.mockResolvedValue({
+      expectedVersion: 1,
+      candidateId: 11,
+      fromOrdinal: 1,
+      endOrdinal: 2,
+      laterCandidates: [21],
+      evidence: [],
+      conservative: true,
+    })
+
+    const { wrapper, store } = await mountWorkspace()
+
+    // 1. RunBoard 底部不再挂载 PendingChecksCard / RewriteDialog
+    expect(wrapper.find('[data-pending-checks]').exists()).toBe(false)
+    expect(document.body.querySelector('[data-rewrite-dialog]')).toBeNull()
+
+    // 2. AttentionBar 「去处理」选中阻断章并打开中宽屏待办抽屉
+    await wrapper.find('[data-attention-locate]').trigger('click')
+    await flushPromises()
+    await nextTick()
+    expect(store.selectedOrdinal.value).toBe(1)
+    expect(wrapper.find('[data-rail-scrim]').exists()).toBe(true)
+    expect(wrapper.find('[data-rail-tab="todo"]').attributes('aria-selected')).toBe('true')
+
+    // 3. WorkRail 「定位正文」桥接到 ChapterWorkbench 段落高亮
+    await wrapper.find('[data-b1-locate]').trigger('click')
+    await flushPromises()
+    await nextTick()
+    const highlighted = wrapper.find('[data-candidate-text] [data-paragraph-index="1"]')
+    expect(highlighted.attributes('data-evidence-highlighted')).toBe('true')
+
+    // 4. 根级 RewriteDialog 可由待办冲突卡触发打开
+    await wrapper.find('[data-b1-rewrite]').trigger('click')
+    await flushPromises()
+    expect(document.body.querySelector('[data-rewrite-dialog]')).not.toBeNull()
+
+    // 5. WorkRail 「跳转第 N 章」桥接到 onLocateOrdinal
+    store.pendingChecks.value = [{
+      chapterOrdinal: 2,
+      chapterKey: 'k2',
+      candidateId: 21,
+      candidateRevision: 1,
+      checkId: 'chk-2',
+      kind: 'PROP',
+      description: '旧铃线索',
+      verdict: 'BLOCKED',
+    }]
+    await flushPromises()
+    await wrapper.find('[data-jump-chapter="2"]').trigger('click')
+    await flushPromises()
+    expect(store.selectedOrdinal.value).toBe(2)
+
+    wrapper.unmount()
+  })
 })

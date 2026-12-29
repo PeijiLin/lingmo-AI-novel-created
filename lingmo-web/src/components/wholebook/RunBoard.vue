@@ -3,9 +3,9 @@
  * 中栏阅读流水线（阅读优先）：
  * - 顶部注意力条（AttentionBar：仅最高 1 项待办，其余折叠）；
  * - 独立滚动的稿纸区：ChapterWorkbench（章头 sticky＋稿纸）＋ 正文下方次级卡片
- *   （卷末审查 / 续写段 / 待裁定连续性 / 换版重写）；
+ *   （批量采用 / 卷末审查 / 续写段）；
  * - 底部 36px 生成动态细条：播报后台生成中的章节进度，不占用正文流（窄屏隐藏）；
- * - 原 sticky 任务条、取消 / 切换确认、各类状态卡分别迁往 RunTaskStrip 与 AttentionBar。
+ * - 待裁定连续性与换版重写弹窗已迁往右栏 WorkRail 待办页签与 StudioWorkspace 根级。
  */
 import { computed } from 'vue'
 import { Check } from 'lucide-vue-next'
@@ -14,15 +14,22 @@ import { stageLabel, useWholeBook } from '@/composables/useWholeBookStore'
 import AttentionBar from './AttentionBar.vue'
 import RunStartForm from './RunStartForm.vue'
 import ChapterWorkbench from './ChapterWorkbench.vue'
-import PendingChecksCard from './PendingChecksCard.vue'
 import RunVolumeReview from './RunVolumeReview.vue'
-import RewriteDialog from './RewriteDialog.vue'
 
-const props = withDefaults(defineProps<{ narrow?: boolean }>(), { narrow: false })
+const props = withDefaults(defineProps<{
+  narrow?: boolean
+  highlightQuery?: string | null
+  highlightSeq?: number
+}>(), {
+  narrow: false,
+  highlightQuery: null,
+  highlightSeq: 0,
+})
 const emit = defineEmits<{
   (e: 'locate'): void
   (e: 'open-dialogue'): void
   (e: 'open-evidence'): void
+  (e: 'open-todo'): void
   (e: 'select-chapter', ordinal: number): void
 }>()
 
@@ -83,32 +90,10 @@ function formatNumber(value: number | null | undefined): string {
   return value.toLocaleString('en-US')
 }
 
-/* ---------------- 卡点提醒「去处理」：定位到注意力条 -------- */
-
-function focusControl(selector: string, root: ParentNode): void {
-  const target = root.querySelector<HTMLElement>(selector)
-  if (!target) return
-  target.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
-  const focusable = target.querySelector<HTMLElement>(selector)
-  ;(focusable ?? target).focus({ preventScroll: true })
-}
+/* ---------------- 卡点提醒「去处理」：直达右栏待办页签 -------- */
 
 function handleBlocked() {
-  // 问询/提案：定位注意力条内的待办入口
-  const pending = document.querySelector<HTMLElement>('[data-run-pending]')
-  if (pending) {
-    focusControl('textarea, input, select, button', pending)
-    return
-  }
-  // 连续性卡点：定位右栏「裁定误报」按钮（依据页签）
-  const adjudicate = document.querySelector<HTMLElement>('[data-adjudicate]')
-  if (adjudicate) {
-    focusControl('button', adjudicate)
-    return
-  }
-  // 兜底：至少滚到注意力条，避免点击无任何反馈
-  const bar = document.querySelector<HTMLElement>('[data-attention-bar]')
-  if (bar) bar.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
+  emit('open-todo')
 }
 </script>
 
@@ -130,13 +115,20 @@ function handleBlocked() {
       <!-- 注意力条：只展示最高优先级 1 项 -->
       <AttentionBar
         @open-dialogue="emit('open-dialogue')"
+        @open-todo="emit('open-todo')"
         @locate="(ordinal: number) => emit('select-chapter', ordinal)"
       />
 
       <!-- 稿纸独立滚动区 -->
       <div class="min-h-0 flex-1 overflow-y-auto" data-run-scroll>
         <div class="mx-auto w-full max-w-[760px] px-4">
-          <ChapterWorkbench @handle="handleBlocked" @locate="emit('locate')" />
+          <ChapterWorkbench
+            :highlight-query="props.highlightQuery"
+            :highlight-seq="props.highlightSeq"
+            @handle="handleBlocked"
+            @open-todo="emit('open-todo')"
+            @locate="emit('locate')"
+          />
         </div>
 
         <!-- 正文下方次级卡片 -->
@@ -211,12 +203,6 @@ function handleBlocked() {
               规划已写完 · 到左栏扩展规划续写
             </Button>
           </section>
-
-          <!-- 待裁定连续性汇总 -->
-          <PendingChecksCard />
-
-          <!-- 换版重写 -->
-          <RewriteDialog />
         </div>
       </div>
 

@@ -136,7 +136,7 @@ describe('ChapterWorkbench · 右栏单章工作台', () => {
     localStorage.clear()
   })
 
-  it('READY：候选稿/审校理由/LOW 折叠/连续性裁定/过程折叠展开与章头主操作', async () => {
+  it('READY：候选稿/章头冲突胶囊（无底部审校卡）/过程折叠展开与章头主操作', async () => {
     baseApi()
     const events = Array.from({ length: 6 }, (_, i) => ({
       id: `e${i + 1}`,
@@ -202,25 +202,13 @@ describe('ChapterWorkbench · 右栏单章工作台', () => {
     expect(draft.find('[data-candidate-text]').text()).toContain('第一段候选正文。')
     expect(draft.find('[data-candidate-text]').text()).toContain('第二段候选正文。')
 
-    const review = root.find('[data-review-card]')
-    expect(review.text()).toContain('审校理由')
-    expect(review.text()).toContain('HIGH')
-    expect(review.text()).toContain('时间线冲突：铃声早于子时')
-    expect(review.text()).toContain('对白节奏略拖')
-    expect(review.text()).toContain('结论')
-    expect(review.text()).toContain('依据')
-    expect(review.text()).toContain('建议')
-    expect(review.text()).toContain('连续性检查通过 2 项')
-    expect(review.find('[data-continuity-warning]').text()).toContain('第 7 章引用需复核')
-    const continuityCheck = review.find('[data-continuity-check="c2"]')
-    expect(continuityCheck.text()).toContain('视角一致性')
-    expect(continuityCheck.find('[data-adjudicate="c2"]').text()).toContain('裁定误报')
-
-    const low = review.find('[data-review-low]')
-    expect(low.exists()).toBe(true)
-    expect((low.element as HTMLDetailsElement).open).toBe(false)
-    expect(low.text()).toContain('另有 1 条低优先建议，默认折叠')
-    expect(low.text()).toContain('个别用词偏现代')
+    expect(root.find('[data-review-card]').exists()).toBe(false)
+    const conflictPill = root.find('[data-header-conflict-pill]')
+    expect(conflictPill.exists()).toBe(true)
+    expect(conflictPill.text()).toContain('1 项阻断')
+    expect(conflictPill.text()).toContain('1 条高优')
+    await conflictPill.trigger('click')
+    expect(wrapper.findComponent(ChapterWorkbench).emitted('open-todo')).toHaveLength(1)
 
     const process = root.find('[data-process-card]')
     expect(process.text()).toContain('本章过程')
@@ -230,13 +218,6 @@ describe('ChapterWorkbench · 右栏单章工作台', () => {
     await process.find('[data-process-expand]').trigger('click')
     expect(process.findAll('[data-trace-entry]')).toHaveLength(6)
     expect(process.find('[data-process-expand]').text()).toContain('收起完整步骤')
-
-    api.resolveContinuityIssue.mockResolvedValue({})
-    await continuityCheck.find('[data-adjudicate="c2"]').trigger('click')
-    await flushPromises()
-    expect(api.resolveContinuityIssue).toHaveBeenCalledWith(8, 7, 'k1', 'c2', expect.objectContaining({
-      expectedVersion: 1, candidateId: 11, candidateRevision: 2,
-    }))
     expect(store.selectedOrdinal.value).toBe(1)
     wrapper.unmount()
   })

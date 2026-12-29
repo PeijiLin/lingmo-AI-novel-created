@@ -13,6 +13,7 @@ import { Button } from '@/components/ui'
 import { useWholeBook } from '@/composables/useWholeBookStore'
 import type { PlanSpineChapter } from '@/utils/planProgress'
 import PlanSpine from './PlanSpine.vue'
+import RewriteDialog from './RewriteDialog.vue'
 import RunBoard from './RunBoard.vue'
 import RunTaskStrip from './RunTaskStrip.vue'
 import WorkRail from './WorkRail.vue'
@@ -154,6 +155,26 @@ function onLocateOrdinal(ordinal: number) {
 /* ---------------- 右栏入口 ---------------- */
 
 const workRailRef = ref<InstanceType<typeof WorkRail> | null>(null)
+const highlightQuery = ref<string | null>(null)
+const highlightSeq = ref(0)
+
+function onLocateEvidence(query: string) {
+  highlightQuery.value = query
+  highlightSeq.value += 1
+}
+
+function onOpenTodo() {
+  if (focusMode.value || isMid.value) {
+    drawerOpen.value = true
+    void nextTick(() => workRailRef.value?.openTodo())
+    return
+  }
+  if (isNarrow.value) {
+    workRailRef.value?.openDialogue()
+    return
+  }
+  workRailRef.value?.openTodo()
+}
 
 function onOpenDialogue() {
   if (focusMode.value) {
@@ -323,9 +344,12 @@ onBeforeUnmount(() => {
         <RunBoard
           class="min-h-0 flex-1"
           :narrow="isNarrow && !focusMode"
+          :highlight-query="highlightQuery"
+          :highlight-seq="highlightSeq"
           @locate="onLocate"
           @open-dialogue="onOpenDialogue"
           @open-evidence="onOpenEvidence"
+          @open-todo="onOpenTodo"
           @select-chapter="onLocateOrdinal"
         />
       </div>
@@ -337,6 +361,8 @@ onBeforeUnmount(() => {
           :drawer="railAsDrawer"
           @close="closeDrawer"
           @open-drawer="onRailOpenDrawer"
+          @locate-evidence="onLocateEvidence"
+          @jump-chapter="onLocateOrdinal"
         />
       </div>
     </div>
@@ -364,5 +390,8 @@ onBeforeUnmount(() => {
     >
       <span>{{ pendingCount ? `待办 ${pendingCount}` : '对话' }}</span>
     </button>
+
+    <!-- 根级换版重写弹窗（统一承接章头、专注坞、待办冲突面板入口） -->
+    <RewriteDialog />
   </section>
 </template>

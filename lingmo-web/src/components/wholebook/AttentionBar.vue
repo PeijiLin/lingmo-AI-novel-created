@@ -20,6 +20,7 @@ interface AttentionItem {
 
 const emit = defineEmits<{
   (e: 'open-dialogue'): void
+  (e: 'open-todo'): void
   (e: 'locate', ordinal: number): void
 }>()
 
@@ -127,6 +128,7 @@ const restartMode = ref<BookExecutionMode>('WORKFLOW')
 function locateBlocking() {
   const chapter = blockingChapter.value
   if (chapter) emit('locate', chapter.ordinal)
+  emit('open-todo')
 }
 </script>
 
