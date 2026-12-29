@@ -278,10 +278,17 @@ public class WriterAgent {
             spec.options(optionsBuilder.build());
         }
         // RAG（M4 检索路由版）：实体定位→锚点下钻→相似度兜底，证据带回指字段
-        // （bookId 为空时跳过，与现有 FAST 链路一致）；召回数上限由编排器按预算档位注入
+        // （bookId 为空时跳过，与现有 FAST 链路一致）；召回数上限由编排器按预算档位注入；
+        // 仅传章节标题+大纲场景要点+用户输入，避免重写原稿/Schema 噪声污染召回
         if (!candidate && context.getBookId() != null) {
+            String ragQuery = buildRagQuery(context);
             ragAdvisorFactory.routedForBook(context.getBookId(), context.getRagTopLimit())
-                    .ifPresent(advisor -> spec.advisors(advisor));
+                    .ifPresent(advisor -> {
+                        spec.advisors(advisor);
+                        if (notBlank(ragQuery)) {
+                            spec.advisors(a -> a.param(RagAdvisorFactory.RAG_QUERY_PARAM, ragQuery));
+                        }
+                    });
         }
 
         try {
@@ -332,6 +339,34 @@ public class WriterAgent {
 
         long totalTokens = tokens.get() > 0 ? tokens.get() : estimateTokens(aggregated.toString());
         return new WriteResult(aggregated.toString(), totalTokens);
+    }
+
+    /** 构建精炼 RAG 检索查询：仅取章节标题、大纲场景要点与用户输入，不含重写原稿或 Schema 噪声 */
+    static String buildRagQuery(WriterContext context) {
+        StringBuilder sb = new StringBuilder();
+        ChapterOutline outline = context.getOutline();
+        if (outline != null) {
+            appendIfNotBlank(sb, outline.getChapterTitle());
+            if (outline.getScenes() != null) {
+                for (Scene scene : outline.getScenes()) {
+                    if (scene == null) {
+                        continue;
+                    }
+                    appendIfNotBlank(sb, scene.getLocation());
+                    appendIfNotBlank(sb, scene.getConflict());
+                    appendIfNotBlank(sb, scene.getOutcome());
+                }
+            }
+        }
+        appendIfNotBlank(sb, RagAdvisorFactory.stripSchemaNoise(context.getUserInput()));
+        return sb.toString().strip();
+    }
+
+    /** 追加非空白文本行 */
+    private static void appendIfNotBlank(StringBuilder sb, String value) {
+        if (notBlank(value)) {
+            sb.append(value.strip()).append('\n');
+        }
     }
 
     /** conversationID */

@@ -3,6 +3,7 @@ package com.linpj.novel.create.module.kb.retrieval;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.linpj.novel.create.module.kb.pojo.NovelRagChunk;
 import com.linpj.novel.create.module.kb.pojo.NovelWikiPage;
+import com.linpj.novel.create.module.creation.agent.support.RagAdvisorFactory;
 import com.linpj.novel.create.module.creation.mapper.BookSettlementMapper;
 import com.linpj.novel.create.module.kb.mapper.NovelRagChunkMapper;
 import com.linpj.novel.create.module.kb.ingest.EmbeddingAuthFailures;
@@ -49,6 +50,9 @@ public class RetrievalRouter {
 
     /** topK 服务层钳制上限：调用方（控制器透传）传超大值也不放大下钻/相似度通道 */
     static final int MAX_TOPK = 50;
+
+    /** 反向包含匹配（candidate.contains(needle)）允许的最大查询长度，超过则仅做正向匹配防长文误撞 */
+    static final int MAX_REVERSE_MATCH_QUERY_CHARS = 30;
 
     /** 检索证据（统一带回指字段：chunkId 必有，pageId/anchorId/chapterNum 按来源） */
     public record Evidence(Long chunkId, Long pageId, Long anchorId, Integer chapterNum,
@@ -172,6 +176,13 @@ public class RetrievalRouter {
         }
 
         // ③ 相似度兜底（bookId 过滤；同书 SETTING 块与①②同权重自然召回）
+        // 向量查询独立剥离 JSON Schema 噪声并截断，确保 Step ① 已扫描完整正文的同时不污染 Embedding
+        String similarityQuery = RagAdvisorFactory.truncateForEmbedding(
+                RagAdvisorFactory.stripSchemaNoise(query),
+                RagAdvisorFactory.MAX_EMBEDDING_QUERY_CHARS);
+        if (similarityQuery.isBlank()) {
+            return new Retrieval(result, pageIds, false);
+        }
         // Embedding 鉴权失败冷却：书级警告在冷却窗内时跳过兜底——Spring AI 对 401 的
         // 重试退避是分钟级的，不跳过会让每轮检索都先烧数分钟；窗外放行一次探针自愈。
         if (ragEnabled && similarityCoolingDown(bookId)) {
@@ -180,7 +191,7 @@ public class RetrievalRouter {
         if (ragEnabled) {
             try {
                 SearchRequest request = SearchRequest.builder()
-                        .query(query)
+                        .query(similarityQuery)
                         .topK(limit)
                         .filterExpression(new Filter.Expression(
                                 Filter.ExpressionType.EQ,
@@ -267,17 +278,21 @@ public class RetrievalRouter {
     }
 
     /**
-     * ① 实体定位：别名/标题/正典名在查询中的出现（子串匹配），
-     * 并接受短查询（如只写人名）被长候选词包含的情形（带 QA- 前缀的命名等），
-     * 两方向都要求长度 ≥2 防单字误报。
+     * ① 实体定位：别名/标题在查询中的出现（子串匹配，不拿 canonical 正文参与匹配防误报），
+     * 并仅对短查询（2~30 字）接受被长候选词反向包含的情形（带 QA- 前缀的命名等）。
      */
     List<NovelWikiPage> locatePages(Long bookId, String query) {
+        String cleaned = RagAdvisorFactory.stripSchemaNoise(query);
+        if (cleaned.isBlank()) {
+            return List.of();
+        }
         List<NovelWikiPage> pages = wikiPageService.listCanonPages(bookId);
         if (pages == null || pages.isEmpty()) {
             return List.of();
         }
-        String haystack = query.replace("\n", "");
+        String haystack = cleaned.replace("\n", "");
         String needle = haystack.strip();
+        boolean allowReverseMatch = needle.length() >= 2 && needle.length() <= MAX_REVERSE_MATCH_QUERY_CHARS;
         // 别名一次批量 IN 查询（旧实现逐页 aliasesOf 是每页一次查询，Writer/Critic 每次调用都付）
         var aliasesByPage = wikiPageService.aliasesByPageIds(
                 pages.stream().map(NovelWikiPage::getId).toList());
@@ -289,11 +304,10 @@ public class RetrievalRouter {
                 candidates.addAll(aliases);
             }
             candidates.add(page.getTitle());
-            candidates.add(page.getCanonical());
             for (String candidate : candidates) {
                 if (candidate != null && candidate.length() >= 2
                         && (haystack.contains(candidate)
-                        || (needle.length() >= 2 && candidate.contains(needle)))) {
+                        || (allowReverseMatch && candidate.contains(needle)))) {
                     located.add(page);
                     break;
                 }

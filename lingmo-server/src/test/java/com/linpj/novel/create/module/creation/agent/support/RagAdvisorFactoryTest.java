@@ -1,19 +1,33 @@
 package com.linpj.novel.create.module.creation.agent.support;
 
+import com.linpj.novel.create.module.kb.retrieval.RetrievalRouter;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.ai.chat.client.ChatClientRequest;
+import org.springframework.ai.chat.client.advisor.api.AdvisorChain;
+import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.rag.Query;
+import org.springframework.ai.rag.advisor.RetrievalAugmentationAdvisor;
+import org.springframework.ai.vectorstore.SearchRequest;
 import org.springframework.ai.vectorstore.pgvector.PgVectorStore;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 /**
  * RAG 不可信数据边界契约测试（v2.0 设计 7.3 / M4-E4）
@@ -119,6 +133,127 @@ class RagAdvisorFactoryTest {
         assertTrue(on.forBook(1L).isPresent());
         assertTrue(on.forBook(1L, 3).isPresent());
         assertTrue(on.routedForBook(1L, 5).isPresent());
+    }
+
+    @Test
+    void stripSchemaNoiseAndTruncateForEmbeddingWorkCleanly() {
+        assertEquals("rag_query", RagAdvisorFactory.RAG_QUERY_PARAM);
+        assertEquals(1000, RagAdvisorFactory.MAX_EMBEDDING_QUERY_CHARS);
+
+        assertEquals("", RagAdvisorFactory.stripSchemaNoise(null));
+        assertEquals("", RagAdvisorFactory.stripSchemaNoise("   "));
+        assertEquals("普通正文", RagAdvisorFactory.stripSchemaNoise("  普通正文  "));
+
+        String withBeanFormat = "顾昭立于城头。\n\n"
+                + "Your response should be in JSON format.\n"
+                + "Do not include any explanations, only provide a RFC8259 compliant JSON response following this format without deviation.\n"
+                + "Do not include markdown code blocks in your response.\n"
+                + "Remove the ```json markdown from the output.\n"
+                + "Here is the JSON Schema instance your output must adhere to:\n"
+                + "```{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\"}```\n";
+        assertEquals("顾昭立于城头。", RagAdvisorFactory.stripSchemaNoise(withBeanFormat));
+
+        String withFenceFooter = "林澈抽剑而出。\n```json\n{\"type\":\"object\",\"properties\":{\"ok\":{\"type\":\"boolean\"}}}\n```";
+        assertEquals("林澈抽剑而出。", RagAdvisorFactory.stripSchemaNoise(withFenceFooter));
+
+        assertEquals("", RagAdvisorFactory.truncateForEmbedding(null, 1000));
+        assertEquals("短文本", RagAdvisorFactory.truncateForEmbedding("  短文本  ", 1000));
+        assertEquals("不截断", RagAdvisorFactory.truncateForEmbedding("  不截断  ", 0));
+        String longText = "甲".repeat(1205);
+        String truncated = RagAdvisorFactory.truncateForEmbedding("  " + longText + "  ", 1000);
+        assertEquals(1000, truncated.length());
+        assertTrue(longText.startsWith(truncated));
+    }
+
+    @Test
+    void routedAndDirectAdvisorsUseRagQueryParamWithoutClobberingOriginalUserPrompt() {
+        PgVectorStore vectorStore = mock(PgVectorStore.class);
+        RetrievalRouter retrievalRouter = mock(RetrievalRouter.class);
+        RagAdvisorFactory on = new RagAdvisorFactory(vectorStore, retrievalRouter);
+        ReflectionTestUtils.setField(on, "ragEnabled", true);
+        ReflectionTestUtils.setField(on, "embeddingApiKey", "sk-real-key-123");
+
+        String originalUserPrompt = "【世界观设定】青云宗位于北境。\n【待审正文】长章原稿内容在这里，必须完整送往 LLM。"
+                + "\n\nYour response should be in JSON format.\n"
+                + "Here is the JSON Schema instance your output must adhere to:\n```{\"type\":\"object\"}```";
+        String longCleanDraft = "雨打长街。".repeat(280) + "顾昭持枪回眸。";
+        assertTrue(longCleanDraft.length() > 1000);
+        String ragQueryWithNoise = longCleanDraft
+                + "\n\nYour response should be in JSON format.\n```{\"type\":\"object\"}```";
+
+        AdvisorChain chain = mock(AdvisorChain.class);
+
+        // 1) routedForBook：RAG_QUERY_PARAM 剥离 Schema 但不截断（保留第 1400 字处的顾昭），原始 userPrompt 完整保留
+        when(retrievalRouter.retrieve(eq(1L), any(String.class), eq(4)))
+                .thenReturn(List.of(new RetrievalRouter.Evidence(10L, 2L, null, 1, "SETTING", "顾昭设定证据。", null)));
+        RetrievalAugmentationAdvisor routed = on.routedForBook(1L, 4).orElseThrow();
+        ChatClientRequest routedReq = ChatClientRequest.builder()
+                .prompt(new Prompt(originalUserPrompt))
+                .context(new HashMap<>(Map.of(RagAdvisorFactory.RAG_QUERY_PARAM, ragQueryWithNoise)))
+                .build();
+
+        ChatClientRequest routedAfter = routed.before(routedReq, chain);
+
+        ArgumentCaptor<String> routerQueryCaptor = ArgumentCaptor.forClass(String.class);
+        verify(retrievalRouter).retrieve(eq(1L), routerQueryCaptor.capture(), eq(4));
+        assertEquals(longCleanDraft, routerQueryCaptor.getValue(), "routedForBook 须保留完整去噪正文供 Step ① 定位");
+        String routedUserText = routedAfter.prompt().getUserMessage().getText();
+        assertTrue(routedUserText.startsWith(originalUserPrompt), "routedForBook 不得覆写或截断原始 userPrompt");
+        assertTrue(routedUserText.contains("<<<检索片段开始>>>"));
+        assertTrue(routedUserText.contains("顾昭设定证据。"));
+        assertTrue(routedUserText.contains("<<<检索片段结束>>>"));
+
+        // 2) forBook：RAG_QUERY_PARAM 剥离 Schema 且截断至 <=1000 字，原始 userPrompt 完整保留
+        when(vectorStore.similaritySearch(any(SearchRequest.class)))
+                .thenReturn(List.of(new Document("直接向量命中片段。", Map.of("bookId", 1L))));
+        RetrievalAugmentationAdvisor direct = on.forBook(1L, 4).orElseThrow();
+        ChatClientRequest directReq = ChatClientRequest.builder()
+                .prompt(new Prompt(originalUserPrompt))
+                .context(new HashMap<>(Map.of(RagAdvisorFactory.RAG_QUERY_PARAM, ragQueryWithNoise)))
+                .build();
+
+        ChatClientRequest directAfter = direct.before(directReq, chain);
+
+        ArgumentCaptor<SearchRequest> searchCaptor = ArgumentCaptor.forClass(SearchRequest.class);
+        verify(vectorStore).similaritySearch(searchCaptor.capture());
+        String directQuery = searchCaptor.getValue().getQuery();
+        assertTrue(directQuery.length() <= 1000, "forBook 须截断至 <=1000 字，实际=" + directQuery.length());
+        assertFalse(directQuery.contains("Your response should be in JSON format"));
+        assertTrue(longCleanDraft.startsWith(directQuery));
+        String directUserText = directAfter.prompt().getUserMessage().getText();
+        assertTrue(directUserText.startsWith(originalUserPrompt), "forBook 不得覆写或截断原始 userPrompt");
+        assertTrue(directUserText.contains("<<<检索片段开始>>>"));
+        assertTrue(directUserText.contains("直接向量命中片段。"));
+
+        // 3) blank RAG_QUERY_PARAM 回退至 query.text()（同样去噪，forBook 截断），原始 userPrompt 完整保留
+        String longUserPrompt = "风起云涌。".repeat(260)
+                + "\n\nYour response should be in JSON format.\n```{\"type\":\"object\"}```";
+        ChatClientRequest fallbackReq = ChatClientRequest.builder()
+                .prompt(new Prompt(longUserPrompt))
+                .context(new HashMap<>(Map.of(RagAdvisorFactory.RAG_QUERY_PARAM, "   ")))
+                .build();
+        ChatClientRequest fallbackAfter = direct.before(fallbackReq, chain);
+        verify(vectorStore, org.mockito.Mockito.times(2)).similaritySearch(searchCaptor.capture());
+        String fallbackQuery = searchCaptor.getValue().getQuery();
+        assertEquals(1000, fallbackQuery.length());
+        assertFalse(fallbackQuery.contains("Your response should be in JSON format"));
+        assertTrue(fallbackAfter.prompt().getUserMessage().getText().startsWith(longUserPrompt));
+
+        // 4) 纯 Schema 噪声查询不抛 IllegalArgumentException 且不触发向量/路由检索
+        PgVectorStore cleanStore = mock(PgVectorStore.class);
+        RetrievalRouter cleanRouter = mock(RetrievalRouter.class);
+        RagAdvisorFactory cleanFactory = new RagAdvisorFactory(cleanStore, cleanRouter);
+        ReflectionTestUtils.setField(cleanFactory, "ragEnabled", true);
+        ReflectionTestUtils.setField(cleanFactory, "embeddingApiKey", "sk-real-key-123");
+        String pureSchema = "Your response should be in JSON format.\n```{\"type\":\"object\"}```";
+        ChatClientRequest schemaReq = ChatClientRequest.builder()
+                .prompt(new Prompt(pureSchema))
+                .build();
+        assertEquals(pureSchema, cleanFactory.forBook(1L, 4).orElseThrow().before(schemaReq, chain)
+                .prompt().getUserMessage().getText());
+        assertEquals(pureSchema, cleanFactory.routedForBook(1L, 4).orElseThrow().before(schemaReq, chain)
+                .prompt().getUserMessage().getText());
+        verifyNoInteractions(cleanStore, cleanRouter);
     }
 
     private static int countOccurrences(String text, String token) {

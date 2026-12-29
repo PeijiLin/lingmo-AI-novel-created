@@ -226,9 +226,15 @@ public class CriticAgent {
                 .system(systemPrompt)
                 .user(userPrompt);
         if (!candidate && context.getBookId() != null) {
-            // M4 检索路由版：正典 SETTING 证据优先（实体定位→锚点下钻），相似度只兜底
+            // M4 检索路由版：正典 SETTING 证据优先（实体定位→锚点下钻），相似度只兜底；
+            // 仅传纯净待审正文作为检索 query，避免世界观/角色卡/JSON Schema 噪声污染召回
             ragAdvisorFactory.routedForBook(context.getBookId(), null)
-                    .ifPresent(advisor -> spec.advisors(advisor));
+                    .ifPresent(advisor -> {
+                        spec.advisors(advisor);
+                        if (WriterAgent.notBlank(context.getDraft())) {
+                            spec.advisors(a -> a.param(RagAdvisorFactory.RAG_QUERY_PARAM, context.getDraft()));
+                        }
+                    });
         }
 
         ChatResponse response = Objects.requireNonNull(

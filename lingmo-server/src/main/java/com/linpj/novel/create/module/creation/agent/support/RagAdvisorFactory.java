@@ -6,13 +6,16 @@ import com.linpj.novel.create.common.prompt.PromptLibrary;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.rag.Query;
 import org.springframework.ai.rag.advisor.RetrievalAugmentationAdvisor;
+import org.springframework.ai.rag.retrieval.search.DocumentRetriever;
 import org.springframework.ai.rag.retrieval.search.VectorStoreDocumentRetriever;
 import org.springframework.ai.vectorstore.filter.Filter;
 import org.springframework.ai.vectorstore.pgvector.PgVectorStore;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
+import java.util.List;
 import java.util.Optional;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -29,6 +32,22 @@ import java.util.stream.Collectors;
  */
 @Component
 public class RagAdvisorFactory {
+
+    /** 检索 query 传参键：通过 advisor param 传递纯净检索文本，避免整段 prompt/Schema 噪声污染召回 */
+    public static final String RAG_QUERY_PARAM = "rag_query";
+
+    /** 相似度向量检索的最大字符数（超过时截断；Step ① 实体定位仍使用去噪后的完整正文） */
+    public static final int MAX_EMBEDDING_QUERY_CHARS = 1000;
+
+    /** BeanOutputConverter.getFormat() 标准起始句 */
+    private static final String JSON_FORMAT_MARKER = "Your response should be in JSON format.";
+
+    /** Spring AI JSON Schema 实例说明前缀 */
+    private static final String JSON_SCHEMA_MARKER = "Here is the JSON Schema instance your output must adhere to:";
+
+    /** 尾随 JSON 代码块 Schema 标记（限制单代码块内匹配，避免跨越正文里的其他代码围栏） */
+    private static final Pattern JSON_SCHEMA_FENCE_PATTERN = Pattern.compile(
+            "\\s*```json\\s*\\{(?:(?!```)[\\s\\S])*\"(\\$schema|properties|type)\"(?:(?!```)[\\s\\S])*}\\s*```\\s*$");
 
     /** 向量存储 */
     private final PgVectorStore vectorStore;
@@ -81,8 +100,14 @@ public class RagAdvisorFactory {
         if (topK != null && topK > 0) {
             builder.topK(topK);
         }
+        // Spring AI 1.1.2 的 RetrievalAugmentationAdvisor.before(...) 仅将 queryTransformers
+        // 的输出送往 queryExpander/documentRetriever，queryAugmenter 仍使用原始 Query（不会覆写 userPrompt）
+        DocumentRetriever delegate = builder.build();
         return Optional.of(RetrievalAugmentationAdvisor.builder()
-                .documentRetriever(builder.build())
+                .queryTransformers(query -> transformQuery(query, true))
+                .documentRetriever(query -> stripSchemaNoise(query.text()).isBlank()
+                        ? List.of()
+                        : delegate.retrieve(query))
                 .queryAugmenter(RagAdvisorFactory::augmentQuery)
                 .build());
     }
@@ -90,19 +115,92 @@ public class RagAdvisorFactory {
     /**
      * M4 检索路由版 advisor：三段式（实体定位→锚点下钻→相似度兜底）取代单纯 kNN。
      * 检索证据带回指 metadata（chunkId/pageId/chapterNum），Critic 引文可回溯正典页。
+     *
+     * <p>queryTransformers 仅去噪而不截断，确保 Step ① 实体定位可扫描完整正文；
+     * Step ③ 相似度兜底由 {@link RetrievalRouter} 独立截断至 {@link #MAX_EMBEDDING_QUERY_CHARS}。
      */
     public Optional<RetrievalAugmentationAdvisor> routedForBook(Long bookId, Integer topK) {
         if (!enabled()) {
             return Optional.empty();
         }
         return Optional.of(RetrievalAugmentationAdvisor.builder()
-                .documentRetriever(query -> retrievalRouter
-                        .retrieve(bookId, query.text(), topK)
-                        .stream()
-                        .map(RetrievalRouter::toDocument)
-                        .toList())
+                .queryTransformers(query -> transformQuery(query, false))
+                .documentRetriever(query -> {
+                    String cleaned = stripSchemaNoise(query.text());
+                    if (cleaned.isBlank()) {
+                        return List.of();
+                    }
+                    return retrievalRouter
+                            .retrieve(bookId, cleaned, topK)
+                            .stream()
+                            .map(RetrievalRouter::toDocument)
+                            .toList();
+                })
                 .queryAugmenter(RagAdvisorFactory::augmentQuery)
                 .build());
+    }
+
+    /**
+     * 检索查询精炼：优先读取 {@link #RAG_QUERY_PARAM}，否则回退 {@code query.text()}；
+     * 剥离 JSON Schema 噪声并按需截断至 {@link #MAX_EMBEDDING_QUERY_CHARS}。
+     */
+    static Query transformQuery(Query query, boolean truncateForEmbedding) {
+        Object param = query.context().get(RAG_QUERY_PARAM);
+        String source = (param instanceof String s && !s.isBlank()) ? s : query.text();
+        String cleaned = stripSchemaNoise(source);
+        if (cleaned.isBlank() && source != query.text()) {
+            cleaned = stripSchemaNoise(query.text());
+        }
+        if (cleaned.isBlank()) {
+            // Query 构造器强制 Assert.hasText；此处保留原 Query，交由检索器入口拦截纯噪声空白查询
+            return query;
+        }
+        if (truncateForEmbedding) {
+            cleaned = truncateForEmbedding(cleaned, MAX_EMBEDDING_QUERY_CHARS);
+        }
+        if (cleaned.equals(query.text())) {
+            return query;
+        }
+        return query.mutate().text(cleaned).build();
+    }
+
+    /**
+     * 剥离 Spring AI {@code BeanOutputConverter.getFormat()} 追加的 JSON 格式/Schema 指令与尾随 JSON Schema 围栏。
+     */
+    public static String stripSchemaNoise(String text) {
+        if (text == null || text.isBlank()) {
+            return "";
+        }
+        int cut = text.length();
+        int formatIdx = text.indexOf(JSON_FORMAT_MARKER);
+        if (formatIdx >= 0 && formatIdx < cut) {
+            cut = formatIdx;
+        }
+        int schemaIdx = text.indexOf(JSON_SCHEMA_MARKER);
+        if (schemaIdx >= 0 && schemaIdx < cut) {
+            cut = schemaIdx;
+        }
+        String stripped = text.substring(0, cut);
+        stripped = JSON_SCHEMA_FENCE_PATTERN.matcher(stripped).replaceFirst("");
+        return stripped.strip();
+    }
+
+    /**
+     * 向量检索查询去空白并按最大字符数截断（{@code maxChars <= 0} 时仅去首尾空白）。
+     */
+    public static String truncateForEmbedding(String text, int maxChars) {
+        if (text == null) {
+            return "";
+        }
+        String trimmed = text.strip();
+        if (maxChars <= 0 || trimmed.length() <= maxChars) {
+            return trimmed;
+        }
+        int end = maxChars;
+        if (Character.isHighSurrogate(trimmed.charAt(end - 1))) {
+            end--;
+        }
+        return trimmed.substring(0, end).strip();
     }
 
     /**

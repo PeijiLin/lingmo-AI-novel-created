@@ -455,4 +455,76 @@ class RetrievalRouterTest {
         verify(txManager, times(2)).commit(txStatus);
         verify(txManager, never()).rollback(any());
     }
+
+    @Test
+    void longChapterDraftLocatesLateChapterEntityWhileTruncatingSimilarityQuery() {
+        NovelWikiPage guZhao = page(2L, "CHARACTER", "顾昭");
+        when(wikiPageService.listCanonPages(1L)).thenReturn(List.of(guZhao));
+        when(wikiPageService.aliasesByPageIds(any())).thenReturn(Map.of(2L, List.of("顾昭")));
+        when(chunkMapper.selectList(any())).thenReturn(List.of(
+                settingChunk(20L, 2L, "顾昭系镇北军旧部，善使长枪。")));
+        when(vectorStore.similaritySearch(any(SearchRequest.class))).thenReturn(List.of());
+
+        // 构造 3500 字长章草稿：正典角色"顾昭"仅出现在第 2800 字附近，末尾附带 Spring AI JSON Schema 噪声
+        String prefix = "风卷残云过青石长街。".repeat(280);
+        String suffix = "夜雨初歇，檐角滴水声渐密。".repeat(54);
+        String draft = prefix + "顾昭横枪立于石桥尽头。" + suffix
+                + "\n\nYour response should be in JSON format.\n"
+                + "Do not include any explanations, only provide a RFC8259 compliant JSON response.\n"
+                + "Here is the JSON Schema instance your output must adhere to:\n"
+                + "```{\"type\":\"object\",\"properties\":{\"approved\":{\"type\":\"boolean\"}}}```\n";
+        assertTrue(prefix.length() >= 2750 && prefix.length() <= 2850);
+        assertTrue(draft.length() >= 3500);
+
+        RetrievalRouter.Retrieval retrieval = router.retrieveWithStatus(1L, draft, 4);
+
+        assertEquals(List.of(2L), retrieval.locatedPageIds(), "Step ① 须扫描完整正文并定位第 2800 字处的顾昭");
+        assertEquals(1, retrieval.evidence().size());
+        assertEquals(20L, retrieval.evidence().get(0).chunkId());
+
+        ArgumentCaptor<SearchRequest> captor = ArgumentCaptor.forClass(SearchRequest.class);
+        verify(vectorStore).similaritySearch(captor.capture());
+        String simQuery = captor.getValue().getQuery();
+        assertTrue(simQuery.length() <= 1000, "Step ③ 向量查询须截断至 <=1000 字，实际=" + simQuery.length());
+        assertTrue(!simQuery.contains("Your response should be in JSON format"),
+                "Step ③ 向量查询不得包含 JSON Schema 噪声: " + simQuery);
+        assertTrue(!simQuery.contains("JSON Schema instance"),
+                "Step ③ 向量查询不得包含 Schema 实例文本: " + simQuery);
+    }
+
+    @Test
+    void locatePagesIgnoresCanonicalBodyAndDisablesReverseMatchForLongQueries() {
+        NovelWikiPage mountain = page(1L, "PLACE", "青云山");
+        mountain.setCanonical("这里提到了一把断刀，刀脊刻有旧铭。");
+        NovelWikiPage longAliasPage = page(2L, "OBJECT", "QA-寒铁长枪-镇北军制式兵器-第十二营遗失旧物-带编号甲乙丙丁戊己庚辛壬癸");
+        when(wikiPageService.listCanonPages(1L)).thenReturn(List.of(mountain, longAliasPage));
+        when(wikiPageService.aliasesByPageIds(any())).thenReturn(Map.of(
+                1L, List.of("青云峰"),
+                2L, List.of("QA-寒铁长枪-镇北军制式兵器-第十二营遗失旧物-带编号甲乙丙丁戊己庚辛壬癸")));
+
+        // 1) "断刀"只出现在 canonical 正文里，不应命中 "青云山"
+        assertTrue(router.locatePages(1L, "断刀").isEmpty(), "locatePages 不得拿 canonical 正文做子串匹配");
+
+        // 2) 短查询（<=30 字）仍支持反向包含匹配（保留 QA- 前缀兼容）
+        assertEquals(1, router.locatePages(1L, "寒铁长枪").size(), "短查询应仍支持反向包含匹配");
+
+        // 3) 长查询（>30 字）禁止触发 candidate.contains(needle) 反向包含
+        String longSubQuery = "寒铁长枪-镇北军制式兵器-第十二营遗失旧物-带编号甲乙丙丁戊己庚辛";
+        assertTrue(longSubQuery.length() > 30);
+        assertTrue(router.locatePages(1L, longSubQuery).isEmpty(), "查询长度 > 30 字时不得触发反向包含匹配");
+    }
+
+    @Test
+    void retrieveSkipsSimilaritySearchWhenCleanedQueryIsBlank() {
+        when(wikiPageService.listCanonPages(1L)).thenReturn(List.of());
+        String pureSchema = "Your response should be in JSON format.\n"
+                + "Here is the JSON Schema instance your output must adhere to:\n"
+                + "```{\"type\":\"object\"}```";
+
+        RetrievalRouter.Retrieval retrieval = router.retrieveWithStatus(1L, pureSchema, 4);
+
+        assertTrue(retrieval.evidence().isEmpty());
+        assertTrue(!retrieval.similarityDegraded());
+        verifyNoInteractions(vectorStore);
+    }
 }
