@@ -8,12 +8,11 @@ import com.linpj.novel.create.module.user.service.UserModelConfigValidator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.model.ChatModel;
-import org.springframework.ai.openai.OpenAiChatModel;
-import org.springframework.ai.openai.OpenAiChatOptions;
-import org.springframework.ai.openai.api.OpenAiApi;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /**
  * 用户自配模型解析：按快照引用的配置行构建 ChatModel 并按 (配置行, 版本, 通道) 缓存。
@@ -40,12 +39,26 @@ public class UserModelResolver {
     private final UserModelConfigService configs;
     /** 校验器 */
     private final UserModelConfigValidator validator;
-    /** 缓存 */
-    private final ConcurrentHashMap<String, ChatModel> cache = new ConcurrentHashMap<>();
+    /** 有界 access-order LRU 缓存：所有读写与逐出均在 cache 监视器下执行 */
+    private final Map<String, ChatModel> cache;
 
+    @Autowired
     public UserModelResolver(UserModelConfigService configs, UserModelConfigValidator validator) {
+        this(configs, validator, MAX_CACHE_ENTRIES);
+    }
+
+    UserModelResolver(UserModelConfigService configs, UserModelConfigValidator validator, int maxCacheEntries) {
+        if (maxCacheEntries <= 0) {
+            throw new IllegalArgumentException("maxCacheEntries 必须大于 0");
+        }
         this.configs = configs;
         this.validator = validator;
+        this.cache = new LinkedHashMap<>(16, 0.75f, true) {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<String, ChatModel> eldest) {
+                return size() > maxCacheEntries;
+            }
+        };
     }
 
     /** 解析用户模型；平台引用/配置不可用时返回 null（调用方回落平台 Bean），永不抛异常。 */
@@ -65,7 +78,10 @@ public class UserModelResolver {
                 return null;
             }
             String key = cacheKey(row.getId(), row.getVersion(), task);
-            ChatModel cached = cache.get(key);
+            ChatModel cached;
+            synchronized (cache) {
+                cached = cache.get(key);
+            }
             if (cached != null) {
                 return cached;
             }
@@ -76,11 +92,14 @@ public class UserModelResolver {
                 return null;
             }
             ChatModel built = build(task, baseUrl, apiKey, row.getModel());
-            if (cache.size() > MAX_CACHE_ENTRIES) {
-                cache.clear();
+            synchronized (cache) {
+                ChatModel existing = cache.get(key);
+                if (existing != null) {
+                    return existing;
+                }
+                cache.put(key, built);
+                return built;
             }
-            cache.put(key, built);
-            return built;
         } catch (RuntimeException e) {
             log.warn("用户模型解析失败，回落平台模型: configId={}, error={}", ref.configId(), e.getMessage());
             return null;
@@ -98,10 +117,12 @@ public class UserModelResolver {
         return ref.mode() == null || ref.mode().name().equals(row.getTier());
     }
 
-    /** evict配置 */
+    /** 逐出指定配置的全部缓存项 */
     private void evictConfig(Long configId) {
         String prefix = configId + ":";
-        cache.keySet().removeIf(key -> key.startsWith(prefix));
+        synchronized (cache) {
+            cache.keySet().removeIf(key -> key.startsWith(prefix));
+        }
     }
 
     /** 构建 */
