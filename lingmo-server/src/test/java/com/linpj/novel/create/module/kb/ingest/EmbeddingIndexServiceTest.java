@@ -1,28 +1,56 @@
 package com.linpj.novel.create.module.kb.ingest;
 
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.conditions.Wrapper;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.linpj.novel.create.module.kb.pojo.NovelRagChunk;
 import com.linpj.novel.create.module.kb.mapper.NovelRagChunkMapper;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.vectorstore.filter.Filter;
 import org.springframework.ai.vectorstore.pgvector.PgVectorStore;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.SimpleTransactionStatus;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.stream.LongStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 /**
  * 统一索引入口单元测试：metadata 契约（数值类型是过滤命中的命门）+ 章节幂等语义
@@ -34,22 +62,59 @@ class EmbeddingIndexServiceTest {
 
     @Mock private NovelRagChunkMapper chunkMapper;
     @Mock private PgVectorStore vectorStore;
-    @Captor private org.mockito.ArgumentCaptor<List<Document>> documentsCaptor;
+    @Mock private PlatformTransactionManager txManager;
+    @Mock private ObjectProvider<PlatformTransactionManager> txManagerProvider;
+    @Captor private ArgumentCaptor<List<Document>> documentsCaptor;
 
+    private AtomicLong idSeq;
     private EmbeddingIndexService service;
+
+    @BeforeAll
+    static void initTableInfo() {
+        TableInfoHelper.initTableInfo(
+                new MapperBuilderAssistant(new MybatisConfiguration(), ""), NovelRagChunk.class);
+    }
 
     @BeforeEach
     void setUp() {
+        idSeq = new AtomicLong(1000L);
+        lenient().when(txManagerProvider.getIfAvailable()).thenReturn(txManager);
+        lenient().when(txManager.getTransaction(any(TransactionDefinition.class)))
+                .thenAnswer(inv -> new SimpleTransactionStatus());
         service = new EmbeddingIndexService(chunkMapper, vectorStore, new ChunkingService());
         ReflectionTestUtils.setField(service, "embeddingModel", "test-embedding");
         ReflectionTestUtils.setField(service, "embeddingDim", 1024);
         // 模拟 BIGSERIAL 回填：insert 后分配递增 id（否则 metadata chunkId 为空，Document 构造会拒绝 null）
-        org.mockito.Mockito.lenient().when(chunkMapper.insert(any(NovelRagChunk.class)))
+        lenient().when(chunkMapper.insert(any(NovelRagChunk.class)))
                 .thenAnswer(invocation -> {
                     NovelRagChunk row = invocation.getArgument(0);
-                    row.setId(System.nanoTime());
+                    row.setId(idSeq.incrementAndGet());
                     return 1;
                 });
+    }
+
+    private EmbeddingIndexService txAwareService() {
+        EmbeddingIndexService txService = new EmbeddingIndexService(
+                chunkMapper, vectorStore, new ChunkingService(), txManagerProvider);
+        ReflectionTestUtils.setField(txService, "embeddingModel", "test-embedding");
+        ReflectionTestUtils.setField(txService, "embeddingDim", 1024);
+        return txService;
+    }
+
+    private static NovelRagChunk existingChunk(long id) {
+        NovelRagChunk chunk = new NovelRagChunk();
+        chunk.setId(id);
+        chunk.setStatus("READY");
+        return chunk;
+    }
+
+    private static String multiChunkContent(int count) {
+        // 每段 420 字独立成块（> TARGET_SIZE 400 且 <= MAX_SIZE 500）
+        List<String> paragraphs = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            paragraphs.add(String.format("段%03d", i).repeat(84));
+        }
+        return String.join("\n", paragraphs);
     }
 
     // ------------------------------------------------------------------
@@ -111,23 +176,70 @@ class EmbeddingIndexServiceTest {
 
     @Test
     void indexChapterWritesVectorsWithFullMetadata() {
+        EmbeddingIndexService txService = txAwareService();
         String content = "章".repeat(600); // 单段 600 字：硬切 500 + 100，聚合后 2 块
+        List<Integer> insertedSeqs = new ArrayList<>();
+        List<String> insertedStatuses = new ArrayList<>();
+        when(chunkMapper.insert(any(NovelRagChunk.class))).thenAnswer(inv -> {
+            NovelRagChunk row = inv.getArgument(0);
+            insertedSeqs.add(row.getSeq());
+            insertedStatuses.add(row.getStatus());
+            row.setId(idSeq.incrementAndGet());
+            return 1;
+        });
+        when(chunkMapper.selectList(any())).thenReturn(List.of(existingChunk(500L)));
 
-        int chunks = service.indexChapter(1L, 3, content);
+        int chunks = txService.indexChapter(1L, 3, content);
 
         assertEquals(2, chunks);
-        verify(chunkMapper).delete(any());
+        assertEquals(List.of(-1, -2), insertedSeqs);
+        assertEquals(List.of("PENDING", "PENDING"), insertedStatuses);
+
+        InOrder order = inOrder(txManager, chunkMapper, vectorStore);
+        // T1：写 PENDING + 负序号并提交
+        order.verify(txManager).getTransaction(any());
+        order.verify(chunkMapper, times(2)).insert(any(NovelRagChunk.class));
+        order.verify(txManager).commit(any());
+        // 事务外写向量
+        order.verify(vectorStore).add(documentsCaptor.capture());
+        // T2：查旧块 → 删旧块 → 新块翻正 seq 并置 READY → 提交
+        order.verify(txManager).getTransaction(any());
+        order.verify(chunkMapper).selectList(any());
+        order.verify(chunkMapper).delete(any());
+        order.verify(chunkMapper, times(2)).update(isNull(), any());
+        order.verify(txManager).commit(any());
+        // 尽力清理旧向量
         ArgumentCaptor<Filter.Expression> filterCaptor = ArgumentCaptor.forClass(Filter.Expression.class);
-        verify(vectorStore).delete(filterCaptor.capture());
-        // bookId == 1 && chapterNum == 3 && kind == 'CHAPTER'
-        Filter.Expression outer = filterCaptor.getValue();
-        assertEquals(Filter.ExpressionType.AND, outer.type());
-        Filter.Expression inner = assertInstanceOf(Filter.Expression.class, outer.left());
-        assertEquals(Filter.ExpressionType.AND, inner.type());
-        assertCompare((Filter.Expression) inner.left(), Filter.ExpressionType.EQ, "bookId", 1L);
-        assertCompare((Filter.Expression) inner.right(), Filter.ExpressionType.EQ, "chapterNum", 3);
-        assertCompare((Filter.Expression) outer.right(), Filter.ExpressionType.EQ, "kind", "CHAPTER");
-        verify(vectorStore).add(anyList());
+        order.verify(vectorStore).delete(filterCaptor.capture());
+        assertCompare(filterCaptor.getValue(), Filter.ExpressionType.IN, "chunkId", List.of(500L));
+
+        List<Document> docs = documentsCaptor.getValue();
+        assertEquals(2, docs.size());
+        for (Document doc : docs) {
+            assertEquals(1L, doc.getMetadata().get("bookId"));
+            assertEquals(3, doc.getMetadata().get("chapterNum"));
+            assertEquals("CHAPTER", doc.getMetadata().get("kind"));
+            assertInstanceOf(Long.class, doc.getMetadata().get("chunkId"));
+        }
+
+        ArgumentCaptor<Wrapper<NovelRagChunk>> updateCaptor = ArgumentCaptor.forClass(Wrapper.class);
+        verify(chunkMapper, times(2)).update(isNull(), updateCaptor.capture());
+        List<LambdaUpdateWrapper<NovelRagChunk>> updates = updateCaptor.getAllValues().stream()
+                .map(w -> (LambdaUpdateWrapper<NovelRagChunk>) w)
+                .toList();
+        assertTrue(updates.get(0).getSqlSet().contains("seq") && updates.get(0).getSqlSet().contains("status"));
+        assertTrue(updates.get(0).getParamNameValuePairs().containsValue(0));
+        assertTrue(updates.get(0).getParamNameValuePairs().containsValue("READY"));
+        assertTrue(updates.get(1).getParamNameValuePairs().containsValue(1));
+        assertTrue(updates.get(1).getParamNameValuePairs().containsValue("READY"));
+
+        ArgumentCaptor<Wrapper<NovelRagChunk>> deleteCaptor = ArgumentCaptor.forClass(Wrapper.class);
+        verify(chunkMapper).delete(deleteCaptor.capture());
+        LambdaQueryWrapper<NovelRagChunk> delWrapper = (LambdaQueryWrapper<NovelRagChunk>) deleteCaptor.getValue();
+        String delSql = delWrapper.getSqlSegment();
+        assertTrue(delSql.contains("book_id") && delSql.contains("chapter_num")
+                && delSql.contains("chunk_type") && delSql.contains("status"), delSql);
+        assertTrue(delWrapper.getParamNameValuePairs().containsValue("PENDING"));
     }
 
     @Test
@@ -173,13 +285,27 @@ class EmbeddingIndexServiceTest {
     }
 
     @Test
-    void indexSettingContentDeletesByPageId() {
+    void indexSettingContentSwapsByPageIdAfterVectorAdd() {
+        when(chunkMapper.selectList(any())).thenReturn(List.of(existingChunk(770L)));
+
         service.indexSettingContent(1L, 77L, "林澈，三清山弟子。");
 
+        InOrder order = inOrder(chunkMapper, vectorStore);
+        order.verify(chunkMapper).insert(any(NovelRagChunk.class));
+        order.verify(vectorStore).add(anyList());
+        order.verify(chunkMapper).selectList(any());
+        order.verify(chunkMapper).delete(any());
+        order.verify(chunkMapper).update(isNull(), any());
         ArgumentCaptor<Filter.Expression> filterCaptor = ArgumentCaptor.forClass(Filter.Expression.class);
-        verify(vectorStore).delete(filterCaptor.capture());
-        assertCompare(filterCaptor.getValue(), Filter.ExpressionType.EQ, "pageId", 77L);
-        verify(vectorStore).add(anyList());
+        order.verify(vectorStore).delete(filterCaptor.capture());
+        assertCompare(filterCaptor.getValue(), Filter.ExpressionType.IN, "chunkId", List.of(770L));
+
+        ArgumentCaptor<Wrapper<NovelRagChunk>> deleteCaptor = ArgumentCaptor.forClass(Wrapper.class);
+        verify(chunkMapper).delete(deleteCaptor.capture());
+        LambdaQueryWrapper<NovelRagChunk> delWrapper = (LambdaQueryWrapper<NovelRagChunk>) deleteCaptor.getValue();
+        assertTrue(delWrapper.getSqlSegment().contains("page_id"), delWrapper.getSqlSegment());
+        assertTrue(delWrapper.getParamNameValuePairs().containsValue(77L));
+        assertTrue(delWrapper.getParamNameValuePairs().containsValue("PENDING"));
     }
 
     @Test
@@ -217,14 +343,108 @@ class EmbeddingIndexServiceTest {
         verify(chunkMapper, never()).delete(any());
     }
 
-    /** 原子性契约：章节/设定入库与素材入库（indexSourceContent）一样须在事务内（chunk 行整批回滚，不留半截 READY） */
+    /** 事务拆分契约：三个入库入口均不得再带 @Transactional，避免向量化 HTTP 长占数据库连接 */
     @Test
-    void chapterAndSettingIndexingAreTransactional() throws Exception {
-        org.junit.jupiter.api.Assertions.assertTrue(
-                EmbeddingIndexService.class.getMethod("indexChapter", Long.class, Integer.class, String.class)
-                        .isAnnotationPresent(org.springframework.transaction.annotation.Transactional.class));
-        org.junit.jupiter.api.Assertions.assertTrue(
-                EmbeddingIndexService.class.getMethod("indexSettingContent", Long.class, Long.class, String.class)
-                        .isAnnotationPresent(org.springframework.transaction.annotation.Transactional.class));
+    void indexingEntryMethodsAreNotTransactional() throws Exception {
+        assertFalse(EmbeddingIndexService.class
+                .getMethod("indexSourceContent", Long.class, Long.class, String.class)
+                .isAnnotationPresent(Transactional.class));
+        assertFalse(EmbeddingIndexService.class
+                .getMethod("indexSettingContent", Long.class, Long.class, String.class)
+                .isAnnotationPresent(Transactional.class));
+        assertFalse(EmbeddingIndexService.class
+                .getMethod("indexChapter", Long.class, Integer.class, String.class)
+                .isAnnotationPresent(Transactional.class));
+    }
+
+    @Test
+    void replacementFailureCompensatesOnlyPendingChunksAndPreservesOldReady() {
+        EmbeddingIndexService txService = txAwareService();
+        RuntimeException failure = new IllegalStateException("embedding timeout");
+        doThrow(failure).when(vectorStore).add(anyList());
+
+        RuntimeException thrown = assertThrows(IllegalStateException.class,
+                () -> txService.indexSourceContent(1L, 9L, "段".repeat(600)));
+
+        assertSame(failure, thrown);
+        verify(chunkMapper, never()).update(any(), any());
+        verify(chunkMapper, never()).selectList(any());
+
+        ArgumentCaptor<Filter.Expression> filterCaptor = ArgumentCaptor.forClass(Filter.Expression.class);
+        verify(vectorStore).delete(filterCaptor.capture());
+        assertCompare(filterCaptor.getValue(), Filter.ExpressionType.IN, "chunkId", List.of(1001L, 1002L));
+
+        ArgumentCaptor<Wrapper<NovelRagChunk>> deleteCaptor = ArgumentCaptor.forClass(Wrapper.class);
+        verify(chunkMapper).delete(deleteCaptor.capture());
+        LambdaQueryWrapper<NovelRagChunk> delWrapper = (LambdaQueryWrapper<NovelRagChunk>) deleteCaptor.getValue();
+        String sql = delWrapper.getSqlSegment();
+        assertTrue(sql.contains("id") && sql.contains("status"), sql);
+        assertFalse(sql.contains("source_id"), "补偿删除不得按 source_id 扫删旧 READY 块: " + sql);
+        assertTrue(delWrapper.getParamNameValuePairs().containsValue(1001L));
+        assertTrue(delWrapper.getParamNameValuePairs().containsValue(1002L));
+        assertTrue(delWrapper.getParamNameValuePairs().containsValue("PENDING"));
+        verify(txManager, times(2)).commit(any());
+    }
+
+    @Test
+    void largeReplacementBatchesOldVectorCleanupAndBestEffortContinuesOnBatchError() {
+        List<NovelRagChunk> oldChunks = LongStream.rangeClosed(1L, 205L)
+                .mapToObj(EmbeddingIndexServiceTest::existingChunk)
+                .toList();
+        when(chunkMapper.selectList(any())).thenReturn(oldChunks);
+        AtomicLong deleteCall = new AtomicLong();
+        doAnswer(inv -> {
+            if (deleteCall.incrementAndGet() == 1) {
+                throw new RuntimeException("transient vector delete error");
+            }
+            return null;
+        }).when(vectorStore).delete(any(Filter.Expression.class));
+
+        int chunks = service.indexSourceContent(1L, 9L, "新的有效素材内容。");
+
+        assertEquals(1, chunks);
+        ArgumentCaptor<Filter.Expression> filterCaptor = ArgumentCaptor.forClass(Filter.Expression.class);
+        verify(vectorStore, times(2)).delete(filterCaptor.capture());
+        List<Filter.Expression> filters = filterCaptor.getAllValues();
+        assertEquals(200, ((List<?>) ((Filter.Value) filters.get(0).right()).value()).size());
+        assertEquals(5, ((List<?>) ((Filter.Value) filters.get(1).right()).value()).size());
+    }
+
+    @Test
+    void largePendingCompensationBatchesVectorAndRowDeletesBy200() {
+        String content = multiChunkContent(205);
+        doThrow(new RuntimeException("embedding 503")).when(vectorStore).add(anyList());
+
+        assertThrows(RuntimeException.class, () -> service.indexSourceContent(1L, 9L, content));
+
+        ArgumentCaptor<Filter.Expression> filterCaptor = ArgumentCaptor.forClass(Filter.Expression.class);
+        verify(vectorStore, times(2)).delete(filterCaptor.capture());
+        assertEquals(200, ((List<?>) ((Filter.Value) filterCaptor.getAllValues().get(0).right()).value()).size());
+        assertEquals(5, ((List<?>) ((Filter.Value) filterCaptor.getAllValues().get(1).right()).value()).size());
+        verify(chunkMapper, times(2)).delete(any());
+    }
+
+    @Test
+    void readMethodsFilterReadyStatus() {
+        when(chunkMapper.selectCount(any())).thenReturn(1L);
+        when(chunkMapper.selectList(any())).thenReturn(List.of());
+
+        assertTrue(service.hasChapterChunks(1L, 2));
+        assertEquals(1L, service.countChunks(1L));
+        assertTrue(service.groupByChapter(1L).isEmpty());
+
+        ArgumentCaptor<Wrapper<NovelRagChunk>> countCaptor = ArgumentCaptor.forClass(Wrapper.class);
+        verify(chunkMapper, times(2)).selectCount(countCaptor.capture());
+        for (Wrapper<NovelRagChunk> wrapper : countCaptor.getAllValues()) {
+            LambdaQueryWrapper<NovelRagChunk> lqw = (LambdaQueryWrapper<NovelRagChunk>) wrapper;
+            assertTrue(lqw.getSqlSegment().contains("status"), lqw.getSqlSegment());
+            assertTrue(lqw.getParamNameValuePairs().containsValue("READY"));
+        }
+
+        ArgumentCaptor<Wrapper<NovelRagChunk>> listCaptor = ArgumentCaptor.forClass(Wrapper.class);
+        verify(chunkMapper).selectList(listCaptor.capture());
+        LambdaQueryWrapper<NovelRagChunk> groupWrapper = (LambdaQueryWrapper<NovelRagChunk>) listCaptor.getValue();
+        assertTrue(groupWrapper.getSqlSegment().contains("status"), groupWrapper.getSqlSegment());
+        assertTrue(groupWrapper.getParamNameValuePairs().containsValue("READY"));
     }
 }

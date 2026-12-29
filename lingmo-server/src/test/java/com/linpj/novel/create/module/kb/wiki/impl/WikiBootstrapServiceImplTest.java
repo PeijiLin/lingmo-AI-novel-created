@@ -10,7 +10,13 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
@@ -20,10 +26,14 @@ import java.util.Date;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -37,6 +47,8 @@ class WikiBootstrapServiceImplTest {
     @Mock private CharacterCardsService characterCardsService;
     @Mock private BookInfoService bookInfoService;
     @Mock private EmbeddingIndexService embeddingIndexService;
+    @Mock private PlatformTransactionManager txManager;
+    @Mock private ObjectProvider<PlatformTransactionManager> txManagerProvider;
 
     private WikiBootstrapServiceImpl service;
 
@@ -127,5 +139,52 @@ class WikiBootstrapServiceImplTest {
         assertEquals(0, result.settingChunks());
         verify(embeddingIndexService, never()).indexSettingContent(any(), any(), anyString());
         verify(embeddingIndexService, never()).deleteSettingChunks(any());
+    }
+
+    @Test
+    void bootstrapMethodIsNotTransactional() throws Exception {
+        assertFalse(WikiBootstrapServiceImpl.class.getMethod("bootstrap", Long.class)
+                .isAnnotationPresent(Transactional.class));
+    }
+
+    @Test
+    void embeddingFailureKeepsCommittedPagesAndPropagatesException() {
+        when(txManagerProvider.getIfAvailable()).thenReturn(txManager);
+        when(txManager.getTransaction(any(TransactionDefinition.class)))
+                .thenAnswer(inv -> new SimpleTransactionStatus());
+        WikiBootstrapServiceImpl txService = new WikiBootstrapServiceImpl(
+                wikiPageService, characterCardsService, bookInfoService, embeddingIndexService, txManagerProvider);
+        ReflectionTestUtils.setField(txService, "embeddingApiKey", "sk-real-key-123");
+
+        BookInfo book = new BookInfo();
+        book.setId(3L);
+        book.setBookDesc("旧邮差林守在封港前寄出的信");
+        when(bookInfoService.getById(3L)).thenReturn(book);
+        when(characterCardsService.getCharacterCardsByProjectId(3L)).thenReturn(List.of());
+
+        NovelWikiPage saved = new NovelWikiPage();
+        saved.setId(9L);
+        saved.setEntityType("WORLD_RULE");
+        saved.setCanonical(book.getBookDesc());
+        saved.setVersion(1);
+        Date now = new Date();
+        saved.setCreatedAt(now);
+        saved.setUpdatedAt(now);
+        when(wikiPageService.upsertPage(any(NovelWikiPage.class), anyList())).thenReturn(saved);
+        when(wikiPageService.listCanonPages(3L)).thenReturn(List.of(saved));
+
+        IllegalStateException failure = new IllegalStateException("embedding 401");
+        when(embeddingIndexService.indexSettingContent(eq(3L), eq(9L), anyString())).thenThrow(failure);
+
+        IllegalStateException thrown = assertThrows(IllegalStateException.class, () -> txService.bootstrap(3L));
+
+        assertSame(failure, thrown);
+        InOrder order = inOrder(txManager, wikiPageService, embeddingIndexService);
+        order.verify(txManager).getTransaction(any());
+        order.verify(wikiPageService).upsertPage(any(NovelWikiPage.class), anyList());
+        order.verify(txManager).commit(any());
+        order.verify(embeddingIndexService).deleteSettingChunks(3L);
+        order.verify(embeddingIndexService).indexSettingContent(eq(3L), eq(9L), anyString());
+        verify(txManager, never()).rollback(any());
     }
 }

@@ -11,14 +11,17 @@ import com.linpj.novel.create.module.kb.wiki.WikiPageService;
 import com.linpj.novel.create.common.utils.AiKeyProbe;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
 /**
  * Wiki 初始化实现（M3）
@@ -43,6 +46,8 @@ public class WikiBootstrapServiceImpl implements WikiBootstrapService {
     private final BookInfoService bookInfoService;
     /** 嵌入向量索引服务 */
     private final EmbeddingIndexService embeddingIndexService;
+    /** 短事务模板：仅包裹页卡落库，确保向量化在事务外执行 */
+    private final TransactionTemplate txTemplate;
 
     /** 仅判断 embedding 是否可用（AiKeyProbe 同口径），永不回显 */
     @Value("${spring.ai.openai.embedding.api-key:}")
@@ -52,20 +57,34 @@ public class WikiBootstrapServiceImpl implements WikiBootstrapService {
                                     CharacterCardsService characterCardsService,
                                     BookInfoService bookInfoService,
                                     EmbeddingIndexService embeddingIndexService) {
+        this(wikiPageService, characterCardsService, bookInfoService, embeddingIndexService, null);
+    }
+
+    @Autowired
+    public WikiBootstrapServiceImpl(WikiPageService wikiPageService,
+                                    CharacterCardsService characterCardsService,
+                                    BookInfoService bookInfoService,
+                                    EmbeddingIndexService embeddingIndexService,
+                                    ObjectProvider<PlatformTransactionManager> txManagerProvider) {
         this.wikiPageService = wikiPageService;
         this.characterCardsService = characterCardsService;
         this.bookInfoService = bookInfoService;
         this.embeddingIndexService = embeddingIndexService;
+        PlatformTransactionManager txManager = txManagerProvider == null ? null : txManagerProvider.getIfAvailable();
+        this.txTemplate = txManager == null ? null : new TransactionTemplate(txManager);
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public BootstrapResult bootstrap(Long bookId) {
         if (bookId == null || bookId <= 0) {
             return new BootstrapResult(0, 0, 0);
         }
-        int characterCreated = bootstrapCharacterPages(bookId);
-        int worldRuleCreated = bootstrapWorldSettingPage(bookId);
+        // 页卡写入先在短事务内提交，再于事务外重建 SETTING 向量，避免 Embedding HTTP 占用数据库连接
+        CreatedCounts created = inTransaction(() -> new CreatedCounts(
+                bootstrapCharacterPages(bookId),
+                bootstrapWorldSettingPage(bookId)));
+        int characterCreated = created.character();
+        int worldRuleCreated = created.worldRule();
         // embedding 未配置时只建页、跳过分块（如实返回 0）：页面对 Wiki/图谱浏览仍有价值，
         // 不因检索不可用整单失败、也不留下"已创建却报失败"的部分状态（BUG-12）。
         boolean embeddingConfigured = AiKeyProbe.isConfigured(embeddingApiKey);
@@ -216,5 +235,15 @@ public class WikiBootstrapServiceImpl implements WikiBootstrapService {
             total += embeddingIndexService.indexSettingContent(bookId, page.getId(), page.getCanonical());
         }
         return total;
+    }
+
+    private <T> T inTransaction(Supplier<T> action) {
+        if (txTemplate == null) {
+            return action.get();
+        }
+        return txTemplate.execute(status -> action.get());
+    }
+
+    private record CreatedCounts(int character, int worldRule) {
     }
 }
