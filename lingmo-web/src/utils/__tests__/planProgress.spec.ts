@@ -231,4 +231,40 @@ describe('planProgress · 计划进度映射与分组', () => {
     expect(selectable).toEqual([1])
     expect(selectable).not.toContain(99)
   })
+
+  it('续写规划（startOrdinal > 1）按规划起点与 chapterKey 对齐章序，不产生未归属卷或计划外章', () => {
+    const continuationPlan = plan({
+      continuation: {
+        startOrdinal: 2,
+        prefix: [{ draftId: 100, ordinal: 1, contentRevision: 1 }],
+        placeholders: [],
+      },
+      content: {
+        mainPlot: '续写主线',
+        volumes: [
+          { volumeKey: 'v1', volumeNo: 1, startOrdinal: 2, endOrdinal: 3, goal: '雾夜寻踪。' },
+        ],
+        chapters: [
+          { chapterKey: 'ck-2', title: '第二章 更迭之页', objective: '进入书库', plotTurn: '自动翻页', targetWords: 800 },
+          { chapterKey: 'ck-3', title: '第三章 批注归处', objective: '追查线索', plotTurn: '账册现世', targetWords: 800 },
+        ],
+      },
+    })
+    const continuationRun = run([
+      chapter(2, 'ADOPTED', { chapterKey: 'ck-2', candidateId: 11 }),
+      chapter(3, 'READY', { chapterKey: 'ck-3', candidateId: 12 }),
+    ], { startOrdinal: 2, endOrdinal: 3 })
+
+    const groups = buildPlanSpine(continuationPlan, continuationRun)
+    expect(groups.map((g) => g.title)).toEqual(['雾夜寻踪'])
+    expect(groups[0].chapters.map((c) => [c.ordinal, c.title, c.state])).toEqual([
+      [2, '第二章 更迭之页', 'adopted'],
+      [3, '第三章 批注归处', 'ready'],
+    ])
+  })
+
+  it('CHECKING_CONTINUITY 与 RETRY_WAIT 映射为 running（进行中），不误显示为待写', () => {
+    expect(chapterStateFromStatus('CHECKING_CONTINUITY')).toBe('running')
+    expect(chapterStateFromStatus('RETRY_WAIT')).toBe('running')
+  })
 })

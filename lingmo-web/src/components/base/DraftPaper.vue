@@ -146,13 +146,18 @@ const props = withDefaults(
     chapterTitle?: string
     /** 是否已选中章节：标题可空，署名只要在章节里就显示 */
     hasChapter?: boolean
-    /** 署名作者（样张：作者 · 草稿；缺省只显示草稿） */
+    /** 署名作者（样张：作者 · 草稿 / 已发布；缺省只显示状态词） */
     authorName?: string
+    /** 当前章是否已发布（发布后即时更新副标题） */
+    published?: boolean
   }>(),
-  { marginNotes: false },
+  { marginNotes: false, published: false },
 )
 
-const byline = computed(() => (props.authorName ? `${props.authorName} · 草稿` : '草稿'))
+const byline = computed(() => {
+  const status = props.published ? '已发布' : '草稿'
+  return props.authorName ? `${props.authorName} · ${status}` : status
+})
 
 const emit = defineEmits<{
   'selection-change': [payload: { from: number; to: number; empty: boolean; text: string }]

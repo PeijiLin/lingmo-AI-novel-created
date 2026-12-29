@@ -250,14 +250,7 @@ const {
   confirmReviewAdopt,
   handleRevise,
 } = useCreatorAi({
-  bookId,
-  book,
-  chapters,
-  currentChapter,
-  paperRef,
-  dirty,
-  persistAdopted,
-  applyChapter,
+  bookId, book, chapters, currentChapter, paperRef, dirty, persistAdopted, applyChapter,
 })
 
 watch(
@@ -344,6 +337,7 @@ const replayOpen = ref(false)
       :chapter-title="chapterTitle"
       :has-chapter="!!currentChapter"
       :author-name="book?.authorName"
+      :published="!!currentChapter?.publishedTime"
       :margin-notes="marginNotesActive"
       @change="markDirty"
       @word-count-change="onWordCountChange"

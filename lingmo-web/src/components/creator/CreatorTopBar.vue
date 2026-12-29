@@ -94,7 +94,7 @@ const saveTitle = computed(() => {
       <span
         v-if="saveHint"
         data-save-hint
-        class="shrink-0 text-caption leading-none"
+        class="hidden shrink-0 text-caption leading-none sm:inline"
         :class="saveState === 'error' ? 'text-cinnabar' : 'text-ink-tertiary'"
       >{{ saveHint }}</span>
     </div>

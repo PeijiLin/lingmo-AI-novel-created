@@ -210,7 +210,8 @@ describe('WholeBookStudio · 整书规划工作室（重构版）', () => {
     await wrapper.find('[data-plan-version-badge]').trigger('click')
     expect(wrapper.text()).toContain('第 3 章开始续写')
     expect(wrapper.text()).toContain('空占位章 1 个')
-    expect(wrapper.find('[data-confirmed-card="0"]').exists()).toBe(true)
+    // 续写基线 startOrdinal=3，首张章卡映射为真实章序 3（ordinal - 1 = 2）
+    expect(wrapper.find('[data-confirmed-card="2"]').exists()).toBe(true)
     // 无任务：右栏只保留启动表单，不渲染空任务条
     expect(wrapper.find('[data-create-run]').exists()).toBe(true)
     expect(wrapper.find('[data-run-header]').exists()).toBe(false)

@@ -286,9 +286,22 @@ onBeforeUnmount(() => {
       <!-- 左栏：卷脊导航（独立滚动） -->
       <div
         v-show="!focusMode && (!isNarrow || mobileView === 'list')"
-        class="min-h-0 min-w-0 overflow-y-auto bg-paper"
+        class="flex min-h-0 min-w-0 flex-col overflow-y-auto bg-paper"
         data-spine-pane
       >
+        <div
+          v-if="isNarrow && !focusMode && !!run"
+          class="flex shrink-0 items-center justify-end border-b border-mist-line bg-paper-surface px-3 py-2"
+        >
+          <button
+            type="button"
+            class="inline-flex items-center gap-1 rounded-md border border-mist-line bg-paper px-2.5 py-1 text-caption font-medium text-ink-secondary transition-colors hover:border-ink-indigo/40 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+            data-mobile-rail-trigger
+            @click="workRailRef?.openDialogue()"
+          >
+            <span>{{ pendingCount > 0 ? `待办 ${pendingCount}` : '待办与对话' }}</span>
+          </button>
+        </div>
         <PlanSpine
           :book-name="props.bookName"
           @select="onSelect"
@@ -324,7 +337,7 @@ onBeforeUnmount(() => {
         class="flex min-h-0 min-w-0 flex-col overflow-hidden bg-paper"
         data-run-pane
       >
-        <!-- 窄屏详情：返回章目（文案「卷章」） -->
+        <!-- 窄屏详情：返回章目（文案「卷章」）+ 始终可达的待办/对话抽屉入口 -->
         <div
           v-if="isNarrow && !focusMode"
           class="flex h-11 shrink-0 items-center gap-2 border-b border-mist-line bg-paper-surface px-3"
@@ -340,9 +353,18 @@ onBeforeUnmount(() => {
             <span aria-hidden="true">←</span>
             卷章
           </button>
-          <span v-if="selectedChapter" class="ml-auto truncate text-caption text-ink-tertiary">
+          <span v-if="selectedChapter" class="min-w-0 flex-1 truncate text-right text-caption text-ink-tertiary">
             第 {{ selectedChapter.ordinal }} 章 · {{ selectedChapter.text }}
           </span>
+          <button
+            v-if="run"
+            type="button"
+            class="inline-flex shrink-0 items-center gap-1 rounded-md border border-mist-line bg-paper px-2 py-1 text-caption font-medium text-ink-secondary transition-colors hover:border-ink-indigo/40 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+            data-mobile-rail-trigger
+            @click="workRailRef?.openDialogue()"
+          >
+            <span>{{ pendingCount > 0 ? `待办 ${pendingCount}` : '对话' }}</span>
+          </button>
         </div>
 
         <!-- 旧版规划提示：固定在右栏顶部，查看新版打开版本历史且不自动切换 -->

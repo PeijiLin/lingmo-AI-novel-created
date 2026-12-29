@@ -176,7 +176,7 @@ const conflictPillClass = computed(() => (unresolvedCheckCount.value > 0
 /* ---------------- 段落索引与证据定位 ---------------- */
 
 const candidateParagraphs = computed(() => {
-  const text = candidate.value?.text ?? ''
+  const text = (candidate.value?.text ?? '').replace(/\[wiki:[^\]\r\n]+\]/g, '')
   if (!text) return []
   return text
     .split(/\r?\n+/)
@@ -356,9 +356,10 @@ const hasCandidate = computed(() => {
   const chapter = runChapter.value
   return !!chapter && (chapter.candidateId != null || candidate.value != null)
 })
+const isCheckingContinuity = computed(() => runChapter.value?.status === 'CHECKING_CONTINUITY')
 const showDraftCard = computed(() =>
-  hasCandidate.value && ['ready', 'adopted', 'blocked'].includes(state.value))
-const showLiveCard = computed(() => state.value === 'running')
+  hasCandidate.value && (['ready', 'adopted', 'blocked'].includes(state.value) || (isCheckingContinuity.value && !hasLiveText.value)))
+const showLiveCard = computed(() => state.value === 'running' && (!isCheckingContinuity.value || !hasCandidate.value || hasLiveText.value))
 const showPendingCard = computed(() => state.value === 'pending')
 
 const draftTitle = computed(() => {
@@ -376,6 +377,7 @@ const draftMeta = computed(() => {
 
 const draftBadge = computed(() => {
   if (state.value === 'adopted') return '已写入正典'
+  if (isCheckingContinuity.value) return '连续性检查中…'
   if (state.value === 'blocked') {
     const continuity = candidate.value?.continuity
     if (continuity?.status === 'BLOCKED') return highCount.value ? `${highCount.value} 条 HIGH · 连续性阻断` : '连续性阻断'
@@ -742,7 +744,7 @@ function handleBlocked(): void {
             class="max-h-[min(60vh,560px)] overflow-y-auto whitespace-pre-wrap px-6 py-6 font-read text-body-lg leading-[1.95] tracking-[0.01em] text-ink sm:px-8"
             data-live-stream-text
             @scroll="onStreamScroll"
-          >{{ liveDraft?.text }}<span
+          >{{ (liveDraft?.text ?? '').replace(/\[wiki:[^\]\r\n]+\]/g, '') }}<span
             class="ml-0.5 inline-block h-[1.05em] w-[2px] translate-y-[0.15em] bg-cinnabar/80 align-baseline"
             :class="motionEnabled ? 'motion-safe:animate-pulse' : ''"
             aria-hidden="true"

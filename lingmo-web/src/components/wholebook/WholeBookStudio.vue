@@ -55,10 +55,11 @@ function regenerate(sourcePlanId?: number | null) {
 /* ---------------- GENERATING 展示 ---------------- */
 
 const planGenerating = computed(() => store.plan.value?.status === 'GENERATING')
-const generatingMinutes = computed(() => {
+const generatingElapsedText = computed(() => {
   const ms = store.plan.value?.generatingMs
-  if (!planGenerating.value || !ms) return null
-  return Math.max(1, Math.round(ms / 60000))
+  if (!planGenerating.value || !ms || ms <= 0) return null
+  if (ms < 60_000) return `已用时 ${Math.max(1, Math.floor(ms / 1000))} 秒`
+  return `已用时 ${Math.round(ms / 60_000)} 分钟`
 })
 
 /* ---------------- 扩展规划 ---------------- */
@@ -200,8 +201,8 @@ function confirmDraft(content: BookPlanContent) {
       >
         <RefreshCw class="mx-auto size-5 animate-spin text-cinnabar" />
         <p class="mt-3 text-sm text-ink-secondary">AI 正在依据意图生成章节卡规划（约 1–3 分钟），完成后自动展示。</p>
-        <p v-if="generatingMinutes != null" class="mt-1 text-xs text-ink-tertiary" data-plan-generating-elapsed>
-          已用时 {{ generatingMinutes }} 分钟
+        <p v-if="generatingElapsedText != null" class="mt-1 text-xs text-ink-tertiary" data-plan-generating-elapsed>
+          {{ generatingElapsedText }}
         </p>
         <p v-if="reconnecting" class="mt-1 text-xs text-amber-700" data-plan-reconnecting>
           网络不稳，正在自动重连（失败会自动降频重试，不影响服务端生成）

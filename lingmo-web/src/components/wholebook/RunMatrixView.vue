@@ -213,18 +213,18 @@ function onRowClick(row: MatrixRow) {
       暂无章节进度数据。
     </div>
     <div v-else class="min-h-0 flex-1 overflow-auto">
-      <table class="w-full min-w-[880px] border-collapse text-left text-xs">
+      <table class="w-full min-w-[680px] border-collapse text-left text-xs">
         <thead class="sticky top-0 z-10 border-b border-mist-line bg-paper-surface text-caption font-semibold text-ink-secondary">
           <tr>
-            <th scope="col" class="w-14 px-2 py-2.5 text-center whitespace-nowrap">序号</th>
-            <th scope="col" class="min-w-[180px] px-3 py-2.5 whitespace-nowrap">章节</th>
-            <th scope="col" class="px-2.5 py-2.5 whitespace-nowrap">规划</th>
-            <th scope="col" class="px-2.5 py-2.5 whitespace-nowrap">执笔</th>
-            <th scope="col" class="px-2.5 py-2.5 whitespace-nowrap">审校</th>
-            <th scope="col" class="px-2.5 py-2.5 whitespace-nowrap">连续性</th>
-            <th scope="col" class="px-2.5 py-2.5 text-right whitespace-nowrap">字数</th>
-            <th scope="col" class="px-2.5 py-2.5 whitespace-nowrap">状态</th>
-            <th scope="col" class="px-3 py-2.5 text-right whitespace-nowrap">快捷操作</th>
+            <th scope="col" class="w-11 px-1.5 py-2 text-center whitespace-nowrap">序号</th>
+            <th scope="col" class="min-w-[120px] max-w-[176px] px-2 py-2 whitespace-nowrap">章节</th>
+            <th scope="col" class="px-1.5 py-2 whitespace-nowrap">规划</th>
+            <th scope="col" class="px-1.5 py-2 whitespace-nowrap">执笔</th>
+            <th scope="col" class="px-1.5 py-2 whitespace-nowrap">审校</th>
+            <th scope="col" class="px-1.5 py-2 whitespace-nowrap">连续性</th>
+            <th scope="col" class="px-1.5 py-2 text-right whitespace-nowrap">字数</th>
+            <th scope="col" class="px-1.5 py-2 whitespace-nowrap">状态</th>
+            <th scope="col" class="px-2 py-2 text-right whitespace-nowrap">快捷操作</th>
           </tr>
         </thead>
         <tbody class="divide-y divide-mist-line/70">
@@ -243,21 +243,21 @@ function onRowClick(row: MatrixRow) {
             @click="onRowClick(row)"
             @keydown.enter.self="onRowClick(row)"
           >
-            <td class="w-14 px-2 py-2.5 text-center font-mono text-caption tabular-nums text-ink-tertiary">
+            <td class="w-11 px-1.5 py-2 text-center font-mono text-caption tabular-nums text-ink-tertiary">
               {{ row.index + 1 }}
             </td>
-            <td class="px-3 py-2.5">
-              <div class="flex min-w-0 items-center gap-2">
+            <td class="max-w-[176px] px-2 py-2">
+              <div class="flex min-w-0 items-center gap-1.5">
                 <span class="truncate font-book text-body-sm font-medium text-ink">{{ row.title }}</span>
                 <span
                   v-if="row.volumeTag"
-                  class="shrink-0 rounded-sm border border-mist-line bg-paper px-1.5 py-0.5 text-caption text-ink-secondary"
+                  class="shrink-0 rounded-sm border border-mist-line bg-paper px-1 py-0.5 text-caption text-ink-secondary"
                 >
                   {{ row.volumeTag }}
                 </span>
               </div>
             </td>
-            <td class="px-2.5 py-2.5" data-cell="plan">
+            <td class="px-1.5 py-2" data-cell="plan">
               <span
                 class="inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-caption font-medium whitespace-nowrap"
                 :class="TONE_BADGE_CLASS[planBadge(row).tone]"
@@ -265,7 +265,7 @@ function onRowClick(row: MatrixRow) {
                 {{ planBadge(row).symbol }} {{ planBadge(row).text }}
               </span>
             </td>
-            <td class="px-2.5 py-2.5" data-cell="writing">
+            <td class="px-1.5 py-2" data-cell="writing">
               <span
                 class="inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-caption font-medium whitespace-nowrap"
                 :class="TONE_BADGE_CLASS[writingBadge(row).tone]"
@@ -273,7 +273,7 @@ function onRowClick(row: MatrixRow) {
                 {{ writingBadge(row).symbol }} {{ writingBadge(row).text }}
               </span>
             </td>
-            <td class="px-2.5 py-2.5" data-cell="review">
+            <td class="px-1.5 py-2" data-cell="review">
               <span
                 class="inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-caption font-medium whitespace-nowrap"
                 :class="TONE_BADGE_CLASS[reviewBadge(row).tone]"
@@ -281,7 +281,7 @@ function onRowClick(row: MatrixRow) {
                 {{ reviewBadge(row).symbol }} {{ reviewBadge(row).text }}
               </span>
             </td>
-            <td class="px-2.5 py-2.5" data-cell="continuity">
+            <td class="px-1.5 py-2" data-cell="continuity">
               <span
                 class="inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-caption font-medium whitespace-nowrap"
                 :class="TONE_BADGE_CLASS[continuityBadge(row).tone]"
@@ -289,10 +289,10 @@ function onRowClick(row: MatrixRow) {
                 {{ continuityBadge(row).symbol }} {{ continuityBadge(row).text }}
               </span>
             </td>
-            <td class="px-2.5 py-2.5 text-right font-mono text-caption tabular-nums text-ink-secondary whitespace-nowrap" data-cell="words">
+            <td class="px-1.5 py-2 text-right font-mono text-caption tabular-nums text-ink-secondary whitespace-nowrap" data-cell="words">
               {{ wordsText(row) }}
             </td>
-            <td class="px-2.5 py-2.5" data-cell="status">
+            <td class="px-1.5 py-2" data-cell="status">
               <span
                 class="inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-caption font-medium whitespace-nowrap"
                 :class="TONE_BADGE_CLASS[statusBadge(row).tone]"
@@ -300,7 +300,7 @@ function onRowClick(row: MatrixRow) {
                 {{ statusBadge(row).symbol }} {{ statusBadge(row).text }}
               </span>
             </td>
-            <td class="px-3 py-2.5 text-right whitespace-nowrap" data-cell="actions">
+            <td class="px-2 py-2 text-right whitespace-nowrap" data-cell="actions">
               <div
                 v-if="row.selectable && (row.conflict || canAdopt(row) || canRewrite(row))"
                 class="inline-flex items-center justify-end gap-1.5"

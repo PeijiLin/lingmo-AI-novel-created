@@ -5,7 +5,7 @@
  * - 低频 / 危险操作（重试失败章、切换模式、取消任务）收进 「⋯」菜单，取消与切换以 Dialog 二次确认；
  * - 卡点计数点击定位首个卡点章（事件交给 StudioWorkspace 选中并聚焦章标题）。
  */
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { Ban, Pause, Play, RefreshCw, RotateCcw, ScrollText, WifiOff } from 'lucide-vue-next'
 import { Badge, Button, Dialog } from '@/components/ui'
 import {
@@ -67,6 +67,16 @@ const menuOpen = ref(false)
 const hasMenu = computed(
   () => (can('retry-step') && !!attentionChapter.value) || canSwitchRun.value || can('cancel'),
 )
+
+function onWindowKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && menuOpen.value) {
+    event.stopPropagation()
+    menuOpen.value = false
+  }
+}
+
+onMounted(() => window.addEventListener('keydown', onWindowKeydown))
+onBeforeUnmount(() => window.removeEventListener('keydown', onWindowKeydown))
 
 /* ---------------- 取消确认（Dialog） ---------------- */
 

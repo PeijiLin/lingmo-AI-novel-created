@@ -254,4 +254,20 @@ describe('BookDetailView · C2 评论+评分', () => {
     expect(wrapper.text()).toContain('写得很棒')
     wrapper.unmount()
   })
+
+  it('点击加入书架成功后立即切换为已在书架并避免重复提交', async () => {
+    shelfApi.addToBookshelf.mockResolvedValueOnce({})
+    const wrapper = mountDetail()
+    await flushPromises()
+
+    const btn = wrapper.get('[data-join-shelf]')
+    expect(btn.text()).toContain('加入书架')
+    await btn.trigger('click')
+    await flushPromises()
+
+    expect(shelfApi.addToBookshelf).toHaveBeenCalledTimes(1)
+    expect(btn.text()).toContain('已在书架')
+    expect(btn.attributes('disabled')).toBeDefined()
+    wrapper.unmount()
+  })
 })

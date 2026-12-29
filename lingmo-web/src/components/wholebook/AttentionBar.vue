@@ -36,6 +36,8 @@ const blockingReason = computed(() => {
   const chapter = blockingChapter.value
   if (!chapter) return ''
   if (chapter.status === 'RUNNING') return '生成中，请等待完成'
+  if (chapter.status === 'CHECKING_CONTINUITY') return '连续性检查中，请稍候'
+  if (chapter.status === 'RETRY_WAIT') return '等待重试，请稍候'
   if (chapter.status === 'NEEDS_ATTENTION') return '需处理，可重试或换版重写'
   if (chapter.status === 'PENDING') return '排队中，请稍候'
   return chapter.failureReason || '状态异常'

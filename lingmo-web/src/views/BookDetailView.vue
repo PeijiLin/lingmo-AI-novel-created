@@ -5,7 +5,7 @@
  */
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { BookOpen, Download, Feather, Plus, Star, Trash2 } from 'lucide-vue-next'
+import { BookOpen, Check, Download, Feather, Plus, Star, Trash2 } from 'lucide-vue-next'
 import { Button, Skeleton, Textarea } from '@/components/ui'
 import BookCover from '@/components/base/BookCover.vue'
 import InkEmpty from '@/components/base/InkEmpty.vue'
@@ -160,12 +160,20 @@ function formatCommentTime(v?: string | number): string {
   return String(v).replace('T', ' ').slice(0, 16)
 }
 
+const inShelf = ref(false)
+const joiningShelf = ref(false)
+
 async function joinShelf() {
+  if (joiningShelf.value || inShelf.value) return
+  joiningShelf.value = true
   try {
     await addToBookshelf({ bookId, userId: undefined })
+    inShelf.value = true
     toast.success('已加入书架')
   } catch (err) {
     toast.error('加入书架失败', err instanceof Error ? err.message : undefined)
+  } finally {
+    joiningShelf.value = false
   }
 }
 
@@ -235,9 +243,16 @@ onMounted(() => {
             <BookOpen class="size-4" />
             {{ primaryLabel }}
           </Button>
-          <Button v-if="store.isLoggedIn" variant="outline" @click="joinShelf">
-            <Plus class="size-4" />
-            加入书架
+          <Button
+            v-if="store.isLoggedIn"
+            variant="outline"
+            :disabled="inShelf || joiningShelf"
+            data-join-shelf
+            @click="joinShelf"
+          >
+            <Check v-if="inShelf" class="size-4 text-success" />
+            <Plus v-else class="size-4" />
+            {{ inShelf ? '已在书架' : '加入书架' }}
           </Button>
           <!-- 创作类入口仅作者本人可见（访客点了只会撞归属校验，白白困惑） -->
           <RouterLink v-if="isOwnBook" :to="`/creator/${bookId}`">

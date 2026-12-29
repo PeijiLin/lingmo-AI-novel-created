@@ -22,7 +22,7 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <header class="flex shrink-0 items-center gap-2 border-b border-mist-line px-4 py-3">
+  <header class="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-mist-line px-3 py-2.5">
     <Sparkles class="size-4 shrink-0 text-cinnabar" />
     <h2 class="shrink-0 font-book text-sm font-semibold text-ink">AI 流水线</h2>
     <button

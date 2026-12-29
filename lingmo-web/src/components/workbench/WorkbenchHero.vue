@@ -68,6 +68,7 @@ const WHOLE_BOOK_BADGES = [
         <BookCover
           :src="book.picUrl"
           :title="book.bookName"
+          compact
           class="aspect-[4/5] w-16 shrink-0 overflow-hidden rounded-md border border-mist-line"
         />
         <div class="min-w-0 flex-1 space-y-1.5">

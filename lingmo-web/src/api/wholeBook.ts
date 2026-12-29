@@ -322,7 +322,7 @@ export interface BookRunSummary {
 export interface BookRunChapter {
   chapterKey: string
   ordinal: number
-  status: 'PENDING' | 'RUNNING' | 'READY' | 'ADOPTED' | 'NEEDS_ATTENTION' | 'CANCELLED'
+  status: 'PENDING' | 'RUNNING' | 'CHECKING_CONTINUITY' | 'RETRY_WAIT' | 'READY' | 'ADOPTED' | 'NEEDS_ATTENTION' | 'CANCELLED'
   attempt: number
   executionTaskId?: number | null
   candidateId?: number | null

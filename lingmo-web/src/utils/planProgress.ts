@@ -52,6 +52,8 @@ export function chapterStateFromStatus(status: string | null | undefined): PlanC
     case 'READY':
       return 'ready'
     case 'RUNNING':
+    case 'CHECKING_CONTINUITY':
+    case 'RETRY_WAIT':
       return 'running'
     case 'NEEDS_ATTENTION':
       return 'blocked'
@@ -218,30 +220,57 @@ export function buildPlanSpine(plan: BookPlanVo | null, run: BookRunDetail | nul
   }
   const range = run ? { start: run.run.startOrdinal, end: run.run.endOrdinal } : null
   const planCount = cards.length
+  const volumes = plan?.content?.volumes ?? []
+
+  // 续写规划的章节卡列表长度可能小于全书章号，必须以规划起点映射到真实章序，并优先按 chapterKey 对齐。
+  const contStart = plan?.continuation?.startOrdinal
+  const volumeStarts = volumes
+    .map((volume) => volume.startOrdinal)
+    .filter((n): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 1)
+  const planStart = (typeof contStart === 'number' && Number.isFinite(contStart) && contStart >= 1)
+    ? contStart
+    : (volumeStarts.length ? Math.min(...volumeStarts) : 1)
+  const planEnd = planCount > 0 ? planStart + planCount - 1 : 0
+
+  const cardByOrdinal = new Map<number, BookChapterCard>()
+  const cardByKey = new Map<string, BookChapterCard>()
+  for (let i = 0; i < cards.length; i += 1) {
+    const card = cards[i]
+    cardByOrdinal.set(planStart + i, card)
+    if (card.chapterKey) cardByKey.set(card.chapterKey, card)
+  }
+
+  const cardFor = (ordinal: number, runChapter: BookRunChapter | null): BookChapterCard | null =>
+    (runChapter?.chapterKey ? cardByKey.get(runChapter.chapterKey) : undefined)
+    ?? cardByOrdinal.get(ordinal)
+    ?? null
+
   const covered = new Set<number>()
 
   const makePlanGroupChapter = (ordinal: number): PlanSpineChapter => {
     covered.add(ordinal)
+    const runChapter = runMap.get(ordinal) ?? null
     return planChapterFor({
       ordinal,
-      planCard: cards[ordinal - 1] ?? null,
-      runChapter: runMap.get(ordinal) ?? null,
+      planCard: cardFor(ordinal, runChapter),
+      runChapter,
       run,
       range,
     })
   }
 
   const groups: PlanSpineGroup[] = []
-  const volumes = plan?.content?.volumes ?? []
 
   if (volumes.length > 0) {
     for (let index = 0; index < volumes.length; index += 1) {
       const volume = volumes[index]
       const volumeNo = volume.volumeNo ?? index + 1
-      const start = volume.startOrdinal ?? 1
+      const start = volume.startOrdinal ?? planStart
       const end = volume.endOrdinal ?? start
       const ordinals: number[] = []
-      for (let ordinal = Math.max(1, start); ordinal <= Math.min(end, planCount); ordinal += 1) {
+      const lower = Math.max(planStart, start)
+      const upper = planCount > 0 ? Math.min(end, planEnd) : end
+      for (let ordinal = lower; ordinal <= upper; ordinal += 1) {
         if (!covered.has(ordinal)) ordinals.push(ordinal)
       }
       if (!ordinals.length) continue
@@ -258,13 +287,13 @@ export function buildPlanSpine(plan: BookPlanVo | null, run: BookRunDetail | nul
 
   if (volumes.length === 0) {
     if (!run) {
-      const ordinals = Array.from({ length: planCount }, (_, i) => i + 1).filter((o) => !covered.has(o))
+      const ordinals = Array.from({ length: planCount }, (_, i) => planStart + i).filter((o) => !covered.has(o))
       if (ordinals.length) {
         groups.push({
           key: 'flat-plan',
           title: '未分卷',
           volumeNo: null,
-          rangeLabel: rangeLabel(1, planCount),
+          rangeLabel: rangeLabel(planStart, planEnd),
           note: '未分卷 · 平铺',
           synthetic: true,
           chapters: ordinals.map(makePlanGroupChapter),
@@ -273,7 +302,7 @@ export function buildPlanSpine(plan: BookPlanVo | null, run: BookRunDetail | nul
     } else if (range) {
       const inRange: number[] = []
       const outOfRange: number[] = []
-      for (let ordinal = 1; ordinal <= planCount; ordinal += 1) {
+      for (let ordinal = planStart; ordinal <= planEnd; ordinal += 1) {
         if (ordinal >= range.start && ordinal <= range.end) inRange.push(ordinal)
         else outOfRange.push(ordinal)
       }
@@ -289,14 +318,16 @@ export function buildPlanSpine(plan: BookPlanVo | null, run: BookRunDetail | nul
         })
       }
       if (outOfRange.length) {
-        const offsets = outOfRange.map((ordinal) => planChapterFor({
-          ordinal,
-          planCard: cards[ordinal - 1] ?? null,
-          runChapter: runMap.get(ordinal) ?? null,
-          run,
-          range,
-        }))
-        covered.add(outOfRange[0])
+        const offsets = outOfRange.map((ordinal) => {
+          const runChapter = runMap.get(ordinal) ?? null
+          return planChapterFor({
+            ordinal,
+            planCard: cardFor(ordinal, runChapter),
+            runChapter,
+            run,
+            range,
+          })
+        })
         for (const ordinal of outOfRange) covered.add(ordinal)
         groups.push({
           key: 'out-of-range',
@@ -313,7 +344,7 @@ export function buildPlanSpine(plan: BookPlanVo | null, run: BookRunDetail | nul
 
   // 有卷数据但卷区间未覆盖到的计划章：单列，不丢弃
   const uncovered: number[] = []
-  for (let ordinal = 1; ordinal <= planCount; ordinal += 1) {
+  for (let ordinal = planStart; ordinal <= planEnd; ordinal += 1) {
     if (!covered.has(ordinal)) uncovered.push(ordinal)
   }
   if (uncovered.length) {
@@ -329,7 +360,7 @@ export function buildPlanSpine(plan: BookPlanVo | null, run: BookRunDetail | nul
 
   // 任务有章、计划未覆盖：末尾单列「计划外章」
   const outOfPlan = runChapters
-    .filter((chapter) => chapter.ordinal > planCount)
+    .filter((chapter) => !covered.has(chapter.ordinal))
     .sort((a, b) => a.ordinal - b.ordinal)
   if (outOfPlan.length) {
     groups.push({
