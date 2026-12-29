@@ -107,10 +107,19 @@ function planBadge(row: MatrixRow): MatrixCellBadge {
   const qualityMode = row.runChapter?.qualityMode ?? row.planCard?.qualityMode ?? null
   const upgraded = qualityMode === 'REFINED' || qualityMode === 'PRECISE'
   if (!upgraded) return { symbol: '✓', text: '章卡已定', tone: 'muted' }
-  const stage = effectiveStage(row)
-  if (stage === 'PLANNING') return { symbol: '●', text: '精修规划中', tone: 'indigo' }
-  if (!row.runChapter || row.runChapter.status === 'PENDING') {
+  const chapter = row.runChapter
+  if (!chapter || chapter.status === 'PENDING') {
     return { symbol: '○', text: '待规划', tone: 'muted' }
+  }
+  const stage = effectiveStage(row)
+  if (chapter.status === 'RUNNING' && stage === 'PLANNING') {
+    return { symbol: '●', text: '精修规划中', tone: 'indigo' }
+  }
+  if (chapter.status === 'NEEDS_ATTENTION' && stage === 'PLANNING') {
+    return { symbol: '!', text: '规划中断', tone: 'warning' }
+  }
+  if (chapter.status === 'CANCELLED' && stage === 'PLANNING') {
+    return { symbol: '×', text: '已取消', tone: 'muted' }
   }
   return { symbol: '✓', text: '精修规划', tone: 'success' }
 }
@@ -181,7 +190,7 @@ function wordsText(row: MatrixRow): string {
 
 function canRewrite(row: MatrixRow): boolean {
   const chapter = row.runChapter
-  return Boolean(chapter && !['PENDING', 'RUNNING'].includes(chapter.status))
+  return Boolean(chapter && ['READY', 'ADOPTED', 'NEEDS_ATTENTION'].includes(chapter.status))
 }
 
 function canAdopt(row: MatrixRow): boolean {
@@ -293,7 +302,7 @@ function onRowClick(row: MatrixRow) {
             </td>
             <td class="px-3 py-2.5 text-right whitespace-nowrap" data-cell="actions">
               <div
-                v-if="row.conflict || canAdopt(row) || canRewrite(row)"
+                v-if="row.selectable && (row.conflict || canAdopt(row) || canRewrite(row))"
                 class="inline-flex items-center justify-end gap-1.5"
               >
                 <Button

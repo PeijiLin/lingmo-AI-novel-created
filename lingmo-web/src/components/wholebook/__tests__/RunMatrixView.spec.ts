@@ -206,4 +206,39 @@ describe('RunMatrixView · 全景进度表', () => {
 
     wrapper.unmount()
   })
+
+  it('回归：非运行态精修章不显示精修规划中，已取消章无重写，范围外不可选行不渲染按钮也不触发 inspect-chapter', async () => {
+    const { wrapper, matrix } = await mountMatrix((store) => {
+      const detail = makeRun([
+        makeChapter(1, 'READY', { continuityReady: true, highReviewIssueCount: 0 }),
+        makeChapter(2, 'NEEDS_ATTENTION', { qualityMode: 'REFINED', currentStage: 'PLANNING', continuityReady: false }),
+        makeChapter(3, 'CANCELLED', { qualityMode: 'REFINED', currentStage: 'PLANNING', continuityReady: false }),
+        makeChapter(4, 'READY', { qualityMode: 'PRECISE', currentStage: 'PLANNING', continuityReady: true }),
+        makeChapter(5, 'READY', { continuityReady: true }),
+      ])
+      detail.run.endOrdinal = 4
+      store.run.value = detail
+    })
+
+    // 1. NEEDS_ATTENTION / CANCELLED / READY 且 currentStage='PLANNING' 均不得显示「精修规划中」
+    const row2Plan = wrapper.find('[data-matrix-row="2"] [data-cell="plan"]').text()
+    expect(row2Plan).not.toContain('精修规划中')
+    expect(row2Plan).toContain('! 规划中断')
+    const row3Plan = wrapper.find('[data-matrix-row="3"] [data-cell="plan"]').text()
+    expect(row3Plan).not.toContain('精修规划中')
+    const row4Plan = wrapper.find('[data-matrix-row="4"] [data-cell="plan"]').text()
+    expect(row4Plan).not.toContain('精修规划中')
+    expect(row4Plan).toContain('✓ 精修规划')
+
+    // 2. CANCELLED 行不渲染重写按钮
+    expect(wrapper.find('[data-matrix-rewrite="3"]').exists()).toBe(false)
+
+    // 3. outOfRange（selectable: false，保留 runChapter）不渲染任何行内按钮且点击不触发 inspect-chapter
+    const outOfRangeRow = wrapper.find('[data-matrix-row="5"]')
+    expect(outOfRangeRow.findAll('[data-cell="actions"] button')).toHaveLength(0)
+    await outOfRangeRow.trigger('click')
+    expect(matrix.emitted('inspect-chapter')).toBeUndefined()
+
+    wrapper.unmount()
+  })
 })
