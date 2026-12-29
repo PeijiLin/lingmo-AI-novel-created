@@ -16,6 +16,9 @@ public record BookCreationRunRequest(long planId, Long expectedPlanVersion, Stri
     /** 流转记录类 */
     public record Transition(long expectedVersion, Integer endOrdinal) {}
 
+    /** 基于最新正文重建任务（重建规划基线、取消旧任务并按剩余章节新建任务） */
+    public record Rebuild(Long expectedVersion) {}
+
     /** 提取重试记录类 */
     public record ExtractionRetry(long expectedVersion, long candidateId) {}
     /** 重试模式枚举 */

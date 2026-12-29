@@ -16,12 +16,14 @@ import com.linpj.novel.create.module.book.pojo.CreateBook;
 import com.linpj.novel.create.module.creation.pipeline.model.ChapterFinalizedMessage;
 import com.linpj.novel.create.module.book.pojo.CreateBookVo;
 import com.linpj.novel.create.module.book.service.BookChapterService;
+import com.linpj.novel.create.module.book.service.BookDraftGuard;
 import com.linpj.novel.create.module.book.service.BookInfoService;
 import com.linpj.novel.create.module.book.service.CreateBookService;
 import com.linpj.novel.create.module.book.mapper.CreateBookMapper;
 import com.linpj.novel.create.module.creation.messaging.producer.CreationEventProducer;
 import com.linpj.novel.create.common.utils.ChapterText;
 import com.linpj.novel.create.common.utils.JsonUtil;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
@@ -56,6 +58,14 @@ public class CreateBookServiceImpl extends ServiceImpl<CreateBookMapper, CreateB
 
     /** 书籍章节服务 */
     private final BookChapterService bookChapterService;
+
+    /** 被活跃整书任务基线冻结引用的草稿修改守卫（可选注入；整书未启用时保持 null） */
+    private BookDraftGuard bookDraftGuard;
+
+    @Autowired(required = false)
+    public void setBookDraftGuard(BookDraftGuard bookDraftGuard) {
+        this.bookDraftGuard = bookDraftGuard;
+    }
 
     public CreateBookServiceImpl(RedisTemplate<String, Object> redisTemplate, BookInfoService bookInfoService,
                                  CreationEventProducer creationEventProducer, BookChapterService bookChapterService) {
@@ -181,6 +191,17 @@ public class CreateBookServiceImpl extends ServiceImpl<CreateBookMapper, CreateB
         createBook.setWordCount(createBook.getContent() == null ? null
                 : ChapterText.countWords(ChapterText.plainText(createBook.getContent())));
         createBook.setUpdatedTime(new java.util.Date());
+        if (bookDraftGuard != null && createBook.getId() != null) {
+            Long guardBookId = createBook.getBookId();
+            if (guardBookId == null) {
+                CreateBook persisted = this.getById(createBook.getId());
+                guardBookId = persisted == null ? null : persisted.getBookId();
+            }
+            if (guardBookId != null) {
+                String blocked = bookDraftGuard.blockReason(guardBookId, createBook.getId());
+                ThrowsUtils.throwIf(blocked != null, ErrorCode.CONFLICT_ERROR, blocked);
+            }
+        }
         ThrowsUtils.throwIf(!this.updateById(createBook), ErrorCode.CONFLICT_ERROR,
                 "章节已被更新，请保留当前编辑内容并重新打开章节");
         // 章节内容定稿 -> 发 Kafka 事件异步结算（阶段4：滚动摘要 + 人物状态抽取 + 内联伏笔补账）。

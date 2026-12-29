@@ -234,6 +234,100 @@ class BookCreationRunServiceTest {
         assertThrows(BusinessException.class, () -> service.decisions(8L, 31L, 0));
     }
 
+    @Test
+    void rebuildRebasesPlanToCurrentDraftsCancelsStaleRunAndStartsRunForRemainingChapters() {
+        // 旧规划：第 5–7 章（旧前缀绑定第 1 章 rev1）；当前第 1 章已 rev2、第 5 章已落成正文 → 新基线起点 6
+        var oldBaseline = new BookContinuationBaseline(5, List.of(
+                new DraftRef(41, 1, 1), new DraftRef(42, 2, 1), new DraftRef(43, 3, 1), new DraftRef(44, 4, 2)), List.of());
+        var newBaseline = new BookContinuationBaseline(6, List.of(
+                new DraftRef(41, 1, 2), new DraftRef(42, 2, 1), new DraftRef(43, 3, 1), new DraftRef(44, 4, 2),
+                new DraftRef(45, 5, 1)), List.of());
+        String oldIntent = JsonUtil.toJson(new com.linpj.novel.create.module.creation.pojo.BookPlanRequest.Intent(
+                "梗概", 7500, 3, 2500, "第三人称", "克制", List.of(), List.of(), List.of(3)));
+        String volumeKey = "7c72e6d5-9c5f-4a5e-8f2c-1a2b3c4d5e6f";
+        var oldRun = new BookCreationRunMapper.Run(31L, 8L, 12L, 3L, null, "WORKFLOW", "STANDARD", 5, 7,
+                JsonUtil.toJson(oldBaseline), "{}", "NEEDS_ATTENTION", 22L, false, true, null,
+                "已绑定的前文正文版本冲突，第 1 章", "fp");
+        when(runs.find(8L, 31L)).thenReturn(oldRun);
+        when(plans.lockBook(8L)).thenReturn(8L);
+        when(plans.lock(8L, 12L)).thenReturn(new BookPlanRow(12L, 8L, 1, 3L, null, "CONFIRMED",
+                oldIntent, "{\"mainPlot\":\"主线\",\"endingDirection\":\"结局\"}", "[]", null,
+                JsonUtil.toJson(oldBaseline), java.time.Instant.now()));
+        when(drafts.selectList(any())).thenReturn(List.of(
+                draft(41L, 1, 2), draft(42L, 2, 1), draft(43L, 3, 1), draft(44L, 4, 2), draft(45L, 5, 1)));
+        when(plans.cardJson(12L, 6)).thenReturn("{\"targetWords\":2500}");
+        when(plans.cardJson(12L, 7)).thenReturn("{\"targetWords\":2500}");
+        when(plans.listVolumes(12L)).thenReturn(List.of(new BookPlanMapper.Volume(1L, volumeKey, 1, 5, 7, 7500,
+                "目标", "冲突", "转折", "变化", "条件", "{}", "SUMMARY", 1L)));
+        when(plans.insert(org.mockito.ArgumentMatchers.eq(8L), org.mockito.ArgumentMatchers.eq(12L), any(), any()))
+                .thenReturn(13L);
+        when(plans.copyCards(12L, 13L)).thenReturn(3);
+        when(plans.copyOutline(12L, 13L)).thenReturn(1);
+        when(plans.saveDraft(org.mockito.ArgumentMatchers.eq(13L), org.mockito.ArgumentMatchers.eq(1L),
+                org.mockito.ArgumentMatchers.eq("GENERATING"), any())).thenReturn(1);
+        when(plans.confirm(org.mockito.ArgumentMatchers.eq(13L), org.mockito.ArgumentMatchers.eq(2L), any())).thenReturn(1);
+        when(runs.chapters(31L)).thenReturn(List.of());
+        when(runs.transition(31L, 22L, "CANCELLED", null, null)).thenReturn(1);
+        when(plans.lock(8L, 13L)).thenReturn(new BookPlanRow(13L, 8L, 2, 4L, 12L, "CONFIRMED",
+                oldIntent, "{}", "[]", null, JsonUtil.toJson(newBaseline), java.time.Instant.now()));
+        when(runs.lastOrdinal(13L)).thenReturn(7);
+        when(runs.insert(any())).thenReturn(32L);
+        when(runs.insertChapters(32L, 13L, 6, 7)).thenReturn(2);
+        when(runs.find(8L, 32L)).thenReturn(new BookCreationRunMapper.Run(32L, 8L, 13L, 4L, null, "WORKFLOW",
+                "STANDARD", 6, 7, JsonUtil.toJson(newBaseline), "{}", "QUEUED", 1L, false, true, null, null, "fp"));
+
+        var result = service.rebuild(8L, 31L, new BookCreationRunRequest.Rebuild(22L));
+
+        assertEquals(32L, result.id());
+        assertEquals(6, result.startOrdinal());
+        assertEquals(7, result.endOrdinal());
+        var intentJson = ArgumentCaptor.forClass(String.class);
+        verify(plans).insert(org.mockito.ArgumentMatchers.eq(8L), org.mockito.ArgumentMatchers.eq(12L), intentJson.capture(), any());
+        assertTrue(intentJson.getValue().contains("\"chapterCount\":2"));
+        assertTrue(intentJson.getValue().contains("\"targetTotalWords\":5000"));
+        assertTrue(intentJson.getValue().contains("\"volumeChapterCounts\":[2]"));
+        verify(plans).deleteCardsRange(13L, 5, 5);
+        verify(plans).clearVolumes(13L);
+        verify(plans).insertVolume(org.mockito.ArgumentMatchers.eq(13L), org.mockito.ArgumentMatchers.eq(volumeKey),
+                org.mockito.ArgumentMatchers.eq(1), org.mockito.ArgumentMatchers.eq(6), org.mockito.ArgumentMatchers.eq(7),
+                org.mockito.ArgumentMatchers.eq(7500), any(), any(), any(), any(), any(), any(),
+                org.mockito.ArgumentMatchers.eq("SUMMARY"));
+        verify(runs).transition(31L, 22L, "CANCELLED", null, null);
+        var newRun = ArgumentCaptor.forClass(NewRun.class);
+        verify(runs).insert(newRun.capture());
+        assertEquals(13L, newRun.getValue().planId());
+        assertEquals(6, newRun.getValue().startOrdinal());
+        assertEquals(7, newRun.getValue().endOrdinal());
+        verify(wakeup).afterTransition(32L, 1L);
+    }
+
+    @Test
+    void rebuildRejectsStaleVersionAndCancelledRun() {
+        var oldBaseline = new BookContinuationBaseline(5, List.of(), List.of());
+        when(runs.find(8L, 31L)).thenReturn(new BookCreationRunMapper.Run(31L, 8L, 12L, 3L, null, "WORKFLOW",
+                "STANDARD", 5, 7, JsonUtil.toJson(oldBaseline), "{}", "NEEDS_ATTENTION", 22L, false, true,
+                null, null, "fp"));
+        assertThrows(BusinessException.class, () -> service.rebuild(8L, 31L, new BookCreationRunRequest.Rebuild(21L)));
+        when(runs.find(8L, 31L)).thenReturn(new BookCreationRunMapper.Run(31L, 8L, 12L, 3L, null, "WORKFLOW",
+                "STANDARD", 5, 7, JsonUtil.toJson(oldBaseline), "{}", "CANCELLED", 23L, false, true,
+                null, null, "fp"));
+        assertThrows(BusinessException.class, () -> service.rebuild(8L, 31L, new BookCreationRunRequest.Rebuild(23L)));
+        verify(runs, never()).insert(any());
+        verify(runs, never()).transition(org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyLong(),
+                any(), any(), any());
+    }
+
+    private static CreateBook draft(long id, int number, long revision) {
+        CreateBook draft = new CreateBook();
+        draft.setId(id);
+        draft.setBookId(8L);
+        draft.setNumber(number);
+        draft.setTitle("第" + number + "章");
+        draft.setContentRevision(revision);
+        draft.setContent("正文" + number);
+        return draft;
+    }
+
     private void givenTrial(long frozenId) {
         var waiting = run("WAITING_CONFIRMATION", 4, false, "TRIAL", 5, 6, "fingerprint");
         when(runs.lockOwned(8L, 31L)).thenReturn(waiting);

@@ -17,6 +17,8 @@ import com.linpj.novel.create.module.creation.mapper.BookModelCallMapper;
 import com.linpj.novel.create.module.book.mapper.CreateBookMapper;
 import com.linpj.novel.create.module.creation.pojo.BookCreationRunRequest;
 import com.linpj.novel.create.module.creation.pojo.BookCreationRunRequest.Transition;
+import com.linpj.novel.create.module.creation.pojo.BookPlanRequest.Intent;
+import com.linpj.novel.create.module.creation.bookcreation.plan.BookPlanRow;
 import com.linpj.novel.create.module.creation.pojo.BookCreationRunRequest.ExtractionRetry;
 import com.linpj.novel.create.module.creation.pojo.BookCreationRunRequest.ChapterRetry;
 import com.linpj.novel.create.module.creation.pojo.BookCreationRunRequest.RetryMode;
@@ -672,6 +674,172 @@ public class BookCreationRunService {
     private void cancel(Run run) {
         if (List.of("READY", "CANCELLED").contains(run.status())) {
             throw conflict("当前整书任务不可取消");
+        }
+        for (var chapter : runs.chapters(run.id())) {
+            if ("RUNNING".equals(chapter.status())) {
+                advancer.retainCandidate(run, chapter);
+            }
+        }
+        runs.cancelUndelivered(run.id());
+        runs.cancelUnready(run.id());
+        pending.expire(run.id());
+        transition(run, "CANCELLED", null);
+    }
+
+    /**
+     * 基于最新正文重建任务：
+     * 1) 取消旧任务（含 READY —— 前缀过期后任务已无法推进，需放开取消限制）；
+     * 2) 派生新的确认版规划：续写基线按当前正文重算，保留尚未落成正文的章卡（稳定章键）与卷；
+     * 3) 在剩余章节范围（新起点至原任务终点）内新建任务。
+     * 已采用正文保留；原候选基于旧前文，作废属预期。
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public BookCreationRunVo.Summary rebuild(long bookId, long runId, BookCreationRunRequest.Rebuild request) {
+        if (request == null || request.expectedVersion() == null || request.expectedVersion() <= 0) {
+            throw invalid("重建任务参数无效");
+        }
+        var run = runs.find(bookId, runId);
+        if (run == null) {
+            throw missing("整书任务不存在");
+        }
+        String key = "rebuild:" + runId + ":" + request.expectedVersion();
+        Run replayed = runs.findByKey(bookId, key);
+        if (replayed != null) {
+            return summary(replayed);
+        }
+        if (run.version() != request.expectedVersion()) {
+            throw conflict("整书任务版本已变化，请刷新后重试");
+        }
+        if ("CANCELLED".equals(run.status())) {
+            throw conflict("整书任务已取消，无需重建");
+        }
+        if (plans.lockBook(bookId) == null) {
+            throw missing("作品不存在");
+        }
+        BookPlanRow source = plans.lock(bookId, run.planId());
+        if (source == null) {
+            throw missing("整书规划不存在");
+        }
+        if (!"CONFIRMED".equals(source.status())) {
+            throw conflict("仅支持基于已确认规划的任务重建");
+        }
+        int oldEnd = planEnd(source, run.endOrdinal());
+        // 先重建规划（写入派生规划，失败会整体回滚），仍有可写章节才取消旧任务
+        Rebased rebased = rebasePlan(bookId, source, oldEnd);
+        cancelForRebuild(run);
+        return create(bookId, new BookCreationRunRequest(rebased.planId(), null, run.executionMode(),
+                CreationMode.valueOf(run.qualityMode()), rebased.startOrdinal(), oldEnd,
+                run.trialEnabled() && !run.trialConfirmed(), key, null, null));
+    }
+
+    /** 重建结果：新确认版规划 ID 与其续写起点章序。 */
+    private record Rebased(long planId, int startOrdinal) {}
+
+    /** 规划终点：优先取旧规划章数推算的终点，与任务终点取交集。 */
+    private static int planEnd(BookPlanRow source, int runEnd) {
+        Intent base = JsonUtil.fromJson(source.intent(), Intent.class);
+        BookContinuationBaseline old = JsonUtil.fromJson(source.continuation(), BookContinuationBaseline.class);
+        if (base == null || old == null || old.prefix() == null || base.chapterCount() == null
+                || base.chapterCount() <= 0) {
+            throw conflict("整书规划缺少有效的意图或续写基线");
+        }
+        int oldEnd = old.startOrdinal() + base.chapterCount() - 1;
+        return runEnd > 0 && runEnd < oldEnd ? runEnd : oldEnd;
+    }
+
+    /**
+     * 派生确认版规划：续写基线按当前正文重算，保留 [newStart, oldEnd] 的章卡与卷区间，
+     * 丢弃已落成正文（已采用）的旧章卡。返回新规划 ID。
+     */
+    private Rebased rebasePlan(long bookId, BookPlanRow source, int oldEnd) {
+        Intent base = JsonUtil.fromJson(source.intent(), Intent.class);
+        BookContinuationBaseline old = JsonUtil.fromJson(source.continuation(), BookContinuationBaseline.class);
+        if (base == null || old == null || old.prefix() == null) {
+            throw conflict("整书规划缺少有效的意图或续写基线");
+        }
+        int oldStart = old.startOrdinal();
+        List<CreateBook> rows = drafts.selectList(new LambdaQueryWrapper<CreateBook>()
+                .eq(CreateBook::getBookId, bookId).orderByAsc(CreateBook::getNumber));
+        int newStart = BookContinuation.inspect(rows, Math.max(1, oldEnd - oldStart + 1)).baseline().startOrdinal();
+        if (newStart > oldEnd) {
+            throw conflict("任务范围内章节均已有正文，无需重建任务");
+        }
+        int newCount = oldEnd - newStart + 1;
+        BookContinuationBaseline baseline = BookContinuation.inspect(rows, newCount).baseline();
+        // 只保留仍待生成的章卡（稳定章键），并统计其目标字数
+        int totalWords = 0;
+        for (int ordinal = newStart; ordinal <= oldEnd; ordinal++) {
+            String cardJson = plans.cardJson(source.id(), ordinal);
+            if (cardJson == null || cardJson.isBlank()) {
+                throw conflict("缺少第 " + ordinal + " 章章卡，无法重建任务");
+            }
+            totalWords += cardWords(cardJson);
+        }
+        // 卷区间裁剪到剩余范围
+        record RebuiltVolume(String key, int no, int from, int to, BookPlanMapper.Volume prior) {}
+        List<RebuiltVolume> volumes = new ArrayList<>();
+        for (var volume : plans.listVolumes(source.id())) {
+            int from = Math.max(volume.startOrdinal(), newStart);
+            int to = Math.min(volume.endOrdinal(), oldEnd);
+            if (from <= to) {
+                volumes.add(new RebuiltVolume(volume.volumeKey(), volumes.size() + 1, from, to, volume));
+            }
+        }
+        if (volumes.isEmpty()) {
+            volumes.add(new RebuiltVolume(UUID.randomUUID().toString(), 1, newStart, oldEnd, null));
+        }
+        List<Integer> volumeCounts = volumes.stream().map(v -> v.to() - v.from() + 1).toList();
+        Intent intent = new Intent(base.synopsis(), totalWords, newCount, base.targetChapterWords(),
+                base.pov(), base.style(), base.mainCharacters(), base.lockedConstraints(), volumeCounts);
+        long derived = plans.insert(bookId, source.id(), JsonUtil.toJson(intent), JsonUtil.toJson(baseline));
+        plans.copyCards(source.id(), derived);
+        if (newStart > oldStart) {
+            plans.deleteCardsRange(derived, oldStart, newStart - 1);
+        }
+        plans.copyOutline(source.id(), derived);
+        plans.clearVolumes(derived);
+        for (var volume : volumes) {
+            BookPlanMapper.Volume prior = volume.prior();
+            plans.insertVolume(derived, volume.key(), volume.no(), volume.from(), volume.to(),
+                    prior == null ? null : prior.targetWords(),
+                    prior == null ? null : prior.goal(),
+                    prior == null ? null : prior.mainConflict(),
+                    prior == null ? null : prior.turn(),
+                    prior == null ? null : prior.endChange(),
+                    prior == null ? null : prior.nextCondition(),
+                    prior == null ? null : prior.summary(),
+                    prior == null ? "SUMMARY" : prior.status());
+        }
+        if (plans.saveDraft(derived, 1L, "GENERATING",
+                Objects.requireNonNullElse(source.outline(), "{}")) != 1) {
+            throw conflict("重建规划草稿失败");
+        }
+        for (var placeholder : baseline.placeholders()) {
+            if (plans.bindPlaceholder(derived, placeholder.ordinal(), placeholder.draftId(),
+                    placeholder.contentRevision()) != 1) {
+                throw conflict("空占位章无法绑定到重建规划");
+            }
+        }
+        if (plans.confirm(derived, 2L, JsonUtil.toJson(baseline)) != 1) {
+            throw conflict("重建规划确认失败");
+        }
+        return new Rebased(derived, newStart);
+    }
+
+    /** 读取章卡目标字数（解析失败按 0 处理，由规划校验兜底）。 */
+    private static int cardWords(String cardJson) {
+        try {
+            var node = JsonParser.parseString(cardJson).getAsJsonObject().get("targetWords");
+            return node == null || node.isJsonNull() ? 0 : node.getAsInt();
+        } catch (RuntimeException e) {
+            return 0;
+        }
+    }
+
+    /** 重建前置取消：允许 READY（前缀过期后不可推进）与 CANCELLED 以外的全部状态。 */
+    private void cancelForRebuild(Run run) {
+        if ("CANCELLED".equals(run.status())) {
+            return;
         }
         for (var chapter : runs.chapters(run.id())) {
             if ("RUNNING".equals(chapter.status())) {

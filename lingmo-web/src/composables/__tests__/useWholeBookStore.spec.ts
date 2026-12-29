@@ -664,7 +664,7 @@ describe('useWholeBookStore · 整书统一状态机', () => {
     api.retryRunChapter.mockResolvedValueOnce({})
     await store.confirmRewrite()
     expect(api.retryRunChapter).toHaveBeenCalledWith(8, 7, 'k1', expect.objectContaining({
-      mode: 'REWRITE', reason: '节奏太拖', confirmImpact: true,
+      mode: 'REWRITE', reason: '节奏太拖', confirmImpact: true, candidateId: 11,
     }))
     expect(store.rewrite.chapterKey).toBe('')
   })

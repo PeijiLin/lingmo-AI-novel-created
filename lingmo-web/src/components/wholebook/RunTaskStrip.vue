@@ -6,7 +6,7 @@
  * - 卡点计数点击定位首个卡点章（事件交给 StudioWorkspace 选中并聚焦章标题）。
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { Ban, Pause, Play, RefreshCw, RotateCcw, ScrollText, WifiOff } from 'lucide-vue-next'
+import { Ban, Pause, Play, RefreshCw, RotateCcw, ScrollText, WifiOff, Wrench } from 'lucide-vue-next'
 import { Badge, Button, Dialog } from '@/components/ui'
 import {
   RUN_STATUS_LABEL,
@@ -22,7 +22,7 @@ const emit = defineEmits<{
 const store = useWholeBook()
 const {
   run, runBusy, runActions, progress, progressPercent, selectedOrdinal,
-  reconnecting, streamState, awaitingTrial,
+  reconnecting, streamState, awaitingTrial, conflicts,
 } = store
 
 const busy = (name: typeof runBusy.value) => runBusy.value === name
@@ -41,6 +41,15 @@ const canSwitchRun = computed(() => {
   return !!current && (current.status === 'READY' || current.status === 'PAUSED') && !current.successorRunId
 })
 const currentOrdinal = computed(() => selectedOrdinal.value ?? run.value?.run.startOrdinal ?? null)
+
+/** 前缀过期/快照失效（不可原地恢复）：提供一键基于最新正文重建任务 */
+const STALE_CONFLICT_TYPES = new Set(['SNAPSHOT_CHANGED', 'BASELINE_CHANGED'])
+const canRebuild = computed(() => {
+  const current = run.value?.run
+  if (!current || current.status === 'CANCELLED') return false
+  if (conflicts.value.some((item) => STALE_CONFLICT_TYPES.has(item.type))) return true
+  return Boolean(current.detail) && /已绑定|候选输入|续写基线|前文正文/.test(current.detail ?? '')
+})
 
 const statusDotClass = computed(() => {
   const status = run.value?.run.status
@@ -115,6 +124,20 @@ function retryStep() {
   menuOpen.value = false
   const chapter = attentionChapter.value
   if (chapter) void store.retryStep(chapter)
+}
+
+/* ---------------- 基于最新正文重建任务（Dialog） ---------------- */
+
+const rebuildConfirmOpen = ref(false)
+
+function openRebuild() {
+  rebuildConfirmOpen.value = true
+}
+
+function confirmRebuild() {
+  void store.rebuildRun().then((ok) => {
+    if (ok) rebuildConfirmOpen.value = false
+  })
 }
 </script>
 
@@ -292,7 +315,20 @@ function retryStep() {
           </div>
         </div>
       </div>
-      <p v-if="run.run.detail" class="basis-full text-caption text-cinnabar">{{ run.run.detail }}</p>
+      <div v-if="run.run.detail || canRebuild" class="flex basis-full flex-wrap items-center gap-2" data-run-detail-row>
+        <p v-if="run.run.detail" class="text-caption text-cinnabar">{{ run.run.detail }}</p>
+        <Button
+          v-if="canRebuild"
+          variant="outline"
+          size="sm"
+          :loading="busy('rebuilding')"
+          data-run-rebuild
+          @click="openRebuild"
+        >
+          <Wrench class="size-3.5" aria-hidden="true" />
+          基于最新正文重建任务
+        </Button>
+      </div>
     </section>
 
     <!-- 取消确认：终结操作，未确认不调接口 -->
@@ -315,6 +351,30 @@ function retryStep() {
           @click="confirmCancel"
         >
           确认取消
+        </Button>
+      </template>
+    </Dialog>
+
+    <!-- 基于最新正文重建任务：前缀过期/快照失效后的恢复出口 -->
+    <Dialog
+      v-model:open="rebuildConfirmOpen"
+      title="基于最新正文重建任务？"
+      description="将取消当前任务（已采用正文保留），按当前正文重算续写基线并派生新的确认版规划，再从首个未写章重新生成。现有未采用候选基于旧前文，会一并作废。"
+      width="sm"
+    >
+      <div data-rebuild-dialog class="text-xs leading-5 text-ink-secondary">
+        重建后会新建一个任务并自动开始生成剩余章节，期间会产生模型用量。
+      </div>
+      <template #footer>
+        <Button variant="ghost" size="sm" @click="rebuildConfirmOpen = false">先不重建</Button>
+        <Button
+          variant="default"
+          size="sm"
+          :loading="busy('rebuilding')"
+          data-rebuild-confirm
+          @click="confirmRebuild"
+        >
+          确认重建
         </Button>
       </template>
     </Dialog>

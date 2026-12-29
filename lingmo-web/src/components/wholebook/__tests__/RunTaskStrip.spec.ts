@@ -14,6 +14,7 @@ const api = vi.hoisted(() => ({
   pauseBookRun: vi.fn(),
   resumeBookRun: vi.fn(),
   cancelBookRun: vi.fn(),
+  rebuildBookRun: vi.fn(),
   createBookRun: vi.fn(),
   retryRunChapter: vi.fn(),
   isWholeBookUnavailable: (err: unknown) => (err as { code?: number } | null)?.code === 40400,
@@ -235,6 +236,46 @@ describe('RunTaskStrip · 全局任务胶囊条', () => {
     expect(wrapper.find('[data-stream-status="fallback"]').text()).toContain('轮询模式')
     expect(wrapper.find('[data-run-reconnecting]').exists()).toBe(true)
 
+    wrapper.unmount()
+  })
+
+  it('前缀过期时展示「基于最新正文重建任务」并确认后调用重建接口切到新任务', async () => {
+    const stale = runDetail([chapter(1, 'ADOPTED'), chapter(2, 'READY')], {
+      status: 'NEEDS_ATTENTION', detail: '已绑定的前文正文版本冲突，第 1 章', actions: ['pause', 'cancel'],
+    })
+    api.getBookRun.mockResolvedValueOnce(stale).mockResolvedValueOnce(runDetail(
+      [chapter(1, 'ADOPTED'), chapter(2, 'PENDING')], { id: 9, status: 'QUEUED', actions: ['pause', 'cancel'] },
+    ))
+    api.getBookPlan.mockResolvedValue(plan())
+    api.listBookRuns.mockResolvedValue([{ id: 7, status: 'NEEDS_ATTENTION' }])
+    api.getRunActivity.mockResolvedValue({ current: {}, events: [] })
+    api.getBookReview.mockResolvedValue(null)
+    api.rebuildBookRun.mockResolvedValue({ id: 9 })
+    let storeRef!: ReturnType<typeof provideWholeBook>
+    const Host = defineComponent({
+      setup() {
+        storeRef = provideWholeBook(8)
+        void storeRef.init()
+        return () => h(RunTaskStrip)
+      },
+    })
+    const wrapper = mount(Host, { attachTo: document.body })
+    await flushPromises()
+
+    const rebuildBtn = wrapper.find('[data-run-rebuild]')
+    expect(rebuildBtn.exists()).toBe(true)
+    expect(wrapper.text()).toContain('已绑定的前文正文版本冲突，第 1 章')
+    await rebuildBtn.trigger('click')
+    await flushPromises()
+
+    const confirm = document.body.querySelector('[data-rebuild-confirm]') as HTMLButtonElement | null
+    expect(confirm).not.toBeNull()
+    expect(api.rebuildBookRun).not.toHaveBeenCalled()
+    confirm!.click()
+    await flushPromises()
+
+    expect(api.rebuildBookRun).toHaveBeenCalledWith(8, 7, 1)
+    expect(storeRef.run.value?.run.id).toBe(9)
     wrapper.unmount()
   })
 })

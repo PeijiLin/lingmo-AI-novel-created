@@ -35,6 +35,7 @@ import {
   listRunIssues,
   pauseBookRun,
   resumeBookRun,
+  rebuildBookRun,
   listDirectorDecisions,
   listExecutionCards,
   refineBookVolume,
@@ -120,7 +121,7 @@ export interface BookAdoptionConflictItem {
 }
 
 type PlanBusy = 'submitting' | 'saving' | 'confirming' | 'extending' | 'refining' | null
-type RunBusy = 'creating' | 'pausing' | 'resuming' | 'cancelling' | 'adopting' | 'retrying' | 'pending' | null
+type RunBusy = 'creating' | 'pausing' | 'resuming' | 'cancelling' | 'adopting' | 'retrying' | 'pending' | 'rebuilding' | null
 
 /* ---------------- localStorage 恢复键（工作台建书后写入，这里恢复） ---------------- */
 
@@ -230,7 +231,7 @@ function createStore(bookId: number) {
   const batchBusy = ref(false)
   const confirmBatch = ref(false)
   const rewrite = reactive({
-    chapterKey: '', ordinal: 0, reason: '', laterCount: 0,
+    chapterKey: '', ordinal: 0, candidateId: null as number | null, reason: '', laterCount: 0,
     evidence: [] as Array<{ ordinal: number; reason: string }>,
     conservative: true, loaded: false,
   })
@@ -887,6 +888,32 @@ function createStore(bookId: number) {
     }
   }
 
+  /**
+   * 前缀过期后基于最新正文重建任务：取消旧任务、按当前正文重建续写基线与确认版规划，
+   * 并从首个未写章新建任务；已采用正文保留，旧候选作废。成功返回 true。
+   */
+  async function rebuildRun(): Promise<boolean> {
+    const current = run.value
+    if (!current) return false
+    runBusy.value = 'rebuilding'
+    try {
+      const summary = await rebuildBookRun(bookId, current.run.id, current.run.version)
+      invalidateRunPlan()
+      selectedOrdinal.value = null
+      selectionNotice.value = null
+      conflicts.value = []
+      chapterActionError.value = null
+      await refreshRun(summary.id)
+      toast.success('已基于最新正文重建任务', '续写基线已按当前正文更新，将从首个未写章重新生成')
+      return true
+    } catch (err) {
+      notifyError(err, '重建任务失败')
+      return false
+    } finally {
+      runBusy.value = null
+    }
+  }
+
   async function pauseRun(): Promise<void> {
     if (!run.value) return
     runBusy.value = 'pausing'
@@ -1150,6 +1177,7 @@ function createStore(bookId: number) {
     if (!current) return
     rewrite.chapterKey = chapter.chapterKey
     rewrite.ordinal = chapter.ordinal
+    rewrite.candidateId = chapter.candidateId ?? null
     rewrite.reason = initialReason?.trim() ?? ''
     rewrite.laterCount = 0
     rewrite.evidence = []
@@ -1191,7 +1219,10 @@ function createStore(bookId: number) {
 
   async function confirmRewrite(): Promise<void> {
     const reason = rewrite.reason.trim() || '作者不满意本稿，要求换版重写'
-    await retryChapter(rewrite.chapterKey, { mode: 'REWRITE', reason, confirmImpact: true })
+    // 服务端定向重写必须携带当前候选稿 ID；优先取 run 最新快照，弹窗打开后轮询可能刷新了候选
+    const chapter = run.value?.chapters.find((c) => c.chapterKey === rewrite.chapterKey)
+    const candidateId = chapter?.candidateId ?? rewrite.candidateId
+    await retryChapter(rewrite.chapterKey, { mode: 'REWRITE', reason, candidateId, confirmImpact: true })
     if (!chapterActionError.value) {
       rewrite.chapterKey = ''
       selectedOrdinals.value = []
@@ -1364,7 +1395,7 @@ function createStore(bookId: number) {
     nextSegment, planExhausted, reviewIssues,
     init, syncRunPlan, invalidateRunPlan, syncSelection, selectOrdinal, applyDeepLinkChapter,
     generatePlan, saveDraft, confirmPlan, extendPlan, refineVolume, loadPlanVersions, switchPlanVersion,
-    createRun, refreshRun, pauseRun, resumeRun, cancelRun, restartRun, switchRunMode, startNextSegment, createReview,
+    createRun, refreshRun, pauseRun, resumeRun, cancelRun, restartRun, switchRunMode, startNextSegment, createReview, rebuildRun,
     toggleSelect, selectAllAdoptable, adoptSelected, adoptChapter, openChapter, adjudicateCheck,
     scanIssues, adjudicateAll, openRewrite, confirmRewrite, cancelRewrite, retryStep, retryExtraction,
     answerRequest, decideRequest, resolveProposal, setDirectorActive, loadDirector, loadCards, focusChapterActivity,

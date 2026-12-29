@@ -634,6 +634,11 @@ export function cancelBookRun(bookId: number, runId: number, expectedVersion: nu
   return http.post<BookRunSummary>(`/books/${bookId}/creation/runs/${runId}/cancel`, { expectedVersion })
 }
 
+/** 基于最新正文重建任务：重建续写基线与确认版规划，取消旧任务并从首个未写章新建任务（返回新任务摘要） */
+export function rebuildBookRun(bookId: number, runId: number, expectedVersion: number): Promise<BookRunSummary> {
+  return http.post<BookRunSummary>(`/books/${bookId}/creation/runs/${runId}/rebuild`, { expectedVersion })
+}
+
 /**
  * 批量采用（连续 1–12 章）：
  * 成功返回采用明细；40900 冲突时 err.data 为同构 BookAdoptionVo（含 conflicts）。

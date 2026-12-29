@@ -151,6 +151,7 @@ describe('RewriteDialog · 换版重写原位弹窗', () => {
       mode: 'REWRITE',
       reason: '修复连续性冲突；修正时间线',
       confirmImpact: true,
+      candidateId: 11,
       expectedVersion: 3,
     }))
     expect(store.rewrite.chapterKey).toBe('')

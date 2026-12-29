@@ -9,6 +9,7 @@ import com.linpj.novel.create.module.book.pojo.CreateBookVo;
 import com.linpj.novel.create.module.book.pojo.BookChapter;
 import com.linpj.novel.create.module.creation.messaging.producer.CreationEventProducer;
 import com.linpj.novel.create.module.book.service.BookChapterService;
+import com.linpj.novel.create.module.book.service.BookDraftGuard;
 import com.linpj.novel.create.module.book.service.BookInfoService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -234,6 +235,42 @@ class CreateBookServiceImplTest {
         patch.setContent("{\"type\":\"doc\"}");
         service.updateCreateBook(patch);
 
+        verify(creationEventProducer).sendChapterFinalized(any());
+    }
+
+    @Test
+    void 被活跃整书任务续写基线冻结引用的章节保存被拦截() {
+        BookDraftGuard guard = org.mockito.Mockito.mock(BookDraftGuard.class);
+        when(guard.blockReason(6L, 11L)).thenReturn(
+                "第 1 章被整书任务 #26 的续写基线冻结引用，修改会使该任务的候选快照与基线失效。");
+        service.setBookDraftGuard(guard);
+
+        CreateBook patch = new CreateBook();
+        patch.setId(11L);
+        patch.setBookId(6L);
+        patch.setContent("{\"type\":\"doc\"}");
+        BusinessException error = assertThrows(BusinessException.class, () -> service.updateCreateBook(patch));
+
+        assertEquals(40900, error.getCode());
+        assertEquals(true, error.getMessage().contains("整书任务 #26"));
+        verify(service, never()).updateById(any(CreateBook.class));
+        verify(creationEventProducer, never()).sendChapterFinalized(any());
+    }
+
+    @Test
+    void 守卫未拦截时章节正常保存() {
+        BookDraftGuard guard = org.mockito.Mockito.mock(BookDraftGuard.class);
+        when(guard.blockReason(6L, 11L)).thenReturn(null);
+        service.setBookDraftGuard(guard);
+        doReturn(true).when(service).updateById(any(CreateBook.class));
+
+        CreateBook patch = new CreateBook();
+        patch.setId(11L);
+        patch.setBookId(6L);
+        patch.setContent("{\"type\":\"doc\"}");
+        service.updateCreateBook(patch);
+
+        verify(service).updateById(any(CreateBook.class));
         verify(creationEventProducer).sendChapterFinalized(any());
     }
 

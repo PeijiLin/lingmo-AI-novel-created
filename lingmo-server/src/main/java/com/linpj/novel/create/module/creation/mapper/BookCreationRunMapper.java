@@ -88,6 +88,9 @@ public interface BookCreationRunMapper {
     /** 按键查找 */
     Run findByKey(@Param("bookId") long bookId, @Param("key") String key);
 
+    /** 该作品仍会做快照/基线冻结校验的任务（未取消且仍有未采用章节）。用于章节草稿变更前置守卫。 */
+    List<Run> frozenRuns(@Param("bookId") long bookId);
+
     /** 批量查询指定作品的进行中或含未采用章节的整书运行摘要。 */
     List<ActiveRunSummaryRow> summarizeActiveRunsByBookIds(@Param("bookIds") List<Long> bookIds);
 

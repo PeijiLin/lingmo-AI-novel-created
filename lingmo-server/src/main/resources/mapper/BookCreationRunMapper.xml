@@ -38,6 +38,13 @@
         WHERE r.book_id=#{bookId} AND r.idempotency_key=#{key}
     </select>
 
+    <select id="frozenRuns" resultType="com.linpj.novel.create.module.creation.mapper.BookCreationRunMapper$Run">
+        <include refid="RUN"/>
+        WHERE r.book_id=#{bookId} AND r.status != 'CANCELLED'
+          AND EXISTS (SELECT 1 FROM book_creation_run_item i WHERE i.run_id=r.id AND i.status != 'ADOPTED')
+        ORDER BY r.id DESC
+    </select>
+
     <resultMap id="ActiveRunSummaryRowMap"
                type="com.linpj.novel.create.module.creation.mapper.BookCreationRunMapper$ActiveRunSummaryRow">
         <constructor>

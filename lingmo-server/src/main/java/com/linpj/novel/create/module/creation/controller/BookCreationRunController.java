@@ -335,6 +335,14 @@ public class BookCreationRunController {
         return change(bookId, runId, Operation.CANCEL, request);
     }
 
+    /** 基于最新正文重建任务：重建续写基线与确认版规划，取消旧任务并按剩余章节新建任务。 */
+    @PostMapping("/{runId}/rebuild")
+    public BaseResponse<BookCreationRunVo.Summary> rebuild(@PathVariable long bookId, @PathVariable long runId,
+                                                           @RequestBody BookCreationRunRequest.Rebuild request) {
+        ownership.requireOwnedBook(bookId);
+        return ResultUtils.success(runs.rebuild(bookId, runId, request));
+    }
+
     /** 变更 */
     private BaseResponse<BookCreationRunVo.Summary> change(long bookId, long runId, Operation operation, Transition request) {
         ownership.requireOwnedBook(bookId);
