@@ -89,6 +89,7 @@ describe('useScrollReveal', () => {
 
   afterEach(() => {
     vi.useRealTimers()
+    vi.restoreAllMocks()
     vi.unstubAllGlobals()
     delete document.documentElement.dataset.motion
   })
@@ -235,5 +236,19 @@ describe('useScrollReveal', () => {
 
     wrapper.unmount()
     expect(observer.disconnect).toHaveBeenCalledTimes(1)
+  })
+
+  it('兜底定时器尚未到期时卸载组件会立即清理定时器', () => {
+    vi.useFakeTimers()
+    const { MockIntersectionObserver, instances } = createMockIntersectionObserver()
+    vi.stubGlobal('IntersectionObserver', MockIntersectionObserver)
+
+    const { wrapper } = createHarness(2)
+    const observer = instances[0]!
+    expect(vi.getTimerCount()).toBe(1)
+
+    wrapper.unmount()
+    expect(observer.disconnect).toHaveBeenCalledTimes(1)
+    expect(vi.getTimerCount()).toBe(0)
   })
 })

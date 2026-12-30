@@ -178,7 +178,7 @@ describe('刷新稳定性（瞬时重试 / 跨标签短路 / 清令牌守卫）'
     expect(kit.calls).toHaveLength(0)
   })
 
-  it('刷新确定性失败但令牌已被他人更新时不清新令牌', async () => {
+  it('刷新确定性失败但令牌已被他人更新时不清新令牌且不广播过期', async () => {
     const state = { access: 'old', refresh: 'r1' }
     const kit = makeDeps(state, [])
     kit.setHandlers([
@@ -194,6 +194,25 @@ describe('刷新稳定性（瞬时重试 / 跨标签短路 / 清令牌守卫）'
 
     await expect(client.get('/data')).rejects.toThrow('登录已过期')
     expect(kit.clearTokens).not.toHaveBeenCalled()
+    expect(kit.onAuthExpired).not.toHaveBeenCalled()
+  })
+
+  it('blob 下载 401 刷新失败但令牌已被他人更新时不清新令牌且不广播过期', async () => {
+    const state = { access: 'old', refresh: 'r1' }
+    const kit = makeDeps(state, [])
+    kit.setHandlers([
+      () => new Response(null, { status: 401 }),
+      () => {
+        state.access = 'newer'
+        state.refresh = 'r-newer'
+        return envelope(40100, undefined, '未登录')
+      },
+    ])
+    const client = createHttpClient(kit.deps)
+
+    await expect(client.get<Blob>('/cost/1/export', { responseType: 'blob' })).rejects.toThrow('登录已过期')
+    expect(kit.clearTokens).not.toHaveBeenCalled()
+    expect(kit.onAuthExpired).not.toHaveBeenCalled()
   })
 })
 

@@ -339,7 +339,7 @@
 }
 
 .motion-caret-blink {
-  animation: caret-blink 1s steps(2, end) infinite;
+  animation: caret-blink 1s steps(1, end) infinite;
 }
 
 .motion-stage-progress {

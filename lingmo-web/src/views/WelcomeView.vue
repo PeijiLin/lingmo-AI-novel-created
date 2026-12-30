@@ -229,7 +229,7 @@ onBeforeUnmount(() => {
           >
             落一笔，成一章。
             <br class="hidden sm:block" />
-            让多智能体陪你<span class="relative inline-block rounded-sm bg-cinnabar-wash px-1.5 pb-0.5 text-ink">把长篇写到底<span aria-hidden="true" class="motion-brush-sweep pointer-events-none absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-cinnabar" /></span>
+            让多智能体陪你<span class="relative inline-block rounded-sm bg-cinnabar-wash px-1.5 pb-0.5 text-ink">把长篇写到底<span aria-hidden="true" class="motion-brush-sweep pointer-events-none absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-cinnabar" style="animation-delay: 280ms" /></span>
           </h1>
 
           <p

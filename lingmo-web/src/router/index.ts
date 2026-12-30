@@ -159,13 +159,15 @@ router.beforeEach((to) => {
 // 登录态失效（http 单飞刷新失败）→ 同步清空用户态后回登录页，保留来源
 if (typeof window !== 'undefined') {
   window.addEventListener(AUTH_EXPIRED_EVENT, () => {
+    // 别的标签页已刷新出新令牌时直接忽略过期广播，避免误清空与误跳转
+    if (isAuthenticated()) return
     try {
       useUserStore().logout()
     } catch {
       /* Pinia 未激活的测试上下文跳过 */
     }
     const current = router.currentRoute.value
-    if (current.name !== 'login') {
+    if (current.name !== 'login' && !current.meta.public) {
       router.push({ path: '/login', query: { redirect: current.fullPath } })
     }
   })

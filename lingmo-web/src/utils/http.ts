@@ -256,7 +256,9 @@ export function createHttpClient(deps: HttpClientDeps): HttpClient {
           return request<T>(method, path, { ...options, retried: true })
         }
         clearTokensIfUnchanged(refreshAtStart)
-        deps.onAuthExpired?.()
+        if (!deps.tokenStore.getAccessToken()) {
+          deps.onAuthExpired?.()
+        }
         throw new ApiClientError(40100, '登录已过期，请重新登录', res.status)
       }
       if (!res.ok) {
@@ -281,7 +283,9 @@ export function createHttpClient(deps: HttpClientDeps): HttpClient {
       }
       // 刷新失败或重放仍失效：清令牌（别的标签已刷新的新令牌除外）并广播登出
       clearTokensIfUnchanged(refreshAtStart)
-      deps.onAuthExpired?.()
+      if (!deps.tokenStore.getAccessToken()) {
+        deps.onAuthExpired?.()
+      }
       throw new ApiClientError(40100, '登录已过期，请重新登录', res.status)
     }
 

@@ -315,6 +315,11 @@ function stepScene(delta: number) {
 function toggleAutoplay() {
   if (reducedMotion.value) return
   manualPaused.value = !manualPaused.value
+  // 点击「继续演示」时鼠标往往仍悬停且按钮持焦，清除瞬时暂停态以立即恢复推进
+  if (!manualPaused.value) {
+    hoverPaused.value = false
+    focusPaused.value = false
+  }
 }
 
 function onStageMouseEnter() {
@@ -435,13 +440,19 @@ onBeforeUnmount(() => {
           <button
             type="button"
             data-stage-autoplay
-            :aria-pressed="manualPaused"
+            :aria-pressed="reducedMotion ? undefined : manualPaused"
             :disabled="reducedMotion"
+            :title="reducedMotion ? '已开启减弱动效，自动演示已停用' : undefined"
             class="inline-flex h-7 items-center gap-1 rounded-sm border border-mist-line bg-paper-surface px-2.5 text-caption font-medium text-ink-secondary transition-colors hover:border-ink-indigo/40 hover:text-ink-indigo focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40 disabled:cursor-not-allowed disabled:opacity-60"
             @click="toggleAutoplay"
           >
-            <component :is="manualPaused ? Play : Pause" class="size-3" aria-hidden="true" />
-            {{ manualPaused ? '继续演示' : '暂停演示' }}
+            <component
+              :is="manualPaused ? Play : Pause"
+              v-if="!reducedMotion"
+              class="size-3"
+              aria-hidden="true"
+            />
+            {{ reducedMotion ? '手动切换' : manualPaused ? '继续演示' : '暂停演示' }}
           </button>
           <span class="inline-flex items-center gap-1 rounded-sm border border-mist-line bg-paper-surface px-2 py-0.5 font-medium text-ink-secondary">
             <Sparkles class="size-3 text-ink-indigo" aria-hidden="true" />

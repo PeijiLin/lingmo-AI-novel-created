@@ -59,18 +59,40 @@ describe('路由可达性 · 每条业务路由都有站内入口', () => {
     }
   })
 
-  it('AUTH_EXPIRED_EVENT 派发后同步清空 userStore 登录态并跳回登录页', async () => {
+  it('存储中已有新令牌时派发 AUTH_EXPIRED_EVENT 不清令牌、不登出且不跳转', async () => {
+    setActivePinia(createPinia())
+    const userStore = useUserStore()
+    userStore.login({ access_token: 'fresh-access', refresh_token: 'fresh-refresh', userId: 7 })
+    try {
+      await router.push('/workbench')
+      expect(router.currentRoute.value.name).toBe('workbench')
+      window.dispatchEvent(new CustomEvent(AUTH_EXPIRED_EVENT))
+      await Promise.resolve()
+      expect(getAccessToken()).toBe('fresh-access')
+      expect(userStore.isLoggedIn).toBe(true)
+      expect(router.currentRoute.value.path).toBe('/workbench')
+      expect(router.currentRoute.value.name).toBe('workbench')
+    } finally {
+      clearTokens()
+      setActivePinia(undefined)
+    }
+  })
+
+  it('受保护路由下令牌清空后派发 AUTH_EXPIRED_EVENT：同步登出并跳回登录页保留 redirect', async () => {
     setActivePinia(createPinia())
     const userStore = useUserStore()
     userStore.login({ access_token: 'a', refresh_token: 'r', userId: 7 })
     expect(userStore.isLoggedIn).toBe(true)
     try {
-      await router.push('/discover')
+      await router.push('/workbench')
+      expect(router.currentRoute.value.path).toBe('/workbench')
+      clearTokens()
       window.dispatchEvent(new CustomEvent(AUTH_EXPIRED_EVENT))
       expect(userStore.isLoggedIn).toBe(false)
       expect(getAccessToken()).toBeNull()
       await vi.waitFor(() => {
         expect(router.currentRoute.value.name).toBe('login')
+        expect(router.currentRoute.value.query.redirect).toBe('/workbench')
       })
     } finally {
       clearTokens()
@@ -78,7 +100,29 @@ describe('路由可达性 · 每条业务路由都有站内入口', () => {
     }
   })
 
-  it('Pinia 未初始化时派发 AUTH_EXPIRED_EVENT 不抛错', () => {
+  it('公开首页 / 下令牌清空后派发 AUTH_EXPIRED_EVENT：同步登出但停留在 /', async () => {
+    setActivePinia(createPinia())
+    const userStore = useUserStore()
+    userStore.login({ access_token: 'a', refresh_token: 'r', userId: 7 })
+    expect(userStore.isLoggedIn).toBe(true)
+    try {
+      await router.push('/')
+      expect(router.currentRoute.value.name).toBe('welcome')
+      clearTokens()
+      window.dispatchEvent(new CustomEvent(AUTH_EXPIRED_EVENT))
+      await Promise.resolve()
+      expect(userStore.isLoggedIn).toBe(false)
+      expect(getAccessToken()).toBeNull()
+      expect(router.currentRoute.value.path).toBe('/')
+      expect(router.currentRoute.value.name).toBe('welcome')
+    } finally {
+      clearTokens()
+      setActivePinia(undefined)
+    }
+  })
+
+  it('Pinia 未初始化时派发 AUTH_EXPIRED_EVENT 不抛错', async () => {
+    await router.push('/login')
     setActivePinia(undefined)
     expect(() => window.dispatchEvent(new CustomEvent(AUTH_EXPIRED_EVENT))).not.toThrow()
   })

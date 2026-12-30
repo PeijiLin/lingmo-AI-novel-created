@@ -134,12 +134,45 @@ describe('WelcomeShowcaseStage · 四幕交互创作舞台与自动演示', () =
     wrapper.unmount()
   })
 
-  it('开启 html[data-motion="off"] 时不自动切幕且首帧直接渲染完整流式句子', async () => {
+  it('鼠标悬停且聚焦舞台时点击「继续演示」立即清除瞬时暂停态并恢复切幕', async () => {
+    const wrapper = mountStage()
+    const stage = wrapper.get('[data-active-scene]')
+    const autoplayBtn = wrapper.get('[data-stage-autoplay]')
+
+    await stage.trigger('mouseenter')
+    await stage.trigger('focusin')
+    await nextTick()
+    expect(wrapper.get('[data-stage-progress]').attributes('data-paused')).toBe('true')
+
+    await autoplayBtn.trigger('click')
+    expect(autoplayBtn.text()).toContain('继续演示')
+    expect(wrapper.get('[data-stage-progress]').attributes('data-paused')).toBe('true')
+
+    await autoplayBtn.trigger('click')
+    await nextTick()
+    expect(autoplayBtn.text()).toContain('暂停演示')
+    expect(wrapper.get('[data-stage-progress]').attributes('data-paused')).toBe('false')
+
+    await vi.advanceTimersByTimeAsync(7000)
+    await nextTick()
+    expect(stage.attributes('data-active-scene')).toBe('notes')
+
+    wrapper.unmount()
+  })
+
+  it('开启 html[data-motion="off"] 时不自动切幕、按钮文案为手动切换且首帧直接渲染完整流式句子', async () => {
     document.documentElement.dataset.motion = 'off'
     const wrapper = mountStage()
 
     expect(wrapper.get('[data-demo-streaming-text]').text()).toBe(FULL_STREAMING_SENTENCE)
     expect(wrapper.get('[data-stage-progress]').attributes('data-paused')).toBe('true')
+
+    const autoplayBtn = wrapper.get('[data-stage-autoplay]')
+    expect(autoplayBtn.attributes('disabled')).toBeDefined()
+    expect(autoplayBtn.text()).toContain('手动切换')
+    expect(autoplayBtn.text()).not.toContain('暂停演示')
+    expect(autoplayBtn.attributes('title')).toBe('已开启减弱动效，自动演示已停用')
+    expect(autoplayBtn.find('svg').exists()).toBe(false)
 
     await vi.advanceTimersByTimeAsync(21000)
     await nextTick()

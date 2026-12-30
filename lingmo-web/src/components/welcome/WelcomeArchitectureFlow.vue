@@ -291,7 +291,7 @@ const isLedgerBusActive = computed(() => isNodeActive('planner') || isNodeActive
             <div class="min-w-0">
               <h3
                 :class="cn(
-                  'truncate font-semibold md:text-caption lg:text-body-sm',
+                  'truncate text-body-sm font-semibold md:text-caption lg:text-body-sm',
                   isNodeActive(node.id) ? 'text-ink' : 'text-ink-secondary',
                 )"
               >
