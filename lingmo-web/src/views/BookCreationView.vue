@@ -9,7 +9,7 @@
  * - 支持 `?chapter=N`（合法章号直达审阅模式）与 `?authorRequest=<id>`（留在工作区展开副驾待办，
  *   非确认版规划下先切回 run.planId，切换失败则打开导演记录抽屉兜底）。
  */
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { BookMarked, Feather, Gavel } from 'lucide-vue-next'
 import {
@@ -42,6 +42,12 @@ const workspaceMode = ref<StudioWorkspaceMode>('cockpit')
 const bibleOpen = ref(false)
 const directorOpen = ref(false)
 const todoOpenTick = ref(0)
+/** 仅在 ?authorRequest 切换规划失败兜底打开导演抽屉时透传，关闭抽屉即清空避免重复弹窗 */
+const directorFallbackFocusId = ref<string | undefined>(undefined)
+
+watch(directorOpen, (open) => {
+  if (!open) directorFallbackFocusId.value = undefined
+})
 
 function openCockpit() {
   workspaceMode.value = 'cockpit'
@@ -118,33 +124,46 @@ async function returnToActiveRun() {
   await store.switchPlanVersion(currentRun.planId)
 }
 
+let disposed = false
+
+onBeforeUnmount(() => {
+  disposed = true
+})
+
 onMounted(() => {
   // 作品信息与整书状态并行加载
   void getBookInfo(bookId)
     .then((info) => {
+      if (disposed) return
       book.value = info
     })
     .catch((err) => {
+      if (disposed) return
       toast.error('作品加载失败', err instanceof Error ? err.message : undefined)
     })
   void store.init().then(async () => {
-    if (store.unavailable.value) return
+    if (disposed || store.unavailable.value) return
     const authorRequestId = focusRequestId.value
     if (authorRequestId) {
       if (store.run.value && !store.confirmedPlan.value) {
         try {
           await store.switchPlanVersion(store.run.value.run.planId)
         } catch {
+          if (disposed) return
+          directorFallbackFocusId.value = authorRequestId
           openDirector()
           return
         }
+        if (disposed) return
         // store.switchPlanVersion 内部吞掉异常并提示：以 confirmedPlan 是否就绪为准做抽屉兜底
         if (!store.confirmedPlan.value) {
+          directorFallbackFocusId.value = authorRequestId
           openDirector()
           return
         }
       }
       await nextTick()
+      if (disposed) return
       requestTodoOpen()
       if (store.pendingRequest.value?.requestId !== authorRequestId) {
         toast.warning('该卡点已处理或已失效', '当前任务已无该待处理卡点，请核对最新状态')
@@ -192,9 +211,10 @@ function onBibleApplied() {
         </Badge>
       </div>
 
-      <div class="flex min-w-0 flex-1 items-center justify-center overflow-x-auto">
+      <div class="flex min-w-0 flex-1 items-center overflow-x-auto">
         <SegmentedControl
           v-if="showModeSwitcher"
+          class="mx-auto"
           :model-value="workspaceMode"
           :options="modeOptions"
           aria-label="整书工作模式"
@@ -203,6 +223,7 @@ function onBibleApplied() {
         />
         <Button
           v-else-if="showReturnToRun && store.run.value"
+          class="mx-auto"
           variant="outline"
           size="sm"
           data-return-active-run
@@ -215,6 +236,7 @@ function onBibleApplied() {
 
       <div class="flex shrink-0 items-center gap-1">
         <Button
+          v-if="!store.unavailable.value"
           variant="ghost"
           size="sm"
           aria-label="打开设定集"
@@ -226,9 +248,10 @@ function onBibleApplied() {
           <span class="hidden md:inline">设定集</span>
         </Button>
         <Button
+          v-if="!store.unavailable.value"
           variant="ghost"
           size="sm"
-          aria-label="打开导演记录"
+          :aria-label="hasPendingDirectorItem ? '打开导演记录（有待处理卡点或提案）' : '打开导演记录'"
           title="导演记录"
           data-open-director
           @click="openDirector"
@@ -238,7 +261,7 @@ function onBibleApplied() {
           <span
             v-if="hasPendingDirectorItem"
             class="size-1.5 rounded-full bg-cinnabar"
-            aria-label="有待处理卡点或提案"
+            aria-hidden="true"
             data-director-pending-dot
           />
         </Button>
@@ -296,7 +319,7 @@ function onBibleApplied() {
         description="导演决策台账、待答卡点与规划变更提案。"
         width-class="max-w-3xl w-[min(94vw,48rem)]"
       >
-        <DirectorBoard v-if="directorOpen" :book-id="bookId" :focus-request-id="focusRequestId" />
+        <DirectorBoard v-if="directorOpen" :book-id="bookId" :focus-request-id="directorFallbackFocusId" />
       </Sheet>
     </template>
   </div>

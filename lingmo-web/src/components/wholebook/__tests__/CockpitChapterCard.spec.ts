@@ -166,11 +166,48 @@ describe('CockpitChapterCard · 驾驶舱单章卡片', () => {
 
     const conflictBtn = wrapper.find('[data-card-conflict="2"]')
     expect(conflictBtn.exists()).toBe(true)
+    expect(conflictBtn.classes()).toContain('border-cinnabar-line')
+    expect(conflictBtn.classes()).toContain('text-cinnabar')
+    expect(conflictBtn.classes()).not.toContain('bg-cinnabar')
     await conflictBtn.trigger('click')
     expect(wrapper.emitted('handle-conflict')).toEqual([[2]])
     expect(wrapper.emitted('inspect')).toBeUndefined()
 
     wrapper.unmount()
+  })
+
+  it('CHECKING_CONTINUITY 优先于旧阶段；标题剥离 wiki 标记；选中态展示 ring；范围外隐藏微徽章', () => {
+    const checking = makeSpineChapter({
+      title: '旧灯[wiki:99]',
+      state: 'running',
+      operationalState: 'running',
+      runChapter: makeRunChapter({ status: 'CHECKING_CONTINUITY', currentStage: 'WRITING', continuityReady: false }),
+    })
+    const wrapper = mount(CockpitChapterCard, {
+      props: {
+        index: 0,
+        chapter: checking,
+        selected: true,
+        liveDraft: { chapterKey: 'k2', ordinal: 2, stage: 'CRITIC', status: 'STREAMING', text: '正文', words: 300 },
+      },
+    })
+    expect(wrapper.find('h3').text()).toBe('旧灯')
+    expect(wrapper.find('[data-cockpit-card="2"]').classes()).toContain('ring-1')
+    expect(wrapper.find('[data-card-stage="continuity"]').attributes('data-stage-state')).toBe('active')
+    expect(wrapper.find('[data-card-stage="writing"]').attributes('data-stage-state')).toBe('done')
+    wrapper.unmount()
+
+    const outOfRange = makeSpineChapter({
+      selectable: false,
+      inRunRange: false,
+      state: 'outOfRange',
+      operationalState: null,
+      runChapter: makeRunChapter({ pendingContinuityCount: 2, highReviewIssueCount: 3 }),
+    })
+    const outWrapper = mount(CockpitChapterCard, { props: { index: 1, chapter: outOfRange } })
+    expect(outWrapper.find('[data-card-continuity-badge]').exists()).toBe(false)
+    expect(outWrapper.find('[data-card-review-badge]').exists()).toBe(false)
+    outWrapper.unmount()
   })
 
   it('范围外不可选章渲染静音态卡片、隐藏操作按钮并忽略点击', async () => {

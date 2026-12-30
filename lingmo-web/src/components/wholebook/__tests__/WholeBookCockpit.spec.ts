@@ -1,6 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { defineComponent, h } from 'vue'
+import { defineComponent, h, ref } from 'vue'
 import type { BookPlanVo, BookRunChapter, BookRunDetail, BookVolumeReview } from '@/api/wholeBook'
 
 const api = vi.hoisted(() => ({
@@ -28,6 +28,7 @@ vi.mock('@/composables/useToast', () => ({
 }))
 
 import WholeBookCockpit from '../WholeBookCockpit.vue'
+import { provideStudioShell, type StudioWorkspaceMode } from '../studioShell'
 import { provideWholeBook, type WholeBookStore } from '@/composables/useWholeBookStore'
 
 /** DropdownMenu/Item 桩：reka-ui Portal 在 jsdom 中不可达，按仓库规范验证交互契约 */
@@ -292,14 +293,17 @@ describe('WholeBookCockpit · 整书创作驾驶舱总览', () => {
     expect(wrapper.find('[data-run-matrix]').exists()).toBe(true)
 
     const body = wrapper.find('[data-cockpit-body]')
-    expect(body.classes()).toEqual(expect.arrayContaining(['flex', 'flex-col', 'min-h-0', 'flex-1', 'overflow-hidden']))
-    expect(body.classes()).not.toContain('overflow-y-auto')
+    expect(body.classes()).toEqual(expect.arrayContaining([
+      'min-h-0', 'flex-1', 'overflow-y-auto', 'lg:flex', 'lg:flex-col', 'lg:overflow-hidden',
+    ]))
     expect(wrapper.find('[data-cockpit-toolbar]').classes()).toContain('shrink-0')
     expect(wrapper.find('[data-kpi-adopted]').element.parentElement?.classList.contains('shrink-0')).toBe(true)
 
     const matrixPane = wrapper.find('[data-cockpit-matrix-pane]')
     expect(matrixPane.exists()).toBe(true)
-    expect(matrixPane.classes()).toEqual(expect.arrayContaining(['min-h-0', 'flex-1', 'overflow-hidden']))
+    expect(matrixPane.classes()).toEqual(expect.arrayContaining([
+      'min-h-[320px]', 'lg:min-h-0', 'lg:flex-1', 'lg:overflow-hidden',
+    ]))
     expect(matrixPane.find('[data-run-matrix]').exists()).toBe(true)
 
     await wrapper.find('[data-cockpit-review-toggle]').trigger('click')
@@ -455,6 +459,150 @@ describe('WholeBookCockpit · 整书创作驾驶舱总览', () => {
       expect(btn.classes()).not.toContain('bg-cinnabar')
     }
 
+    wrapper.unmount()
+  })
+
+  it('进度表模式下点击 KPI 与筛选胶囊过滤 RunMatrixView 行并支持空态重置筛选', async () => {
+    const { wrapper } = await mountCockpit((store) => {
+      store.run.value = makeRun([
+        makeChapter(1, 'ADOPTED'),
+        makeChapter(2, 'READY', { pendingContinuityCount: 1 }),
+        makeChapter(3, 'NEEDS_ATTENTION', { continuityReady: false, pendingContinuityCount: 0 }),
+        makeChapter(4, 'READY'),
+      ])
+    })
+
+    await wrapper.find('[data-cockpit-view-table]').trigger('click')
+    expect(wrapper.findAll('[data-matrix-row]')).toHaveLength(4)
+
+    // 待采用 KPI：第 2、4 章，序号重排为 1、2
+    await wrapper.find('[data-kpi-ready]').trigger('click')
+    let rows = wrapper.findAll('[data-matrix-row]')
+    expect(rows.map((r) => r.attributes('data-matrix-row'))).toEqual(['2', '4'])
+    expect(rows.map((r) => r.find('td').text().trim())).toEqual(['1', '2'])
+
+    // 卡点 KPI：第 2、3 章，序号重排为 1、2
+    await wrapper.find('[data-kpi-attention]').trigger('click')
+    rows = wrapper.findAll('[data-matrix-row]')
+    expect(rows.map((r) => r.attributes('data-matrix-row'))).toEqual(['2', '3'])
+    expect(rows.map((r) => r.find('td').text().trim())).toEqual(['1', '2'])
+
+    // 进行中胶囊无匹配：显示空筛选状态，点击重置恢复全部
+    await wrapper.find('[data-cockpit-filter="running"]').trigger('click')
+    expect(wrapper.find('[data-matrix-empty-filter]').exists()).toBe(true)
+    await wrapper.find('[data-matrix-filter-reset]').trigger('click')
+    expect(wrapper.findAll('[data-matrix-row]')).toHaveLength(4)
+
+    wrapper.unmount()
+  })
+
+  it('默认已采用 KPI 无朱砂底框、筛选自动展开折叠卷、无审查显示卷末审查且无可采用章收起批量面板', async () => {
+    const { wrapper, store } = await mountCockpit((s) => {
+      s.run.value = makeRun([
+        makeChapter(1, 'READY'),
+        makeChapter(2, 'ADOPTED'),
+        makeChapter(3, 'NEEDS_ATTENTION', { continuityReady: false, pendingContinuityCount: 1 }),
+        makeChapter(4, 'PENDING'),
+      ])
+    })
+
+    // 1. 默认 filter='all' 时已采用卡不使用朱砂底框
+    expect(wrapper.find('[data-kpi-adopted]').classes().join(' ')).not.toContain('cinnabar')
+    // 2. 无审查报告时按钮文案为「卷末审查」而非「发起卷末审查」
+    expect(wrapper.find('[data-cockpit-review-toggle]').text().trim()).toBe('卷末审查')
+
+    // 3. 折叠卷二后点击「卡点」筛选自动展开卷二显示第 3 章
+    await wrapper.find('[data-cockpit-vol-toggle="vol-v2"]').trigger('click')
+    expect(wrapper.find('[data-cockpit-vol-toggle="vol-v2"]').attributes('aria-expanded')).toBe('false')
+    await wrapper.find('[data-kpi-attention]').trigger('click')
+    expect(wrapper.find('[data-cockpit-vol-toggle="vol-v2"]').attributes('aria-expanded')).toBe('true')
+    expect(wrapper.find('[data-cockpit-card="3"]').isVisible()).toBe(true)
+
+    // 4. 打开批量采用面板后若无可采用章则自动重置收起
+    await wrapper.find('[data-cockpit-batch-adopt]').trigger('click')
+    expect(wrapper.find('[data-cockpit-batch-panel]').exists()).toBe(true)
+    store.run.value = makeRun([
+      makeChapter(1, 'ADOPTED'),
+      makeChapter(2, 'ADOPTED'),
+      makeChapter(3, 'NEEDS_ATTENTION', { continuityReady: false, pendingContinuityCount: 1 }),
+      makeChapter(4, 'PENDING'),
+    ])
+    await flushPromises()
+    expect(wrapper.find('[data-cockpit-batch-panel]').exists()).toBe(false)
+    // 后续重新出现可采用章时面板仍保持收起，避免意外弹出
+    store.run.value = makeRun([
+      makeChapter(1, 'READY'),
+      makeChapter(2, 'ADOPTED'),
+      makeChapter(3, 'NEEDS_ATTENTION', { continuityReady: false, pendingContinuityCount: 1 }),
+      makeChapter(4, 'PENDING'),
+    ])
+    await flushPromises()
+    expect(wrapper.find('[data-cockpit-batch-panel]').exists()).toBe(false)
+
+    wrapper.unmount()
+  })
+
+  it('卷末审查问题章号可点击，联动 selectOrdinal 并切至阅读审阅模式', async () => {
+    const openReader = vi.fn()
+    let store!: WholeBookStore
+    const Host = defineComponent({
+      setup() {
+        store = provideWholeBook(8)
+        provideStudioShell({
+          workspaceMode: ref<StudioWorkspaceMode>('cockpit'),
+          openCockpit: vi.fn(),
+          openReader,
+          openBible: vi.fn(),
+          openDirector: vi.fn(),
+          todoOpenTick: ref(0),
+          requestTodoOpen: vi.fn(),
+        })
+        store.plan.value = makePlan()
+        store.run.value = makeRun([
+          makeChapter(1, 'READY'),
+          makeChapter(2, 'READY'),
+        ], { endOrdinal: 2 })
+        store.review.value = {
+          id: 9,
+          bookId: 8,
+          runId: 7,
+          planId: 31,
+          startOrdinal: 1,
+          endOrdinal: 2,
+          scopeComplete: true,
+          initiator: 'AUTHOR',
+          version: 1,
+          status: 'DONE',
+          report: {
+            summary: '发现 1 项问题',
+            blockingCount: 1,
+            warningCount: 0,
+            infoCount: 0,
+            deterministicIssues: [
+              {
+                severity: 'BLOCKING',
+                chapterOrdinal: 2,
+                kind: 'TIMELINE',
+                description: '时间线矛盾',
+                source: 'DETERMINISTIC',
+                quoteVerified: true,
+              },
+            ],
+            modelIssues: [],
+          },
+        }
+        return () => h(WholeBookCockpit)
+      },
+    })
+    const wrapper = mount(Host, {
+      attachTo: document.body,
+      global: { stubs: { DropdownMenu: DropdownMenuStub, DropdownItem: DropdownItemStub } },
+    })
+    await flushPromises()
+    await wrapper.find('[data-cockpit-review-toggle]').trigger('click')
+    await wrapper.find('[data-review-jump="2"]').trigger('click')
+    expect(store.selectedOrdinal.value).toBe(2)
+    expect(openReader).toHaveBeenCalledTimes(1)
     wrapper.unmount()
   })
 })

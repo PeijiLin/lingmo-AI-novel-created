@@ -87,14 +87,17 @@ function makeRun(chapters: BookRunChapter[]): BookRunDetail {
   }
 }
 
-async function mountMatrix(setupStore: (store: WholeBookStore) => void) {
+async function mountMatrix(
+  setupStore: (store: WholeBookStore) => void,
+  props: { filter?: 'all' | 'running' | 'ready' | 'blocked' } = {},
+) {
   let store!: WholeBookStore
   const Host = defineComponent({
     setup() {
       store = provideWholeBook(8)
       store.plan.value = makePlan()
       setupStore(store)
-      return () => h(RunMatrixView)
+      return () => h(RunMatrixView, props)
     },
   })
   const wrapper = mount(Host, { attachTo: document.body })
@@ -260,5 +263,32 @@ describe('RunMatrixView · 全景进度表', () => {
     expect(row3Plan).not.toContain('精修规划')
 
     wrapper.unmount()
+  })
+
+  it('支持 filter prop 过滤行、保持 1 起始连续序号，空结果渲染重置按钮并发出 reset-filter', async () => {
+    const setup = (store: WholeBookStore) => {
+      const detail = makeRun([
+        makeChapter(1, 'ADOPTED'),
+        makeChapter(2, 'READY', { pendingContinuityCount: 1 }),
+        makeChapter(3, 'NEEDS_ATTENTION', { continuityReady: false, pendingContinuityCount: 0 }),
+        makeChapter(4, 'READY'),
+        makeChapter(5, 'NEEDS_ATTENTION', { continuityReady: false, pendingContinuityCount: 2 }),
+      ])
+      detail.run.endOrdinal = 4
+      store.run.value = detail
+    }
+
+    const blocked = await mountMatrix(setup, { filter: 'blocked' })
+    const blockedRows = blocked.wrapper.findAll('[data-matrix-row]')
+    // 范围外第 5 章被排除；第 2 章 READY+pendingContinuityCount 与第 3 章 NEEDS_ATTENTION 入选并从 1 连续编号
+    expect(blockedRows.map((r) => r.attributes('data-matrix-row'))).toEqual(['2', '3'])
+    expect(blockedRows.map((r) => r.find('td').text().trim())).toEqual(['1', '2'])
+    blocked.wrapper.unmount()
+
+    const running = await mountMatrix(setup, { filter: 'running' })
+    expect(running.wrapper.find('[data-matrix-empty-filter]').exists()).toBe(true)
+    await running.wrapper.find('[data-matrix-filter-reset]').trigger('click')
+    expect(running.matrix.emitted('reset-filter')).toHaveLength(1)
+    running.wrapper.unmount()
   })
 })

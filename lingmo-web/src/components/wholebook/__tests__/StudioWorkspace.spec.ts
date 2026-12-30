@@ -606,14 +606,18 @@ describe('StudioWorkspace · 整书创作左右工作台', () => {
     expect(wrapper.find('[data-rail-scrim]').exists()).toBe(true)
     expect(wrapper.find('[data-rail-tab="todo"]').attributes('aria-selected')).toBe('true')
 
-    // 3. WorkRail 「定位正文」桥接到 ChapterWorkbench 段落高亮
+    // 3. WorkRail 「定位正文」桥接到 ChapterWorkbench 段落高亮，且中宽屏抽屉自动收起避免遮挡
     await wrapper.find('[data-b1-locate]').trigger('click')
     await flushPromises()
     await nextTick()
     const highlighted = wrapper.find('[data-candidate-text] [data-paragraph-index="1"]')
     expect(highlighted.attributes('data-evidence-highlighted')).toBe('true')
+    expect(wrapper.find('[data-rail-scrim]').exists()).toBe(false)
 
-    // 4. 根级 RewriteDialog 可由待办冲突卡触发打开，且打开时按 Escape 不应连带关闭抽屉
+    // 4. 重新展开抽屉，根级 RewriteDialog 由待办冲突卡触发打开，且打开时按 Escape 不应连带关闭抽屉
+    await wrapper.find('[data-rail-handle]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-rail-scrim]').exists()).toBe(true)
     await wrapper.find('[data-b1-rewrite]').trigger('click')
     await flushPromises()
     expect(document.body.querySelector('[data-rewrite-dialog]')).not.toBeNull()
@@ -849,5 +853,157 @@ describe('StudioWorkspace · 整书创作左右工作台', () => {
     expect(highlighted.attributes('data-evidence-highlighted')).toBe('true')
 
     wrapper.unmount()
+  })
+
+  it('驾驶舱内 RunTaskStrip 卡点徽章与无候选 NEEDS_ATTENTION 卡片均下钻阅读台展示重试告警', async () => {
+    setInnerWidth(1440)
+    localStorage.setItem('guest:lingmo:book-plan:8', '31')
+    api.getBookPlan.mockResolvedValue(plan())
+    api.listBookRuns.mockResolvedValue([{ id: 7, status: 'NEEDS_ATTENTION' }])
+    api.getBookRun.mockResolvedValue(runDetail([
+      chapter(1, 'READY', { candidateId: 11, continuityReady: true }),
+      chapter(2, 'NEEDS_ATTENTION', { candidateId: null, pendingContinuityCount: 0, failureReason: '生成中断' }),
+      chapter(3, 'PENDING'),
+    ]))
+
+    const { wrapper, shell } = await mountWorkspace({ withShell: true, shellMode: 'cockpit' })
+    expect(wrapper.find('[data-wholebook-cockpit]').exists()).toBe(true)
+
+    // 1. RunTaskStrip @select-chapter（卡点徽章）切至阅读台并显示阻断告警
+    await wrapper.find('[data-run-blocked-count]').trigger('click')
+    await flushPromises()
+    await nextTick()
+    expect(wrapper.find('[data-wholebook-cockpit]').exists()).toBe(false)
+    expect(wrapper.find('[data-chapter-workbench] [data-blocked-alert]').text()).toContain('生成中断')
+
+    // 2. 返回驾驶舱，无候选且无连续性待裁定卡片点「处理冲突」同样下钻阅读台
+    shell!.openCockpit()
+    await flushPromises()
+    await nextTick()
+    expect(wrapper.find('[data-wholebook-cockpit]').exists()).toBe(true)
+    await wrapper.find('[data-card-conflict="2"]').trigger('click')
+    await flushPromises()
+    await nextTick()
+    expect(wrapper.find('[data-wholebook-cockpit]').exists()).toBe(false)
+    expect(wrapper.find('[data-chapter-workbench] [data-blocked-alert]').text()).toContain('生成中断')
+
+    wrapper.unmount()
+  })
+
+  it('右边缘把手计入连续性待裁定数并使用语义 hover 色', async () => {
+    setInnerWidth(1180)
+    localStorage.setItem('guest:lingmo:book-plan:8', '31')
+    api.getBookPlan.mockResolvedValue(plan())
+    api.listBookRuns.mockResolvedValue([{ id: 7, status: 'NEEDS_ATTENTION' }])
+    api.getBookRun.mockResolvedValue(runDetail([
+      chapter(1, 'READY', { candidateId: 11, pendingContinuityCount: 2 }),
+      chapter(2, 'PENDING'),
+    ]))
+
+    const { wrapper } = await mountWorkspace({ defaultMode: 'cockpit' })
+    const handle = wrapper.find('[data-rail-handle]')
+    expect(handle.exists()).toBe(true)
+    expect(handle.text()).toContain('待办 2')
+    expect(handle.classes()).toContain('hover:bg-ink-indigo/90')
+    expect(handle.classes()).not.toContain('hover:bg-[#243447]')
+    wrapper.unmount()
+  })
+
+  it('驾驶舱切换至无候选章时清空 ReviewReasons 残留且不发起候选请求', async () => {
+    setInnerWidth(1440)
+    localStorage.setItem('guest:lingmo:book-plan:8', '31')
+    api.getBookPlan.mockResolvedValue(plan())
+    api.listBookRuns.mockResolvedValue([{ id: 7, status: 'PAUSED' }])
+    api.getBookRun.mockResolvedValue(runDetail([
+      chapter(1, 'READY', { candidateId: 11, continuityReady: true }),
+      chapter(2, 'PENDING', { candidateId: null }),
+    ]))
+    api.getRunChapterCandidate.mockImplementation((_b: number, _r: number, key: string) => (
+      Promise.resolve({
+        ...candidateVo(key === 'k1' ? 11 : 21),
+        review: {
+          approved: false,
+          overallScore: 70,
+          issues: [{ severity: 'HIGH', type: 'PACING', problem: '首章铺陈过长', evidence: '开篇三段', suggestion: '压缩' }],
+        },
+      } as BookRunCandidate)
+    ))
+
+    const { wrapper, store } = await mountWorkspace({ withShell: true, shellMode: 'cockpit' })
+    store.selectOrdinal(1)
+    await flushPromises()
+    await wrapper.find('[data-rail-tab="evidence"]').trigger('click')
+    expect(wrapper.find('[data-review-card]').exists()).toBe(true)
+    const callsAfterCh1 = api.getRunChapterCandidate.mock.calls.length
+
+    store.selectOrdinal(2)
+    await flushPromises()
+    expect(api.getRunChapterCandidate.mock.calls.length).toBe(callsAfterCh1)
+    expect(wrapper.find('[data-review-card]').exists()).toBe(false)
+    expect(wrapper.find('[data-evidence-empty]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('中宽屏定位证据关闭抽屉；存在 role="dialog" 时 Escape 不退出专注态；窄屏定位证据写入 history state', async () => {
+    setInnerWidth(1180)
+    localStorage.setItem('guest:lingmo:book-plan:8', '31')
+    api.getBookPlan.mockResolvedValue(plan())
+    api.listBookRuns.mockResolvedValue([{ id: 7, status: 'NEEDS_ATTENTION' }])
+    api.getBookRun.mockResolvedValue(runDetail([
+      chapter(1, 'NEEDS_ATTENTION', { candidateId: 11, continuityReady: false, pendingContinuityCount: 1 }),
+      chapter(2, 'PENDING'),
+    ]))
+    api.getRunChapterCandidate.mockResolvedValue({
+      id: 11,
+      revision: 1,
+      draftId: 61,
+      expectedContentRevision: 1,
+      text: '第一段。\n\n关键证据句。\n\n第三段。',
+      snapshotId: 1,
+      fingerprint: 'fp-11',
+      continuity: {
+        status: 'BLOCKED',
+        report: {
+          summary: '1 项阻断',
+          checks: [{ checkId: 'chk-1', kind: 'TIMELINE', description: '冲突', verdict: 'BLOCKED', reason: '关键证据句' }],
+        },
+      },
+    } as BookRunCandidate)
+
+    const mid = await mountWorkspace({ defaultMode: 'reader' })
+    await mid.wrapper.find('[data-rail-handle]').trigger('click')
+    await flushPromises()
+    expect(mid.wrapper.find('[data-rail-scrim]').exists()).toBe(true)
+    await mid.wrapper.find('[data-b1-locate]').trigger('click')
+    await flushPromises()
+    expect(mid.wrapper.find('[data-rail-scrim]').exists()).toBe(false)
+
+    // 专注态下存在 role="dialog" 弹窗时按 Escape 不退出 focusMode
+    await mid.wrapper.find('[data-focus-toggle]').trigger('click')
+    await nextTick()
+    const root = mid.wrapper.find('[data-studio-workspace]')
+    expect(root.attributes('data-focus')).toBe('true')
+    const fakeDialog = document.createElement('div')
+    fakeDialog.setAttribute('role', 'dialog')
+    document.body.appendChild(fakeDialog)
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await nextTick()
+    expect(root.attributes('data-focus')).toBe('true')
+    fakeDialog.remove()
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await nextTick()
+    expect(root.attributes('data-focus')).toBeUndefined()
+    mid.wrapper.unmount()
+
+    // 窄屏驾驶舱内定位证据切至详情并写入 history state
+    setInnerWidth(600)
+    window.history.replaceState({}, '')
+    const narrow = await mountWorkspace({ narrow: true, withShell: true, shellMode: 'cockpit' })
+    narrow.wrapper.findComponent(WorkRail).vm.$emit('locate-evidence', '关键证据句')
+    await flushPromises()
+    await nextTick()
+    expect(narrow.wrapper.find('[data-studio-workspace]').attributes('data-mobile-view')).toBe('detail')
+    expect(window.history.state?.lingmoStudioDetail).toBe(true)
+    narrow.wrapper.unmount()
   })
 })

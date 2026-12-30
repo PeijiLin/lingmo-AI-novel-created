@@ -340,11 +340,14 @@ function handleGenerate() {
             :aria-pressed="activePresetKey === preset.key"
             class="rounded-md border px-3 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
             :class="activePresetKey === preset.key
-              ? 'border-ink-indigo bg-ink-indigo/10 text-ink-indigo'
-              : 'border-mist-line bg-paper text-ink-secondary hover:border-ink-indigo/40 hover:text-ink'"
+              ? 'border-ink-indigo bg-ink-indigo/10'
+              : 'border-mist-line bg-paper hover:border-ink-indigo/40'"
             @click="applyPreset(preset.key)"
           >
-            <span class="block text-xs font-semibold text-ink">{{ preset.label }}</span>
+            <span
+              class="block text-xs font-semibold transition-colors"
+              :class="activePresetKey === preset.key ? 'text-ink-indigo' : 'text-ink'"
+            >{{ preset.label }}</span>
             <span class="mt-0.5 block text-caption tabular-nums text-ink-tertiary">{{ preset.meta }}</span>
           </button>
         </div>

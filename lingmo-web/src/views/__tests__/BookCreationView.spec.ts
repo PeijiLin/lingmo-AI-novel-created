@@ -260,6 +260,13 @@ describe('BookCreationView · 统一顶栏与懒加载抽屉', () => {
     expect(document.body.querySelector('[data-director-stub]')).toBeNull()
     expect(wrapper.find('[data-plan-stub]').attributes('data-shell-todo-tick')).toBe('1')
     expect(toastMock.warning).toHaveBeenCalledWith('该卡点已处理或已失效', expect.any(String))
+
+    // 之后手动打开导演记录抽屉时不得透传 focusRequestId（避免重复弹失效告警）
+    await wrapper.find('[data-open-director]').trigger('click')
+    await flushPromises()
+    const openedDirector = document.body.querySelector('[data-director-stub]')
+    expect(openedDirector).not.toBeNull()
+    expect(openedDirector?.getAttribute('data-focus-request')).toBe('')
     wrapper.unmount()
 
     // 卡点仍有效时不弹失效提示
@@ -274,6 +281,8 @@ describe('BookCreationView · 统一顶栏与懒加载抽屉', () => {
     await flushPromises()
 
     expect(valid.find('[data-plan-stub]').attributes('data-shell-todo-tick')).toBe('1')
+    expect(valid.find('[data-open-director]').attributes('aria-label')).toContain('有待处理卡点或提案')
+    expect(valid.find('[data-director-pending-dot]').attributes('aria-hidden')).toBe('true')
     expect(toastMock.warning).not.toHaveBeenCalled()
     valid.unmount()
   })
@@ -312,6 +321,18 @@ describe('BookCreationView · 统一顶栏与懒加载抽屉', () => {
     const directorStub = document.body.querySelector('[data-director-stub]')
     expect(directorStub).not.toBeNull()
     expect(directorStub?.getAttribute('data-focus-request')).toBe('r-1')
+
+    // 关闭抽屉后重新打开，focusRequestId 应已清空避免重复告警
+    const closeBtn = document.body.querySelector('[aria-label="关闭"]') as HTMLButtonElement | null
+    if (closeBtn) {
+      closeBtn.click()
+    } else {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    }
+    await flushPromises()
+    await fallback.find('[data-open-director]').trigger('click')
+    await flushPromises()
+    expect(document.body.querySelector('[data-director-stub]')?.getAttribute('data-focus-request')).toBe('')
     fallback.unmount()
   })
 
@@ -323,6 +344,8 @@ describe('BookCreationView · 统一顶栏与懒加载抽屉', () => {
 
     expect(wrapper.text()).toContain('整书创作功能尚未启用')
     expect(wrapper.find('[data-plan-stub]').exists()).toBe(false)
+    expect(wrapper.find('[data-open-bible]').exists()).toBe(false)
+    expect(wrapper.find('[data-open-director]').exists()).toBe(false)
     wrapper.unmount()
   })
 

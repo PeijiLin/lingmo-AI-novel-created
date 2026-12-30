@@ -284,4 +284,22 @@ describe('WorkRailIdleSummary · 副驾空闲态势摘要', () => {
       wrapper.unmount()
     },
   )
+
+  it('快捷重写条展示当前章号，且 getRewriteImpact 失败时保留用户输入不清空', async () => {
+    const { wrapper } = await mountSummary({
+      selectedOrdinal: 1,
+      chapterOverrides: { 1: { status: 'READY' } },
+    })
+    api.getRewriteImpact.mockRejectedValueOnce(new Error('评估超时'))
+    expect(wrapper.find('[data-idle-rewrite-bar]').text()).toContain('第 1 章')
+
+    const input = wrapper.find('[data-idle-rewrite-input]')
+    expect(input.attributes('placeholder')).toContain('第 1 章')
+    await input.setValue('保留悬念不要点破')
+    await wrapper.find('[data-idle-rewrite-submit]').trigger('click')
+    await flushPromises()
+
+    expect((input.element as HTMLInputElement).value).toBe('保留悬念不要点破')
+    wrapper.unmount()
+  })
 })

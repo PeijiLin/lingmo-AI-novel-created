@@ -125,7 +125,7 @@ function onRailHandleClick() {
 }
 
 const pendingCount = computed(
-  () => (pendingRequest.value ? 1 : 0) + (pendingProposal.value ? 1 : 0),
+  () => (pendingRequest.value ? 1 : 0) + (pendingProposal.value ? 1 : 0) + store.totalPendingContinuity.value,
 )
 
 /* ---------------- 旧版规划横幅（固定在中栏顶部） ---------------- */
@@ -232,16 +232,20 @@ function onLocate() {
   void scrollToTopAndFocus()
 }
 
-/** 任务条卡点徽章 / 注意力条「去处理」：选中目标章并滚回顶部聚焦标题 */
+/** 任务条卡点徽章 / 注意力条「去处理」：驾驶舱下钻阅读台，阅读态选中目标章并滚回顶部聚焦标题 */
 function onLocateOrdinal(ordinal: number) {
+  if (isCockpit.value) {
+    void onCockpitInspect(ordinal)
+    return
+  }
   if (!store.selectOrdinal(ordinal)) return
   void scrollToTopAndFocus()
 }
 
 /** 驾驶舱卡片「审阅」：切至 reader、选中章并在窄屏进入详情视图 */
 async function onCockpitInspect(ordinal: number) {
+  if (!store.selectOrdinal(ordinal)) return
   setMode('reader')
-  store.selectOrdinal(ordinal)
   if (isNarrow.value && !focusMode.value && mobileView.value !== 'detail') {
     mobileView.value = 'detail'
     try {
@@ -253,8 +257,13 @@ async function onCockpitInspect(ordinal: number) {
   await scrollToTopAndFocus()
 }
 
-/** 驾驶舱卡片「处理冲突」：选中章并确保副驾可见且停在待办页签 */
+/** 驾驶舱卡片「处理冲突」：无候选且无连续性待裁定则下钻阅读台重试；否则选中章并展开副驾待办 */
 function onCockpitConflict(ordinal: number) {
+  const chapter = run.value?.chapters.find((c) => c.ordinal === ordinal)
+  if (chapter?.candidateId == null && (chapter?.pendingContinuityCount ?? 0) === 0) {
+    void onCockpitInspect(ordinal)
+    return
+  }
   if (!store.selectOrdinal(ordinal)) return
   ensureRailVisibleAndTodo()
 }
@@ -269,27 +278,33 @@ const workRailRef = ref<InstanceType<typeof WorkRail> | null>(null)
 const highlightQuery = ref<string | null>(null)
 const highlightSeq = ref(0)
 
-/** 驾驶舱模式下 ChapterWorkbench 未挂载，需主动按选中章预载候选供副驾冲突/依据面板读取 */
+/** 驾驶舱模式下 ChapterWorkbench 未挂载，需主动按选中章预载候选或清空无候选章残留供副驾读取 */
 watch(
   () => {
     const ordinal = selectedOrdinal.value
     const chapter = ordinal == null ? null : (run.value?.chapters ?? []).find((c) => c.ordinal === ordinal) ?? null
     return [isCockpit.value, ordinal, chapter?.chapterKey ?? null, chapter?.candidateId ?? null] as const
   },
-  ([cockpit, ordinal, , candidateId]) => {
-    if (!cockpit || ordinal == null || candidateId == null) return
+  ([cockpit, ordinal]) => {
+    if (!cockpit || ordinal == null) return
     const chapter = (run.value?.chapters ?? []).find((c) => c.ordinal === ordinal)
     if (chapter) void store.openChapter(chapter)
   },
   { immediate: true },
 )
 
-/** 在驾驶舱内点击原句证据时先切至阅读器并等待 ChapterWorkbench 挂载，再触发高亮 */
+/** 在驾驶舱内点击原句证据时先切至阅读器并等待 ChapterWorkbench 挂载，中宽抽屉同步收起避免遮挡高亮段落 */
 async function onLocateEvidence(query: string) {
+  if (railAsDrawer.value) drawerOpen.value = false
   if (isCockpit.value) {
     setMode('reader')
     if (isNarrow.value && !focusMode.value && mobileView.value !== 'detail') {
       mobileView.value = 'detail'
+      try {
+        window.history.pushState({ ...(window.history.state ?? {}), lingmoStudioDetail: true }, '')
+      } catch {
+        /* 历史栈不可写时仍保证视图切换 */
+      }
     }
     await nextTick()
   }
@@ -376,7 +391,8 @@ function onPopState() {
 
 function onKeydown(event: KeyboardEvent) {
   if (event.key !== 'Escape') return
-  if (store.rewrite.chapterKey) return
+  if (event.defaultPrevented || store.rewrite.chapterKey) return
+  if (document.querySelector('[role="dialog"]')) return
   if (drawerOpen.value) {
     drawerOpen.value = false
     return
@@ -661,7 +677,7 @@ onBeforeUnmount(() => {
       type="button"
       class="absolute right-0 top-1/2 z-30 inline-flex -translate-y-1/2 items-center gap-1.5 rounded-l-md border border-r-0 px-1.5 py-3 text-caption font-semibold shadow-overlay transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40 [writing-mode:vertical-rl]"
       :class="pendingCount
-        ? 'border-ink-indigo bg-ink-indigo text-paper-surface hover:bg-[#243447]'
+        ? 'border-ink-indigo bg-ink-indigo text-paper-surface hover:bg-ink-indigo/90'
         : 'border-mist-line bg-paper-surface text-ink-secondary hover:border-ink-indigo/40 hover:text-ink'"
       :aria-label="pendingCount ? `有 ${pendingCount} 项待办，展开待办抽屉` : '展开对话与依据抽屉'"
       data-rail-handle

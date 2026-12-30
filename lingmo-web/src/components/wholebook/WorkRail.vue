@@ -83,8 +83,11 @@ const currentChapter = computed(() => {
   if (ordinal == null) return null
   return (run.value?.chapters ?? []).find((chapter) => chapter.ordinal === ordinal) ?? null
 })
+const resolvedCandidate = computed(() =>
+  resolveCurrentCandidate(candidate.value, openOrdinal.value, selectedOrdinal.value),
+)
 const hasConflicts = computed(() => {
-  const resolved = resolveCurrentCandidate(candidate.value, openOrdinal.value, selectedOrdinal.value)
+  const resolved = resolvedCandidate.value
   const adopted = isChapterAdoptedState(selectedOrdinal.value, planSpine.value, currentChapter.value)
   const b1 = getB1Checks(resolved)
   const b2 = getB2HighIssues(resolved, adopted)
@@ -329,9 +332,9 @@ const tabs: Array<{ key: RailTab; label: string }> = [
       <TabsPane value="evidence" class="min-h-0 flex-1 overflow-y-auto">
         <section class="space-y-3 p-3.5" aria-label="依据与理由" data-evidence-tab>
           <ReviewReasons
-            v-if="candidate"
-            :review="candidate.review"
-            :continuity="candidate.continuity ?? null"
+            v-if="resolvedCandidate"
+            :review="resolvedCandidate.review"
+            :continuity="resolvedCandidate.continuity ?? null"
           />
           <p v-else class="text-xs leading-5 text-ink-tertiary" data-evidence-empty>
             当前章暂无候选审校依据。生成候选稿后，这里会展示审校理由与连续性裁定。

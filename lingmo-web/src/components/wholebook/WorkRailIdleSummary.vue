@@ -54,6 +54,7 @@ const shell = injectStudioShell()
 const { run, planSpine, selectedOrdinal, scanning, streamState, decisions } = store
 
 const rewriteDraft = ref('')
+const submittingRewrite = ref(false)
 
 const runStatusLabel = computed(() => {
   const status = run.value?.run.status
@@ -131,11 +132,19 @@ function openQuickRewrite() {
   void store.openRewrite(currentChapter.value)
 }
 
-function submitQuickRewrite() {
-  if (!canSubmitRewrite.value || !currentChapter.value) return
+async function submitQuickRewrite() {
+  if (submittingRewrite.value || !canSubmitRewrite.value || !currentChapter.value) return
+  const targetChapter = currentChapter.value
   const reason = rewriteDraft.value.trim()
-  rewriteDraft.value = ''
-  void store.openRewrite(currentChapter.value, reason)
+  submittingRewrite.value = true
+  try {
+    await store.openRewrite(targetChapter, reason)
+    if (store.rewrite.chapterKey === targetChapter.chapterKey) {
+      rewriteDraft.value = ''
+    }
+  } finally {
+    submittingRewrite.value = false
+  }
 }
 
 function handleOpenBible() {
@@ -288,14 +297,16 @@ function handleOpenDirector() {
     >
       <template v-if="canRewrite">
         <div class="flex items-center justify-between gap-2">
-          <h4 class="text-xs font-semibold text-ink">快捷重写意见</h4>
+          <h4 class="text-xs font-semibold text-ink">
+            {{ currentChapterMeta ? `第 ${currentChapterMeta.ordinal} 章 · 快捷重写意见` : '快捷重写意见' }}
+          </h4>
           <span class="text-caption text-ink-tertiary">打开确认弹窗</span>
         </div>
         <form class="flex items-center gap-2" @submit.prevent="submitQuickRewrite">
           <Input
             v-model="rewriteDraft"
-            placeholder="输入意见，如：节奏放慢一些"
-            aria-label="快捷重写意见"
+            :placeholder="currentChapterMeta ? `输入第 ${currentChapterMeta.ordinal} 章重写意见，如：节奏放慢一些` : '输入意见，如：节奏放慢一些'"
+            :aria-label="currentChapterMeta ? `第 ${currentChapterMeta.ordinal} 章快捷重写意见` : '快捷重写意见'"
             data-idle-rewrite-input
           />
           <Button
@@ -303,7 +314,8 @@ function handleOpenDirector() {
             variant="default"
             size="sm"
             class="shrink-0"
-            :disabled="!canSubmitRewrite"
+            :loading="submittingRewrite"
+            :disabled="!canSubmitRewrite || submittingRewrite"
             data-idle-rewrite-submit
           >
             重写

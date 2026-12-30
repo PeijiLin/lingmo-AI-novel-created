@@ -69,6 +69,7 @@ const {
   runBusy,
   liveDrafts,
   firstAdoptableOrdinal,
+  selectedOrdinal,
   selectedOrdinals,
   selectionComplete,
   conflicts,
@@ -246,6 +247,10 @@ const cardGridClass = computed(() => (
 
 const batchPanelOpen = ref(false)
 
+watch(firstAdoptableOrdinal, (val) => {
+  if (val == null) batchPanelOpen.value = false
+})
+
 function toggleSelectAll() {
   if (selectionComplete.value && selectedOrdinals.value.length) selectedOrdinals.value = []
   else store.selectAllAdoptable()
@@ -267,7 +272,7 @@ const reviewToggleLabel = computed(() => {
   if (review.value?.status === 'GENERATING' || reviewBusy.value) return '审查中…'
   if (review.value?.status === 'FAILED') return '卷末审查 · 失败'
   if (review.value?.status === 'DONE') return '卷末审查 · 查看报告'
-  return '发起卷末审查'
+  return '卷末审查'
 })
 </script>
 
@@ -275,7 +280,7 @@ const reviewToggleLabel = computed(() => {
   <div class="flex h-full min-h-0 flex-col overflow-hidden bg-paper" data-wholebook-cockpit>
     <div
       :class="layoutMode === 'table'
-        ? 'flex min-h-0 flex-1 flex-col overflow-hidden px-4 pb-4 pt-4 xl:px-5'
+        ? 'min-h-0 flex-1 overflow-y-auto px-4 pb-6 pt-4 lg:flex lg:flex-col lg:overflow-hidden lg:pb-4 xl:px-5'
         : 'min-h-0 flex-1 overflow-y-auto px-4 pb-8 pt-4 xl:px-5'"
       data-cockpit-body
     >
@@ -285,7 +290,7 @@ const reviewToggleLabel = computed(() => {
           type="button"
           class="flex flex-col items-start gap-2 rounded-lg border p-3.5 text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
           :class="filter === 'all'
-            ? 'border-cinnabar-line bg-cinnabar-wash/35'
+            ? 'border-ink-indigo/35 bg-paper-surface'
             : 'border-mist-line bg-paper-surface hover:border-ink-indigo/40'"
           :aria-pressed="filter === 'all'"
           data-kpi-adopted
@@ -603,7 +608,7 @@ const reviewToggleLabel = computed(() => {
           <button
             type="button"
             class="flex w-full items-center gap-2 rounded-md border border-transparent px-1 py-1 text-left transition-colors hover:border-mist-line hover:bg-paper-surface/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
-            :aria-expanded="!collapsedGroups[group.key]"
+            :aria-expanded="filter !== 'all' || !collapsedGroups[group.key]"
             :data-cockpit-vol-toggle="group.key"
             @click="toggleGroup(group.key)"
           >
@@ -615,12 +620,12 @@ const reviewToggleLabel = computed(() => {
               已采用 {{ group.adoptedCount }}/{{ group.totalCount }}
             </span>
             <span class="shrink-0 text-caption text-ink-tertiary" aria-hidden="true">
-              {{ collapsedGroups[group.key] ? '▸' : '▾' }}
+              {{ filter === 'all' && collapsedGroups[group.key] ? '▸' : '▾' }}
             </span>
           </button>
 
           <div
-            v-show="!collapsedGroups[group.key]"
+            v-show="filter !== 'all' || !collapsedGroups[group.key]"
             class="grid gap-3"
             :class="cardGridClass"
           >
@@ -630,6 +635,7 @@ const reviewToggleLabel = computed(() => {
               :index="item.index"
               :chapter="item.chapter"
               :live-draft="item.liveDraft"
+              :selected="item.chapter.ordinal === selectedOrdinal"
               :adopting="runBusy === 'adopting'"
               :retrying="runBusy === 'retrying'"
               @inspect="emit('inspect-chapter', $event)"
@@ -641,8 +647,10 @@ const reviewToggleLabel = computed(() => {
         </section>
       </div>
 
-      <div v-else class="mt-4 min-h-0 flex-1 overflow-hidden" data-cockpit-matrix-pane>
+      <div v-else class="mt-4 min-h-[320px] lg:min-h-0 lg:flex-1 lg:overflow-hidden" data-cockpit-matrix-pane>
         <RunMatrixView
+          :filter="filter"
+          @reset-filter="filter = 'all'"
           @inspect-chapter="emit('inspect-chapter', $event)"
           @handle-conflict="emit('handle-conflict', $event)"
           @rewrite-chapter="(chapter) => void store.openRewrite(chapter)"

@@ -278,6 +278,13 @@ describe('WorkRail · 决策轨（待办 / 对话 / 依据）', () => {
 
     expect(wrapper.find('[data-review-card]').exists()).toBe(true)
     expect(wrapper.find('[data-review-card]').text()).toContain('中段拖沓')
+
+    // 若候选属于第 1 章但当前选中第 2 章，不得残留渲染第 1 章审校理由
+    storeRef!.openOrdinal.value = 1
+    storeRef!.selectedOrdinal.value = 2
+    await flushPromises()
+    expect(wrapper.find('[data-review-card]').exists()).toBe(false)
+    expect(wrapper.find('[data-evidence-empty]').exists()).toBe(true)
     wrapper.unmount()
   })
 

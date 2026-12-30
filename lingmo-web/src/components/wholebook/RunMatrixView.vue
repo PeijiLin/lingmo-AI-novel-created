@@ -11,7 +11,9 @@ import { Button } from '@/components/ui'
 import type { BookChapterCard, BookRunChapter } from '@/api/wholeBook'
 import { adoptable, useWholeBook } from '@/composables/useWholeBookStore'
 import type { LiveChapterDraft } from '@/composables/useWholeBookStream'
-import { chapterStateVisual, type PlanChapterTone, type PlanSpineChapter } from '@/utils/planProgress'
+import { chapterStateVisual, type PlanChapterState, type PlanChapterTone, type PlanSpineChapter } from '@/utils/planProgress'
+
+type MatrixFilter = 'all' | 'running' | 'ready' | 'blocked'
 
 interface MatrixCellBadge {
   symbol: string
@@ -33,11 +35,18 @@ interface MatrixRow {
   conflict: boolean
 }
 
+const props = withDefaults(defineProps<{
+  filter?: MatrixFilter
+}>(), {
+  filter: 'all',
+})
+
 const emit = defineEmits<{
   (e: 'inspect-chapter', ordinal: number): void
   (e: 'handle-conflict', ordinal: number): void
   (e: 'rewrite-chapter', chapter: BookRunChapter): void
   (e: 'adopt-chapter', chapter: BookRunChapter): void
+  (e: 'reset-filter'): void
 }>()
 
 const store = useWholeBook()
@@ -98,6 +107,24 @@ const rows = computed<MatrixRow[]>(() => {
   }
   return result
 })
+
+function effectiveState(chapter: PlanSpineChapter): PlanChapterState {
+  return chapter.operationalState ?? chapter.state
+}
+
+function matchesFilter(row: MatrixRow, target: MatrixFilter): boolean {
+  if (target === 'all') return true
+  const state = effectiveState(row.spineChapter)
+  if (target === 'blocked') {
+    if (!row.selectable) return false
+    return state === 'blocked' || (row.runChapter?.pendingContinuityCount ?? 0) > 0
+  }
+  return state === target
+}
+
+const filteredRows = computed<MatrixRow[]>(() =>
+  rows.value.filter((row) => matchesFilter(row, props.filter)),
+)
 
 function effectiveStage(row: MatrixRow): string | null {
   return row.liveDraft?.stage ?? row.runChapter?.currentStage ?? null
@@ -212,6 +239,21 @@ function onRowClick(row: MatrixRow) {
     <div v-if="!rows.length" class="flex flex-1 items-center justify-center p-8 text-xs text-ink-tertiary">
       暂无章节进度数据。
     </div>
+    <div
+      v-else-if="!filteredRows.length"
+      class="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center"
+      data-matrix-empty-filter
+    >
+      <p class="text-body-sm text-ink-secondary">当前筛选下暂无章节。</p>
+      <Button
+        variant="outline"
+        size="sm"
+        data-matrix-filter-reset
+        @click="emit('reset-filter')"
+      >
+        重置筛选
+      </Button>
+    </div>
     <div v-else class="min-h-0 flex-1 overflow-auto">
       <table class="w-full min-w-[680px] border-collapse text-left text-xs">
         <thead class="sticky top-0 z-10 border-b border-mist-line bg-paper-surface text-caption font-semibold text-ink-secondary">
@@ -229,7 +271,7 @@ function onRowClick(row: MatrixRow) {
         </thead>
         <tbody class="divide-y divide-mist-line/70">
           <tr
-            v-for="row in rows"
+            v-for="(row, idx) in filteredRows"
             :key="row.rowKey"
             class="transition-colors"
             :class="[
@@ -244,7 +286,7 @@ function onRowClick(row: MatrixRow) {
             @keydown.enter.self="onRowClick(row)"
           >
             <td class="w-11 px-1.5 py-2 text-center font-mono text-caption tabular-nums text-ink-tertiary">
-              {{ row.index + 1 }}
+              {{ idx + 1 }}
             </td>
             <td class="max-w-[176px] px-2 py-2">
               <div class="flex min-w-0 items-center gap-1.5">

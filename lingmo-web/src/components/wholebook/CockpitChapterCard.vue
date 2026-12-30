@@ -27,10 +27,12 @@ const props = withDefaults(defineProps<{
   index: number
   chapter: PlanSpineChapter
   liveDraft?: LiveChapterDraft | null
+  selected?: boolean
   adopting?: boolean
   retrying?: boolean
 }>(), {
   liveDraft: null,
+  selected: false,
   adopting: false,
   retrying: false,
 })
@@ -177,7 +179,9 @@ const progressBarClass = computed(() => {
 
 const stageSteps = computed<MiniStageStep[]>(() => {
   const ch = runChapter.value
-  const rawStage = props.liveDraft?.stage ?? ch?.currentStage ?? (ch?.status === 'CHECKING_CONTINUITY' ? 'CONTINUITY' : null)
+  const rawStage = ch?.status === 'CHECKING_CONTINUITY'
+    ? 'CONTINUITY'
+    : (props.liveDraft?.stage ?? ch?.currentStage ?? null)
   const explicitIdx = stageIndexFromName(rawStage)
 
   const stateFor = (idx: number): MiniStageState => {
@@ -230,7 +234,7 @@ function onCardClick() {
 <template>
   <article
     class="flex flex-col gap-3 rounded-lg border p-4 transition-all duration-150"
-    :class="cardSurfaceClass"
+    :class="[cardSurfaceClass, props.selected && selectable ? 'ring-1 ring-ink-indigo/40' : '']"
     :tabindex="selectable ? 0 : undefined"
     :aria-disabled="!selectable ? 'true' : undefined"
     :aria-label="chapter.ariaLabel"
@@ -245,7 +249,7 @@ function onCardClick() {
           {{ seqText }}
         </span>
         <h3 class="truncate font-book text-body-sm font-semibold text-ink">
-          {{ chapter.title }}
+          {{ stripWiki(chapter.title) }}
         </h3>
       </div>
       <span
@@ -278,7 +282,7 @@ function onCardClick() {
           {{ wordsLabel }}
         </span>
         <div
-          v-if="pendingContinuityCount > 0 || highReviewIssueCount > 0"
+          v-if="selectable && (pendingContinuityCount > 0 || highReviewIssueCount > 0)"
           class="flex flex-wrap items-center gap-1.5"
         >
           <span
@@ -338,7 +342,7 @@ function onCardClick() {
         v-if="isBlocked"
         variant="outline"
         size="sm"
-        class="h-7 px-2.5 text-caption"
+        class="h-7 border-cinnabar-line px-2.5 text-caption text-cinnabar hover:bg-cinnabar-wash"
         :data-card-conflict="chapter.ordinal"
         @click.stop="emit('handle-conflict', chapter.ordinal)"
       >

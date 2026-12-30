@@ -7,9 +7,16 @@ import { computed } from 'vue'
 import { ClipboardCheck } from 'lucide-vue-next'
 import { Badge, Button } from '@/components/ui'
 import { useWholeBook } from '@/composables/useWholeBookStore'
+import { injectStudioShell } from './studioShell'
 
 const store = useWholeBook()
+const shell = injectStudioShell()
 const { runActions, review, reviewBusy, reviewIssues } = store
+
+function jumpToIssueChapter(ordinal: number) {
+  if (!store.selectOrdinal(ordinal)) return
+  shell?.openReader()
+}
 
 const canReview = computed(() => runActions.value.includes('review'))
 const showReviewBox = computed(() => canReview.value || !!review.value)
@@ -63,7 +70,14 @@ const reviewKindLabel: Record<string, string> = {
             <Badge variant="outline" :class="issue.severity === 'BLOCKING' ? 'text-cinnabar' : ''">
               {{ issue.severity === 'BLOCKING' ? '阻断' : issue.severity === 'WARNING' ? '警告' : '提示' }}
             </Badge>
-            <span class="text-xs font-semibold text-cinnabar">第 {{ issue.chapterOrdinal }} 章</span>
+            <button
+              type="button"
+              class="rounded-sm text-xs font-semibold text-cinnabar underline-offset-2 transition-colors hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+              :data-review-jump="issue.chapterOrdinal"
+              @click="jumpToIssueChapter(issue.chapterOrdinal)"
+            >
+              第 {{ issue.chapterOrdinal }} 章
+            </button>
             <span class="text-caption text-ink-secondary">
               {{ reviewKindLabel[issue.kind] ?? issue.kind }}
               <template v-if="issue.relatedOrdinals?.length"> · 关联第 {{ issue.relatedOrdinals.join('、') }} 章</template>
