@@ -561,7 +561,7 @@ function handleGenerate() {
           </div>
         </div>
         <div
-          v-else-if="wordEstimate"
+          v-else-if="wordEstimate && parsedTotalWords > 0"
           class="mt-3 flex items-center gap-2 rounded-md bg-success-wash px-3 py-2 text-caption text-success"
         >
           <CheckCircle2 class="size-3.5 shrink-0" />

@@ -146,4 +146,16 @@ describe('PlanIntentForm · 两栏引导向导', () => {
     expect(wrapper.find('[data-intent-preview]').text()).toContain('合计需等于章数')
     expect(wrapper.find('[data-generate-plan]').attributes('disabled')).toBeDefined()
   })
+
+  it('总字数为空、0 或非法时预览卡不误显「与总字数目标一致」且 KPI 显示 -', async () => {
+    const wrapper = mount(PlanIntentForm)
+    const totalInput = wrapper.find('[data-intent-total-words]')
+    const preview = () => wrapper.find('[data-intent-preview]')
+
+    for (const invalidValue of ['', '0', 'abc']) {
+      await totalInput.setValue(invalidValue)
+      expect(preview().text()).not.toContain('与总字数目标一致')
+      expect(preview().text()).toContain('目标总字数-')
+    }
+  })
 })
