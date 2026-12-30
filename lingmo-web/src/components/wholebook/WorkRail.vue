@@ -10,7 +10,7 @@
  * 卡点状态以服务端 pending 为准，提交走页面级 useWholeBook store。
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { X } from 'lucide-vue-next'
+import { PanelRightClose, X } from 'lucide-vue-next'
 import { Badge, Button, Sheet, Tabs, TabsList, TabsPane, TabsTrigger } from '@/components/ui'
 import { toast } from '@/composables/useToast'
 import { useRunDialogue } from '@/composables/useRunDialogue'
@@ -27,10 +27,15 @@ import ConflictActionPanel, {
 import DialoguePanel from './DialoguePanel.vue'
 import ProcessCard from './ProcessCard.vue'
 import ReviewReasons from './ReviewReasons.vue'
+import WorkRailIdleSummary from './WorkRailIdleSummary.vue'
 
-const props = withDefaults(defineProps<{ drawer?: boolean }>(), { drawer: false })
+const props = withDefaults(defineProps<{ drawer?: boolean; collapsible?: boolean }>(), {
+  drawer: false,
+  collapsible: false,
+})
 const emit = defineEmits<{
   (e: 'close'): void
+  (e: 'collapse'): void
   (e: 'open-drawer'): void
   (e: 'locate-evidence', query: string): void
   (e: 'jump-chapter', ordinal: number): void
@@ -40,7 +45,7 @@ const store = useWholeBook()
 const {
   bookId, run, runBusy, pendingRequest, pendingProposal,
   candidate, activity, selectedOrdinal, openOrdinal, planSpine,
-  pendingChecks, scanning, streamState, dialogueRefreshTick, totalPendingContinuity,
+  pendingChecks, streamState, dialogueRefreshTick, totalPendingContinuity,
 } = store
 
 type RailTab = 'todo' | 'dialogue' | 'evidence'
@@ -152,6 +157,18 @@ watch(() => store.rewrite.chapterKey, (key) => {
   if (key && sheetOpen.value) sheetOpen.value = false
 })
 
+const loadedDirectorRunIds = new Set<number>()
+watch(
+  () => run.value?.run.id,
+  (runId) => {
+    if (runId == null || loadedDirectorRunIds.has(runId)) return
+    loadedDirectorRunIds.add(runId)
+    if ((store.decisions.value?.length ?? 0) > 0) return
+    void store.loadDirector().catch(() => {})
+  },
+  { immediate: true },
+)
+
 defineExpose({ openDialogue, openEvidence, openTodo })
 
 /* ---------------- 依据页签：当前章审校理由 + 本章过程 ---------------- */
@@ -238,6 +255,16 @@ const tabs: Array<{ key: RailTab; label: string }> = [
         >
           <X class="size-4" aria-hidden="true" />
         </button>
+        <button
+          v-else-if="props.collapsible"
+          type="button"
+          class="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-paper hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+          aria-label="收起副驾"
+          data-rail-collapse
+          @click="emit('collapse')"
+        >
+          <PanelRightClose class="size-4" aria-hidden="true" />
+        </button>
       </div>
 
       <!-- 待办页签：决策卡直接办理 + 零滚动冲突与重写行动区 -->
@@ -255,22 +282,7 @@ const tabs: Array<{ key: RailTab; label: string }> = [
             @locate-evidence="(query: string) => emit('locate-evidence', query)"
             @jump-chapter="(ordinal: number) => emit('jump-chapter', ordinal)"
           />
-          <div v-if="!hasDecisions && !hasConflicts" class="px-2 py-8 text-center" data-todo-empty>
-            <p class="text-xs font-medium text-ink-secondary">暂无待办 · 任务推进中</p>
-            <p class="mt-1 text-caption leading-5 text-ink-tertiary">
-              导演需要你决定时，决策卡会出现在这里，可直接选择并提交；也可在「对话」页签查看完整时间线。
-            </p>
-            <Button
-              variant="ghost"
-              size="sm"
-              class="mt-3"
-              :loading="scanning"
-              data-scan-issues
-              @click="store.scanIssues()"
-            >
-              检查跨章待裁定
-            </Button>
-          </div>
+          <WorkRailIdleSummary v-if="!hasDecisions && !hasConflicts" />
           <div
             v-if="dialogueError"
             class="flex items-center justify-between gap-2 rounded-md border border-mist-line bg-paper px-2.5 py-2 text-caption text-ink-secondary"

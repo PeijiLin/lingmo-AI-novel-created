@@ -105,7 +105,7 @@ function runDetail(): BookRunDetail {
 
 let storeRef: WholeBookStore | null = null
 
-async function mountRail() {
+async function mountRail(railProps: { drawer?: boolean; collapsible?: boolean } = {}) {
   localStorage.setItem('guest:lingmo:book-plan:8', '31')
   api.getBookPlan.mockResolvedValue(planVo())
   api.listBookRuns.mockResolvedValue([{ id: 7, status: 'WAITING_CONFIRMATION' }])
@@ -122,7 +122,7 @@ async function mountRail() {
       const store = provideWholeBook(8)
       storeRef = store
       void store.init()
-      return () => h(WorkRail)
+      return () => h(WorkRail, railProps)
     },
   })
   const wrapper = mount(Host, { attachTo: document.body })
@@ -140,6 +140,7 @@ describe('WorkRail · 决策轨（待办 / 对话 / 依据）', () => {
     api.listBookPlans.mockResolvedValue([])
     api.getCreationCapabilities.mockResolvedValue({ maxChaptersPerRun: 12, maxPlanExtension: 30 })
     api.getBookReview.mockResolvedValue(null)
+    api.listDirectorDecisions.mockResolvedValue([])
     api.postDialogueMessage.mockResolvedValue({})
     api.respondAuthorRequest.mockResolvedValue({})
   })
@@ -343,5 +344,29 @@ describe('WorkRail · 决策轨（待办 / 对话 / 依据）', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('collapsible 为 true 且非 drawer 时渲染收起按钮并发出 collapse 事件', async () => {
+    const wrapper = await mountRail({ collapsible: true, drawer: false })
+    const btn = wrapper.find('[data-rail-collapse]')
+    expect(btn.exists()).toBe(true)
+    expect(btn.attributes('aria-label')).toBe('收起副驾')
+    expect(wrapper.find('[data-rail-close]').exists()).toBe(false)
+
+    await btn.trigger('click')
+    expect(wrapper.findComponent(WorkRail).emitted('collapse')).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  it('存在任务且 decisions 为空时挂载后懒加载一次导演决策，失败静默不弹窗', async () => {
+    const { toast } = await import('@/composables/useToast')
+    api.listDirectorDecisions.mockRejectedValue(new Error('network down'))
+
+    const wrapper = await mountRail()
+    expect(api.listDirectorDecisions).toHaveBeenCalledTimes(1)
+    expect(api.listDirectorDecisions).toHaveBeenCalledWith(8, 7, 50)
+    expect(toast.error).not.toHaveBeenCalled()
+    expect(toast.warning).not.toHaveBeenCalled()
+    wrapper.unmount()
   })
 })
