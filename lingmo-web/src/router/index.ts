@@ -1,11 +1,12 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { isAuthenticated } from '@/utils/token'
 import { AUTH_EXPIRED_EVENT } from '@/utils/http'
+import { useUserStore } from '@/stores/user'
 import PortalLayout from '@/layouts/PortalLayout.vue'
 
 /**
- * 信息架构（创作第一）：
- * - 登录后默认进入创作工作台；/ 为未登录落地页
+ * 信息架构：
+ * - / 为公开项目展示首页，登录与未登录态均可访问
  * - 除 login / register / welcome 等公开页外全部需登录
  * - 门户页面挂在 PortalLayout 下：AppShell 常驻，切换一级页面不重建壳层
  * - 阅读页独立沉浸壳；创作台 / 整书工作室使用自身沉浸壳
@@ -147,20 +148,22 @@ const router = createRouter({
   },
 })
 
-// 全局前置守卫：除公开页外全部需登录；已登录访问 / 直进创作台
+// 全局前置守卫：除公开页外全部需登录（/ 首页对已登录与游客均公开）
 router.beforeEach((to) => {
-  if (to.path === '/' && isAuthenticated()) {
-    return { path: '/workbench' }
-  }
   if (!to.meta.public && !isAuthenticated()) {
     return { path: '/login', query: { redirect: to.fullPath } }
   }
   return true
 })
 
-// 登录态失效（http 单飞刷新失败）→ 回登录页，保留来源
+// 登录态失效（http 单飞刷新失败）→ 同步清空用户态后回登录页，保留来源
 if (typeof window !== 'undefined') {
   window.addEventListener(AUTH_EXPIRED_EVENT, () => {
+    try {
+      useUserStore().logout()
+    } catch {
+      /* Pinia 未激活的测试上下文跳过 */
+    }
     const current = router.currentRoute.value
     if (current.name !== 'login') {
       router.push({ path: '/login', query: { redirect: current.fullPath } })

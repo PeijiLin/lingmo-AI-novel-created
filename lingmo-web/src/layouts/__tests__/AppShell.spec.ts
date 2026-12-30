@@ -95,6 +95,8 @@ describe('AppShell · 主导航完整性', () => {
     await router.push('/ranking')
     await flushPromises()
     expect(wrapper.find('nav[aria-label="主导航"] a[aria-current="page"]').attributes('href')).toBe('/discover')
+    // 品牌标识统一指回首页 /
+    expect(wrapper.get('a[aria-label="灵墨 首页"]').attributes('href')).toBe('/')
     wrapper.unmount()
   })
 

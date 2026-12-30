@@ -1,7 +1,11 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+import { describe, expect, it, vi } from 'vitest'
 import router from '@/router'
+import { useUserStore } from '@/stores/user'
+import { AUTH_EXPIRED_EVENT } from '@/utils/http'
+import { clearTokens, getAccessToken, setTokens } from '@/utils/token'
 
 function readSrc(rel: string): string {
   // vitest 在 jsdom 环境下 import.meta.url 非 file URL；以项目根（lingmo-web）解析
@@ -30,11 +34,11 @@ describe('路由可达性 · 每条业务路由都有站内入口', () => {
   it('游客可读路由带 public 标记（发现/排行/详情/阅读/作者页）', () => {
     const byPath = new Map(router.getRoutes().map((r) => [r.path, r]))
     for (const p of ['/discover', '/ranking', '/book/:id', '/reader/:id', '/author/:authorId']) {
-      expect(byPath.get(p)?.meta.public, p).toBe(true)
+      expect({ path: p, public: byPath.get(p)?.meta.public }).toEqual({ path: p, public: true })
     }
     // 个人向页面仍需登录
     for (const p of ['/workbench', '/bookshelf', '/profile']) {
-      expect(byPath.get(p)?.meta.public, p).not.toBe(true)
+      expect({ path: p, public: byPath.get(p)?.meta.public }).not.toEqual({ path: p, public: true })
     }
   })
 
@@ -42,5 +46,40 @@ describe('路由可达性 · 每条业务路由都有站内入口', () => {
     for (const p of ['/workbench', '/bookshelf', '/discover', '/profile', '/knowledgeBaseList', '/login', '/register']) {
       expect(paths).toContain(p)
     }
+  })
+
+  it('已登录用户访问 / 仍停留在公开首页 welcome，不强跳 /workbench', async () => {
+    setTokens({ access_token: 'fake-access', refresh_token: 'fake-refresh', userId: 7 })
+    try {
+      await router.push('/')
+      expect(router.currentRoute.value.path).toBe('/')
+      expect(router.currentRoute.value.name).toBe('welcome')
+    } finally {
+      clearTokens()
+    }
+  })
+
+  it('AUTH_EXPIRED_EVENT 派发后同步清空 userStore 登录态并跳回登录页', async () => {
+    setActivePinia(createPinia())
+    const userStore = useUserStore()
+    userStore.login({ access_token: 'a', refresh_token: 'r', userId: 7 })
+    expect(userStore.isLoggedIn).toBe(true)
+    try {
+      await router.push('/discover')
+      window.dispatchEvent(new CustomEvent(AUTH_EXPIRED_EVENT))
+      expect(userStore.isLoggedIn).toBe(false)
+      expect(getAccessToken()).toBeNull()
+      await vi.waitFor(() => {
+        expect(router.currentRoute.value.name).toBe('login')
+      })
+    } finally {
+      clearTokens()
+      setActivePinia(undefined)
+    }
+  })
+
+  it('Pinia 未初始化时派发 AUTH_EXPIRED_EVENT 不抛错', () => {
+    setActivePinia(undefined)
+    expect(() => window.dispatchEvent(new CustomEvent(AUTH_EXPIRED_EVENT))).not.toThrow()
   })
 })

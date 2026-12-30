@@ -162,7 +162,7 @@ function submitShellSearch() {
       <div class="mx-auto flex h-14 w-full max-w-6xl items-center gap-3 px-4 sm:gap-4 sm:px-6">
         <!-- 品牌：灵墨 -->
         <RouterLink
-          to="/workbench"
+          to="/"
           class="flex shrink-0 items-center gap-2 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
           aria-label="灵墨 首页"
         >
