@@ -580,7 +580,11 @@ const reviewToggleLabel = computed(() => {
       </section>
 
       <!-- 5. 主内容区：卡片视图 / 全景进度表 -->
-      <div v-if="layoutMode === 'cards'" class="mt-4 space-y-5" data-cockpit-cards>
+      <div
+        v-if="layoutMode === 'cards'"
+        :class="['mt-4 space-y-5', props.showExpandTable && props.railCollapsed ? 'lg:pr-14' : '']"
+        data-cockpit-cards
+      >
         <div
           v-if="!visibleGroups.length"
           class="flex flex-col items-center justify-center gap-3 rounded-lg border border-mist-line bg-paper-surface px-6 py-12 text-center"
@@ -647,7 +651,14 @@ const reviewToggleLabel = computed(() => {
         </section>
       </div>
 
-      <div v-else class="mt-4 min-h-[320px] lg:min-h-0 lg:flex-1 lg:overflow-hidden" data-cockpit-matrix-pane>
+      <div
+        v-else
+        :class="[
+          'mt-4 min-h-[320px] lg:min-h-0 lg:flex-1 lg:overflow-hidden',
+          props.showExpandTable && props.railCollapsed ? 'lg:pr-14' : '',
+        ]"
+        data-cockpit-matrix-pane
+      >
         <RunMatrixView
           :filter="filter"
           @reset-filter="filter = 'all'"

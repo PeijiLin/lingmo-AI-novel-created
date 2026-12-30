@@ -187,8 +187,8 @@ function onBibleApplied() {
 
 <template>
   <div class="flex h-dvh min-h-0 flex-col overflow-hidden bg-paper" data-book-creation-view>
-    <header class="flex h-12 shrink-0 items-center gap-2 border-b border-mist-line bg-paper-surface px-3 sm:gap-3 sm:px-4">
-      <div class="flex min-w-0 shrink items-center gap-2">
+    <header class="flex min-h-12 shrink-0 flex-wrap items-center gap-x-2 border-b border-mist-line bg-paper-surface px-3 sm:gap-x-3 sm:px-4 lg:h-12 lg:flex-nowrap">
+      <div class="order-1 flex h-12 min-w-0 flex-1 items-center gap-2 lg:h-auto lg:flex-initial">
         <button
           type="button"
           class="inline-flex shrink-0 items-center gap-1 rounded-sm px-2 py-1 text-xs text-ink-secondary transition-colors hover:bg-paper hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
@@ -211,10 +211,13 @@ function onBibleApplied() {
         </Badge>
       </div>
 
-      <div class="flex min-w-0 flex-1 items-center overflow-x-auto">
+      <div
+        v-if="showModeSwitcher || (showReturnToRun && store.run.value)"
+        class="order-3 -mx-3 flex basis-full items-center justify-center border-t border-mist-line/70 px-3 py-1.5 sm:-mx-4 sm:px-4 lg:order-2 lg:mx-0 lg:min-w-0 lg:flex-1 lg:basis-auto lg:border-t-0 lg:px-0 lg:py-0"
+      >
         <SegmentedControl
           v-if="showModeSwitcher"
-          class="mx-auto"
+          class="mx-auto shrink-0"
           :model-value="workspaceMode"
           :options="modeOptions"
           aria-label="整书工作模式"
@@ -223,7 +226,7 @@ function onBibleApplied() {
         />
         <Button
           v-else-if="showReturnToRun && store.run.value"
-          class="mx-auto"
+          class="mx-auto shrink-0"
           variant="outline"
           size="sm"
           data-return-active-run
@@ -234,7 +237,7 @@ function onBibleApplied() {
         </Button>
       </div>
 
-      <div class="flex shrink-0 items-center gap-1">
+      <div class="order-2 ml-auto flex h-12 shrink-0 items-center gap-1 lg:order-3 lg:h-auto">
         <Button
           v-if="!store.unavailable.value"
           variant="ghost"
