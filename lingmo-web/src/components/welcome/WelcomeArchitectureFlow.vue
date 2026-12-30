@@ -199,7 +199,7 @@ const isLedgerBusActive = computed(() => isNodeActive('planner') || isNodeActive
     </div>
 
     <!-- 桌面端跳过连线轨（FAST / STANDARD：意图与门控 越过 Planner 直连 Writer） -->
-    <div class="mt-4 hidden md:block" aria-hidden="true">
+    <div class="mt-4 hidden lg:block" aria-hidden="true">
       <div class="relative h-8">
         <svg
           v-if="isBypassActive"
@@ -234,14 +234,14 @@ const isLedgerBusActive = computed(() => isNodeActive('planner') || isNodeActive
       </div>
     </div>
 
-    <!-- 五节点流水线主体（桌面横向 / 移动纵向零横向溢出） -->
-    <div class="mt-3 flex flex-col md:mt-1 md:flex-row md:items-stretch">
+    <!-- 五节点流水线主体（>=lg 桌面横向 / <lg 平板与移动纵向零截断零横向溢出） -->
+    <div class="mt-3 flex flex-col lg:mt-1 lg:flex-row lg:items-stretch">
       <template v-for="(node, index) in NODES" :key="node.id">
         <article
           :data-arch-node="node.id"
           :data-active="String(isNodeActive(node.id))"
           :class="cn(
-            'relative flex min-w-0 flex-1 flex-col rounded-md border p-3 transition-all duration-200 md:px-2.5 md:py-3 lg:p-3.5',
+            'relative flex min-w-0 flex-1 flex-col rounded-md border p-3 transition-all duration-200 lg:p-3.5',
             isNodeActive(node.id)
               ? 'border-ink-indigo/40 bg-paper-surface shadow-card'
               : 'border-dashed border-mist-line bg-paper/70 text-ink-tertiary',
@@ -275,7 +275,7 @@ const isLedgerBusActive = computed(() => isNodeActive('planner') || isNodeActive
           </div>
 
           <!-- 图标 + 名称 -->
-          <div class="mt-2.5 flex items-start gap-2 md:flex-col md:gap-1.5 lg:flex-row lg:items-center lg:gap-2">
+          <div class="mt-2.5 flex items-center gap-2">
             <span
               :class="cn(
                 'flex size-7 shrink-0 items-center justify-center rounded-sm border',
@@ -291,7 +291,7 @@ const isLedgerBusActive = computed(() => isNodeActive('planner') || isNodeActive
             <div class="min-w-0">
               <h3
                 :class="cn(
-                  'truncate text-body-sm font-semibold md:text-caption lg:text-body-sm',
+                  'truncate text-body-sm font-semibold',
                   isNodeActive(node.id) ? 'text-ink' : 'text-ink-secondary',
                 )"
               >
@@ -327,20 +327,20 @@ const isLedgerBusActive = computed(() => isNodeActive('planner') || isNodeActive
             <span class="truncate">重写回路 1–3 轮</span>
           </div>
 
-          <!-- 移动端跳过直连提示 -->
+          <!-- 移动端 / 平板跳过直连提示 -->
           <p
             v-if="node.id === 'writer' && isBypassActive"
-            class="mt-2 text-caption font-medium text-ink-indigo md:hidden"
+            class="mt-2 text-caption font-medium text-ink-indigo lg:hidden"
           >
             ↳ 已跳过 Planner，由意图与门控直达
           </p>
         </article>
 
-        <!-- 节点间连接箭头：桌面端横向 / 移动端纵向 -->
+        <!-- 节点间连接箭头：>=lg 桌面端横向 / <lg 纵向 -->
         <template v-if="index < NODES.length - 1">
           <!-- 桌面横向虚线连接器 -->
           <div
-            class="hidden shrink-0 items-center justify-center md:flex md:w-4 lg:w-7"
+            class="hidden shrink-0 items-center justify-center lg:flex lg:w-7"
             aria-hidden="true"
           >
             <svg viewBox="0 0 28 24" class="h-6 w-full overflow-visible" fill="none">
@@ -365,8 +365,8 @@ const isLedgerBusActive = computed(() => isNodeActive('planner') || isNodeActive
             </svg>
           </div>
 
-          <!-- 移动纵向虚线连接器 -->
-          <div class="flex justify-center py-0.5 md:hidden" aria-hidden="true">
+          <!-- 移动 / 平板纵向虚线连接器 -->
+          <div class="flex justify-center py-0.5 lg:hidden" aria-hidden="true">
             <svg viewBox="0 0 24 22" class="h-5 w-6" fill="none">
               <line
                 x1="12"
@@ -393,7 +393,7 @@ const isLedgerBusActive = computed(() => isNodeActive('planner') || isNodeActive
     </div>
 
     <!-- 桌面端下行总线 SVG 连接 -->
-    <div class="hidden md:block" aria-hidden="true">
+    <div class="hidden lg:block" aria-hidden="true">
       <svg viewBox="0 0 1000 36" preserveAspectRatio="none" class="h-9 w-full" fill="none">
         <!-- Planner / Writer / Critic 汇入共享总线 -->
         <line
@@ -466,8 +466,8 @@ const isLedgerBusActive = computed(() => isNodeActive('planner') || isNodeActive
       </svg>
     </div>
 
-    <!-- 移动端总线过渡 -->
-    <div class="flex justify-center py-2 md:hidden" aria-hidden="true">
+    <!-- 移动端 / 平板总线过渡 -->
+    <div class="flex justify-center py-2 lg:hidden" aria-hidden="true">
       <span class="h-4 w-px border-l border-dashed border-ink-indigo/40" />
     </div>
 
