@@ -284,10 +284,28 @@ describe('WholeBookCockpit · 整书创作驾驶舱总览', () => {
     expect(wrapper.find('[data-cockpit-cards]').exists()).toBe(true)
     expect(wrapper.find('[data-run-matrix]').exists()).toBe(false)
     expect(wrapper.find('[data-expand-full-table]').exists()).toBe(false)
+    expect(wrapper.find('[data-cockpit-body]').classes()).toContain('overflow-y-auto')
+    expect(wrapper.find('[data-cockpit-body]').classes()).not.toContain('overflow-hidden')
 
     await wrapper.find('[data-cockpit-view-table]').trigger('click')
     expect(wrapper.find('[data-cockpit-cards]').exists()).toBe(false)
     expect(wrapper.find('[data-run-matrix]').exists()).toBe(true)
+
+    const body = wrapper.find('[data-cockpit-body]')
+    expect(body.classes()).toEqual(expect.arrayContaining(['flex', 'flex-col', 'min-h-0', 'flex-1', 'overflow-hidden']))
+    expect(body.classes()).not.toContain('overflow-y-auto')
+    expect(wrapper.find('[data-cockpit-toolbar]').classes()).toContain('shrink-0')
+    expect(wrapper.find('[data-kpi-adopted]').element.parentElement?.classList.contains('shrink-0')).toBe(true)
+
+    const matrixPane = wrapper.find('[data-cockpit-matrix-pane]')
+    expect(matrixPane.exists()).toBe(true)
+    expect(matrixPane.classes()).toEqual(expect.arrayContaining(['min-h-0', 'flex-1', 'overflow-hidden']))
+    expect(matrixPane.find('[data-run-matrix]').exists()).toBe(true)
+
+    await wrapper.find('[data-cockpit-review-toggle]').trigger('click')
+    const reviewPane = wrapper.find('[data-cockpit-review-pane]')
+    expect(reviewPane.exists()).toBe(true)
+    expect(reviewPane.classes()).toEqual(expect.arrayContaining(['shrink-0', 'max-h-56', 'overflow-y-auto']))
 
     const expandBtn = wrapper.find('[data-expand-full-table]')
     expect(expandBtn.exists()).toBe(true)

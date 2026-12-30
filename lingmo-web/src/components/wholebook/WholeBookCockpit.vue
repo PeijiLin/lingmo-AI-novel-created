@@ -273,9 +273,14 @@ const reviewToggleLabel = computed(() => {
 
 <template>
   <div class="flex h-full min-h-0 flex-col overflow-hidden bg-paper" data-wholebook-cockpit>
-    <div class="min-h-0 flex-1 overflow-y-auto px-4 pb-8 pt-4 xl:px-5">
+    <div
+      :class="layoutMode === 'table'
+        ? 'flex min-h-0 flex-1 flex-col overflow-hidden px-4 pb-4 pt-4 xl:px-5'
+        : 'min-h-0 flex-1 overflow-y-auto px-4 pb-8 pt-4 xl:px-5'"
+      data-cockpit-body
+    >
       <!-- 1. 顶部 4 枚语义 KPI 卡 -->
-      <section class="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="整书创作核心指标">
+      <section class="grid shrink-0 grid-cols-2 gap-3 lg:grid-cols-4" aria-label="整书创作核心指标">
         <button
           type="button"
           class="flex flex-col items-start gap-2 rounded-lg border p-3.5 text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
@@ -377,7 +382,7 @@ const reviewToggleLabel = computed(() => {
       <!-- 2. 续写下一段 / 规划写完横幅 -->
       <section
         v-if="nextSegment || planExhausted"
-        class="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-ink-indigo/25 bg-paper-surface px-4 py-3"
+        class="mt-3 flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-lg border border-ink-indigo/25 bg-paper-surface px-4 py-3"
         aria-label="续写进度操作"
       >
         <p class="text-body-sm text-ink-secondary">
@@ -409,14 +414,18 @@ const reviewToggleLabel = computed(() => {
         </Button>
       </section>
 
-      <!-- 3. 可折叠卷末审查卡片（FAILED 时自动展开） -->
-      <div v-if="reviewPanelOpen && showReviewToggle" class="mt-3">
+      <!-- 3. 可折叠卷末审查卡片（FAILED 时自动展开；表格模式下限高滚动避免挤压视口） -->
+      <div
+        v-if="reviewPanelOpen && showReviewToggle"
+        :class="layoutMode === 'table' ? 'mt-3 max-h-56 shrink-0 overflow-y-auto' : 'mt-3'"
+        data-cockpit-review-pane
+      >
         <RunVolumeReview />
       </div>
 
-      <!-- 4. 吸顶工具栏 -->
+      <!-- 4. 吸顶工具栏（表格模式下作为 non-shrinking 顶栏） -->
       <div
-        class="sticky top-0 z-10 -mx-4 mt-4 flex flex-wrap items-center justify-between gap-2 border-y border-mist-line bg-paper/95 px-4 py-2 backdrop-blur-sm xl:-mx-5 xl:px-5"
+        class="sticky top-0 z-10 -mx-4 mt-4 flex shrink-0 flex-wrap items-center justify-between gap-2 border-y border-mist-line bg-paper/95 px-4 py-2 backdrop-blur-sm xl:-mx-5 xl:px-5"
         data-cockpit-toolbar
       >
         <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="按章节状态筛选">
@@ -523,7 +532,8 @@ const reviewToggleLabel = computed(() => {
       <!-- 批量采用内联确认条（绝不使用朱砂按钮，确认动作使用 default 黛蓝） -->
       <section
         v-if="batchPanelOpen && firstAdoptableOrdinal != null"
-        class="mt-3 rounded-lg border border-mist-line bg-paper-surface p-3"
+        class="mt-3 shrink-0 rounded-lg border border-mist-line bg-paper-surface p-3"
+        :class="layoutMode === 'table' ? 'max-h-40 overflow-y-auto' : ''"
         aria-label="批量采用确认"
         data-cockpit-batch-panel
       >
@@ -631,7 +641,7 @@ const reviewToggleLabel = computed(() => {
         </section>
       </div>
 
-      <div v-else class="mt-4">
+      <div v-else class="mt-4 min-h-0 flex-1 overflow-hidden" data-cockpit-matrix-pane>
         <RunMatrixView
           @inspect-chapter="emit('inspect-chapter', $event)"
           @handle-conflict="emit('handle-conflict', $event)"
