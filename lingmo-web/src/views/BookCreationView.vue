@@ -1,24 +1,32 @@
 <script setup lang="ts">
 /**
- * 整书创作工作室（重构版）：独立页面承载规划、生成、审阅与导演。
- *
- * 重构要点：
- * - 页面级 provideWholeBook 唯一 store：三个 Tab 共享任务/卡点数据，不再各自轮询；
- *   挂载即 init()（规划恢复 + 任务恢复 + 能力上限并行拉取，原先 10+ 串行请求）。
- * - Tab 用 v-if 按需挂载：后台 Tab 不渲染、不跟随轮询；store 数据跨 Tab 复用，切回不重拉。
- * - 页面占满视口不整体滚动：工作区左右两栏各自滚动，设定集/导演页签内容区独立滚动。
- * - 支持 `?chapter=N` 深链定位章节（非法值忽略并走默认页签规则）。
+ * 整书创作工作室（统一顶栏壳层）：
+ * - 取消顶栏「规划与生成 / 设定集 / 导演」三页签切分，整页始终留在单一工作区；
+ * - 顶部 48px 栏位集中承载作品标题、任务状态徽标、「全景驾驶舱 | 章节审阅」模式切换
+ *   （活动任务与非确认版规划并存时切换为「返回当前任务 #N」）、以及懒加载「设定集 / 导演记录」抽屉入口；
+ * - 页面级 provideWholeBook 与 provideStudioShell 共享唯一 store 与 UI 壳层状态，
+ *   设定集与导演记录改为互斥右侧 <Sheet> 抽屉，内部面板以 v-if 按需挂载，后台不轮询；
+ * - 支持 `?chapter=N`（合法章号直达审阅模式）与 `?authorRequest=<id>`（留在工作区展开副驾待办，
+ *   非确认版规划下先切回 run.planId，切换失败则打开导演记录抽屉兜底）。
  */
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { BookMarked, Feather, Gavel, ScrollText } from 'lucide-vue-next'
-import { Button, Tabs, TabsList, TabsTrigger } from '@/components/ui'
+import { BookMarked, Feather, Gavel } from 'lucide-vue-next'
+import {
+  Badge,
+  Button,
+  SegmentedControl,
+  Sheet,
+  type BadgeVariant,
+  type SegmentedOption,
+} from '@/components/ui'
 import { getBookInfo } from '@/api/books'
 import type { BookInfoVo } from '@/api/types'
 import WholeBookStudio from '@/components/wholebook/WholeBookStudio.vue'
 import StoryBiblePanel from '@/components/base/StoryBiblePanel.vue'
 import DirectorBoard from '@/components/wholebook/DirectorBoard.vue'
-import { provideWholeBook } from '@/composables/useWholeBookStore'
+import { provideStudioShell, type StudioWorkspaceMode } from '@/components/wholebook/studioShell'
+import { RUN_STATUS_LABEL, provideWholeBook } from '@/composables/useWholeBookStore'
 import { useToast } from '@/composables/useToast'
 
 const props = defineProps<{ id: string }>()
@@ -30,7 +38,44 @@ const toast = useToast()
 
 const store = provideWholeBook(bookId)
 
-/** 通知深链携带的卡点标识（T7）：存在时直达导演页签并由导演台核对有效性 */
+const workspaceMode = ref<StudioWorkspaceMode>('cockpit')
+const bibleOpen = ref(false)
+const directorOpen = ref(false)
+const todoOpenTick = ref(0)
+
+function openCockpit() {
+  workspaceMode.value = 'cockpit'
+}
+
+function openReader() {
+  workspaceMode.value = 'reader'
+}
+
+function openBible() {
+  directorOpen.value = false
+  bibleOpen.value = true
+}
+
+function openDirector() {
+  bibleOpen.value = false
+  directorOpen.value = true
+}
+
+function requestTodoOpen() {
+  todoOpenTick.value += 1
+}
+
+provideStudioShell({
+  workspaceMode,
+  openCockpit,
+  openReader,
+  openBible,
+  openDirector,
+  todoOpenTick,
+  requestTodoOpen,
+})
+
+/** 通知深链携带的卡点标识（T7）：直达副驾待办或在切换规划失败时透传导演抽屉核对 */
 const focusRequestId = computed(() =>
   typeof route.query.authorRequest === 'string' && route.query.authorRequest
     ? route.query.authorRequest
@@ -38,21 +83,43 @@ const focusRequestId = computed(() =>
 )
 
 const book = ref<BookInfoVo | null>(null)
-const activeTab = ref(focusRequestId.value ? 'director' : 'workspace')
 
-const tabs = [
-  { key: 'workspace' as const, label: '规划与生成', icon: ScrollText },
-  { key: 'bible' as const, label: '设定集', icon: BookMarked },
-  { key: 'director' as const, label: '导演', icon: Gavel },
+const showModeSwitcher = computed(() => Boolean(store.confirmedPlan.value && store.run.value))
+const showReturnToRun = computed(() => Boolean(store.run.value && !store.confirmedPlan.value))
+const hasPendingDirectorItem = computed(() =>
+  Boolean(store.pendingRequest.value || store.pendingProposal.value),
+)
+
+const activeRunStatusLabel = computed(() => {
+  const status = store.run.value?.run.status
+  return status ? (RUN_STATUS_LABEL[status] ?? status) : ''
+})
+
+const runBadgeVariant = computed<BadgeVariant>(() => {
+  const status = store.run.value?.run.status
+  if (status === 'NEEDS_ATTENTION' || status === 'WAITING_CONFIRMATION') return 'warning'
+  if (status === 'READY') return 'success'
+  if (status === 'RUNNING' || status === 'QUEUED' || status === 'PAUSING') return 'default'
+  return 'outline'
+})
+
+const modeOptions: SegmentedOption[] = [
+  { label: '全景驾驶舱', value: 'cockpit', attrs: { 'data-workspace-mode-cockpit': '' } },
+  { label: '章节审阅', value: 'reader', attrs: { 'data-workspace-mode-reader': '' } },
 ]
 
-function setActiveTab(value: string | undefined) {
-  if (value === 'workspace' || value === 'bible' || value === 'director') activeTab.value = value
+function setWorkspaceMode(value: string) {
+  if (value === 'cockpit' || value === 'reader') workspaceMode.value = value
+}
+
+async function returnToActiveRun() {
+  const currentRun = store.run.value?.run
+  if (!currentRun) return
+  await store.switchPlanVersion(currentRun.planId)
 }
 
 onMounted(() => {
-  // 作品信息与整书状态并行加载（原先串行 getBookInfo → listBookRuns → …瀑布）
-  if (focusRequestId.value) activeTab.value = 'director'
+  // 作品信息与整书状态并行加载
   void getBookInfo(bookId)
     .then((info) => {
       book.value = info
@@ -60,19 +127,33 @@ onMounted(() => {
     .catch((err) => {
       toast.error('作品加载失败', err instanceof Error ? err.message : undefined)
     })
-  void store.init().then(() => {
-    if (focusRequestId.value) {
-      activeTab.value = 'director'
+  void store.init().then(async () => {
+    if (store.unavailable.value) return
+    const authorRequestId = focusRequestId.value
+    if (authorRequestId) {
+      if (store.run.value && !store.confirmedPlan.value) {
+        try {
+          await store.switchPlanVersion(store.run.value.run.planId)
+        } catch {
+          openDirector()
+          return
+        }
+        // store.switchPlanVersion 内部吞掉异常并提示：以 confirmedPlan 是否就绪为准做抽屉兜底
+        if (!store.confirmedPlan.value) {
+          openDirector()
+          return
+        }
+      }
+      await nextTick()
+      requestTodoOpen()
+      if (store.pendingRequest.value?.requestId !== authorRequestId) {
+        toast.warning('该卡点已处理或已失效', '当前任务已无该待处理卡点，请核对最新状态')
+      }
       return
     }
-    // ?chapter=N 深链：合法章号定位并直达规划与生成工作区；非法值忽略
+    // ?chapter=N 深链：合法章号切至章节审阅模式；非法值忽略并停留全景驾驶舱
     const deepLinked = route.query.chapter != null && store.applyDeepLinkChapter(route.query.chapter)
-    if (deepLinked) {
-      activeTab.value = 'workspace'
-      return
-    }
-    // 已有整书任务时默认落导演页签（任务上下文优先），避免空规划表单误导
-    if (store.run.value && activeTab.value === 'workspace') activeTab.value = 'director'
+    workspaceMode.value = deepLinked ? 'reader' : 'cockpit'
   })
 })
 
@@ -87,79 +168,136 @@ function onBibleApplied() {
 
 <template>
   <div class="flex h-dvh min-h-0 flex-col overflow-hidden bg-paper" data-book-creation-view>
-    <Tabs
-      :model-value="activeTab"
-      class="flex min-h-0 flex-1 flex-col"
-      @update:model-value="setActiveTab"
-    >
-      <header class="flex h-12 shrink-0 items-center gap-2 border-b border-mist-line bg-paper-surface px-3 sm:gap-3 sm:px-4">
+    <header class="flex h-12 shrink-0 items-center gap-2 border-b border-mist-line bg-paper-surface px-3 sm:gap-3 sm:px-4">
+      <div class="flex min-w-0 shrink items-center gap-2">
         <button
           type="button"
           class="inline-flex shrink-0 items-center gap-1 rounded-sm px-2 py-1 text-xs text-ink-secondary transition-colors hover:bg-paper hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
           aria-label="返回工作台"
+          title="返回工作台"
           @click="router.push('/workbench')"
         >
           <span aria-hidden="true">←</span>
           <span class="hidden sm:inline">工作台</span>
         </button>
-        <div class="hidden min-w-0 shrink items-baseline gap-2 md:flex">
-          <h1 class="truncate font-book text-sm font-semibold text-ink">{{ book?.bookName || '整书创作' }}</h1>
-          <span class="shrink-0 text-caption text-ink-tertiary">整书创作</span>
-        </div>
+        <h1 class="truncate font-book text-sm font-semibold text-ink">{{ book?.bookName || '整书创作' }}</h1>
+        <Badge
+          v-if="store.run.value"
+          :variant="runBadgeVariant"
+          size="sm"
+          class="hidden shrink-0 tabular-nums sm:inline-flex"
+          data-run-status-badge
+        >
+          #{{ store.run.value.run.id }} · {{ activeRunStatusLabel }}
+        </Badge>
+      </div>
 
-        <div class="min-w-0 flex-1 overflow-x-auto">
-          <TabsList aria-label="整书创作工作区" class="mx-auto">
-            <TabsTrigger v-for="tab in tabs" :key="tab.key" :value="tab.key" :data-tab="tab.key">
-              <component :is="tab.icon" class="size-3.5" />
-              {{ tab.label }}
-            </TabsTrigger>
-          </TabsList>
-        </div>
+      <div class="flex min-w-0 flex-1 items-center justify-center overflow-x-auto">
+        <SegmentedControl
+          v-if="showModeSwitcher"
+          :model-value="workspaceMode"
+          :options="modeOptions"
+          aria-label="整书工作模式"
+          size="sm"
+          @update:model-value="setWorkspaceMode"
+        />
+        <Button
+          v-else-if="showReturnToRun && store.run.value"
+          variant="outline"
+          size="sm"
+          data-return-active-run
+          @click="returnToActiveRun"
+        >
+          <span aria-hidden="true">←</span>
+          <span>返回当前任务 <span class="tabular-nums">#{{ store.run.value.run.id }}</span></span>
+        </Button>
+      </div>
 
+      <div class="flex shrink-0 items-center gap-1">
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-label="打开设定集"
+          title="设定集"
+          data-open-bible
+          @click="openBible"
+        >
+          <BookMarked class="size-3.5" />
+          <span class="hidden md:inline">设定集</span>
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-label="打开导演记录"
+          title="导演记录"
+          data-open-director
+          @click="openDirector"
+        >
+          <Gavel class="size-3.5" />
+          <span class="hidden md:inline">导演记录</span>
+          <span
+            v-if="hasPendingDirectorItem"
+            class="size-1.5 rounded-full bg-cinnabar"
+            aria-label="有待处理卡点或提案"
+            data-director-pending-dot
+          />
+        </Button>
         <RouterLink :to="`/creator/${bookId}`" class="shrink-0">
-          <Button variant="ghost" size="sm" aria-label="打开章节创作台">
+          <Button variant="ghost" size="sm" aria-label="打开章节创作台" title="章节创作台">
             <Feather class="size-3.5 text-cinnabar" />
-            <span class="hidden sm:inline">章节创作台</span>
+            <span class="hidden md:inline">章节创作台</span>
           </Button>
         </RouterLink>
-      </header>
+      </div>
+    </header>
 
-      <div
-        v-if="store.unavailable.value"
-        class="min-h-0 flex-1 overflow-y-auto px-3 py-10"
-        role="status"
+    <div
+      v-if="store.unavailable.value"
+      class="min-h-0 flex-1 overflow-y-auto px-3 py-10"
+      role="status"
+    >
+      <div class="mx-auto w-full max-w-3xl rounded-lg border border-mist-line bg-paper-surface p-6 text-center">
+        <h2 class="font-book text-base font-semibold text-ink">整书创作功能尚未启用</h2>
+        <p class="mt-2 text-sm leading-6 text-ink-secondary">
+          当前部署未开启整书创作（后端配置 <code>novel.book-creation.enabled=false</code>），
+          规划与导演功能不可用。可以先使用章节创作台进行单章创作，待管理员开启后本页会自动恢复。
+        </p>
+        <RouterLink :to="`/creator/${bookId}`" class="mt-4 inline-block">
+          <Button variant="outline" size="sm">
+            <Feather class="size-3.5" />
+            打开章节创作台
+          </Button>
+        </RouterLink>
+      </div>
+    </div>
+
+    <template v-else>
+      <main aria-label="规划与生成" class="flex min-h-0 flex-1 flex-col overflow-hidden px-3 pb-3 pt-2 xl:px-4">
+        <WholeBookStudio
+          :book-id="bookId"
+          :book-desc="book?.bookDesc"
+          :book-name="book?.bookName"
+        />
+      </main>
+
+      <!-- 懒加载互斥右侧抽屉：关闭即卸载内部面板，避免后台轮询 -->
+      <Sheet
+        v-model:open="bibleOpen"
+        title="设定集"
+        description="人物、世界观与设定词条，应用后实时同步到知识库。"
+        width-class="max-w-3xl w-[min(94vw,48rem)]"
       >
-        <div class="mx-auto w-full max-w-3xl rounded-lg border border-mist-line bg-paper-surface p-6 text-center">
-          <h2 class="font-book text-base font-semibold text-ink">整书创作功能尚未启用</h2>
-          <p class="mt-2 text-sm leading-6 text-ink-secondary">
-            当前部署未开启整书创作（后端配置 <code>novel.book-creation.enabled=false</code>），
-            规划与导演功能不可用。可以先使用章节创作台进行单章创作，待管理员开启后本页会自动恢复。
-          </p>
-          <RouterLink :to="`/creator/${bookId}`" class="mt-4 inline-block">
-            <Button variant="outline" size="sm">
-              <Feather class="size-3.5" />
-              打开章节创作台
-            </Button>
-          </RouterLink>
-        </div>
-      </div>
+        <StoryBiblePanel v-if="bibleOpen" :book-id="bookId" @error="onBibleError" @applied="onBibleApplied" />
+      </Sheet>
 
-      <div v-else class="flex min-h-0 flex-1 flex-col px-3 pb-3 pt-2 xl:px-4">
-        <!-- v-if 按需挂载：后台 Tab 不渲染不轮询；store 保持数据，切回即时呈现 -->
-        <div v-if="activeTab === 'workspace'" aria-label="规划与生成" class="min-h-0 flex-1 overflow-hidden">
-          <WholeBookStudio
-            :book-id="bookId"
-            :book-desc="book?.bookDesc"
-            :book-name="book?.bookName"
-          />
-        </div>
-        <div v-else-if="activeTab === 'bible'" aria-label="设定集" class="min-h-0 flex-1 overflow-y-auto pb-4">
-          <StoryBiblePanel :book-id="bookId" @error="onBibleError" @applied="onBibleApplied" />
-        </div>
-        <div v-else aria-label="导演" class="min-h-0 flex-1 overflow-y-auto pb-4">
-          <DirectorBoard :book-id="bookId" :focus-request-id="focusRequestId" />
-        </div>
-      </div>
-    </Tabs>
+      <Sheet
+        v-model:open="directorOpen"
+        title="导演记录"
+        description="导演决策台账、待答卡点与规划变更提案。"
+        width-class="max-w-3xl w-[min(94vw,48rem)]"
+      >
+        <DirectorBoard v-if="directorOpen" :book-id="bookId" :focus-request-id="focusRequestId" />
+      </Sheet>
+    </template>
   </div>
 </template>

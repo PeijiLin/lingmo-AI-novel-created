@@ -20,9 +20,11 @@ import {
 import PlanIntentForm from './PlanIntentForm.vue'
 import PlanDraftEditor from './PlanDraftEditor.vue'
 import StudioWorkspace from './StudioWorkspace.vue'
+import { injectStudioShell } from './studioShell'
 
 const props = defineProps<{ bookId: number; bookDesc?: string; bookName?: string }>()
 
+const shell = injectStudioShell()
 const store = useWholeBook()
 const {
   plan, planLoading, planError, planBusy, planVersions, versionListLoading,
@@ -190,6 +192,7 @@ function confirmDraft(content: BookPlanContent) {
         :submitting="planBusy === 'submitting'"
         @generate="(input) => handleGenerate(input)"
         @update:intent="intent = $event"
+        @open-bible="shell?.openBible()"
       />
 
       <!-- 生成中：轮询自动推进 -->
@@ -317,6 +320,7 @@ function confirmDraft(content: BookPlanContent) {
           :initial-intent="newVersionBase"
           :submitting="planBusy === 'submitting'"
           submit-label="生成新版规划"
+          compact
           @generate="handleNewVersion"
         />
         <template #footer>
