@@ -56,6 +56,13 @@ describe('WelcomeArchitectureFlow · 多智能体架构动态流程图', () => {
     })
     expect(wrapper.find('[data-arch-dual-draft]').exists()).toBe(false)
 
+    // 跳过节点仅用虚线边框/底色区分，不得施加 opacity-80 降低 AA 对比度
+    for (const skippedId of ['planner', 'critic', 'polisher'] as const) {
+      const nodeEl = wrapper.get(`[data-arch-node="${skippedId}"]`)
+      expect(nodeEl.classes()).toContain('border-dashed')
+      expect(nodeEl.classes()).not.toContain('opacity-80')
+    }
+
     // STANDARD：意图与门控 + Writer + Critic
     await wrapper.get('[data-arch-mode-standard]').trigger('click')
     expect(root.attributes('data-active-mode')).toBe('STANDARD')

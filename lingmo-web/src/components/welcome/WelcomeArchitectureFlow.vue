@@ -244,7 +244,7 @@ const isLedgerBusActive = computed(() => isNodeActive('planner') || isNodeActive
             'relative flex min-w-0 flex-1 flex-col rounded-md border p-3 transition-all duration-200 md:px-2.5 md:py-3 lg:p-3.5',
             isNodeActive(node.id)
               ? 'border-ink-indigo/40 bg-paper-surface shadow-card'
-              : 'border-dashed border-mist-line bg-paper/70 text-ink-tertiary opacity-80',
+              : 'border-dashed border-mist-line bg-paper/70 text-ink-tertiary',
           )"
         >
           <!-- 节点序号 + 双通道启用态 -->
