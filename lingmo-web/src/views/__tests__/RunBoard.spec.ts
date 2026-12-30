@@ -165,6 +165,8 @@ describe('RunBoard · 右栏任务看板', () => {
     expect(wrapper.find('[data-run-header]').exists()).toBe(false)
     expect(wrapper.find('[data-run-pane]').exists()).toBe(false)
     expect(wrapper.find('[data-spine-chapter="1"]').exists()).toBe(false)
+    expect(wrapper.find('[data-run-view-switch]').exists()).toBe(false)
+    expect(wrapper.find('[data-run-matrix-pane]').exists()).toBe(false)
     const scroll = wrapper.find('[data-run-scroll]')
     expect(scroll.exists()).toBe(true)
     expect(scroll.classes()).toContain('overflow-y-auto')

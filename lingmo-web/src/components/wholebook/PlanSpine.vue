@@ -11,13 +11,17 @@ import { Button } from '@/components/ui'
 import { useWholeBook } from '@/composables/useWholeBookStore'
 import type { PlanChapterTone, PlanSpineChapter } from '@/utils/planProgress'
 
-const props = defineProps<{ bookName?: string }>()
+const props = defineProps<{
+  bookName?: string
+  showBackToCockpit?: boolean
+}>()
 
 const emit = defineEmits<{
   select: [chapter: PlanSpineChapter]
   history: []
   extend: []
   derive: []
+  'back-to-cockpit': []
 }>()
 
 const store = useWholeBook()
@@ -156,6 +160,16 @@ function onSelect(chapter: PlanSpineChapter) {
 <template>
   <aside class="flex min-h-full flex-col border-r border-mist-line bg-paper" aria-label="卷章导航" data-plan-spine>
     <header class="sticky top-0 z-10 shrink-0 border-b border-mist-line bg-paper px-3 pb-2.5 pt-3" data-spine-head>
+      <button
+        v-if="props.showBackToCockpit"
+        type="button"
+        class="mb-2 inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-caption font-medium text-ink-secondary transition-colors hover:bg-paper-surface hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+        data-spine-back-cockpit
+        @click="emit('back-to-cockpit')"
+      >
+        <span aria-hidden="true">←</span>
+        返回全景驾驶舱
+      </button>
       <div class="flex items-center justify-between gap-2">
         <p class="text-caption font-medium tracking-wide text-ink-tertiary">整书规划</p>
         <div class="relative">

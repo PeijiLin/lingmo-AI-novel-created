@@ -6,7 +6,7 @@
  * - 卡点计数点击定位首个卡点章（事件交给 StudioWorkspace 选中并聚焦章标题）。
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { Ban, Pause, Play, RefreshCw, RotateCcw, ScrollText, WifiOff, Wrench } from 'lucide-vue-next'
+import { Ban, PanelRightClose, PanelRightOpen, Pause, Play, RefreshCw, RotateCcw, ScrollText, WifiOff, Wrench } from 'lucide-vue-next'
 import { Badge, Button, Dialog } from '@/components/ui'
 import {
   RUN_STATUS_LABEL,
@@ -15,8 +15,17 @@ import {
 } from '@/composables/useWholeBookStore'
 import type { BookExecutionMode } from '@/api/wholeBook'
 
+const props = withDefaults(defineProps<{
+  railCollapsed?: boolean
+  showRailToggle?: boolean
+}>(), {
+  railCollapsed: false,
+  showRailToggle: false,
+})
+
 const emit = defineEmits<{
   (e: 'select-chapter', ordinal: number): void
+  (e: 'toggle-rail'): void
 }>()
 
 const store = useWholeBook()
@@ -314,6 +323,18 @@ function confirmRebuild() {
             </button>
           </div>
         </div>
+        <Button
+          v-if="props.showRailToggle"
+          variant="ghost"
+          size="sm"
+          :aria-label="props.railCollapsed ? '展开副驾' : '收起副驾'"
+          :aria-expanded="!props.railCollapsed"
+          data-strip-rail-toggle
+          @click="emit('toggle-rail')"
+        >
+          <PanelRightOpen v-if="props.railCollapsed" class="size-4" aria-hidden="true" />
+          <PanelRightClose v-else class="size-4" aria-hidden="true" />
+        </Button>
       </div>
       <div v-if="run.run.detail || canRebuild" class="flex basis-full flex-wrap items-center gap-2" data-run-detail-row>
         <p v-if="run.run.detail" class="text-caption text-cinnabar">{{ run.run.detail }}</p>

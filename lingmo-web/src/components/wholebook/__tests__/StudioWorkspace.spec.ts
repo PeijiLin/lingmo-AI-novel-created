@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { nextTick } from 'vue'
+import { nextTick, ref } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
 
@@ -44,6 +44,8 @@ vi.mock('@/composables/useToast', () => ({
 }))
 
 import StudioWorkspace from '../StudioWorkspace.vue'
+import WorkRail from '../WorkRail.vue'
+import { provideStudioShell, type StudioShellContext, type StudioWorkspaceMode } from '../studioShell'
 import { provideWholeBook } from '@/composables/useWholeBookStore'
 import type { BookPlanVo, BookRunCandidate, BookRunChapter, BookRunDetail } from '@/api/wholeBook'
 
@@ -152,20 +154,41 @@ function primeApi() {
 interface Mounted {
   wrapper: ReturnType<typeof mount>
   store: ReturnType<typeof provideWholeBook>
+  shell: StudioShellContext | null
   historyEvents: { count: number }
   locateEvents: { count: number }
 }
 
-async function mountWorkspace(options: { narrow?: boolean } = {}): Promise<Mounted> {
+async function mountWorkspace(options: {
+  narrow?: boolean
+  defaultMode?: StudioWorkspaceMode
+  withShell?: boolean
+  shellMode?: StudioWorkspaceMode
+} = {}): Promise<Mounted> {
   if (options.narrow) setInnerWidth(600)
   const historyEvents = { count: 0 }
   let store!: ReturnType<typeof provideWholeBook>
+  let shell: StudioShellContext | null = null
   const Host = defineComponent({
     setup() {
       store = provideWholeBook(8)
+      if (options.withShell) {
+        const workspaceMode = ref<StudioWorkspaceMode>(options.shellMode ?? 'cockpit')
+        const todoOpenTick = ref(0)
+        shell = provideStudioShell({
+          workspaceMode,
+          openCockpit: () => { workspaceMode.value = 'cockpit' },
+          openReader: () => { workspaceMode.value = 'reader' },
+          openBible: vi.fn(),
+          openDirector: vi.fn(),
+          todoOpenTick,
+          requestTodoOpen: () => { todoOpenTick.value += 1 },
+        })
+      }
       void store.init()
       return () => h(StudioWorkspace, {
         bookName: '长夜更夫',
+        ...(options.defaultMode ? { defaultMode: options.defaultMode } : {}),
         onHistory: () => { historyEvents.count += 1 },
       })
     },
@@ -181,7 +204,7 @@ async function mountWorkspace(options: { narrow?: boolean } = {}): Promise<Mount
   await flushPromises()
   await nextTick()
   await flushPromises()
-  return { wrapper, store, historyEvents, locateEvents: { count: 0 } }
+  return { wrapper, store, shell, historyEvents, locateEvents: { count: 0 } }
 }
 
 describe('StudioWorkspace · 整书创作左右工作台', () => {
@@ -211,7 +234,7 @@ describe('StudioWorkspace · 整书创作左右工作台', () => {
     api.getBookRun.mockResolvedValue(runDetail([chapter(1, 'READY'), chapter(2, 'READY'), chapter(3, 'PENDING')]))
     api.adoptBookRun.mockResolvedValue({ chapters: [{ ordinal: 1 }, { ordinal: 2 }], conflicts: [] })
 
-    const { wrapper, store } = await mountWorkspace()
+    const { wrapper, store } = await mountWorkspace({ defaultMode: 'reader' })
     expect(wrapper.find('[data-batch-adopt]').exists()).toBe(true)
     await wrapper.find('[data-batch-select-all]').trigger('click')
     expect(store.selectedOrdinals.value).toEqual([1, 2])
@@ -237,7 +260,7 @@ describe('StudioWorkspace · 整书创作左右工作台', () => {
     )
     api.getBookRun.mockResolvedValue(detail)
 
-    const { wrapper, store, historyEvents } = await mountWorkspace()
+    const { wrapper, store, historyEvents } = await mountWorkspace({ defaultMode: 'reader' })
 
     // 根容器为纵向 flex：任务胶囊条在上，三栏网格在下
     const root = wrapper.find('[data-studio-workspace]')
@@ -300,7 +323,7 @@ describe('StudioWorkspace · 整书创作左右工作台', () => {
     }
     api.getBookRun.mockResolvedValue(detail)
 
-    const { wrapper } = await mountWorkspace()
+    const { wrapper } = await mountWorkspace({ defaultMode: 'reader' })
     const runPane = wrapper.find('[data-run-pane]')
     const banner = runPane.find('[data-rag-warning]')
     expect(banner.exists()).toBe(true)
@@ -315,7 +338,7 @@ describe('StudioWorkspace · 整书创作左右工作台', () => {
     api.listBookRuns.mockResolvedValue([{ id: 7, status: 'PAUSED' }])
     api.getBookRun.mockResolvedValue(runDetail([chapter(1, 'READY'), chapter(2, 'PENDING'), chapter(3, 'PENDING')]))
 
-    const { wrapper, store } = await mountWorkspace()
+    const { wrapper, store } = await mountWorkspace({ defaultMode: 'reader' })
     expect(store.selectedOrdinal.value).toBe(1)
     expect(store.selectOrdinal(3)).toBe(true)
     await nextTick()
@@ -347,7 +370,7 @@ describe('StudioWorkspace · 整书创作左右工作台', () => {
       chapter(3, 'PENDING'),
     ]))
 
-    const { wrapper } = await mountWorkspace()
+    const { wrapper } = await mountWorkspace({ defaultMode: 'reader' })
 
     // 默认优先级：卡点章（第 2 章）先暴露
     expect(wrapper.find('[data-chapter-title]').text()).toBe('薄冰')
@@ -381,7 +404,7 @@ describe('StudioWorkspace · 整书创作左右工作台', () => {
     api.listBookRuns.mockResolvedValue([{ id: 7, status: 'PAUSED' }])
     api.getBookRun.mockResolvedValue(runDetail([chapter(1, 'READY'), chapter(2, 'PENDING'), chapter(3, 'PENDING')]))
 
-    const { wrapper } = await mountWorkspace({ narrow: true })
+    const { wrapper } = await mountWorkspace({ narrow: true, defaultMode: 'reader' })
     const root = wrapper.find('[data-studio-workspace]')
     expect(root.attributes('data-narrow')).toBe('true')
     expect(root.attributes('data-mobile-view')).toBe('list')
@@ -457,7 +480,7 @@ describe('StudioWorkspace · 整书创作左右工作台', () => {
     api.listBookRuns.mockResolvedValue([{ id: 7, status: 'PAUSED' }])
     api.getBookRun.mockResolvedValue(runDetail([chapter(1, 'READY'), chapter(2, 'PENDING'), chapter(3, 'PENDING')]))
 
-    const { wrapper, store } = await mountWorkspace()
+    const { wrapper, store } = await mountWorkspace({ defaultMode: 'reader' })
     const root = wrapper.find('[data-studio-workspace]')
     expect(root.attributes('data-focus')).toBeUndefined()
 
@@ -502,7 +525,7 @@ describe('StudioWorkspace · 整书创作左右工作台', () => {
     } as never
     api.getBookRun.mockResolvedValue(detail)
 
-    const { wrapper } = await mountWorkspace()
+    const { wrapper } = await mountWorkspace({ defaultMode: 'reader' })
     const root = wrapper.find('[data-studio-workspace]')
     expect(root.attributes('data-narrow')).toBeUndefined()
 
@@ -569,7 +592,7 @@ describe('StudioWorkspace · 整书创作左右工作台', () => {
       conservative: true,
     })
 
-    const { wrapper, store } = await mountWorkspace()
+    const { wrapper, store } = await mountWorkspace({ defaultMode: 'reader' })
 
     // 1. RunBoard 底部不再挂载 PendingChecksCard / RewriteDialog
     expect(wrapper.find('[data-pending-checks]').exists()).toBe(false)
@@ -631,7 +654,7 @@ describe('StudioWorkspace · 整书创作左右工作台', () => {
       chapter(3, 'PENDING'),
     ]))
 
-    const { wrapper, store } = await mountWorkspace()
+    const { wrapper } = await mountWorkspace({ defaultMode: 'reader' })
 
     // 1. 竖向分隔线可访问且支持键盘调整和双击重置
     const leftSplitter = wrapper.find('[data-splitter="left"]')
@@ -658,25 +681,172 @@ describe('StudioWorkspace · 整书创作左右工作台', () => {
     await nextTick()
     expect(rightSplitter.attributes('aria-valuenow')).toBe('368')
 
-    // 2. 切换至全景进度表视图
-    await wrapper.find('[data-view-mode-matrix]').trigger('click')
-    await flushPromises()
-    expect(wrapper.find('[data-run-matrix-pane]').exists()).toBe(true)
-
-    // 点击冲突按钮：切回阅读器、选中冲突章并打开待办页签
-    await wrapper.find('[data-matrix-conflict="2"]').trigger('click')
-    await flushPromises()
+    // 2. RunBoard 已不再内置冗余的全景进度表切换栏
+    expect(wrapper.find('[data-run-view-switch]').exists()).toBe(false)
     expect(wrapper.find('[data-run-matrix-pane]').exists()).toBe(false)
+
+    wrapper.unmount()
+  })
+
+  it('双模式切换：默认全景驾驶舱隐藏左栏，下钻审阅与返回全景不卸载副驾实例', async () => {
+    setInnerWidth(1440)
+    localStorage.setItem('guest:lingmo:book-plan:8', '31')
+    api.getBookPlan.mockResolvedValue(plan())
+    api.listBookRuns.mockResolvedValue([{ id: 7, status: 'PAUSED' }])
+    api.getBookRun.mockResolvedValue(runDetail([
+      chapter(1, 'READY', { candidateId: 11, continuityReady: true }),
+      chapter(2, 'PENDING'),
+      chapter(3, 'PENDING'),
+    ]))
+
+    const { wrapper, store } = await mountWorkspace()
+
+    // 默认 cockpit 模式：展示驾驶舱、隐藏左栏与左侧分隔线、保持右栏挂载
+    expect(wrapper.find('[data-wholebook-cockpit]').exists()).toBe(true)
+    expect(wrapper.find('[data-spine-pane]').attributes('style')).toContain('display: none')
+    expect(wrapper.find('[data-splitter="left"]').exists()).toBe(false)
+    expect(wrapper.find('[data-splitter="right"]').exists()).toBe(true)
+    expect(wrapper.find('[data-work-rail-pane]').exists()).toBe(true)
+    const railBefore = wrapper.findComponent(WorkRail).element
+    const railUidBefore = wrapper.findComponent(WorkRail).vm.$.uid
+
+    // 点击卡片进入阅读审阅：左栏与 ChapterWorkbench 出现，同一 WorkRail 实例不卸载
+    await wrapper.find('[data-card-inspect="1"]').trigger('click')
+    await flushPromises()
+    await nextTick()
+    expect(wrapper.find('[data-wholebook-cockpit]').exists()).toBe(false)
+    expect(wrapper.find('[data-spine-pane]').attributes('style') ?? '').not.toContain('display: none')
+    expect(wrapper.find('[data-chapter-workbench]').exists()).toBe(true)
+    expect(store.selectedOrdinal.value).toBe(1)
+    expect(wrapper.findComponent(WorkRail).element).toBe(railBefore)
+    expect(wrapper.findComponent(WorkRail).vm.$.uid).toBe(railUidBefore)
+
+    // 点击左栏顶部「← 返回全景驾驶舱」回到 cockpit
+    const backCockpit = wrapper.find('[data-spine-back-cockpit]')
+    expect(backCockpit.exists()).toBe(true)
+    await backCockpit.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-wholebook-cockpit]').exists()).toBe(true)
+    expect(wrapper.find('[data-spine-pane]').attributes('style')).toContain('display: none')
+    expect(wrapper.findComponent(WorkRail).element).toBe(railBefore)
+    expect(wrapper.findComponent(WorkRail).vm.$.uid).toBe(railUidBefore)
+
+    wrapper.unmount()
+  })
+
+  it('窄屏驾驶舱：展示待办/对话按钮确保底部 Sheet 可达', async () => {
+    localStorage.setItem('guest:lingmo:book-plan:8', '31')
+    api.getBookPlan.mockResolvedValue(plan())
+    api.listBookRuns.mockResolvedValue([{ id: 7, status: 'PAUSED' }])
+    api.getBookRun.mockResolvedValue(runDetail([chapter(1, 'READY'), chapter(2, 'PENDING')]))
+
+    const { wrapper } = await mountWorkspace({ narrow: true })
+    expect(wrapper.find('[data-wholebook-cockpit]').exists()).toBe(true)
+    expect(wrapper.find('[data-mobile-rail-trigger]').exists()).toBe(true)
+    expect(wrapper.find('[data-mobile-detail-bar]').exists()).toBe(false)
+
+    await wrapper.find('[data-mobile-rail-trigger]').trigger('click')
+    await flushPromises()
+    expect(document.body.textContent).toContain('待办与对话')
+
+    wrapper.unmount()
+  })
+
+  it('桌面端副驾折叠与自动展开：冲突处理与 todoOpenTick 自动展开并切至待办页签', async () => {
+    setInnerWidth(1440)
+    localStorage.setItem('guest:lingmo:book-plan:8', '31')
+    api.getBookPlan.mockResolvedValue(plan())
+    api.listBookRuns.mockResolvedValue([{ id: 7, status: 'NEEDS_ATTENTION' }])
+    api.getBookRun.mockResolvedValue(runDetail([
+      chapter(1, 'READY', { candidateId: 11, continuityReady: true }),
+      chapter(2, 'NEEDS_ATTENTION', { candidateId: 21, continuityReady: false, pendingContinuityCount: 1 }),
+      chapter(3, 'PENDING'),
+    ]))
+
+    const { wrapper, store, shell } = await mountWorkspace({ withShell: true, shellMode: 'cockpit' })
+
+    // 1. 桌面端点击副驾收起按钮：隐藏右栏、持久化 localStorage、显示右边缘把手
+    const collapseBtn = wrapper.find('[data-rail-collapse]')
+    expect(collapseBtn.exists()).toBe(true)
+    await collapseBtn.trigger('click')
+    await nextTick()
+    expect(wrapper.find('[data-work-rail-pane]').classes()).toContain('hidden')
+    expect(wrapper.find('[data-work-rail-pane]').attributes('style')).toContain('display: none')
+    expect(localStorage.getItem('lingmo:studio-rail-collapsed')).toBe('1')
+    expect(wrapper.find('[data-rail-handle]').exists()).toBe(true)
+    expect(wrapper.find('[data-strip-rail-toggle]').exists()).toBe(true)
+
+    // 先切到依据页签以便验证自动展开会切回待办页签
+    wrapper.findComponent(WorkRail).vm.openEvidence()
+    await nextTick()
+
+    // 2. 点击驾驶舱卡片「处理冲突」：自动展开副驾并切到待办页签、选中冲突章
+    await wrapper.find('[data-card-conflict="2"]').trigger('click')
+    await flushPromises()
+    await nextTick()
+    expect(localStorage.getItem('lingmo:studio-rail-collapsed')).toBe('0')
+    expect(wrapper.find('[data-work-rail-pane]').classes()).not.toContain('hidden')
+    expect(wrapper.find('[data-rail-handle]').exists()).toBe(false)
     expect(store.selectedOrdinal.value).toBe(2)
     expect(wrapper.find('[data-rail-tab="todo"]').attributes('aria-selected')).toBe('true')
 
-    // 再次切到全景表，点击第 1 行切回阅读器并选中第 1 章
-    await wrapper.find('[data-view-mode-matrix]').trigger('click')
+    // 3. 再次收起副驾并递增 shell.todoOpenTick：同样自动展开并切回待办
+    await wrapper.find('[data-strip-rail-toggle]').trigger('click')
+    await nextTick()
+    expect(localStorage.getItem('lingmo:studio-rail-collapsed')).toBe('1')
+    wrapper.findComponent(WorkRail).vm.openEvidence()
+    await nextTick()
+
+    shell!.requestTodoOpen()
     await flushPromises()
-    await wrapper.find('[data-matrix-row="1"]').trigger('click')
+    await nextTick()
+    expect(localStorage.getItem('lingmo:studio-rail-collapsed')).toBe('0')
+    expect(wrapper.find('[data-work-rail-pane]').classes()).not.toContain('hidden')
+    expect(wrapper.find('[data-rail-tab="todo"]').attributes('aria-selected')).toBe('true')
+
+    wrapper.unmount()
+  })
+
+  it('驾驶舱内定位原句证据：自动切至阅读审阅模式并高亮目标段落', async () => {
+    setInnerWidth(1440)
+    localStorage.setItem('guest:lingmo:book-plan:8', '31')
+    api.getBookPlan.mockResolvedValue(plan())
+    api.listBookRuns.mockResolvedValue([{ id: 7, status: 'NEEDS_ATTENTION' }])
+    api.getBookRun.mockResolvedValue(runDetail([
+      chapter(1, 'NEEDS_ATTENTION', { candidateId: 11, continuityReady: false, pendingContinuityCount: 1 }),
+      chapter(2, 'PENDING'),
+    ]))
+    api.getRunChapterCandidate.mockResolvedValue({
+      id: 11,
+      revision: 1,
+      draftId: 61,
+      expectedContentRevision: 1,
+      text: '开篇雾色很浓。\n\n门缝里塞进一封雨夜密信。\n\n尾声归于沉寂。',
+      snapshotId: 1,
+      fingerprint: 'fp-11',
+      continuity: {
+        status: 'BLOCKED',
+        report: {
+          summary: '1 项阻断',
+          checks: [
+            { checkId: 'chk-1', kind: 'TIMELINE', description: '信件时间冲突', verdict: 'BLOCKED', reason: '雨夜密信' },
+          ],
+        },
+      },
+    } as BookRunCandidate)
+
+    const { wrapper } = await mountWorkspace({ withShell: true, shellMode: 'cockpit' })
+    expect(wrapper.find('[data-wholebook-cockpit]').exists()).toBe(true)
+
+    wrapper.findComponent(WorkRail).vm.$emit('locate-evidence', '雨夜密信')
     await flushPromises()
-    expect(wrapper.find('[data-run-matrix-pane]').exists()).toBe(false)
-    expect(store.selectedOrdinal.value).toBe(1)
+    await nextTick()
+    await flushPromises()
+
+    expect(wrapper.find('[data-wholebook-cockpit]').exists()).toBe(false)
+    expect(wrapper.find('[data-chapter-workbench]').exists()).toBe(true)
+    const highlighted = wrapper.find('[data-candidate-text] [data-paragraph-index="1"]')
+    expect(highlighted.attributes('data-evidence-highlighted')).toBe('true')
 
     wrapper.unmount()
   })
