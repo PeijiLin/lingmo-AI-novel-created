@@ -369,4 +369,90 @@ describe('WorkRail · 决策轨（待办 / 对话 / 依据）', () => {
     expect(toast.warning).not.toHaveBeenCalled()
     wrapper.unmount()
   })
+
+  it('切换任务 A → B → A 时清空旧任务决策并重新调用 listDirectorDecisions 拉取', async () => {
+    const decisionA = {
+      id: 1, round: 1, action: 'GENERATE_NEXT', reason: '任务 A 决策',
+      evidenceIds: [], status: 'DISPATCHED', createdAt: '2026-12-30T10:00:00',
+    }
+    const decisionB = {
+      id: 2, round: 1, action: 'REVIEW_RANGE', reason: '任务 B 决策',
+      evidenceIds: [], status: 'APPLIED', createdAt: '2026-12-30T10:05:00',
+    }
+    api.listDirectorDecisions.mockImplementation(async (_bookId: number, runId: number) => {
+      if (runId === 7) return [decisionA]
+      if (runId === 9) return [decisionB]
+      return []
+    })
+
+    const wrapper = await mountRail()
+    expect(api.listDirectorDecisions).toHaveBeenCalledTimes(1)
+    expect(api.listDirectorDecisions).toHaveBeenLastCalledWith(8, 7, 50)
+    expect(storeRef!.decisions.value).toEqual([decisionA])
+
+    // 切到任务 B（9）：即使 decisions 非空（属任务 A），也必须重新拉取 B
+    storeRef!.run.value = { ...runDetail(), run: { ...runDetail().run, id: 9 } }
+    await flushPromises()
+    expect(api.listDirectorDecisions).toHaveBeenCalledTimes(2)
+    expect(api.listDirectorDecisions).toHaveBeenLastCalledWith(8, 9, 50)
+    expect(storeRef!.decisions.value).toEqual([decisionB])
+
+    // 切回任务 A（7）：不能沿用 B 的决策或因曾加载过 A 而跳过
+    storeRef!.run.value = runDetail()
+    await flushPromises()
+    expect(api.listDirectorDecisions).toHaveBeenCalledTimes(3)
+    expect(api.listDirectorDecisions).toHaveBeenLastCalledWith(8, 7, 50)
+    expect(storeRef!.decisions.value).toEqual([decisionA])
+
+    // A -> null -> B：中途置空后切到新任务也不残留旧决策
+    storeRef!.run.value = null
+    await flushPromises()
+    expect(storeRef!.decisions.value).toEqual([])
+    storeRef!.run.value = { ...runDetail(), run: { ...runDetail().run, id: 9 } }
+    await flushPromises()
+    expect(api.listDirectorDecisions).toHaveBeenCalledTimes(4)
+    expect(api.listDirectorDecisions).toHaveBeenLastCalledWith(8, 9, 50)
+    expect(storeRef!.decisions.value).toEqual([decisionB])
+    wrapper.unmount()
+  })
+
+  it('listDirectorDecisions 首次失败后，切出再切回该任务会重试拉取且静默不 toast', async () => {
+    const { toast } = await import('@/composables/useToast')
+    const decisionA = {
+      id: 1, round: 2, action: 'FINISH', reason: '重试成功',
+      evidenceIds: [], status: 'FINISH_VERIFIED', createdAt: '2026-12-30T10:10:00',
+    }
+    let aAttempts = 0
+    api.listDirectorDecisions.mockImplementation(async (_bookId: number, runId: number) => {
+      if (runId === 7) {
+        aAttempts += 1
+        if (aAttempts === 1) throw new Error('transient error')
+        return [decisionA]
+      }
+      return []
+    })
+
+    const wrapper = await mountRail()
+    expect(api.listDirectorDecisions).toHaveBeenCalledTimes(1)
+    expect(api.listDirectorDecisions).toHaveBeenLastCalledWith(8, 7, 50)
+    expect(storeRef!.decisions.value).toEqual([])
+    expect(toast.error).not.toHaveBeenCalled()
+    expect(toast.warning).not.toHaveBeenCalled()
+
+    // 切到任务 9
+    storeRef!.run.value = { ...runDetail(), run: { ...runDetail().run, id: 9 } }
+    await flushPromises()
+    expect(api.listDirectorDecisions).toHaveBeenCalledTimes(2)
+    expect(api.listDirectorDecisions).toHaveBeenLastCalledWith(8, 9, 50)
+
+    // 切回任务 7：重试并成功写入决策
+    storeRef!.run.value = runDetail()
+    await flushPromises()
+    expect(api.listDirectorDecisions).toHaveBeenCalledTimes(3)
+    expect(api.listDirectorDecisions).toHaveBeenLastCalledWith(8, 7, 50)
+    expect(storeRef!.decisions.value).toEqual([decisionA])
+    expect(toast.error).not.toHaveBeenCalled()
+    expect(toast.warning).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
 })

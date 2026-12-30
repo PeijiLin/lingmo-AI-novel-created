@@ -157,14 +157,27 @@ watch(() => store.rewrite.chapterKey, (key) => {
   if (key && sheetOpen.value) sheetOpen.value = false
 })
 
-const loadedDirectorRunIds = new Set<number>()
+let lastLoadedDirectorRunId: number | null = null
 watch(
   () => run.value?.run.id,
-  (runId) => {
-    if (runId == null || loadedDirectorRunIds.has(runId)) return
-    loadedDirectorRunIds.add(runId)
-    if ((store.decisions.value?.length ?? 0) > 0) return
-    void store.loadDirector().catch(() => {})
+  (runId, prevRunId) => {
+    if (runId == null) {
+      lastLoadedDirectorRunId = null
+      if (prevRunId != null) store.decisions.value = []
+      return
+    }
+    const switchedRun = prevRunId != null && prevRunId !== runId
+    if (!switchedRun && lastLoadedDirectorRunId === runId) return
+    if (switchedRun) {
+      store.decisions.value = []
+    } else if ((store.decisions.value?.length ?? 0) > 0) {
+      lastLoadedDirectorRunId = runId
+      return
+    }
+    lastLoadedDirectorRunId = runId
+    void store.loadDirector().catch(() => {
+      if (lastLoadedDirectorRunId === runId) lastLoadedDirectorRunId = null
+    })
   },
   { immediate: true },
 )
