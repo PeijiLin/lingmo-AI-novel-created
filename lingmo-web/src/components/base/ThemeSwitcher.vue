@@ -40,7 +40,7 @@ const activeThemeMeta = computed(
         data-theme-trigger
         aria-label="切换主题"
         :title="`切换主题 · 当前：${activeThemeMeta.label}`"
-        class="inline-flex size-9 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-ink-indigo/8 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+        class="liquid-glass-control inline-flex size-9 items-center justify-center rounded-full text-ink-secondary hover:text-ink focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-indigo/60"
       >
         <component :is="themeIcons[theme]" class="size-4" aria-hidden="true" />
       </button>

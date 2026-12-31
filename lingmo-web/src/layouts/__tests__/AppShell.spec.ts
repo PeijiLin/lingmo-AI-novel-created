@@ -145,6 +145,7 @@ describe('AppShell · 主导航完整性', () => {
     expect(wrapper.findAll('button').some((b) => b.text().includes('开始创作'))).toBe(false)
     const shellSearchInput = wrapper.get('input[data-shell-search]')
     expect(shellSearchInput.classes()).toContain('liquid-glass-control')
+    expect(shellSearchInput.classes()).toContain('focus-visible:outline-solid')
     expect(shellSearchInput.element.closest('form')?.classList.contains('xl:block')).toBe(true)
     // T19：搜索框带 ⌘K 命令面板提示
     expect(wrapper.text()).toContain('⌘K')
@@ -152,6 +153,7 @@ describe('AppShell · 主导航完整性', () => {
     const searchToggle = wrapper.get('button[aria-label="搜索"]')
     expect(searchToggle.classes()).toContain('xl:hidden')
     expect(searchToggle.classes()).toContain('liquid-glass-control')
+    expect(searchToggle.classes()).toContain('focus-visible:outline-solid')
     expect(wrapper.find('[data-mobile-search-form]').exists()).toBe(false)
 
     await router.push('/discover')
@@ -175,9 +177,15 @@ describe('AppShell · 主导航完整性', () => {
       },
     })
     await flushPromises()
+    const desktopNavWrapper = wrapper.get('nav[aria-label="主导航"][data-liquid-glass-nav]').element.parentElement!
+    expect(desktopNavWrapper.classList.contains('md:flex')).toBe(true)
     const bottomNav = wrapper.find('nav[aria-label="移动端主导航"]')
     expect(bottomNav.exists()).toBe(true)
-    expect(bottomNav.classes()).toContain('sm:hidden')
+    expect(bottomNav.classes()).toContain('md:hidden')
+    expect(bottomNav.classes()).not.toContain('sm:hidden')
+    const main = wrapper.get('main')
+    expect(main.classes()).toContain('md:pb-8')
+    expect(main.classes()).not.toContain('sm:pb-8')
     const hrefs = bottomNav.findAll('a').map((a) => a.attributes('href'))
     expect(hrefs).toEqual(['/workbench', '/bookshelf', '/discover', '/knowledgeBaseList', '/profile'])
     wrapper.unmount()
@@ -207,6 +215,7 @@ describe('AppShell · 主导航完整性', () => {
     expect(drawer.parentElement?.classList.contains('sticky')).toBe(true)
     expect(drawer.parentElement?.classList.contains('top-0')).toBe(true)
     const input = wrapper.get('[data-mobile-search]')
+    expect(input.classes()).toContain('focus-visible:outline-solid')
     await input.setValue('雾港')
     await mobileSearchForm.trigger('submit')
     await flushPromises()
@@ -265,7 +274,12 @@ describe('AppShell · 主导航完整性', () => {
 
     const trigger = wrapper.find('[data-theme-trigger]')
     expect(trigger.exists()).toBe(true)
+    expect(trigger.classes()).toContain('liquid-glass-control')
+    expect(trigger.classes()).toContain('rounded-full')
+    expect(trigger.classes()).toContain('focus-visible:outline-solid')
     await trigger.trigger('click')
+    expect(wrapper.get('button[aria-label="通知"]').classes()).toContain('focus-visible:outline-solid')
+    expect(wrapper.get('button[aria-label="用户菜单"]').classes()).toContain('focus-visible:outline-solid')
 
     const themeItems = wrapper.findAll('[data-theme-option]')
     expect(themeItems.length).toBe(3)

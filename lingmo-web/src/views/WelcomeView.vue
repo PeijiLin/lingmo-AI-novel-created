@@ -74,7 +74,9 @@ const guestNavItems = computed<LiquidGlassNavItem[]>(() =>
 )
 
 function onSelectGuestNav(key: string) {
-  activeGuestKey.value = key
+  if (GUEST_SECTION_IDS.includes(key as (typeof GUEST_SECTION_IDS)[number])) {
+    activeGuestKey.value = key
+  }
 }
 
 function updateActiveGuestSection() {

@@ -35,7 +35,9 @@ const props = withDefaults(
 
 const latestChapter = computed(() => props.summary?.latestChapter ?? null)
 
-const latestUpdatedText = computed(() => formatDateTime(latestChapter.value?.updatedTime))
+const latestUpdatedText = computed(() =>
+  formatDateTime(latestChapter.value?.updatedTime ?? props.book.lastChapterUpdateTime),
+)
 
 const bookDescText = computed(() => props.book.bookDesc?.trim() ?? '')
 

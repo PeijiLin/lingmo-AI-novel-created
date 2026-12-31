@@ -261,7 +261,11 @@ describe('Discover · B5 标签筛选', () => {
     expect(booksApi.pageBooks).toHaveBeenCalledTimes(1)
     expect(booksApi.listRanking).toHaveBeenCalledTimes(1)
 
-    await wrapper.get('button[aria-label="刷新"]').trigger('click')
+    const refreshBtn = wrapper.get('button[aria-label="刷新"]')
+    expect(refreshBtn.classes()).toContain('liquid-glass-control')
+    expect(refreshBtn.classes()).toContain('rounded-full')
+    expect(refreshBtn.classes()).toContain('focus-visible:outline-solid')
+    await refreshBtn.trigger('click')
     await flushPromises()
 
     expect(booksApi.pageBooks).toHaveBeenCalledTimes(2)
@@ -344,7 +348,10 @@ describe('Discover · B5 标签筛选', () => {
     expect(spotlight.text()).toContain('进入详情试读')
     expect(spotlight.find('a[href="/book/101"]').exists()).toBe(true)
 
-    const picks = featured.findAll('[data-discover-editorial-pick]')
+    const picksGrid = featured.get('[data-discover-editorial-picks]')
+    expect(picksGrid.classes()).toContain('content-start')
+    expect(picksGrid.classes()).toContain('items-start')
+    const picks = picksGrid.findAll('[data-discover-editorial-pick]')
     expect(picks).toHaveLength(4)
     expect(picks.map((el) => el.attributes('href'))).toEqual([
       '/book/102',

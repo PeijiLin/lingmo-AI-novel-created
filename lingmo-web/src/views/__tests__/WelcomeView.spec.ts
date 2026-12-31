@@ -231,6 +231,11 @@ describe('WelcomeView · 双态项目展示首页与动态舞台', () => {
     await flushPromises()
     expect(guestNav.get('a[aria-current="page"]').attributes('href')).toBe('#architecture')
 
+    // 点击站内路由链接（如 Ctrl/Cmd+点击新标签打开逛逛书城）不得将 discover 留在当前页激活态
+    await guestNav.get('a[href="/discover"]').trigger('click')
+    await flushPromises()
+    expect(guestNav.get('a[aria-current="page"]').attributes('href')).toBe('#architecture')
+
     // 滚动监听随可见章节更新激活态
     const stageEl = wrapper.get('#stage').element as HTMLElement
     const archEl = wrapper.get('#architecture').element as HTMLElement

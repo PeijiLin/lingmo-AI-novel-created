@@ -1,6 +1,7 @@
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import WorkbenchHero from '../WorkbenchHero.vue'
+import { formatDateTime } from '@/utils/datetime'
 import type { BookWorkbenchSummaryItem } from '@/api/books'
 
 const RouterLinkStub = {
@@ -286,6 +287,26 @@ describe('WorkbenchHero', () => {
     })
 
     expect(wrapper.find('[data-hero-run-progress]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('summary 缺失或无 latestChapter.updatedTime 时回退展示 book.lastChapterUpdateTime', () => {
+    const fallbackTime = '2026-12-28T08:30:00Z'
+    const wrapper = mount(WorkbenchHero, {
+      props: {
+        book: {
+          id: 18,
+          bookName: '旧渡口',
+          lastChapterUpdateTime: fallbackTime,
+        },
+        summary: null,
+      },
+      global: { stubs: { RouterLink: RouterLinkStub } },
+    })
+
+    expect(wrapper.get('[data-workbench-continue]').text()).toContain(
+      `更新于 ${formatDateTime(fallbackTime)}`,
+    )
     wrapper.unmount()
   })
 })

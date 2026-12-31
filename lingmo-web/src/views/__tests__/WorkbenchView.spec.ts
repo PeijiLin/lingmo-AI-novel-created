@@ -63,6 +63,8 @@ describe('WorkbenchView 服务未启动错误态', () => {
     expect(wrapper.text()).toContain('服务连接中')
     expect(wrapper.text()).not.toContain('HTTP 500')
     expect(wrapper.find('[data-workbench-unavailable-state]').exists()).toBe(true)
+    expect(wrapper.findAll('[data-service-unavailable]')).toHaveLength(1)
+    expect(wrapper.findAll('button').filter((b) => b.text().includes('立即重试'))).toHaveLength(1)
     expect(wrapper.text()).not.toContain('立起第一叠稿纸')
     const solidButtons = wrapper.findAll('button').filter((b) => b.classes().includes('bg-ink-indigo'))
     expect(solidButtons.length).toBeLessThanOrEqual(1)
@@ -617,6 +619,7 @@ describe('WorkbenchView · 视图切换、筛选、加载态与跨书待处理�
     expect(wrapper.findAll('[data-book-card-menu]')).toHaveLength(3)
     expect(wrapper.find('[data-whole-book-entry]').exists()).toBe(true)
     expect(wrapper.find('[data-workbench-search]').exists()).toBe(true)
+    expect(wrapper.get('[data-workbench-search]').attributes('type')).toBe('text')
 
     await wrapper.get('[data-workbench-filter="active"]').trigger('click')
     await flushPromises()

@@ -44,7 +44,7 @@ const showImage = computed(() => !!props.src && !failed.value)
       data-book-cover-fallback
       :class="cn(
         'relative flex size-full flex-col items-center justify-center bg-paper-surface/70',
-        compact ? 'px-1' : 'gap-3 pl-6 pr-4',
+        compact ? 'px-1' : 'gap-2 py-3 pl-6 pr-4',
       )"
     >
       <!-- 线装书脊装订线：仅常规尺寸渲染，保持小缩略图清爽 -->
@@ -69,14 +69,14 @@ const showImage = computed(() => !!props.src && !failed.value)
       />
       <span
         :class="cn(
-          'cinnabar-seal relative flex items-center justify-center rounded-sm bg-cinnabar/90 font-book font-bold text-paper-surface',
+          'cinnabar-seal relative flex shrink-0 items-center justify-center rounded-sm bg-cinnabar/90 font-book font-bold text-paper-surface',
           compact ? 'size-7 text-caption' : 'size-8 text-sm',
         )"
         aria-hidden="true"
       >书</span>
       <span
         v-if="!compact"
-        class="vertical-title relative max-h-[70%] overflow-hidden font-book text-base leading-6 font-semibold text-ink"
+        class="vertical-title relative min-h-0 max-h-[58%] overflow-hidden font-book text-base leading-6 font-semibold text-ink"
         :title="title"
       >
         {{ title }}

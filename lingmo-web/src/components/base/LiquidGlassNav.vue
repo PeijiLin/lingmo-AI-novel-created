@@ -26,11 +26,16 @@ export interface LiquidGlassNavItem {
   active?: boolean
 }
 
-const props = defineProps<{
-  items: ReadonlyArray<LiquidGlassNavItem>
-  ariaLabel?: string
-  class?: string
-}>()
+const props = withDefaults(
+  defineProps<{
+    items: ReadonlyArray<LiquidGlassNavItem>
+    ariaLabel?: string
+    class?: string
+  }>(),
+  {
+    ariaLabel: '主导航',
+  },
+)
 
 const emit = defineEmits<{
   select: [key: string]
@@ -85,7 +90,7 @@ function setItemRef(key: string, target: Element | ComponentPublicInstance | nul
 
 function itemClass(item: LiquidGlassNavItem): string {
   return cn(
-    'relative z-10 inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 text-body-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40',
+    'relative z-10 inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 text-body-sm transition-colors duration-150 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-indigo/60',
     item.active
       ? cn('font-semibold text-ink', !indicatorReady.value && 'liquid-glass-active')
       : 'font-medium text-ink-secondary hover:text-ink',

@@ -161,155 +161,154 @@ function submitShellSearch() {
   <div class="flex min-h-screen flex-col bg-paper">
     <div class="sticky top-0 z-[var(--z-sticky)]">
       <header class="h-16 liquid-glass-bar">
-      <div class="mx-auto flex h-full w-full max-w-6xl items-center justify-between gap-2 px-4 sm:px-6 lg:grid lg:grid-cols-[1fr_auto_1fr]">
-        <!-- 品牌：灵墨（与 WelcomeView 严格等宽对齐） -->
-        <RouterLink
-          to="/"
-          class="flex shrink-0 items-center gap-2 justify-self-start whitespace-nowrap rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
-          aria-label="灵墨 首页"
-        >
-          <span class="flex size-7 items-center justify-center rounded-sm bg-ink-indigo font-book text-body-sm font-bold text-paper-surface" aria-hidden="true">墨</span>
-          <span class="font-book text-body-lg font-semibold tracking-wide text-ink">灵墨</span>
-        </RouterLink>
-
-        <div class="hidden justify-self-center md:flex">
-          <LiquidGlassNav :items="desktopNavItems" aria-label="主导航" />
-        </div>
-
-        <div class="flex shrink-0 items-center gap-1.5 justify-self-end sm:gap-2">
-          <!-- ≥xl：紧凑液态玻璃搜索框（避免 1280px 挤压居中五项胶囊） -->
-          <form
-            v-if="showShellSearch"
-            class="hidden xl:block xl:w-44"
-            @submit.prevent="submitShellSearch"
+        <div class="mx-auto flex h-full w-full max-w-6xl items-center justify-between gap-2 px-4 sm:px-6 lg:grid lg:grid-cols-[1fr_auto_1fr]">
+          <!-- 品牌：灵墨（与 WelcomeView 严格等宽对齐） -->
+          <RouterLink
+            to="/"
+            class="flex shrink-0 items-center gap-2 justify-self-start whitespace-nowrap rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+            aria-label="灵墨 首页"
           >
-            <div class="relative">
-              <Search class="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-ink-tertiary" aria-hidden="true" />
-              <input
-                v-model="shellKeyword"
-                type="search"
-                placeholder="搜书名或作者"
-                maxlength="50"
-                data-shell-search
-                aria-label="搜索书名或作者"
-                class="liquid-glass-control h-9 w-full rounded-full pl-8 pr-10 text-body-sm text-ink placeholder:text-ink-tertiary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-indigo/60"
-              />
-              <button
-                type="button"
-                class="absolute right-2 top-1/2 -translate-y-1/2 rounded border border-mist-line bg-paper px-1 py-px text-caption leading-tight text-ink-tertiary transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
-                aria-label="打开命令面板"
-                title="命令面板快捷键"
-                @click="openCommandPalette"
-              >⌘K</button>
-            </div>
-          </form>
-          <!-- <xl：搜索收成液态玻璃图标，点击展开搜索行 -->
-          <button
-            v-if="showShellSearch"
-            type="button"
-            class="liquid-glass-control inline-flex size-9 items-center justify-center rounded-full text-ink-secondary hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-indigo/60 xl:hidden"
-            aria-label="搜索"
-            :aria-expanded="mobileSearchOpen"
-            @click="mobileSearchOpen = !mobileSearchOpen"
-          >
-            <Search class="size-4" />
-          </button>
+            <span class="flex size-7 items-center justify-center rounded-sm bg-ink-indigo font-book text-body-sm font-bold text-paper-surface" aria-hidden="true">墨</span>
+            <span class="font-book text-body-lg font-semibold tracking-wide text-ink">灵墨</span>
+          </RouterLink>
 
-          <ThemeSwitcher />
+          <div class="hidden justify-self-center md:flex">
+            <LiquidGlassNav :items="desktopNavItems" aria-label="主导航" />
+          </div>
 
-          <DropdownMenu v-if="store.isLoggedIn" v-model:open="bellOpen">
-            <template #trigger>
-              <button
-                type="button"
-                class="liquid-glass-control relative inline-flex size-9 items-center justify-center rounded-full text-ink-secondary hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-indigo/60"
-                aria-label="通知"
-              >
-                <Bell class="size-4" />
-                <span
-                  v-if="unreadCount > 0"
-                  data-notification-badge
-                  class="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-cinnabar px-1 text-caption font-semibold leading-none text-paper-surface"
-                >{{ unreadCount > 99 ? '99+' : unreadCount }}</span>
-              </button>
-            </template>
-            <div class="w-80 max-w-[calc(100vw-2rem)]">
-              <div class="flex items-center justify-between px-3 py-2">
-                <span class="text-xs font-medium text-ink">通知</span>
+          <div class="flex shrink-0 items-center gap-1.5 justify-self-end sm:gap-2">
+            <!-- ≥xl：紧凑液态玻璃搜索框（避免 1280px 挤压居中五项胶囊） -->
+            <form
+              v-if="showShellSearch"
+              class="hidden xl:block xl:w-44"
+              @submit.prevent="submitShellSearch"
+            >
+              <div class="relative">
+                <Search class="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-ink-tertiary" aria-hidden="true" />
+                <input
+                  v-model="shellKeyword"
+                  type="search"
+                  placeholder="搜书名或作者"
+                  maxlength="50"
+                  data-shell-search
+                  aria-label="搜索书名或作者"
+                  class="liquid-glass-control h-9 w-full rounded-full pl-8 pr-10 text-body-sm text-ink placeholder:text-ink-tertiary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-indigo/60"
+                />
                 <button
                   type="button"
-                  class="rounded-sm text-xs text-ink-secondary transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
-                  data-mark-all-read
-                  @click="markAllRead"
-                >
-                  全部已读
-                </button>
+                  class="absolute right-2 top-1/2 -translate-y-1/2 rounded border border-mist-line bg-paper px-1 py-px text-caption leading-tight text-ink-tertiary transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+                  aria-label="打开命令面板"
+                  title="命令面板快捷键"
+                  @click="openCommandPalette"
+                >⌘K</button>
               </div>
-              <p v-if="notifications.length === 0" class="px-3 pb-3 text-xs text-ink-tertiary">暂无通知</p>
-              <ul v-else class="max-h-80 overflow-y-auto pb-1">
-                <li v-for="item in notifications" :key="item.id">
+            </form>
+            <!-- <xl：搜索收成液态玻璃图标，点击展开搜索行 -->
+            <button
+              v-if="showShellSearch"
+              type="button"
+              class="liquid-glass-control inline-flex size-9 items-center justify-center rounded-full text-ink-secondary hover:text-ink focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-indigo/60 xl:hidden"
+              aria-label="搜索"
+              :aria-expanded="mobileSearchOpen"
+              @click="mobileSearchOpen = !mobileSearchOpen"
+            >
+              <Search class="size-4" />
+            </button>
+
+            <ThemeSwitcher />
+
+            <DropdownMenu v-if="store.isLoggedIn" v-model:open="bellOpen">
+              <template #trigger>
+                <button
+                  type="button"
+                  class="liquid-glass-control relative inline-flex size-9 items-center justify-center rounded-full text-ink-secondary hover:text-ink focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-indigo/60"
+                  aria-label="通知"
+                >
+                  <Bell class="size-4" />
+                  <span
+                    v-if="unreadCount > 0"
+                    data-notification-badge
+                    class="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-cinnabar px-1 text-caption font-semibold leading-none text-paper-surface"
+                  >{{ unreadCount > 99 ? '99+' : unreadCount }}</span>
+                </button>
+              </template>
+              <div class="w-80 max-w-[calc(100vw-2rem)]">
+                <div class="flex items-center justify-between px-3 py-2">
+                  <span class="text-xs font-medium text-ink">通知</span>
                   <button
                     type="button"
-                    class="flex w-full items-start gap-2 px-3 py-2 text-left transition-colors hover:bg-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ink-indigo/40"
-                    :data-notification-id="item.id"
-                    @click="openNotification(item)"
+                    class="rounded-sm text-xs text-ink-secondary transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+                    data-mark-all-read
+                    @click="markAllRead"
                   >
-                    <span
-                      v-if="!item.isRead"
-                      class="mt-1.5 size-1.5 shrink-0 rounded-full bg-cinnabar"
-                      aria-hidden="true"
-                    />
-                    <span class="min-w-0 flex-1">
-                      <span class="block truncate text-xs font-medium text-ink">{{ item.title }}</span>
-                      <span v-if="item.content" class="mt-0.5 block truncate text-xs text-ink-secondary">{{ item.content }}</span>
-                      <span class="mt-0.5 block text-caption text-ink-tertiary">{{ formatNotificationTime(item.createTime) }}</span>
-                    </span>
+                    全部已读
                   </button>
-                </li>
-              </ul>
-            </div>
-          </DropdownMenu>
+                </div>
+                <p v-if="notifications.length === 0" class="px-3 pb-3 text-xs text-ink-tertiary">暂无通知</p>
+                <ul v-else class="max-h-80 overflow-y-auto pb-1">
+                  <li v-for="item in notifications" :key="item.id">
+                    <button
+                      type="button"
+                      class="flex w-full items-start gap-2 px-3 py-2 text-left transition-colors hover:bg-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ink-indigo/40"
+                      :data-notification-id="item.id"
+                      @click="openNotification(item)"
+                    >
+                      <span
+                        v-if="!item.isRead"
+                        class="mt-1.5 size-1.5 shrink-0 rounded-full bg-cinnabar"
+                        aria-hidden="true"
+                      />
+                      <span class="min-w-0 flex-1">
+                        <span class="block truncate text-xs font-medium text-ink">{{ item.title }}</span>
+                        <span v-if="item.content" class="mt-0.5 block truncate text-xs text-ink-secondary">{{ item.content }}</span>
+                        <span class="mt-0.5 block text-caption text-ink-tertiary">{{ formatNotificationTime(item.createTime) }}</span>
+                      </span>
+                    </button>
+                  </li>
+                </ul>
+              </div>
+            </DropdownMenu>
 
-          <DropdownMenu v-model:open="userMenuOpen">
-            <template #trigger>
-              <button
-                type="button"
-                class="liquid-glass-control flex size-8 items-center justify-center rounded-full font-book text-xs text-ink hover:text-ink-indigo focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-indigo/60"
-                aria-label="用户菜单"
-              >
-                {{ avatarLetter }}
-              </button>
-            </template>
-            <div class="px-2.5 py-1.5 text-xs text-ink-secondary">
-              {{ profileName || (store.userId ? `用户 ${store.userId}` : '—') }}
-            </div>
-            <template v-if="store.isLoggedIn">
-              <DropdownItem @select="router.push('/profile')">
-                <CircleUserRound class="size-3.5" />
-                个人主页
-              </DropdownItem>
-              <DropdownItem @select="router.push('/workbench')">
-                <BookOpen class="size-3.5" />
-                我的作品
-              </DropdownItem>
-              <DropdownItem danger @select="logout()">
-                <LogOut class="size-3.5" />
-                登出
-              </DropdownItem>
-            </template>
-            <template v-else>
-              <DropdownItem @select="router.push('/login')">
-                <CircleUserRound class="size-3.5" />
-                登录
-              </DropdownItem>
-              <DropdownItem @select="router.push('/register')">
-                <Feather class="size-3.5" />
-                注册
-              </DropdownItem>
-            </template>
-          </DropdownMenu>
+            <DropdownMenu v-model:open="userMenuOpen">
+              <template #trigger>
+                <button
+                  type="button"
+                  class="liquid-glass-control flex size-8 items-center justify-center rounded-full font-book text-xs text-ink hover:text-ink-indigo focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-indigo/60"
+                  aria-label="用户菜单"
+                >
+                  {{ avatarLetter }}
+                </button>
+              </template>
+              <div class="px-2.5 py-1.5 text-xs text-ink-secondary">
+                {{ profileName || (store.userId ? `用户 ${store.userId}` : '—') }}
+              </div>
+              <template v-if="store.isLoggedIn">
+                <DropdownItem @select="router.push('/profile')">
+                  <CircleUserRound class="size-3.5" />
+                  个人主页
+                </DropdownItem>
+                <DropdownItem @select="router.push('/workbench')">
+                  <BookOpen class="size-3.5" />
+                  我的作品
+                </DropdownItem>
+                <DropdownItem danger @select="logout()">
+                  <LogOut class="size-3.5" />
+                  登出
+                </DropdownItem>
+              </template>
+              <template v-else>
+                <DropdownItem @select="router.push('/login')">
+                  <CircleUserRound class="size-3.5" />
+                  登录
+                </DropdownItem>
+                <DropdownItem @select="router.push('/register')">
+                  <Feather class="size-3.5" />
+                  注册
+                </DropdownItem>
+              </template>
+            </DropdownMenu>
+          </div>
         </div>
-      </div>
-
       </header>
 
       <!-- 窄屏搜索展开行（<xl）：与 <header> 平级置入无模糊 sticky 容器，避免嵌套 backdrop-filter 导致毛玻璃失效 -->
@@ -327,7 +326,7 @@ function submitShellSearch() {
               placeholder="搜书名或作者"
               maxlength="50"
               aria-label="搜索书名或作者"
-              class="liquid-glass-control h-9 w-full rounded-full pl-8 pr-3 text-body-sm text-ink placeholder:text-ink-tertiary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-indigo/60"
+              class="liquid-glass-control h-9 w-full rounded-full pl-8 pr-3 text-body-sm text-ink placeholder:text-ink-tertiary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-indigo/60"
             />
           </div>
         </form>
@@ -339,7 +338,7 @@ function submitShellSearch() {
         aria-hidden="true"
         class="portal-ambient-aura pointer-events-none absolute inset-x-0 top-0 h-56"
       />
-      <main class="relative z-10 mx-auto w-full max-w-6xl px-4 pt-6 pb-24 sm:px-6 sm:pb-8">
+      <main class="relative z-10 mx-auto w-full max-w-6xl px-4 pt-6 pb-24 sm:px-6 md:pb-8">
         <slot />
       </main>
     </div>
@@ -347,7 +346,7 @@ function submitShellSearch() {
     <!-- 移动端底部主导航：五项 -->
     <nav
       aria-label="移动端主导航"
-      class="fixed inset-x-0 bottom-0 z-[var(--z-bottom-nav)] border-t border-mist-line bg-paper-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-sm sm:hidden"
+      class="fixed inset-x-0 bottom-0 z-[var(--z-bottom-nav)] border-t border-mist-line bg-paper-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-sm md:hidden"
     >
       <div class="flex">
         <RouterLink

@@ -680,7 +680,7 @@ async function handleWholeCreate() {
     </header>
 
     <div
-      v-if="serviceUnavailable"
+      v-if="serviceUnavailable && (loading || books.length > 0)"
       data-service-unavailable
       class="mt-4 flex items-center gap-2 rounded-md border border-cinnabar-line bg-cinnabar-wash px-3 py-2 text-xs text-ink-secondary"
     >
@@ -737,13 +737,15 @@ async function handleWholeCreate() {
     <!-- 状态 2.5：服务不可达（避免误展示 0 本开篇舞台与重复主按钮） -->
     <section
       v-else-if="serviceUnavailable"
+      data-service-unavailable
       data-workbench-unavailable-state
       aria-label="服务暂不可用"
       class="mt-5 flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-cinnabar-line bg-paper-surface/80 px-6 py-14 text-center"
     >
       <p class="font-book text-title font-semibold text-ink">暂时无法读取手稿列表</p>
       <p class="max-w-md text-body-sm leading-relaxed text-ink-secondary">
-        {{ serviceRetryExhausted ? '请确认后端服务已启动后点击下方按钮重新连接。' : '正在自动重新连接服务，请稍候片刻…' }}
+        <span v-if="serviceRetryExhausted">仍无法连接服务，请确认后端已启动后再试。</span>
+        <span v-else>服务连接中，请稍候…正在自动重试。</span>
       </p>
       <Button variant="outline" size="sm" @click="retryNow">
         <RefreshCw :class="cn('size-3.5', !serviceRetryExhausted && 'animate-spin')" aria-hidden="true" />
@@ -775,7 +777,7 @@ async function handleWholeCreate() {
                 <Search class="pointer-events-none absolute left-2.5 size-3.5 text-ink-tertiary" aria-hidden="true" />
                 <input
                   v-model="searchQuery"
-                  type="search"
+                  type="text"
                   data-workbench-search
                   aria-label="搜索手稿"
                   placeholder="筛选书名、简介或方向"

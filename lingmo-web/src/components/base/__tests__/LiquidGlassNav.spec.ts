@@ -92,6 +92,8 @@ describe('LiquidGlassNav', () => {
     expect(links[0]!.attributes('aria-current')).toBe('page')
     expect(links[0]!.attributes('data-active')).toBe('true')
     expect(links[0]!.classes()).toContain('liquid-glass-active')
+    expect(links[0]!.classes()).toContain('focus-visible:outline-solid')
+    expect(links[0]!.classes()).not.toContain('focus-visible:outline-none')
     expect(links[1]!.attributes('aria-current')).toBeUndefined()
     expect(links[1]!.attributes('data-active')).toBeUndefined()
     expect(links[1]!.classes()).not.toContain('liquid-glass-active')
@@ -110,6 +112,7 @@ describe('LiquidGlassNav', () => {
       global: { stubs: { RouterLink: RouterLinkStub } },
     })
 
+    expect(wrapper.get('[data-liquid-glass-nav]').attributes('aria-label')).toBe('主导航')
     const links = wrapper.findAll('a')
     await links[1]!.trigger('click')
     await links[2]!.trigger('click')
@@ -125,6 +128,7 @@ describe('LiquidGlassNav', () => {
       global: { stubs: { RouterLink: RouterLinkStub } },
     })
 
+    expect(wrapper.get('[data-liquid-glass-nav]').attributes('aria-label')).toBe('主导航')
     const links = wrapper.findAll('a').map((link) => link.element as HTMLElement)
     mockElementMetrics(links[0]!, 4, 80)
     mockElementMetrics(links[1]!, 86, 84)
@@ -176,6 +180,10 @@ describe('BookCover · 线装书封回退态', () => {
 
     const fallback = wrapper.get('[data-book-cover-fallback]')
     expect(fallback.find('[data-book-cover-stitch]').exists()).toBe(true)
+    expect(fallback.get('.cinnabar-seal').classes()).toContain('shrink-0')
+    const verticalTitle = fallback.get('.vertical-title')
+    expect(verticalTitle.classes()).toContain('min-h-0')
+    expect(verticalTitle.classes()).toContain('max-h-[58%]')
     expect(fallback.text()).toContain('雾港夜行')
     wrapper.unmount()
   })

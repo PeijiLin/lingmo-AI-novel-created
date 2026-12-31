@@ -234,9 +234,16 @@ onMounted(async () => {
           size="sm"
           @update:model-value="onViewChange"
         />
-        <Button variant="ghost" size="icon-sm" aria-label="刷新" title="刷新" :loading="loading" @click="refreshDiscover">
-          <RefreshCw class="size-4" />
-        </Button>
+        <button
+          type="button"
+          aria-label="刷新"
+          title="刷新"
+          :disabled="loading"
+          class="liquid-glass-control inline-flex size-9 items-center justify-center rounded-full text-ink-secondary hover:text-ink focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-indigo/60 disabled:pointer-events-none disabled:opacity-50"
+          @click="refreshDiscover"
+        >
+          <RefreshCw :class="['size-4', loading && 'animate-spin']" aria-hidden="true" />
+        </button>
       </template>
     </PageHeader>
 
@@ -376,7 +383,7 @@ onMounted(async () => {
         <div
           v-if="editorialPicks.length > 0"
           data-discover-editorial-picks
-          class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:col-span-7"
+          class="grid grid-cols-1 content-start items-start gap-3 sm:grid-cols-2 lg:col-span-7"
         >
           <RouterLink
             v-for="book in editorialPicks"
