@@ -72,7 +72,7 @@ describe('AppShell · 主导航完整性', () => {
     notificationApi.markAllNotificationsRead.mockResolvedValue(0)
   })
 
-  it('主导航收为四项（创作/书架/发现/知识库），排行归入发现页分段', async () => {
+  it('主导航统一为五项液态玻璃胶囊（首页/创作/书架/发现/知识库），排行归入发现高亮', async () => {
     const router = memoryRouter()
     await router.push('/workbench')
     await router.isReady()
@@ -86,21 +86,49 @@ describe('AppShell · 主导航完整性', () => {
       },
     })
     await flushPromises()
-    const navLinks = wrapper.findAll('nav[aria-label="主导航"] a')
+    const header = wrapper.get('header')
+    expect(header.classes()).toContain('h-16')
+    expect(header.classes()).toContain('liquid-glass-bar')
+    expect(header.find('.lg\\:grid-cols-\\[1fr_auto_1fr\\]').exists()).toBe(true)
+
+    const nav = wrapper.get('nav[aria-label="主导航"][data-liquid-glass-nav]')
+    const navLinks = nav.findAll('a')
     const byHref = new Map(navLinks.map((a) => [a.attributes('href'), a.text()]))
-    expect(Array.from(byHref.keys())).toEqual(['/workbench', '/bookshelf', '/discover', '/knowledgeBaseList'])
-    expect(byHref.get('/discover')).toContain('发现')
+    expect(Array.from(byHref.keys())).toEqual([
+      '/',
+      '/workbench',
+      '/bookshelf',
+      '/discover',
+      '/knowledgeBaseList',
+    ])
+    expect(byHref.get('/')).toContain('首页')
     expect(byHref.get('/workbench')).toContain('创作')
+    expect(byHref.get('/bookshelf')).toContain('书架')
+    expect(byHref.get('/discover')).toContain('发现')
+    expect(byHref.get('/knowledgeBaseList')).toContain('知识库')
+    expect(nav.get('a[aria-current="page"]').attributes('href')).toBe('/workbench')
+
     // /ranking 仍可直达且归属「发现」高亮
     await router.push('/ranking')
     await flushPromises()
-    expect(wrapper.find('nav[aria-label="主导航"] a[aria-current="page"]').attributes('href')).toBe('/discover')
-    // 品牌标识统一指回首页 /
-    expect(wrapper.get('a[aria-label="灵墨 首页"]').attributes('href')).toBe('/')
+    expect(nav.get('a[aria-current="page"]').attributes('href')).toBe('/discover')
+
+    // / 高亮「首页」
+    await router.push('/')
+    await flushPromises()
+    expect(nav.get('a[aria-current="page"]').attributes('href')).toBe('/')
+
+    // 品牌标识统一指回首页 /，且不带副标题以便与 WelcomeView 等宽对齐
+    const brand = wrapper.get('a[aria-label="灵墨 首页"]')
+    expect(brand.attributes('href')).toBe('/')
+    expect(brand.text()).not.toContain('AI 小说创作平台')
+
+    // 顶区渲染主题随动环境光晕
+    expect(wrapper.find('.portal-ambient-aura').exists()).toBe(true)
     wrapper.unmount()
   })
 
-  it('顶栏不再重复「开始创作」，窄屏搜索收成图标展开；发现页隐藏顶栏搜索', async () => {
+  it('顶栏不再重复「开始创作」，<xl 搜索收成图标展开；发现页隐藏顶栏搜索', async () => {
     const router = memoryRouter()
     await router.push('/workbench')
     await router.isReady()
@@ -115,11 +143,15 @@ describe('AppShell · 主导航完整性', () => {
     })
     await flushPromises()
     expect(wrapper.findAll('button').some((b) => b.text().includes('开始创作'))).toBe(false)
-    expect(wrapper.find('input[data-shell-search]').exists()).toBe(true)
+    const shellSearchInput = wrapper.get('input[data-shell-search]')
+    expect(shellSearchInput.classes()).toContain('liquid-glass-control')
+    expect(shellSearchInput.element.closest('form')?.classList.contains('xl:block')).toBe(true)
     // T19：搜索框带 ⌘K 命令面板提示
     expect(wrapper.text()).toContain('⌘K')
-    // <lg 搜索图标默认收起展开行
-    expect(wrapper.find('button[aria-label="搜索"]').exists()).toBe(true)
+    // <xl 搜索图标默认收起展开行
+    const searchToggle = wrapper.get('button[aria-label="搜索"]')
+    expect(searchToggle.classes()).toContain('xl:hidden')
+    expect(searchToggle.classes()).toContain('liquid-glass-control')
     expect(wrapper.find('[data-mobile-search-form]').exists()).toBe(false)
 
     await router.push('/discover')

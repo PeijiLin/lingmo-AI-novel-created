@@ -1,11 +1,42 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { defineComponent, h } from 'vue'
 
 const replaceMock = vi.fn()
 const isAuthenticatedMock = vi.fn(() => false)
+const getMyProfileMock = vi.fn()
+const getUnreadNotificationCountMock = vi.fn()
+const useAuthMock = vi.fn()
 
 vi.mock('vue-router', () => ({
   useRouter: () => ({ replace: replaceMock, push: vi.fn() }),
+  RouterLink: defineComponent({
+    name: 'RouterLink',
+    props: { to: { type: [String, Object], required: true } },
+    setup(props, { slots, attrs }) {
+      return () =>
+        h(
+          'a',
+          {
+            ...attrs,
+            href: typeof props.to === 'string' ? props.to : (props.to as { path?: string }).path,
+          },
+          slots.default?.(),
+        )
+    },
+  }),
+}))
+
+vi.mock('@/api/user', () => ({
+  getMyProfile: (...args: unknown[]) => getMyProfileMock(...args),
+}))
+
+vi.mock('@/api/notifications', () => ({
+  getUnreadNotificationCount: (...args: unknown[]) => getUnreadNotificationCountMock(...args),
+}))
+
+vi.mock('@/composables/useAuth', () => ({
+  useAuth: (...args: unknown[]) => useAuthMock(...args),
 }))
 
 vi.mock('@/utils/token', async (importOriginal) => {
@@ -40,6 +71,9 @@ describe('WelcomeView · 双态项目展示首页与动态舞台', () => {
     delete document.documentElement.dataset.theme
     delete document.documentElement.dataset.motion
     replaceMock.mockClear()
+    getMyProfileMock.mockClear()
+    getUnreadNotificationCountMock.mockClear()
+    useAuthMock.mockClear()
     isAuthenticatedMock.mockReturnValue(false)
   })
 
@@ -53,14 +87,28 @@ describe('WelcomeView · 双态项目展示首页与动态舞台', () => {
     const wrapper = mountWelcome()
     await flushPromises()
 
-    // 解除旧版重定向逻辑
+    // 解除旧版重定向逻辑与零认证接口请求
     expect(replaceMock).not.toHaveBeenCalled()
+    expect(getMyProfileMock).not.toHaveBeenCalled()
+    expect(getUnreadNotificationCountMock).not.toHaveBeenCalled()
+    expect(useAuthMock).not.toHaveBeenCalled()
 
-    // 顶栏显示登录态门户导航与工作台描边入口，不出现登录/注册
-    expect(wrapper.find('header a[href="/workbench"]').exists()).toBe(true)
-    expect(wrapper.find('header a[href="/bookshelf"]').exists()).toBe(true)
-    expect(wrapper.find('header a[href="/discover"]').exists()).toBe(true)
-    expect(wrapper.find('header a[href="/knowledgeBaseList"]').exists()).toBe(true)
+    // 顶栏与 AppShell 采用一致的液态玻璃结构及五项胶囊导航
+    const header = wrapper.get('header')
+    expect(header.classes()).toContain('h-16')
+    expect(header.classes()).toContain('liquid-glass-bar')
+    expect(header.find('.lg\\:grid-cols-\\[1fr_auto_1fr\\]').exists()).toBe(true)
+
+    const nav = wrapper.get('nav[aria-label="主导航"][data-liquid-glass-nav]')
+    expect(nav.findAll('a').map((a) => a.attributes('href'))).toEqual([
+      '/',
+      '/workbench',
+      '/bookshelf',
+      '/discover',
+      '/knowledgeBaseList',
+    ])
+    expect(nav.get('a[aria-current="page"]').attributes('href')).toBe('/')
+    expect(wrapper.find('header [data-theme-trigger]').exists()).toBe(true)
     expect(wrapper.find('header a[href="/login"]').exists()).toBe(false)
     expect(wrapper.find('header a[href="/register"]').exists()).toBe(false)
     expect(wrapper.findAll('a button')).toHaveLength(0)
@@ -69,6 +117,8 @@ describe('WelcomeView · 双态项目展示首页与动态舞台', () => {
       .findAll('header a[href="/workbench"]')
       .filter((el) => el.classes().includes('border'))
     expect(headerCtas).toHaveLength(1)
+    expect(headerCtas[0]!.classes()).toContain('liquid-glass-control')
+    expect(headerCtas[0]!.classes()).toContain('rounded-full')
     expect(headerCtas[0]!.classes()).not.toContain('bg-ink-indigo')
     expect(headerCtas[0]!.text()).toContain('工作台')
     expect(headerCtas[0]!.text()).toContain('进入创作台')
@@ -116,6 +166,7 @@ describe('WelcomeView · 双态项目展示首页与动态舞台', () => {
     window.dispatchEvent(new CustomEvent(AUTH_EXPIRED_EVENT))
     await flushPromises()
 
+    expect(wrapperA.find('nav[aria-label="页面导航"][data-liquid-glass-nav]').exists()).toBe(true)
     expect(wrapperA.find('header a[href="/login"]').exists()).toBe(true)
     expect(wrapperA.find('header a[href="/register"]').exists()).toBe(true)
     expect(wrapperA.find('main section:first-of-type a[href="/register"]').text()).toContain(
@@ -131,6 +182,7 @@ describe('WelcomeView · 双态项目展示首页与动态舞台', () => {
     expect(removedEvents).toContain(AUTH_EXPIRED_EVENT)
     expect(removedEvents).toContain('storage')
     expect(removedEvents).toContain('focus')
+    expect(removedEvents).toContain('scroll')
 
     // 场景 B：跨标签 storage 事件
     isAuthenticatedMock.mockReturnValue(true)
@@ -158,23 +210,80 @@ describe('WelcomeView · 双态项目展示首页与动态舞台', () => {
     wrapperC.unmount()
   })
 
-  it('访客态渲染顶栏导航、Hero 亮点、主题切换器与单一实心主按钮', async () => {
+  it('访客态渲染顶栏液态玻璃胶囊导航、锚点激活与滚动联动、单一实心主按钮', async () => {
     const wrapper = mountWelcome()
     await flushPromises()
 
-    expect(wrapper.find('header a[href="#stage"]').exists()).toBe(true)
-    expect(wrapper.find('header a[href="#architecture"]').exists()).toBe(true)
-    expect(wrapper.find('header a[href="#capabilities"]').exists()).toBe(true)
-    expect(wrapper.find('header a[href="/discover"]').exists()).toBe(true)
+    const guestNav = wrapper.get('nav[aria-label="页面导航"][data-liquid-glass-nav]')
+    const guestLinks = guestNav.findAll('a')
+    expect(guestLinks.map((a) => a.attributes('href'))).toEqual([
+      '#stage',
+      '#architecture',
+      '#capabilities',
+      '/discover',
+    ])
+    expect(guestNav.get('a[aria-current="page"]').attributes('href')).toBe('#stage')
+
+    // 点击锚点立即切换激活态
+    await guestNav.get('a[href="#architecture"]').trigger('click')
+    await flushPromises()
+    expect(guestNav.get('a[aria-current="page"]').attributes('href')).toBe('#architecture')
+
+    // 滚动监听随可见章节更新激活态
+    const stageEl = wrapper.get('#stage').element as HTMLElement
+    const archEl = wrapper.get('#architecture').element as HTMLElement
+    const capEl = wrapper.get('#capabilities').element as HTMLElement
+    vi.spyOn(stageEl, 'getBoundingClientRect').mockReturnValue({
+      top: -600,
+      bottom: -100,
+      height: 500,
+      width: 1000,
+      left: 0,
+      right: 1000,
+      x: 0,
+      y: -600,
+      toJSON: () => ({}),
+    })
+    vi.spyOn(archEl, 'getBoundingClientRect').mockReturnValue({
+      top: -300,
+      bottom: -10,
+      height: 290,
+      width: 1000,
+      left: 0,
+      right: 1000,
+      x: 0,
+      y: -300,
+      toJSON: () => ({}),
+    })
+    vi.spyOn(capEl, 'getBoundingClientRect').mockReturnValue({
+      top: 80,
+      bottom: 600,
+      height: 520,
+      width: 1000,
+      left: 0,
+      right: 1000,
+      x: 0,
+      y: 80,
+      toJSON: () => ({}),
+    })
+    window.dispatchEvent(new Event('scroll'))
+    await flushPromises()
+    expect(guestNav.get('a[aria-current="page"]').attributes('href')).toBe('#capabilities')
+
     expect(wrapper.find('header a[href="/login"]').exists()).toBe(true)
     expect(wrapper.find('header a[href="/register"]').exists()).toBe(true)
     expect(wrapper.find('header [data-theme-trigger]').exists()).toBe(true)
+    expect(getMyProfileMock).not.toHaveBeenCalled()
+    expect(getUnreadNotificationCountMock).not.toHaveBeenCalled()
+    expect(useAuthMock).not.toHaveBeenCalled()
 
     // 禁止出现 <a><button> 嵌套交互元素
     expect(wrapper.findAll('a button')).toHaveLength(0)
 
-    // 顶栏「开始创作」为描边次按钮，首屏仅 Hero「免费开始创作」为实心主按钮
+    // 顶栏「开始创作」为液态玻璃描边次按钮，首屏仅 Hero「免费开始创作」为实心主按钮
     const headerRegisterLink = wrapper.get('header a[href="/register"]')
+    expect(headerRegisterLink.classes()).toContain('liquid-glass-control')
+    expect(headerRegisterLink.classes()).toContain('rounded-full')
     expect(headerRegisterLink.classes()).not.toContain('bg-ink-indigo')
     const heroRegisterLink = wrapper.get('main section:first-of-type a[href="/register"]')
     expect(heroRegisterLink.text()).toContain('免费开始创作')

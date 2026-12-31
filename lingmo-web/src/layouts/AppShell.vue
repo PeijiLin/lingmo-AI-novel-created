@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /**
  * 门户壳（AppShell）：常驻于 PortalLayout。
- * 导航收为四项：创作 / 书架 / 发现 / 知识库；排行并入发现页分段切换。
- * 去掉顶栏「开始创作」（与导航「创作」同目标）；<lg 搜索收成图标并展开搜索行。
+ * 顶栏与首页统一为液态玻璃风格及居中五项胶囊导航（首页 / 创作 / 书架 / 发现 / 知识库）；
+ * 排行并入发现页分段切换；<xl 搜索收成图标并展开搜索行。
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -10,15 +10,15 @@ import {
   Bell,
   BookOpen,
   CircleUserRound,
-  Compass,
   Feather,
-  Library,
   LogOut,
   Search,
 } from 'lucide-vue-next'
+import LiquidGlassNav, { type LiquidGlassNavItem } from '@/components/base/LiquidGlassNav.vue'
 import ThemeSwitcher from '@/components/base/ThemeSwitcher.vue'
 import { DropdownMenu, DropdownItem } from '@/components/ui'
 import { useAuth } from '@/composables/useAuth'
+import { PORTAL_NAV_ITEMS } from '@/constants/portalNav'
 import { getMyProfile } from '@/api/user'
 import {
   getUnreadNotificationCount,
@@ -27,7 +27,6 @@ import {
   markNotificationRead,
 } from '@/api/notifications'
 import type { NotificationVo } from '@/api/types'
-import { cn } from '@/utils/cn'
 
 const route = useRoute()
 const router = useRouter()
@@ -112,21 +111,23 @@ const avatarLetter = computed(() =>
   profileName.value ? profileName.value.slice(0, 1) : store.userId ? String(store.userId).slice(-2) : '客',
 )
 
-/** 门户主导航：四项；排行归入发现（/ranking 仍可直达，命令面板也保留排行） */
-const navItems = [
-  { label: '创作', to: '/workbench', icon: Feather, match: /^\/workbench/ },
-  { label: '书架', to: '/bookshelf', icon: Library, match: /^\/bookshelf/ },
-  { label: '发现', to: '/discover', icon: Compass, match: /^\/(discover|ranking)/ },
-  { label: '知识库', to: '/knowledgeBaseList', icon: BookOpen, match: /^\/knowledgeBase/ },
-]
+/** 桌面端液态玻璃五项主导航：与首页登录态共享单一路由配置 */
+const desktopNavItems = computed<LiquidGlassNavItem[]>(() =>
+  PORTAL_NAV_ITEMS.map((item) => ({
+    key: item.key,
+    label: item.label,
+    to: item.to,
+    icon: item.icon,
+    active: item.match.test(route.path),
+  })),
+)
 
-/** 移动端底部导航：五项（含「我的」） */
+/** 移动端底部导航：保持五项（创作/书架/发现/知识库/我的），复用 PORTAL_NAV_ITEMS 匹配规则 */
 const mobileNavItems = [
-  ...navItems,
+  ...PORTAL_NAV_ITEMS.filter((item) => item.key !== 'home'),
   { label: '我的', to: '/profile', icon: CircleUserRound, match: /^\/profile/ },
 ]
 
-const activeItem = computed(() => navItems.find((item) => item.match.test(route.path)))
 const activeMobileItem = computed(() => mobileNavItems.find((item) => item.match.test(route.path)))
 
 /* ---------------- 顶栏搜索（C1）：回车跳发现页并带关键词 ---------------- */
@@ -158,49 +159,27 @@ function submitShellSearch() {
 
 <template>
   <div class="flex min-h-screen flex-col bg-paper">
-    <header class="sticky top-0 z-[var(--z-sticky)] border-b border-mist-line bg-paper-surface/95 backdrop-blur-sm">
-      <div class="mx-auto flex h-14 w-full max-w-6xl items-center gap-3 px-4 sm:gap-4 sm:px-6">
-        <!-- 品牌：灵墨 -->
+    <header class="sticky top-0 z-[var(--z-sticky)] h-16 liquid-glass-bar">
+      <div class="mx-auto flex h-full w-full max-w-6xl items-center justify-between gap-2 px-4 sm:px-6 lg:grid lg:grid-cols-[1fr_auto_1fr]">
+        <!-- 品牌：灵墨（与 WelcomeView 严格等宽对齐） -->
         <RouterLink
           to="/"
-          class="flex shrink-0 items-center gap-2 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+          class="flex shrink-0 items-center gap-2 justify-self-start whitespace-nowrap rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
           aria-label="灵墨 首页"
         >
-          <span class="flex size-7 items-center justify-center rounded-sm bg-ink-indigo font-book text-sm font-bold text-paper-surface" aria-hidden="true">墨</span>
-          <span class="font-book text-base font-semibold tracking-wide text-ink">灵墨</span>
-          <span class="hidden text-caption leading-none text-ink-tertiary xl:block">AI 小说创作平台</span>
+          <span class="flex size-7 items-center justify-center rounded-sm bg-ink-indigo font-book text-body-sm font-bold text-paper-surface" aria-hidden="true">墨</span>
+          <span class="font-book text-body-lg font-semibold tracking-wide text-ink">灵墨</span>
         </RouterLink>
 
-        <nav class="ml-1 hidden items-center gap-0.5 sm:flex" aria-label="主导航">
-          <RouterLink
-            v-for="item in navItems"
-            :key="item.to"
-            :to="item.to"
-            :aria-current="activeItem?.to === item.to ? 'page' : undefined"
-            :class="cn(
-              'relative inline-flex h-9 items-center gap-1.5 rounded-md px-2.5 text-body-sm font-medium transition-colors duration-150 ease-[var(--ease-paper)]',
-              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40 lg:px-3',
-              activeItem?.to === item.to
-                ? 'bg-ink-indigo/8 text-ink-indigo'
-                : 'text-ink-secondary hover:bg-paper hover:text-ink',
-            )"
-          >
-            <component :is="item.icon" class="size-3.5" aria-hidden="true" />
-            {{ item.label }}
-            <span
-              v-if="activeItem?.to === item.to"
-              data-nav-indicator
-              class="motion-nav-line absolute inset-x-2.5 bottom-0.5 h-0.5 rounded-full bg-ink-indigo"
-              aria-hidden="true"
-            />
-          </RouterLink>
-        </nav>
+        <div class="hidden justify-self-center md:flex">
+          <LiquidGlassNav :items="desktopNavItems" aria-label="主导航" />
+        </div>
 
-        <div class="ml-auto flex items-center gap-1.5 sm:gap-2">
-          <!-- ≥lg：顶栏搜索框 -->
+        <div class="flex shrink-0 items-center gap-1.5 justify-self-end sm:gap-2">
+          <!-- ≥xl：紧凑液态玻璃搜索框（避免 1280px 挤压居中五项胶囊） -->
           <form
             v-if="showShellSearch"
-            class="hidden w-48 lg:block xl:w-56"
+            class="hidden xl:block xl:w-44"
             @submit.prevent="submitShellSearch"
           >
             <div class="relative">
@@ -212,7 +191,7 @@ function submitShellSearch() {
                 maxlength="50"
                 data-shell-search
                 aria-label="搜索书名或作者"
-                class="h-9 w-full rounded-md border border-mist-line bg-paper-surface pl-8 pr-10 text-body-sm text-ink placeholder:text-ink-tertiary focus:border-ink-indigo/50 focus:outline-none focus:ring-2 focus:ring-ink-indigo/20"
+                class="liquid-glass-control h-9 w-full rounded-full pl-8 pr-10 text-body-sm text-ink placeholder:text-ink-tertiary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-indigo/60"
               />
               <button
                 type="button"
@@ -223,11 +202,11 @@ function submitShellSearch() {
               >⌘K</button>
             </div>
           </form>
-          <!-- <lg：搜索收成图标，点击展开搜索行 -->
+          <!-- <xl：搜索收成液态玻璃图标，点击展开搜索行 -->
           <button
             v-if="showShellSearch"
             type="button"
-            class="inline-flex size-9 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-paper hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40 lg:hidden"
+            class="liquid-glass-control inline-flex size-9 items-center justify-center rounded-full text-ink-secondary hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-indigo/60 xl:hidden"
             aria-label="搜索"
             :aria-expanded="mobileSearchOpen"
             @click="mobileSearchOpen = !mobileSearchOpen"
@@ -241,7 +220,7 @@ function submitShellSearch() {
             <template #trigger>
               <button
                 type="button"
-                class="relative inline-flex size-9 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-paper hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+                class="liquid-glass-control relative inline-flex size-9 items-center justify-center rounded-full text-ink-secondary hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-indigo/60"
                 aria-label="通知"
               >
                 <Bell class="size-4" />
@@ -293,7 +272,7 @@ function submitShellSearch() {
             <template #trigger>
               <button
                 type="button"
-                class="flex size-8 items-center justify-center rounded-full border border-mist-line bg-paper-surface font-book text-xs text-ink transition-colors hover:border-ink-indigo/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+                class="liquid-glass-control flex size-8 items-center justify-center rounded-full font-book text-xs text-ink hover:text-ink-indigo focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-indigo/60"
                 aria-label="用户菜单"
               >
                 {{ avatarLetter }}
@@ -330,8 +309,8 @@ function submitShellSearch() {
         </div>
       </div>
 
-      <!-- 窄屏搜索展开行（<lg） -->
-      <div v-if="mobileSearchOpen && showShellSearch" class="border-t border-mist-line px-4 pb-3 pt-2 lg:hidden">
+      <!-- 窄屏搜索展开行（<xl）：绝对定位贴底悬浮于 64px 顶栏下方，带液态玻璃衬底避免透明叠字 -->
+      <div v-if="mobileSearchOpen && showShellSearch" class="liquid-glass-bar absolute inset-x-0 top-full border-t border-mist-line/60 px-4 pb-3 pt-2 xl:hidden">
         <form data-mobile-search-form @submit.prevent="submitShellSearch">
           <div class="relative">
             <Search class="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-ink-tertiary" aria-hidden="true" />
@@ -342,16 +321,22 @@ function submitShellSearch() {
               placeholder="搜书名或作者"
               maxlength="50"
               aria-label="搜索书名或作者"
-              class="h-9 w-full rounded-md border border-mist-line bg-paper-surface pl-8 pr-3 text-body-sm text-ink placeholder:text-ink-tertiary focus:border-ink-indigo/50 focus:outline-none focus:ring-2 focus:ring-ink-indigo/20"
+              class="liquid-glass-control h-9 w-full rounded-full pl-8 pr-3 text-body-sm text-ink placeholder:text-ink-tertiary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-indigo/60"
             />
           </div>
         </form>
       </div>
     </header>
 
-    <main class="mx-auto w-full max-w-6xl flex-1 px-4 pt-6 pb-24 sm:px-6 sm:pb-8">
-      <slot />
-    </main>
+    <div class="relative flex-1">
+      <div
+        aria-hidden="true"
+        class="portal-ambient-aura pointer-events-none absolute inset-x-0 top-0 h-56"
+      />
+      <main class="relative z-10 mx-auto w-full max-w-6xl px-4 pt-6 pb-24 sm:px-6 sm:pb-8">
+        <slot />
+      </main>
+    </div>
 
     <!-- 移动端底部主导航：五项 -->
     <nav

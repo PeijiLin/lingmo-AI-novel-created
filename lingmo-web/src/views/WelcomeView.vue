@@ -5,23 +5,27 @@
  * 集成：双态吸顶顶栏 + 呼吸光晕错峰 Hero + 四幕交互式创作舞台 +
  * 四档多智能体架构流程图 + 五卡 Bento 墙与三步旅程 + 对比矩阵 + 收尾 CTA + 双态页脚。
  */
-import { onBeforeUnmount, onMounted, ref, type Component } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, type Component } from 'vue'
 import {
+  BookOpen,
   Check,
   Compass,
   Database,
   Feather,
   FilePenLine,
+  Layers,
   Minus,
   Sparkles,
   Workflow,
 } from 'lucide-vue-next'
+import LiquidGlassNav, { type LiquidGlassNavItem } from '@/components/base/LiquidGlassNav.vue'
 import ThemeSwitcher from '@/components/base/ThemeSwitcher.vue'
 import { buttonVariants } from '@/components/ui'
 import WelcomeArchitectureFlow from '@/components/welcome/WelcomeArchitectureFlow.vue'
 import WelcomeFeatureBento from '@/components/welcome/WelcomeFeatureBento.vue'
 import WelcomeShowcaseStage from '@/components/welcome/WelcomeShowcaseStage.vue'
 import { useScrollReveal } from '@/composables/useScrollReveal'
+import { PORTAL_NAV_ITEMS } from '@/constants/portalNav'
 import { cn } from '@/utils/cn'
 import { AUTH_EXPIRED_EVENT } from '@/utils/http'
 import { isAuthenticated } from '@/utils/token'
@@ -37,10 +41,56 @@ interface TechHighlight {
   icon: Component
 }
 
+const GUEST_SECTION_IDS = ['stage', 'architecture', 'capabilities'] as const
+
 const pageRootRef = ref<HTMLElement | null>(null)
 const loggedIn = ref(isAuthenticated())
+const activeGuestKey = ref<string>(GUEST_SECTION_IDS[0])
 
 useScrollReveal(pageRootRef)
+
+/** 登录态五项主导航：与 AppShell 共享单一路由契约，首页常亮 */
+const loggedInNavItems: ReadonlyArray<LiquidGlassNavItem> = PORTAL_NAV_ITEMS.map((item) => ({
+  key: item.key,
+  label: item.label,
+  to: item.to,
+  icon: item.icon,
+  active: item.key === 'home',
+}))
+
+/** 访客态四项胶囊导航：三段页内锚点 + 逛逛书城 */
+const guestBaseNavItems: ReadonlyArray<Omit<LiquidGlassNavItem, 'active'>> = [
+  { key: 'stage', label: '创作舞台', href: '#stage', icon: Sparkles },
+  { key: 'architecture', label: '技术架构', href: '#architecture', icon: Layers },
+  { key: 'capabilities', label: '核心能力', href: '#capabilities', icon: Compass },
+  { key: 'discover', label: '逛逛书城', to: '/discover', icon: BookOpen },
+]
+
+const guestNavItems = computed<LiquidGlassNavItem[]>(() =>
+  guestBaseNavItems.map((item) => ({
+    ...item,
+    active: activeGuestKey.value === item.key,
+  })),
+)
+
+function onSelectGuestNav(key: string) {
+  activeGuestKey.value = key
+}
+
+function updateActiveGuestSection() {
+  if (loggedIn.value) return
+  const triggerTop = 160
+  let current: string = GUEST_SECTION_IDS[0]
+  for (const id of GUEST_SECTION_IDS) {
+    const el = document.getElementById(id)
+    if (!el) continue
+    const rect = el.getBoundingClientRect()
+    // 无布局引擎（如 jsdom）时矩形全为 0，跳过以避免首帧误高亮末节
+    if (rect.top === 0 && rect.bottom === 0 && rect.height === 0) continue
+    if (rect.top <= triggerTop) current = id
+  }
+  activeGuestKey.value = current
+}
 
 const techHighlights: ReadonlyArray<TechHighlight> = [
   { label: 'Spring AI 多智能体', icon: Workflow },
@@ -78,6 +128,9 @@ const comparisonRows: ReadonlyArray<ComparisonRow> = [
 
 function syncAuth() {
   loggedIn.value = isAuthenticated()
+  if (!loggedIn.value) {
+    updateActiveGuestSection()
+  }
 }
 
 onMounted(() => {
@@ -85,24 +138,26 @@ onMounted(() => {
   window.addEventListener(AUTH_EXPIRED_EVENT, syncAuth)
   window.addEventListener('storage', syncAuth)
   window.addEventListener('focus', syncAuth)
+  window.addEventListener('scroll', updateActiveGuestSection, { passive: true })
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener(AUTH_EXPIRED_EVENT, syncAuth)
   window.removeEventListener('storage', syncAuth)
   window.removeEventListener('focus', syncAuth)
+  window.removeEventListener('scroll', updateActiveGuestSection)
 })
 </script>
 
 <template>
   <div ref="pageRootRef" class="flex min-h-screen flex-col bg-paper text-ink">
-    <!-- 双态吸顶半透明顶栏 -->
-    <header class="sticky top-0 z-[var(--z-sticky)] h-14 border-b border-mist-line/70 bg-paper/90 backdrop-blur-sm">
-      <div class="mx-auto flex h-full w-full max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
+    <!-- 双态液态玻璃吸顶顶栏（与 AppShell 严格像素对齐） -->
+    <header class="sticky top-0 z-[var(--z-sticky)] h-16 liquid-glass-bar">
+      <div class="mx-auto flex h-full w-full max-w-6xl items-center justify-between gap-2 px-4 sm:px-6 lg:grid lg:grid-cols-[1fr_auto_1fr]">
         <RouterLink
           to="/"
           aria-label="灵墨 首页"
-          class="flex shrink-0 items-center gap-2 whitespace-nowrap rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+          class="flex shrink-0 items-center gap-2 justify-self-start whitespace-nowrap rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
         >
           <span
             class="flex size-7 items-center justify-center rounded-sm bg-ink-indigo font-book text-body-sm font-bold text-paper-surface"
@@ -113,83 +168,35 @@ onBeforeUnmount(() => {
           <span class="font-book text-body-lg font-semibold tracking-wide text-ink">灵墨</span>
         </RouterLink>
 
-        <!-- 中部导航：访客态页内锚点 + 书城 / 登录态四大工作区 -->
-        <nav
-          v-if="!loggedIn"
-          class="hidden items-center gap-6 md:flex"
-          aria-label="页面导航"
-        >
-          <a
-            href="#stage"
-            class="rounded-sm text-body-sm font-medium text-ink-secondary transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
-          >
-            创作舞台
-          </a>
-          <a
-            href="#architecture"
-            class="rounded-sm text-body-sm font-medium text-ink-secondary transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
-          >
-            技术架构
-          </a>
-          <a
-            href="#capabilities"
-            class="rounded-sm text-body-sm font-medium text-ink-secondary transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
-          >
-            核心能力
-          </a>
-          <RouterLink
-            to="/discover"
-            class="rounded-sm text-body-sm font-medium text-ink-secondary transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
-          >
-            逛逛书城
-          </RouterLink>
-        </nav>
-
-        <nav
-          v-else
-          class="hidden items-center gap-6 md:flex"
-          aria-label="工作区导航"
-        >
-          <RouterLink
-            to="/workbench"
-            class="rounded-sm text-body-sm font-medium text-ink-secondary transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
-          >
-            创作
-          </RouterLink>
-          <RouterLink
-            to="/bookshelf"
-            class="rounded-sm text-body-sm font-medium text-ink-secondary transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
-          >
-            书架
-          </RouterLink>
-          <RouterLink
-            to="/discover"
-            class="rounded-sm text-body-sm font-medium text-ink-secondary transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
-          >
-            发现
-          </RouterLink>
-          <RouterLink
-            to="/knowledgeBaseList"
-            class="rounded-sm text-body-sm font-medium text-ink-secondary transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
-          >
-            知识库
-          </RouterLink>
-        </nav>
+        <!-- 中部居中胶囊导航：访客态页内锚点 + 书城 / 登录态五项统一主导航 -->
+        <div class="hidden justify-self-center md:flex">
+          <LiquidGlassNav
+            v-if="!loggedIn"
+            :items="guestNavItems"
+            aria-label="页面导航"
+            @select="onSelectGuestNav"
+          />
+          <LiquidGlassNav
+            v-else
+            :items="loggedInNavItems"
+            aria-label="主导航"
+          />
+        </div>
 
         <!-- 右侧操作：主题切换 + 登录态分流按钮（描边降级，确保首屏仅 1 个实心主按钮） -->
-        <div class="flex shrink-0 items-center gap-1.5 sm:gap-2">
+        <div class="flex shrink-0 items-center gap-1.5 justify-self-end sm:gap-2">
           <ThemeSwitcher />
 
           <template v-if="!loggedIn">
             <RouterLink
               to="/login"
-              :class="cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'whitespace-nowrap')"
+              :class="cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'whitespace-nowrap rounded-full')"
             >
               登录
             </RouterLink>
             <RouterLink
               to="/register"
-              :class="cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'whitespace-nowrap')"
+              :class="cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'liquid-glass-control whitespace-nowrap rounded-full')"
             >
               开始创作
             </RouterLink>
@@ -197,7 +204,7 @@ onBeforeUnmount(() => {
           <RouterLink
             v-else
             to="/workbench"
-            :class="cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'whitespace-nowrap')"
+            :class="cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'liquid-glass-control whitespace-nowrap rounded-full')"
           >
             <span class="sm:hidden">工作台</span>
             <span class="hidden sm:inline">进入创作台</span>
