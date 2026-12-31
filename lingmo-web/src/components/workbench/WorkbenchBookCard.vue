@@ -145,53 +145,54 @@ const runProgress = computed(() => computeWorkbenchRunProgress(props.workbenchSu
       </div>
     </div>
 
-    <!-- 有工作台摘要时渲染完整统计、状态徽标、双段进度与直达链接 -->
+    <!-- 有工作台摘要时暴露 data-book-workbench-footer 并展示统计/徽标/进度；无摘要时仅保留单一快捷入口行 -->
     <div
-      v-if="workbenchSummary"
-      data-book-workbench-footer
+      :data-book-workbench-footer="workbenchSummary ? '' : undefined"
       class="mt-auto space-y-2.5 border-t border-mist-line pt-3"
     >
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <p class="text-caption tabular-nums text-ink-secondary">
-          共 {{ workbenchSummary.chapterCount }} 章 · {{ workbenchSummary.totalWordCount.toLocaleString('en-US') }} 字
-        </p>
-        <RouterLink
-          v-if="runPill"
-          :to="`/creation/${book.id}`"
-          data-book-run-pill
-          :class="cn(
-            'inline-flex max-w-full items-center gap-1 rounded-sm border px-1.5 py-0.5 text-caption font-medium leading-tight tabular-nums transition-opacity hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40',
-            runPill.cls,
-          )"
-        >
-          <span aria-hidden="true">{{ runPill.symbol }}</span>{{ ' ' }}<span class="truncate">{{ runPill.label }}</span>
-        </RouterLink>
-      </div>
-
-      <div v-if="runProgress" data-book-run-progress class="space-y-1">
-        <div
-          class="relative h-1.5 w-full overflow-hidden rounded-full bg-mist-line/60"
-          role="progressbar"
-          :aria-valuenow="runProgress.adoptedPercent"
-          aria-valuemin="0"
-          aria-valuemax="100"
-          :aria-label="runProgress.label"
-        >
-          <span
-            data-progress-completed
-            class="absolute inset-y-0 left-0 rounded-full bg-ink-indigo/30 transition-[width] duration-300"
-            :style="{ width: `${runProgress.completedPercent}%` }"
-          />
-          <span
-            data-progress-adopted
-            class="absolute inset-y-0 left-0 rounded-full bg-success transition-[width] duration-300"
-            :style="{ width: `${runProgress.adoptedPercent}%` }"
-          />
+      <template v-if="workbenchSummary">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <p class="text-caption tabular-nums text-ink-secondary">
+            共 {{ workbenchSummary.chapterCount }} 章 · {{ workbenchSummary.totalWordCount.toLocaleString('en-US') }} 字
+          </p>
+          <RouterLink
+            v-if="runPill"
+            :to="`/creation/${book.id}`"
+            data-book-run-pill
+            :class="cn(
+              'inline-flex max-w-full items-center gap-1 rounded-sm border px-1.5 py-0.5 text-caption font-medium leading-tight tabular-nums transition-opacity hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40',
+              runPill.cls,
+            )"
+          >
+            <span aria-hidden="true">{{ runPill.symbol }}</span>{{ ' ' }}<span class="truncate">{{ runPill.label }}</span>
+          </RouterLink>
         </div>
-        <p class="text-caption tabular-nums text-ink-tertiary">
-          {{ runProgress.label }}
-        </p>
-      </div>
+
+        <div v-if="runProgress" data-book-run-progress class="space-y-1">
+          <div
+            class="relative h-1.5 w-full overflow-hidden rounded-full bg-mist-line/60"
+            role="progressbar"
+            :aria-valuenow="runProgress.adoptedPercent"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            :aria-label="runProgress.label"
+          >
+            <span
+              data-progress-completed
+              class="absolute inset-y-0 left-0 rounded-full bg-ink-indigo/30 transition-[width] duration-300"
+              :style="{ width: `${runProgress.completedPercent}%` }"
+            />
+            <span
+              data-progress-adopted
+              class="absolute inset-y-0 left-0 rounded-full bg-success transition-[width] duration-300"
+              :style="{ width: `${runProgress.adoptedPercent}%` }"
+            />
+          </div>
+          <p class="text-caption tabular-nums text-ink-tertiary">
+            {{ runProgress.label }}
+          </p>
+        </div>
+      </template>
 
       <div class="flex items-center gap-2">
         <RouterLink
@@ -211,26 +212,6 @@ const runProgress = computed(() => computeWorkbenchRunProgress(props.workbenchSu
           <span>整书驾驶舱</span>
         </RouterLink>
       </div>
-    </div>
-
-    <!-- 摘要服务降级时仍保留直达写作与整书驾驶舱，不伪造章节/字数统计 -->
-    <div v-else class="mt-auto flex items-center gap-2 border-t border-mist-line pt-3">
-      <RouterLink
-        :to="quickWriteLink"
-        data-book-quick-write
-        class="inline-flex flex-1 items-center justify-center gap-1.5 rounded-sm border border-mist-line bg-paper-surface px-2.5 py-1.5 text-caption font-medium text-ink transition-colors hover:border-ink-indigo/40 hover:text-ink-indigo focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
-      >
-        <PenLine class="size-3.5 shrink-0" aria-hidden="true" />
-        <span>写作</span>
-      </RouterLink>
-      <RouterLink
-        :to="`/creation/${book.id}`"
-        data-book-quick-wholebook
-        class="inline-flex flex-1 items-center justify-center gap-1.5 rounded-sm border border-mist-line bg-paper-surface px-2.5 py-1.5 text-caption font-medium text-ink-secondary transition-colors hover:border-ink-indigo/40 hover:text-ink-indigo focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
-      >
-        <BookOpen class="size-3.5 shrink-0" aria-hidden="true" />
-        <span>整书驾驶舱</span>
-      </RouterLink>
     </div>
   </article>
 </template>

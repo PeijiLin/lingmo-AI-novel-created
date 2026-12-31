@@ -734,6 +734,23 @@ async function handleWholeCreate() {
       @retry="loadBooks"
     />
 
+    <!-- 状态 2.5：服务不可达（避免误展示 0 本开篇舞台与重复主按钮） -->
+    <section
+      v-else-if="serviceUnavailable"
+      data-workbench-unavailable-state
+      aria-label="服务暂不可用"
+      class="mt-5 flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-cinnabar-line bg-paper-surface/80 px-6 py-14 text-center"
+    >
+      <p class="font-book text-title font-semibold text-ink">暂时无法读取手稿列表</p>
+      <p class="max-w-md text-body-sm leading-relaxed text-ink-secondary">
+        {{ serviceRetryExhausted ? '请确认后端服务已启动后点击下方按钮重新连接。' : '正在自动重新连接服务，请稍候片刻…' }}
+      </p>
+      <Button variant="outline" size="sm" @click="retryNow">
+        <RefreshCw :class="cn('size-3.5', !serviceRetryExhausted && 'animate-spin')" aria-hidden="true" />
+        <span>立即重试</span>
+      </Button>
+    </section>
+
     <!-- 状态 3：有作品 —— 微点阵焦点舞台 + 我的手稿（书稿卡 / 书封） -->
     <template v-else-if="books.length > 0 && heroBook">
       <WorkbenchHero

@@ -6,7 +6,7 @@
  */
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
-import { AlertCircle, BookOpen, PenLine } from 'lucide-vue-next'
+import { AlertCircle, BookOpen, CheckCircle2, PenLine } from 'lucide-vue-next'
 import BookCover from '@/components/base/BookCover.vue'
 import { buttonVariants } from '@/components/ui'
 import { cn } from '@/utils/cn'
@@ -60,14 +60,25 @@ const runPill = computed(() => resolveWorkbenchRunPill(props.summary?.activeRun)
 /** 双段进度条（已生成 / 已采用）：统一由 computeWorkbenchRunProgress 钳位计算 */
 const runProgress = computed(() => computeWorkbenchRunProgress(props.summary?.activeRun))
 
-/** 跨书待处理项：附带解析后的双编码徽标，避免遗漏非焦点书的卡点或待采用章节 */
+function isWarningPendingRun(run: BookWorkbenchSummaryItem['activeRun']): boolean {
+  if (!run) return false
+  return (
+    run.blockedChapters > 0 ||
+    run.status === 'NEEDS_ATTENTION' ||
+    run.status === 'WAITING_CONFIRMATION'
+  )
+}
+
+/** 跨书待处理项：附带解析后的双编码徽标与警告级别，避免与单卡/焦点卡语义色错位 */
 const pendingItems = computed(() =>
   props.pendingBooks.flatMap((entry) => {
     const pill = resolveWorkbenchRunPill(entry.summary.activeRun)
     if (!pill || entry.book.id == null) return []
-    return [{ book: entry.book, pill }]
+    return [{ book: entry.book, pill, isWarning: isWarningPendingRun(entry.summary.activeRun) }]
   }),
 )
+
+const hasWarningPending = computed(() => pendingItems.value.some((item) => item.isWarning))
 </script>
 
 <template>
@@ -185,26 +196,42 @@ const pendingItems = computed(() =>
       </div>
     </div>
 
-    <!-- 跨书待处理提示条：非焦点书有卡点/待处理/待确认/待采用章节时直接曝光 -->
+    <!-- 跨书待处理提示条：严格复用 resolveWorkbenchRunPill 语义色，仅存在阻塞/待确认时呈警告色 -->
     <div
       v-if="pendingItems.length > 0"
       data-workbench-pending-strip
-      class="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-warning/25 bg-warning-wash/80 px-3.5 py-2.5 text-caption"
+      :class="cn(
+        'mt-3 flex flex-wrap items-center gap-2 rounded-lg border px-3.5 py-2.5 text-caption',
+        hasWarningPending
+          ? 'border-warning/25 bg-warning-wash/80'
+          : 'border-success/25 bg-success-wash/75',
+      )"
     >
-      <span class="inline-flex items-center gap-1.5 font-medium text-warning">
-        <AlertCircle class="size-3.5 shrink-0" aria-hidden="true" />
+      <span
+        :class="cn(
+          'inline-flex items-center gap-1.5 font-medium',
+          hasWarningPending ? 'text-warning' : 'text-success',
+        )"
+      >
+        <AlertCircle v-if="hasWarningPending" class="size-3.5 shrink-0" aria-hidden="true" />
+        <CheckCircle2 v-else class="size-3.5 shrink-0" aria-hidden="true" />
         <span>其他书稿待处理</span>
       </span>
       <RouterLink
         v-for="item in pendingItems"
         :key="item.book.id"
         :to="`/creation/${item.book.id}`"
-        class="inline-flex max-w-full items-center gap-1.5 rounded-sm border border-warning/25 bg-paper-surface/90 px-2 py-0.5 font-medium text-ink transition-colors hover:border-warning/50 hover:text-ink-indigo focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+        class="inline-flex max-w-full items-center gap-1.5 rounded-sm border border-mist-line bg-paper-surface/95 px-2 py-0.5 font-medium text-ink transition-colors hover:border-ink-indigo/40 hover:text-ink-indigo focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
       >
         <span class="max-w-[10rem] truncate">{{ item.book.bookName }}</span>
-        <span aria-hidden="true" class="text-ink-tertiary">·</span>
-        <span class="shrink-0 tabular-nums text-warning">
-          {{ item.pill.symbol }} {{ item.pill.label }}
+        <span
+          data-pending-pill
+          :class="cn(
+            'inline-flex shrink-0 items-center gap-1 rounded-sm border px-1.5 py-0.5 text-caption font-medium leading-tight tabular-nums',
+            item.pill.cls,
+          )"
+        >
+          <span aria-hidden="true">{{ item.pill.symbol }}</span>{{ ' ' }}{{ item.pill.label }}
         </span>
       </RouterLink>
     </div>

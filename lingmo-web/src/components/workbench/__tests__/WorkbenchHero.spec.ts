@@ -135,15 +135,53 @@ describe('WorkbenchHero', () => {
     })
 
     const strip = wrapper.get('[data-workbench-pending-strip]')
+    expect(strip.classes()).toContain('bg-warning-wash/80')
     const links = strip.findAll('a')
     expect(links).toHaveLength(2)
     expect(links[0].attributes('href')).toBe('/creation/12')
     expect(links[0].text()).toContain('青灯录')
     expect(links[0].text()).toContain('2 处卡点')
+    expect(links[0].get('[data-pending-pill]').classes()).toContain('bg-warning-wash')
+    expect(links[0].get('[data-pending-pill]').classes()).toContain('text-warning')
     expect(links[1].attributes('href')).toBe('/creation/15')
     expect(links[1].text()).toContain('旧城回声')
     expect(links[1].text()).toContain('待采用 3 章')
+    expect(links[1].get('[data-pending-pill]').classes()).toContain('bg-success-wash')
+    expect(links[1].get('[data-pending-pill]').classes()).toContain('text-success')
     wrapper.unmount()
+
+    const successOnly = mount(WorkbenchHero, {
+      props: {
+        book: { id: 7, bookName: '雾港夜行' },
+        summary: makeSummary({ activeRun: null }),
+        pendingBooks: [
+          {
+            book: { id: 15, bookName: '旧城回声' },
+            summary: makeSummary({
+              bookId: 15,
+              activeRun: {
+                runId: 41,
+                status: 'READY',
+                waitingReason: null,
+                startOrdinal: 1,
+                endOrdinal: 4,
+                totalChapters: 4,
+                completedChapters: 4,
+                adoptedChapters: 1,
+                blockedChapters: 0,
+              },
+            }),
+          },
+        ],
+      },
+      global: { stubs: { RouterLink: RouterLinkStub } },
+    })
+
+    const successStrip = successOnly.get('[data-workbench-pending-strip]')
+    expect(successStrip.classes()).toContain('bg-success-wash/75')
+    expect(successStrip.classes()).toContain('border-success/25')
+    expect(successStrip.get('[data-pending-pill]').classes()).toContain('text-success')
+    successOnly.unmount()
   })
 
   it('summary 为 null 或 latestChapter 为 null 时优雅回退为尚未落笔且隐藏进度条', () => {

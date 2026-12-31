@@ -53,7 +53,7 @@ describe('WorkbenchView 服务未启动错误态', () => {
     books.getWorkbenchSummary.mockResolvedValue({ lastEditedBookId: null, items: [] })
   })
 
-  it('连接失败时显示“服务连接中”而不是 HTTP 500', async () => {
+  it('连接失败时显示“服务连接中”而不是 HTTP 500，不误展示 0 本开篇舞台且最多一个实心主按钮', async () => {
     books.listAuthorBooks.mockRejectedValue(new TypeError('Failed to fetch'))
     books.listCategories.mockRejectedValue(new TypeError('Failed to fetch'))
     const wrapper = mount(WorkbenchView, {
@@ -62,6 +62,10 @@ describe('WorkbenchView 服务未启动错误态', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('服务连接中')
     expect(wrapper.text()).not.toContain('HTTP 500')
+    expect(wrapper.find('[data-workbench-unavailable-state]').exists()).toBe(true)
+    expect(wrapper.text()).not.toContain('立起第一叠稿纸')
+    const solidButtons = wrapper.findAll('button').filter((b) => b.classes().includes('bg-ink-indigo'))
+    expect(solidButtons.length).toBeLessThanOrEqual(1)
     wrapper.unmount()
   })
 
