@@ -5,7 +5,7 @@
  * 已取消 ＞ 试写确认 ＞ 作者问询 ＞ 规划提案 ＞ 卷末审查 ＞ 采用阻断 ＞ 采用冲突。
  * 无待办时不渲染，正文直接顶到章头。
  */
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { Button, Input } from '@/components/ui'
 import { useWholeBook } from '@/composables/useWholeBookStore'
 import type { BookExecutionMode } from '@/api/wholeBook'
@@ -29,6 +29,7 @@ const {
   run, runBusy, runActions, awaitingTrial, pendingRequest, pendingProposal,
   adoptionBlocked, blockingChapter, conflicts, review, reviewBusy,
 } = store
+const autonomousEnabled = computed(() => store.autonomousEnabled?.value ?? true)
 
 const busy = (name: typeof runBusy.value) => runBusy.value === name
 
@@ -124,6 +125,12 @@ function confirmScope() {
 /* ---------------- 已取消：重启模式 ---------------- */
 
 const restartMode = ref<BookExecutionMode>('WORKFLOW')
+
+watch(autonomousEnabled, (enabled) => {
+  if (!enabled && restartMode.value === 'AUTONOMOUS') {
+    restartMode.value = 'WORKFLOW'
+  }
+}, { immediate: true })
 
 /* ---------------- 定位 ---------------- */
 
@@ -230,8 +237,18 @@ function locateBlocking() {
           <input v-model="restartMode" type="radio" value="WORKFLOW" data-restart-mode-workflow />
           工作流
         </label>
-        <label class="flex items-center gap-1 text-caption text-ink-secondary">
-          <input v-model="restartMode" type="radio" value="AUTONOMOUS" data-restart-mode-autonomous />
+        <label
+          class="flex items-center gap-1 text-caption text-ink-secondary"
+          :class="!autonomousEnabled && 'cursor-not-allowed opacity-60'"
+          :title="autonomousEnabled ? undefined : '当前环境未开启自主导演'"
+        >
+          <input
+            v-model="restartMode"
+            type="radio"
+            value="AUTONOMOUS"
+            :disabled="!autonomousEnabled"
+            data-restart-mode-autonomous
+          />
           自主导演
         </label>
         <Button

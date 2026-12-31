@@ -165,10 +165,11 @@ export function isWholeBookUnavailable(err: unknown): boolean {
   return err instanceof ApiClientError && err.code === 40400
 }
 
-/** 整书创作能力上限（默认段长/扩展上限；后端配置化） */
+/** 整书创作能力上限（默认段长/扩展上限/自主导演开关；后端配置化） */
 export interface CreationCapabilities {
   maxChaptersPerRun: number
   maxPlanExtension: number
+  autonomousEnabled?: boolean
 }
 
 export function getCreationCapabilities(bookId: number): Promise<CreationCapabilities> {

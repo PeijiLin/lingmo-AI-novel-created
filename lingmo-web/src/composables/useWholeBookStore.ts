@@ -216,6 +216,7 @@ function createStore(bookId: number) {
   const review = ref<BookVolumeReview | null>(null)
   const reviewBusy = ref(false)
   const maxPerRun = ref(12)
+  const autonomousEnabled = ref(true)
 
   const selectedOrdinals = ref<number[]>([])
   const openOrdinal = ref<number | null>(null)
@@ -698,7 +699,8 @@ function createStore(bookId: number) {
     try {
       const cap = await getCreationCapabilities(bookId)
       if (cap?.maxChaptersPerRun) maxPerRun.value = cap.maxChaptersPerRun
-    } catch { /* 保持默认 12 */ }
+      if (typeof cap?.autonomousEnabled === 'boolean') autonomousEnabled.value = cap.autonomousEnabled
+    } catch { /* 保持默认 12 / 自主开关维持原值 */ }
   }
 
   async function init() {
@@ -1383,7 +1385,7 @@ function createStore(bookId: number) {
     run, runLoading, runBusy, runActions, runPlan, runPlanLoading,
     activity, activityError, activityTab, activityChapter, reconnecting,
     streamState: stream.connectionState, liveDrafts: stream.liveDrafts, dialogueRefreshTick, totalPendingContinuity,
-    review, reviewBusy, maxPerRun,
+    review, reviewBusy, maxPerRun, autonomousEnabled,
     selectedOrdinals, openOrdinal, candidate, candidateLoading, chapterActionError, adjudicating,
     conflicts, pendingChecks, scanning, scanned, batchBusy, confirmBatch, rewrite,
     decisions, directorBusy, cards, cardsChapterKey,

@@ -146,4 +146,57 @@ class BookBlackboardServiceTest {
 
         assertEquals(1, writerBoard.chapters().size(), "未来章（含其章卡）对 Writer 不可见");
     }
+
+    @Test
+    void directorBoardParsesMapCardFromJsonbTypeHandler() {
+        var plans = mock(com.linpj.novel.create.module.creation.mapper.BookPlanMapper.class);
+        var cardRow = new com.linpj.novel.create.module.creation.pojo.BookCreationPlanChapter();
+        var mapCard = new java.util.LinkedHashMap<String, Object>();
+        mapCard.put("title", "雨夜孤灯与无名目录");
+        mapCard.put("objective", "建立雨夜孤灯旧书局的封闭氛围，交代掌柜独守书局与无名目录册的来历");
+        mapCard.put("plotTurn", "第一本书在无人翻动时自行续写结局：字迹未干");
+        mapCard.put("targetWords", 800);
+        mapCard.put("storyTime", "雨夜，亥时");
+        cardRow.setCard(mapCard);
+        when(plans.card(21L, 1)).thenReturn(cardRow);
+        when(runs.find(8L, 31L)).thenReturn(run(2));
+        when(runs.chapters(31L)).thenReturn(List.of(chapter(1, "PENDING", null, null)));
+
+        var directorBoard = new BookBlackboardService(runs, plans)
+                .read(8L, 31L, BookBlackboardService.ViewerRole.DIRECTOR, null);
+        var row = directorBoard.chapters().get(0);
+
+        assertEquals("雨夜孤灯与无名目录", row.title());
+        assertEquals("建立雨夜孤灯旧书局的封闭氛围，交代掌柜独守书局与无名目录册的来历", row.objective());
+        assertEquals("第一本书在无人翻动时自行续写结局：字迹未干", row.plotTurn());
+        assertEquals("雨夜，亥时", row.storyTime());
+        assertEquals(800, row.targetWords());
+        assertEquals(1, row.cardRevision());
+    }
+
+    @Test
+    void directorBoardPrefersRefinedExecutionCardAndExposesRevision() {
+        var plans = mock(com.linpj.novel.create.module.creation.mapper.BookPlanMapper.class);
+        var executionCards = mock(com.linpj.novel.create.module.creation.mapper.BookChapterExecutionMapper.class);
+        when(plans.cardJson(21L, 1)).thenReturn("""
+                {"title":"原版标题","objective":"原版目标","plotTurn":"原版转折","targetWords":800,"storyTime":"雨夜"}
+                """);
+        when(executionCards.latestCard(31L, "key-1")).thenReturn(
+                new com.linpj.novel.create.module.creation.mapper.BookChapterExecutionMapper.Card(2, """
+                        {"title":"细化后标题","objective":"细化后目标","plotTurn":"细化后转折","targetWords":1200,"storyTime":"子夜"}
+                        """));
+        when(runs.find(8L, 31L)).thenReturn(run(3));
+        when(runs.chapters(31L)).thenReturn(List.of(chapter(1, "PENDING", null, null)));
+
+        var directorBoard = new BookBlackboardService(runs, plans, executionCards)
+                .read(8L, 31L, BookBlackboardService.ViewerRole.DIRECTOR, null);
+        var row = directorBoard.chapters().get(0);
+
+        assertEquals("细化后标题", row.title());
+        assertEquals("细化后目标", row.objective());
+        assertEquals("细化后转折", row.plotTurn());
+        assertEquals("子夜", row.storyTime());
+        assertEquals(1200, row.targetWords());
+        assertEquals(2, row.cardRevision(), "细化后的执行章卡版本号应透出给导演，避免重复 REFINE_CHAPTER");
+    }
 }

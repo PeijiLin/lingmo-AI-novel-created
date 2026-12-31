@@ -33,6 +33,7 @@ const {
   run, runBusy, runActions, progress, progressPercent, selectedOrdinal,
   reconnecting, streamState, awaitingTrial, conflicts,
 } = store
+const autonomousEnabled = computed(() => store.autonomousEnabled?.value ?? true)
 
 const busy = (name: typeof runBusy.value) => runBusy.value === name
 const can = (action: string) => runActions.value.includes(action)
@@ -119,7 +120,7 @@ const switchMode = ref<BookExecutionMode>('AUTONOMOUS')
 function openSwitchRun() {
   menuOpen.value = false
   const current = run.value?.run.policy?.executionMode as BookExecutionMode | undefined
-  switchMode.value = current === 'AUTONOMOUS' ? 'WORKFLOW' : 'AUTONOMOUS'
+  switchMode.value = current === 'AUTONOMOUS' || !autonomousEnabled.value ? 'WORKFLOW' : 'AUTONOMOUS'
   switchOpen.value = true
 }
 
@@ -412,9 +413,24 @@ function confirmRebuild() {
           <input v-model="switchMode" type="radio" value="WORKFLOW" class="mt-1" data-switch-mode-workflow />
           <span>工作流<span class="block text-caption text-ink-tertiary">固定流程按章推进，稳定可预期</span></span>
         </label>
-        <label class="flex items-start gap-1.5 text-xs leading-5 text-ink-secondary">
-          <input v-model="switchMode" type="radio" value="AUTONOMOUS" class="mt-1" data-switch-mode-autonomous />
-          <span>自主导演<span class="block text-caption text-ink-tertiary">导演按任务黑板选择动作（问询 / 提案 / 重写）</span></span>
+        <label
+          class="flex items-start gap-1.5 text-xs leading-5 text-ink-secondary"
+          :class="!autonomousEnabled && 'cursor-not-allowed opacity-70'"
+        >
+          <input
+            v-model="switchMode"
+            type="radio"
+            value="AUTONOMOUS"
+            :disabled="!autonomousEnabled"
+            class="mt-1"
+            data-switch-mode-autonomous
+          />
+          <span>
+            自主导演
+            <span class="block text-caption text-ink-tertiary">
+              {{ autonomousEnabled ? '导演按任务黑板选择动作（问询 / 提案 / 重写）' : '当前环境未开启自主导演' }}
+            </span>
+          </span>
         </label>
       </div>
       <template #footer>

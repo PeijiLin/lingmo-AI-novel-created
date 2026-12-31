@@ -4,7 +4,7 @@
  * 执行模式 / 质量档 / 先试写 / 启动任务——两列选项卡＋选中态，首屏聚焦。
  * 本地表单状态独立于卷章选中：左栏选章只更新选中样式，不改动这里。
  */
-import { ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { BookOpen } from 'lucide-vue-next'
 import { Button } from '@/components/ui'
 import { useWholeBook } from '@/composables/useWholeBookStore'
@@ -12,10 +12,17 @@ import type { BookExecutionMode, CreationMode } from '@/api/wholeBook'
 
 const store = useWholeBook()
 const { runBusy } = store
+const autonomousEnabled = computed(() => store.autonomousEnabled?.value ?? true)
 
 const trialEnabled = ref(true)
 const executionMode = ref<BookExecutionMode>('WORKFLOW')
 const qualityChoice = ref<CreationMode>('STANDARD')
+
+watch(autonomousEnabled, (enabled) => {
+  if (!enabled && executionMode.value === 'AUTONOMOUS') {
+    executionMode.value = 'WORKFLOW'
+  }
+}, { immediate: true })
 /** 质量档：后端章内 L2 适配完成前只有 STANDARD 可选 */
 const qualityOptions: Array<{ value: CreationMode; label: string; ready: boolean }> = [
   { value: 'STANDARD', label: '标准', ready: true },
@@ -77,20 +84,36 @@ function submitCreate() {
             </span>
           </label>
           <label
-            class="flex cursor-pointer items-start gap-2.5 rounded-md border px-3.5 py-3 transition-colors duration-150 ease-[var(--ease-paper)]"
-            :class="optionCardClass(executionMode === 'AUTONOMOUS')"
+            class="flex items-start gap-2.5 rounded-md border px-3.5 py-3 transition-colors duration-150 ease-[var(--ease-paper)]"
+            :class="[
+              autonomousEnabled ? 'cursor-pointer' : 'cursor-not-allowed border-dashed opacity-75',
+              optionCardClass(autonomousEnabled && executionMode === 'AUTONOMOUS'),
+            ]"
           >
             <input
               v-model="executionMode"
               type="radio"
               value="AUTONOMOUS"
+              :disabled="!autonomousEnabled"
               class="mt-0.5 accent-[var(--ink-indigo)]"
               data-execution-mode-autonomous
             />
             <span class="min-w-0">
-              <span class="block text-body-sm font-semibold text-ink">自主导演</span>
+              <span class="flex flex-wrap items-center gap-1.5 text-body-sm font-semibold text-ink">
+                自主导演
+                <span
+                  v-if="!autonomousEnabled"
+                  class="rounded-sm bg-mist-line/60 px-1.5 py-px text-caption font-medium text-ink-tertiary"
+                >
+                  未开启
+                </span>
+              </span>
               <span class="mt-0.5 block text-caption leading-5 text-ink-secondary">
-                导演按任务黑板选择动作（问询 / 提案 / 重写），费用与决策次数可见；需后端开启自主创作。
+                {{
+                  autonomousEnabled
+                    ? '导演按任务黑板选择动作（问询 / 提案 / 重写），费用与决策次数可见。'
+                    : '当前环境未开启自主导演（后端 novel.book-creation.autonomous-enabled=false）。'
+                }}
               </span>
             </span>
           </label>

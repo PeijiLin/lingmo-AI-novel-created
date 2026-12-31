@@ -29,16 +29,21 @@ public class BookCreationCapabilitiesController {
     @Value("${novel.book-creation.max-chapters-per-run:12}")
     private int maxChaptersPerRun = 12;
 
+    /** 是否开启自主导演模式 */
+    @Value("${novel.book-creation.autonomous-enabled:false}")
+    private boolean autonomousEnabled = false;
+
     public BookCreationCapabilitiesController(BookOwnershipService ownership) {
         this.ownership = ownership;
     }
 
     /** capabilities */
     @GetMapping("/capabilities")
-    public BaseResponse<Map<String, Integer>> capabilities(@PathVariable long bookId) {
+    public BaseResponse<Map<String, Object>> capabilities(@PathVariable long bookId) {
         ownership.requireOwnedBook(bookId);
         return ResultUtils.success(Map.of(
                 "maxChaptersPerRun", Math.max(1, Math.min(30, maxChaptersPerRun)),
-                "maxPlanExtension", MAX_PLAN_EXTENSION));
+                "maxPlanExtension", MAX_PLAN_EXTENSION,
+                "autonomousEnabled", autonomousEnabled));
     }
 }
