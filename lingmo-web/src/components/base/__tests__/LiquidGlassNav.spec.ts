@@ -184,6 +184,7 @@ describe('BookCover · 线装书封回退态', () => {
     const verticalTitle = fallback.get('.vertical-title')
     expect(verticalTitle.classes()).toContain('min-h-0')
     expect(verticalTitle.classes()).toContain('max-h-[58%]')
+    expect(verticalTitle.classes()).toContain('max-w-full')
     expect(fallback.text()).toContain('雾港夜行')
     wrapper.unmount()
   })

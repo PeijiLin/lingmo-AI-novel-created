@@ -76,7 +76,7 @@ const showImage = computed(() => !!props.src && !failed.value)
       >书</span>
       <span
         v-if="!compact"
-        class="vertical-title relative min-h-0 max-h-[58%] overflow-hidden font-book text-base leading-6 font-semibold text-ink"
+        class="vertical-title relative min-h-0 max-h-[58%] max-w-full overflow-hidden font-book text-sm leading-5 font-semibold text-ink"
         :title="title"
       >
         {{ title }}
@@ -89,6 +89,6 @@ const showImage = computed(() => !!props.src && !failed.value)
 <style scoped>
 .vertical-title {
   writing-mode: vertical-rl;
-  letter-spacing: 0.15em;
+  letter-spacing: 0.1em;
 }
 </style>
