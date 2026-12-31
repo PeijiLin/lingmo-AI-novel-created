@@ -42,18 +42,41 @@ const showImage = computed(() => !!props.src && !failed.value)
     <div
       v-else
       data-book-cover-fallback
-      :class="cn('flex size-full flex-col items-center justify-center', compact ? 'px-1' : 'gap-3 px-4')"
+      :class="cn(
+        'relative flex size-full flex-col items-center justify-center bg-paper-surface/70',
+        compact ? 'px-1' : 'gap-3 pl-6 pr-4',
+      )"
     >
+      <!-- 线装书脊装订线：仅常规尺寸渲染，保持小缩略图清爽 -->
+      <span
+        v-if="!compact"
+        data-book-cover-stitch
+        aria-hidden="true"
+        class="pointer-events-none absolute inset-y-3 left-3.5 flex w-1 flex-col items-end justify-between border-r border-dashed border-mist-line/90"
+      >
+        <span class="-mr-[2.5px] size-1 rounded-full bg-mist-line" />
+        <span class="-mr-[2.5px] size-1 rounded-full bg-mist-line" />
+        <span class="-mr-[2.5px] size-1 rounded-full bg-mist-line" />
+        <span class="-mr-[2.5px] size-1 rounded-full bg-mist-line" />
+      </span>
+      <!-- 纸面细线内框 -->
+      <span
+        aria-hidden="true"
+        :class="cn(
+          'pointer-events-none absolute rounded-[3px] border border-mist-line/60',
+          compact ? 'inset-1' : 'inset-2',
+        )"
+      />
       <span
         :class="cn(
-          'cinnabar-seal flex items-center justify-center rounded-sm bg-cinnabar/90 font-book font-bold text-paper-surface',
+          'cinnabar-seal relative flex items-center justify-center rounded-sm bg-cinnabar/90 font-book font-bold text-paper-surface',
           compact ? 'size-7 text-caption' : 'size-8 text-sm',
         )"
         aria-hidden="true"
       >书</span>
       <span
         v-if="!compact"
-        class="vertical-title max-h-[70%] overflow-hidden font-book text-base leading-6 font-semibold text-ink"
+        class="vertical-title relative max-h-[70%] overflow-hidden font-book text-base leading-6 font-semibold text-ink"
         :title="title"
       >
         {{ title }}
