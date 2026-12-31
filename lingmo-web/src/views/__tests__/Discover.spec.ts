@@ -281,7 +281,14 @@ describe('Discover · B5 标签筛选', () => {
     expect(filterBar.classes()).toContain('top-16')
     expect(filterBar.classes()).not.toContain('top-14')
 
-    const categoryButtons = wrapper.findAll('nav[aria-label="分类筛选"] button')
+    const categoryNav = wrapper.get('nav[aria-label="分类筛选"]')
+    expect(categoryNav.classes()).toContain('-mx-1')
+    expect(categoryNav.classes()).toContain('px-1')
+    expect(categoryNav.classes()).toContain('py-1.5')
+    expect(categoryNav.classes()).not.toContain('px-0.5')
+    expect(categoryNav.classes()).not.toContain('py-0.5')
+
+    const categoryButtons = categoryNav.findAll('button')
     const allBtn = categoryButtons.find((b) => b.text() === '全部')!
     const fantasyBtn = categoryButtons.find((b) => b.text() === '玄幻')!
     expect(allBtn.attributes('aria-pressed')).toBe('true')

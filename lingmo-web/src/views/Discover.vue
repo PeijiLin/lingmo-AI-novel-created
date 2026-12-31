@@ -247,7 +247,7 @@ onMounted(async () => {
     >
       <div class="space-y-2.5">
         <nav
-          class="flex min-w-0 items-center gap-1.5 overflow-x-auto whitespace-nowrap px-0.5 py-0.5"
+          class="-mx-1 flex min-w-0 items-center gap-1.5 overflow-x-auto whitespace-nowrap px-1 py-1.5"
           aria-label="分类筛选"
         >
           <button
