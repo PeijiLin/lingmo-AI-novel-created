@@ -22,7 +22,7 @@ const variantClass = {
 
 <template>
   <Teleport to="body">
-    <div class="pointer-events-none fixed top-16 left-1/2 z-[var(--z-toast)] flex w-full max-w-sm -translate-x-1/2 flex-col gap-2 px-4">
+    <div class="pointer-events-none fixed top-[72px] left-1/2 z-[var(--z-toast)] flex w-full max-w-sm -translate-x-1/2 flex-col gap-2 px-4">
       <TransitionGroup
         enter-active-class="transition-all duration-200 ease-[var(--ease-paper)]"
         enter-from-class="-translate-y-2 opacity-0"

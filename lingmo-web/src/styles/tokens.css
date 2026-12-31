@@ -71,6 +71,20 @@
   --shadow-card-hover: var(--surface-shadow-card-hover);
   --shadow-overlay: var(--surface-shadow-overlay);
 
+  /* 布局尺寸 */
+  --header-height: 64px;
+
+  /* 液态玻璃导航与控制面（paper 基准） */
+  --glass-shell-bg: rgba(247, 246, 242, 0.78);
+  --glass-pill-bg: rgba(252, 246, 238, 0.76);
+  --glass-pill-border: rgba(218, 206, 192, 0.76);
+  --glass-pill-highlight: rgba(255, 255, 255, 0.88);
+  --glass-pill-shadow: 0 2px 10px rgba(46, 64, 84, 0.06), 0 1px 2px rgba(46, 64, 84, 0.04);
+  --glass-active-bg: rgba(255, 255, 255, 0.95);
+  --glass-active-shadow: 0 2px 8px rgba(46, 64, 84, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.96);
+  --glass-control-bg: rgba(255, 255, 255, 0.72);
+  --glass-control-hover: rgba(255, 255, 255, 0.94);
+
   /* z-index 阶梯 */
   --z-sticky: 30;
   --z-bottom-nav: 40;
@@ -180,6 +194,15 @@
   --shadow-card: var(--surface-shadow-card);
   --shadow-card-hover: var(--surface-shadow-card-hover);
   --shadow-overlay: var(--surface-shadow-overlay);
+  --glass-shell-bg: rgba(247, 246, 242, 0.78);
+  --glass-pill-bg: rgba(252, 246, 238, 0.76);
+  --glass-pill-border: rgba(218, 206, 192, 0.76);
+  --glass-pill-highlight: rgba(255, 255, 255, 0.88);
+  --glass-pill-shadow: 0 2px 10px rgba(46, 64, 84, 0.06), 0 1px 2px rgba(46, 64, 84, 0.04);
+  --glass-active-bg: rgba(255, 255, 255, 0.95);
+  --glass-active-shadow: 0 2px 8px rgba(46, 64, 84, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.96);
+  --glass-control-bg: rgba(255, 255, 255, 0.72);
+  --glass-control-hover: rgba(255, 255, 255, 0.94);
 }
 
 :root[data-theme='sepia'],
@@ -205,6 +228,15 @@
   --shadow-card: var(--surface-shadow-card);
   --shadow-card-hover: var(--surface-shadow-card-hover);
   --shadow-overlay: var(--surface-shadow-overlay);
+  --glass-shell-bg: rgba(242, 233, 216, 0.8);
+  --glass-pill-bg: rgba(247, 240, 226, 0.78);
+  --glass-pill-border: rgba(201, 184, 155, 0.74);
+  --glass-pill-highlight: rgba(255, 249, 236, 0.84);
+  --glass-pill-shadow: 0 2px 10px rgba(59, 50, 38, 0.07), 0 1px 2px rgba(59, 50, 38, 0.05);
+  --glass-active-bg: rgba(252, 247, 237, 0.95);
+  --glass-active-shadow: 0 2px 8px rgba(59, 50, 38, 0.11), inset 0 1px 0 rgba(255, 250, 240, 0.92);
+  --glass-control-bg: rgba(247, 240, 226, 0.74);
+  --glass-control-hover: rgba(252, 247, 237, 0.94);
 }
 
 :root[data-theme='night'],
@@ -230,4 +262,13 @@
   --shadow-card: var(--surface-shadow-card);
   --shadow-card-hover: var(--surface-shadow-card-hover);
   --shadow-overlay: var(--surface-shadow-overlay);
+  --glass-shell-bg: rgba(22, 22, 21, 0.78);
+  --glass-pill-bg: rgba(34, 34, 31, 0.76);
+  --glass-pill-border: rgba(255, 255, 255, 0.12);
+  --glass-pill-highlight: rgba(255, 255, 255, 0.14);
+  --glass-pill-shadow: 0 4px 14px rgba(0, 0, 0, 0.34), 0 1px 2px rgba(0, 0, 0, 0.24);
+  --glass-active-bg: rgba(52, 51, 47, 0.92);
+  --glass-active-shadow: 0 2px 8px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  --glass-control-bg: rgba(38, 38, 35, 0.72);
+  --glass-control-hover: rgba(56, 55, 51, 0.9);
 }
