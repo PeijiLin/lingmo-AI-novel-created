@@ -2,6 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Select } from '@/components/ui'
 
+const routerPush = vi.hoisted(() => vi.fn())
 const booksApi = vi.hoisted(() => ({
   listCategories: vi.fn(),
   listRanking: vi.fn(),
@@ -10,7 +11,7 @@ const booksApi = vi.hoisted(() => ({
 }))
 vi.mock('@/api/books', () => booksApi)
 vi.mock('vue-router', () => ({
-  useRouter: () => ({ push: vi.fn() }),
+  useRouter: () => ({ push: routerPush }),
   useRoute: () => ({ query: {} }),
   RouterLink: {
     props: ['to'],
@@ -265,6 +266,112 @@ describe('Discover · B5 标签筛选', () => {
 
     expect(booksApi.pageBooks).toHaveBeenCalledTimes(2)
     expect(booksApi.listRanking).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
+  })
+
+  it('吸顶筛选栏使用 top-16 避让液态玻璃顶栏，分类胶囊维护 aria-pressed 与总数展示', async () => {
+    booksApi.listCategories.mockResolvedValue({ 男频: [{ id: 7, categoryName: '玄幻' }] })
+    booksApi.pageBooks.mockResolvedValue({ records: [{ id: 1, bookName: '甲书' }], total: 1280 })
+    const wrapper = mount(Discover, {
+      global: { stubs: { AppShell: { template: '<div><slot /></div>' } } },
+    })
+    await flushPromises()
+
+    const filterBar = wrapper.get('[data-discover-filter-bar]')
+    expect(filterBar.classes()).toContain('top-16')
+    expect(filterBar.classes()).not.toContain('top-14')
+
+    const categoryButtons = wrapper.findAll('nav[aria-label="分类筛选"] button')
+    const allBtn = categoryButtons.find((b) => b.text() === '全部')!
+    const fantasyBtn = categoryButtons.find((b) => b.text() === '玄幻')!
+    expect(allBtn.attributes('aria-pressed')).toBe('true')
+    expect(fantasyBtn.attributes('aria-pressed')).toBe('false')
+    expect(fantasyBtn.classes()).toContain('liquid-glass-control')
+    expect(fantasyBtn.classes()).toContain('focus-visible:outline-solid')
+
+    expect(wrapper.get('[data-discover-total]').text()).toContain('共 1,280 部作品')
+
+    await fantasyBtn.trigger('click')
+    await flushPromises()
+    expect(allBtn.attributes('aria-pressed')).toBe('false')
+    expect(fantasyBtn.attributes('aria-pressed')).toBe('true')
+    wrapper.unmount()
+  })
+
+  it('编辑精选橱窗渲染点阵舞台、榜首精选聚焦卡与 4 张伴随推荐卡', async () => {
+    booksApi.listRanking.mockResolvedValue([
+      {
+        id: 101,
+        bookName: '热榜甲',
+        authorName: '作者A',
+        categoryName: '悬疑',
+        wordCount: 12500,
+        visitCount: 83000,
+        bookDesc: '一场发生在雾港灯塔下的连环谜案。',
+      },
+      { id: 102, bookName: '热榜乙', authorName: '作者B', categoryName: '玄幻', wordCount: 5200, bookDesc: '简介乙' },
+      { id: 103, bookName: '热榜丙', authorName: '作者C', categoryName: '都市', wordCount: 9800, bookDesc: '简介丙' },
+      { id: 104, bookName: '热榜丁', authorName: '作者D', categoryName: '科幻', wordCount: 31000, bookDesc: '简介丁' },
+      { id: 105, bookName: '热榜戊', authorName: '作者E', categoryName: '历史', wordCount: 44000, bookDesc: '简介戊' },
+      { id: 106, bookName: '热榜己', authorName: '作者F', categoryName: '奇幻', wordCount: 15000, bookDesc: '简介己' },
+    ])
+    const wrapper = mount(Discover, {
+      global: { stubs: { AppShell: { template: '<div><slot /></div>' } } },
+    })
+    await flushPromises()
+
+    const featured = wrapper.get('[data-discover-featured]')
+    expect(featured.classes()).toContain('stage-dotted-grid')
+    expect(featured.text()).toContain('编辑精选')
+    expect(featured.text()).toContain('热门作品')
+    expect(featured.get('a[href="/ranking"]').text()).toContain('查看全部排行')
+
+    const spotlight = featured.get('[data-discover-spotlight]')
+    expect(spotlight.text()).toContain('榜首精选')
+    expect(spotlight.text()).toContain('热榜甲')
+    expect(spotlight.text()).toContain('作者A')
+    expect(spotlight.text()).toContain('悬疑')
+    expect(spotlight.text()).toContain('1.3万 字')
+    expect(spotlight.text()).toContain('8.3万 阅读')
+    expect(spotlight.text()).toContain('一场发生在雾港灯塔下的连环谜案。')
+    expect(spotlight.text()).toContain('进入详情试读')
+    expect(spotlight.find('a[href="/book/101"]').exists()).toBe(true)
+
+    const picks = featured.findAll('[data-discover-editorial-pick]')
+    expect(picks).toHaveLength(4)
+    expect(picks.map((el) => el.attributes('href'))).toEqual([
+      '/book/102',
+      '/book/103',
+      '/book/104',
+      '/book/105',
+    ])
+    expect(featured.text()).not.toContain('热榜己')
+    wrapper.unmount()
+  })
+
+  it('书目加载失败时展示错误态并隐藏总数说明', async () => {
+    booksApi.pageBooks.mockRejectedValueOnce(new Error('network down'))
+    const wrapper = mount(Discover, {
+      global: { stubs: { AppShell: { template: '<div><slot /></div>' } } },
+    })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('书目加载失败')
+    expect(wrapper.text()).toContain('network down')
+    expect(wrapper.find('[data-discover-total]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('顶部分段切换至排行时跳转到 /ranking', async () => {
+    const wrapper = mount(Discover, {
+      global: { stubs: { AppShell: { template: '<div><slot /></div>' } } },
+    })
+    await flushPromises()
+
+    await wrapper.findAll('button').find((b) => b.text().trim() === '排行')!.trigger('click')
+    await flushPromises()
+
+    expect(routerPush).toHaveBeenCalledWith('/ranking')
     wrapper.unmount()
   })
 })

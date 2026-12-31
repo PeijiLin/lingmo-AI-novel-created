@@ -7,12 +7,13 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { Flame, RefreshCw } from 'lucide-vue-next'
 import { Button, Input, PageHeader, SegmentedControl, Select, Skeleton, type SelectOption } from '@/components/ui'
+import BookCover from '@/components/base/BookCover.vue'
 import BookScrollCard from '@/components/base/BookScrollCard.vue'
 import InkEmpty from '@/components/base/InkEmpty.vue'
 import InkError from '@/components/base/InkError.vue'
 import { useToast } from '@/composables/useToast'
 import { listCategories, listRanking, pageBooks, searchBooks } from '@/api/books'
-import { sanitizeRanking } from '@/utils/ranking'
+import { formatVisitCount, sanitizeRanking } from '@/utils/ranking'
 import type { BookCategoryVo, BookInfoVo } from '@/api/types'
 
 const route = useRoute()
@@ -171,11 +172,37 @@ function pickCategory(id: number | null) {
   void loadBooks()
 }
 
-function tabClass(active: boolean): string {
+const spotlightBook = computed<BookInfoVo | null>(() => featuredBooks.value[0] ?? null)
+const editorialPicks = computed<BookInfoVo[]>(() => featuredBooks.value.slice(1, 5))
+
+function spotlightMetaParts(book: BookInfoVo): string[] {
+  const parts: string[] = [book.authorName || '佚名']
+  if (book.categoryName) parts.push(book.categoryName)
+  if (typeof book.wordCount === 'number' && book.wordCount > 0) {
+    parts.push(`${formatVisitCount(book.wordCount)} 字`)
+  }
+  if (typeof book.visitCount === 'number' && book.visitCount > 0) {
+    parts.push(`${formatVisitCount(book.visitCount)} 阅读`)
+  }
+  return parts
+}
+
+function pickMetaLine(book: BookInfoVo): string {
+  const parts: string[] = [book.authorName || '佚名']
+  if (book.categoryName) parts.push(book.categoryName)
+  if (typeof book.wordCount === 'number' && book.wordCount > 0) {
+    parts.push(`${formatVisitCount(book.wordCount)} 字`)
+  }
+  return parts.join(' · ')
+}
+
+function pillClass(active: boolean): string {
   return [
-    'inline-flex h-8 shrink-0 items-center rounded-md px-3 text-body-sm font-medium transition-colors duration-150 ease-[var(--ease-paper)]',
-    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40',
-    active ? 'bg-ink-indigo/10 text-ink-indigo' : 'text-ink-secondary hover:bg-paper-surface hover:text-ink',
+    'inline-flex h-8 shrink-0 items-center rounded-full px-3.5 text-body-sm font-medium transition-colors duration-150 ease-[var(--ease-paper)]',
+    'focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-indigo/60',
+    active
+      ? 'border border-ink-indigo/30 bg-ink-indigo/10 text-ink-indigo'
+      : 'liquid-glass-control text-ink-secondary hover:text-ink',
   ].join(' ')
 }
 
@@ -213,19 +240,20 @@ onMounted(async () => {
       </template>
     </PageHeader>
 
-    <!-- 吸顶统一筛选栏：左侧横向可滚分类胶囊 + 右侧搜索/标签/排序 -->
+    <!-- 吸顶双层筛选栏：适配 64px 液态玻璃顶栏，上层分类胶囊，下层搜索/标签/排序与计数 -->
     <div
       data-discover-filter-bar
-      class="sticky top-14 z-20 -mx-4 mt-5 border-b border-mist-line/80 bg-paper/95 px-4 py-3 backdrop-blur-sm sm:-mx-6 sm:px-6"
+      class="sticky top-16 z-20 -mx-4 mt-5 border-b border-mist-line/80 bg-paper/90 px-4 py-3 backdrop-blur-md sm:-mx-6 sm:px-6"
     >
-      <div class="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+      <div class="space-y-2.5">
         <nav
-          class="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto whitespace-nowrap pb-0.5 lg:pb-0"
+          class="flex min-w-0 items-center gap-1.5 overflow-x-auto whitespace-nowrap px-0.5 py-0.5"
           aria-label="分类筛选"
         >
           <button
             type="button"
-            :class="tabClass(activeCategory === null)"
+            :aria-pressed="activeCategory === null"
+            :class="pillClass(activeCategory === null)"
             @click="pickCategory(null)"
           >
             全部
@@ -234,75 +262,153 @@ onMounted(async () => {
             v-for="cat in categories"
             :key="cat.id"
             type="button"
-            :class="tabClass(activeCategory === cat.id)"
+            :aria-pressed="activeCategory === cat.id"
+            :class="pillClass(activeCategory === cat.id)"
             @click="pickCategory(cat.id ?? null)"
           >
             {{ cat.categoryName }}
           </button>
         </nav>
 
-        <div class="flex shrink-0 flex-wrap items-center gap-2 sm:flex-nowrap">
-          <div class="w-44 min-w-0 flex-1 sm:w-48 sm:flex-none">
-            <Input
-              v-model="searchKeyword"
-              placeholder="搜书名或作者，如 雾港"
-              maxlength="50"
-              data-book-search
-              aria-label="搜索书名或作者"
-              @input="onSearchInput"
-              @keyup.enter="onSearchEnter"
-            />
+        <div class="flex flex-wrap items-center justify-between gap-2.5">
+          <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2 sm:flex-nowrap">
+            <div class="w-44 min-w-0 flex-1 sm:w-56 sm:flex-none lg:w-64">
+              <Input
+                v-model="searchKeyword"
+                placeholder="搜书名或作者，如 雾港"
+                maxlength="50"
+                data-book-search
+                aria-label="搜索书名或作者"
+                @input="onSearchInput"
+                @keyup.enter="onSearchEnter"
+              />
+            </div>
+            <div class="w-36 min-w-0 flex-1 sm:w-44 sm:flex-none">
+              <Input
+                v-model="tagKeyword"
+                placeholder="按标签筛选，如 悬疑"
+                maxlength="20"
+                data-tag-filter
+                aria-label="按标签筛选"
+                @input="onTagInput"
+                @keyup.enter="onTagEnter"
+              />
+            </div>
+            <div data-sort-select class="w-28 shrink-0">
+              <Select
+                :model-value="sortMode"
+                :options="SORT_OPTIONS"
+                placeholder="排序"
+                aria-label="排序方式"
+                @update:model-value="onSortChange"
+              />
+            </div>
           </div>
-          <div class="w-36 min-w-0 flex-1 sm:w-40 sm:flex-none">
-            <Input
-              v-model="tagKeyword"
-              placeholder="按标签筛选，如 悬疑"
-              maxlength="20"
-              data-tag-filter
-              aria-label="按标签筛选"
-              @input="onTagInput"
-              @keyup.enter="onTagEnter"
-            />
-          </div>
-          <div data-sort-select class="w-28 shrink-0">
-            <Select
-              :model-value="sortMode"
-              :options="SORT_OPTIONS"
-              placeholder="排序"
-              aria-label="排序方式"
-              @update:model-value="onSortChange"
-            />
-          </div>
+          <p
+            v-if="!loading && !errorMessage"
+            data-discover-total
+            class="hidden shrink-0 text-caption tabular-nums text-ink-tertiary lg:block"
+          >
+            共 {{ totalBooks.toLocaleString('en-US') }} 部作品
+          </p>
         </div>
       </div>
     </div>
 
-    <!-- 热门作品精选条带（默认无筛选且实时榜单 ≥ 2 本时展示） -->
+    <!-- 编辑精选橱窗（默认无筛选且实时榜单 ≥ 2 本时展示，点阵画布与门户/工作台统一） -->
     <section
       v-if="showFeatured"
       data-discover-featured
-      class="mt-6"
-      aria-label="热门作品"
+      class="stage-dotted-grid mt-6 rounded-xl border border-mist-line p-4 shadow-card sm:p-5"
+      aria-label="编辑精选 · 热门作品"
     >
-      <div class="mb-3 flex items-center justify-between gap-2">
+      <div class="mb-4 flex items-center justify-between gap-2">
         <h2 class="flex items-center gap-1.5 font-book text-body-lg font-semibold text-ink">
           <Flame class="size-4 text-cinnabar" aria-hidden="true" />
-          <span>热门作品</span>
+          <span>编辑精选 · 热门作品</span>
         </h2>
         <RouterLink
           to="/ranking"
-          class="rounded-sm text-body-sm font-medium text-ink-indigo transition-colors hover:text-ink-indigo/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+          class="shrink-0 rounded-sm text-body-sm font-medium text-ink-indigo transition-colors hover:text-ink-indigo/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
         >
           查看全部排行 →
         </RouterLink>
       </div>
-      <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-        <BookScrollCard
-          v-for="book in featuredBooks"
-          :key="book.id"
-          :book="book"
-          :link-to="`/book/${book.id}`"
-        />
+
+      <div class="grid grid-cols-1 gap-4 lg:grid-cols-12">
+        <div v-if="spotlightBook" data-discover-spotlight class="lg:col-span-5">
+          <RouterLink
+            :to="`/book/${spotlightBook.id}`"
+            class="group flex h-full gap-4 rounded-lg border border-mist-line bg-paper-surface p-4 shadow-card transition-all duration-200 ease-[var(--ease-paper)] hover:-translate-y-0.5 hover:border-ink-indigo/35 hover:shadow-card-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+          >
+            <div class="w-24 shrink-0 sm:w-28">
+              <BookCover
+                :src="spotlightBook.picUrl"
+                :title="spotlightBook.bookName"
+                class="aspect-[4/5] w-full rounded-md border border-mist-line/80 shadow-card transition-transform duration-300 ease-[var(--ease-paper)] group-hover:scale-[1.02]"
+              />
+            </div>
+            <div class="flex min-w-0 flex-1 flex-col">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="inline-flex items-center rounded-full border border-cinnabar/25 bg-cinnabar-wash px-2 py-0.5 text-caption font-medium text-cinnabar">
+                  榜首精选
+                </span>
+              </div>
+              <h3 class="mt-2 line-clamp-2 font-book text-title font-semibold leading-snug text-ink transition-colors group-hover:text-ink-indigo">
+                {{ spotlightBook.bookName }}
+              </h3>
+              <p class="mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-caption tabular-nums text-ink-tertiary">
+                <template v-for="(part, idx) in spotlightMetaParts(spotlightBook)" :key="idx">
+                  <span v-if="idx > 0" aria-hidden="true">·</span>
+                  <span>{{ part }}</span>
+                </template>
+              </p>
+              <p class="mt-2.5 line-clamp-3 text-body-sm leading-relaxed text-ink-secondary">
+                {{ spotlightBook.bookDesc?.trim() || '暂无简介' }}
+              </p>
+              <span class="mt-auto pt-3 text-body-sm font-medium text-ink-indigo transition-transform duration-150 ease-[var(--ease-paper)] group-hover:translate-x-0.5">
+                进入详情试读 →
+              </span>
+            </div>
+          </RouterLink>
+        </div>
+
+        <div
+          v-if="editorialPicks.length > 0"
+          data-discover-editorial-picks
+          class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:col-span-7"
+        >
+          <RouterLink
+            v-for="book in editorialPicks"
+            :key="book.id"
+            :to="`/book/${book.id}`"
+            data-discover-editorial-pick
+            class="group flex items-start gap-3 rounded-lg border border-mist-line bg-paper-surface p-3 shadow-card transition-all duration-200 ease-[var(--ease-paper)] hover:-translate-y-0.5 hover:border-ink-indigo/35 hover:shadow-card-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+          >
+            <div class="w-14 shrink-0">
+              <BookCover
+                :src="book.picUrl"
+                :title="book.bookName"
+                compact
+                class="aspect-[4/5] w-full rounded-sm border border-mist-line/80 transition-transform duration-300 ease-[var(--ease-paper)] group-hover:scale-[1.03]"
+              />
+            </div>
+            <div class="flex min-w-0 flex-1 flex-col">
+              <h3 class="line-clamp-1 font-book text-body font-semibold text-ink transition-colors group-hover:text-ink-indigo">
+                {{ book.bookName }}
+              </h3>
+              <p class="mt-0.5 truncate text-caption tabular-nums text-ink-tertiary" :title="pickMetaLine(book)">
+                {{ pickMetaLine(book) }}
+              </p>
+              <p
+                v-if="book.bookDesc?.trim()"
+                class="mt-1.5 line-clamp-1 text-caption text-ink-secondary"
+              >
+                {{ book.bookDesc.trim() }}
+              </p>
+            </div>
+          </RouterLink>
+        </div>
       </div>
     </section>
 
