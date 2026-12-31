@@ -159,7 +159,8 @@ function submitShellSearch() {
 
 <template>
   <div class="flex min-h-screen flex-col bg-paper">
-    <header class="sticky top-0 z-[var(--z-sticky)] h-16 liquid-glass-bar">
+    <div class="sticky top-0 z-[var(--z-sticky)]">
+      <header class="h-16 liquid-glass-bar">
       <div class="mx-auto flex h-full w-full max-w-6xl items-center justify-between gap-2 px-4 sm:px-6 lg:grid lg:grid-cols-[1fr_auto_1fr]">
         <!-- 品牌：灵墨（与 WelcomeView 严格等宽对齐） -->
         <RouterLink
@@ -309,8 +310,13 @@ function submitShellSearch() {
         </div>
       </div>
 
-      <!-- 窄屏搜索展开行（<xl）：绝对定位贴底悬浮于 64px 顶栏下方，带液态玻璃衬底避免透明叠字 -->
-      <div v-if="mobileSearchOpen && showShellSearch" class="liquid-glass-bar absolute inset-x-0 top-full border-t border-mist-line/60 px-4 pb-3 pt-2 xl:hidden">
+      </header>
+
+      <!-- 窄屏搜索展开行（<xl）：与 <header> 平级置入无模糊 sticky 容器，避免嵌套 backdrop-filter 导致毛玻璃失效 -->
+      <div
+        v-if="mobileSearchOpen && showShellSearch"
+        class="liquid-glass-bar border-t border-mist-line/60 px-4 pb-3 pt-2 xl:hidden"
+      >
         <form data-mobile-search-form @submit.prevent="submitShellSearch">
           <div class="relative">
             <Search class="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-ink-tertiary" aria-hidden="true" />
@@ -326,7 +332,7 @@ function submitShellSearch() {
           </div>
         </form>
       </div>
-    </header>
+    </div>
 
     <div class="relative flex-1">
       <div

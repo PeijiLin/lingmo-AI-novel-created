@@ -198,9 +198,17 @@ describe('AppShell · 主导航完整性', () => {
     })
     await flushPromises()
     await wrapper.get('button[aria-label="搜索"]').trigger('click')
+    const mobileSearchForm = wrapper.get('form[data-mobile-search-form]')
+    const drawer = mobileSearchForm.element.parentElement!
+    // 窄屏搜索抽屉必须位于 <header> 外部（兄弟节点），避免嵌套 backdrop-filter 导致毛玻璃失效
+    expect(wrapper.get('header').element.contains(drawer)).toBe(false)
+    expect(drawer.classList.contains('liquid-glass-bar')).toBe(true)
+    expect(drawer.classList.contains('xl:hidden')).toBe(true)
+    expect(drawer.parentElement?.classList.contains('sticky')).toBe(true)
+    expect(drawer.parentElement?.classList.contains('top-0')).toBe(true)
     const input = wrapper.get('[data-mobile-search]')
     await input.setValue('雾港')
-    await wrapper.get('form[data-mobile-search-form]').trigger('submit')
+    await mobileSearchForm.trigger('submit')
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/discover')
     expect(router.currentRoute.value.query.keyword).toBe('雾港')

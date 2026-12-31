@@ -196,7 +196,7 @@ onBeforeUnmount(() => {
             </RouterLink>
             <RouterLink
               to="/register"
-              :class="cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'liquid-glass-control whitespace-nowrap rounded-full')"
+              :class="cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'liquid-glass-control whitespace-nowrap rounded-full focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-indigo/60')"
             >
               开始创作
             </RouterLink>
@@ -204,7 +204,7 @@ onBeforeUnmount(() => {
           <RouterLink
             v-else
             to="/workbench"
-            :class="cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'liquid-glass-control whitespace-nowrap rounded-full')"
+            :class="cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'liquid-glass-control whitespace-nowrap rounded-full focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-indigo/60')"
           >
             <span class="sm:hidden">工作台</span>
             <span class="hidden sm:inline">进入创作台</span>
