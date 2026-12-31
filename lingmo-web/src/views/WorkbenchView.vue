@@ -5,17 +5,19 @@
  */
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { BookOpen, Feather, Plus, RefreshCw } from 'lucide-vue-next'
-import { Button, Combobox, ConfirmDialog, Dialog, Input, PageHeader, SegmentedControl, Skeleton, Textarea } from '@/components/ui'
+import { BookOpen, Feather, Plus, RefreshCw, Search, X } from 'lucide-vue-next'
+import { Button, Combobox, ConfirmDialog, Dialog, Input, SegmentedControl, Skeleton, Textarea } from '@/components/ui'
 import BookScrollCard from '@/components/base/BookScrollCard.vue'
 import BookEditDialog from '@/components/base/BookEditDialog.vue'
+import WorkbenchBookCard from '@/components/workbench/WorkbenchBookCard.vue'
 import WorkbenchHero from '@/components/workbench/WorkbenchHero.vue'
-import InkEmpty from '@/components/base/InkEmpty.vue'
+import type { WorkbenchPendingBook } from '@/components/workbench/WorkbenchHero.vue'
 import InkError from '@/components/base/InkError.vue'
 import { useToast } from '@/composables/useToast'
 import { useAuth } from '@/composables/useAuth'
 import { createBook, deleteBook as deleteBookApi, exportBook as exportBookApi, getWorkbenchSummary, listAuthorBooks, listCategories, updateBook } from '@/api/books'
-import type { BookWorkbenchSummaryItem, WorkbenchSummaryVo } from '@/api/books'
+import type { BookWorkbenchSummaryItem, WorkbenchActiveRun, WorkbenchSummaryVo } from '@/api/books'
+import { cn } from '@/utils/cn'
 import { downloadBlobFile } from '@/utils/download'
 import { createBookPlan, isWholeBookUnavailable } from '@/api/wholeBook'
 import { clearStoredPlanId, writeStoredPlanId } from '@/composables/useWholeBookStore'
@@ -24,8 +26,45 @@ import { parseTagsInput } from '@/utils/tags'
 import { isServiceUnavailable } from '@/utils/serviceStatus'
 import { estimateWholeBookWords } from '@/utils/wholeBookWords'
 import { clearWholeBookPrefill, writeWholeBookPrefill } from '@/utils/wholeBookPrefill'
-import type { ComboboxOption } from '@/components/ui'
+import type { ComboboxOption, SegmentedOption } from '@/components/ui'
 import type { BookCategoryVo, BookInfoVo } from '@/api/types'
+
+const WORKBENCH_VIEW_STORAGE_KEY = 'lingmo:workbench-view'
+type WorkbenchViewMode = 'cards' | 'covers'
+type WorkbenchStatusFilter = 'all' | 'active' | 'finished'
+
+function readStoredViewMode(): WorkbenchViewMode {
+  try {
+    return localStorage.getItem(WORKBENCH_VIEW_STORAGE_KEY) === 'covers' ? 'covers' : 'cards'
+  } catch {
+    return 'cards'
+  }
+}
+
+function writeStoredViewMode(mode: WorkbenchViewMode) {
+  try {
+    localStorage.setItem(WORKBENCH_VIEW_STORAGE_KEY, mode)
+  } catch {
+    // 隐私模式或禁用存储时忽略持久化失败
+  }
+}
+
+function resolveWorkbenchGreeting(hour: number): string {
+  if (hour >= 5 && hour < 12) return '早安，案头已备'
+  if (hour >= 12 && hour < 18) return '午安，继续执笔'
+  if (hour >= 18 && hour < 23) return '晚安，灯下写卷'
+  return '夜深了，留一页明天写'
+}
+
+function isRunActionable(run: WorkbenchActiveRun | null | undefined): boolean {
+  if (!run) return false
+  return (
+    run.blockedChapters > 0 ||
+    run.status === 'NEEDS_ATTENTION' ||
+    run.status === 'WAITING_CONFIRMATION' ||
+    (run.status === 'READY' && run.completedChapters > run.adoptedChapters)
+  )
+}
 
 const router = useRouter()
 const toast = useToast()
@@ -49,6 +88,89 @@ const heroBook = computed<BookInfoVo | null>(() => {
   }
   return books.value[0] ?? null
 })
+
+/** 非焦点书中需要作者关注的运行（卡点、待处理、待确认、待采用），避免在列表中被埋没 */
+const pendingBooks = computed<WorkbenchPendingBook[]>(() => {
+  const heroId = heroBook.value?.id
+  const result: WorkbenchPendingBook[] = []
+  for (const book of books.value) {
+    if (book.id == null || book.id === heroId) continue
+    const summary = summaryMap.value[book.id]
+    if (summary && isRunActionable(summary.activeRun)) {
+      result.push({ book, summary })
+    }
+  }
+  return result
+})
+
+const greetingTitle = computed(() => resolveWorkbenchGreeting(new Date().getHours()))
+
+const totalManuscriptWords = computed<number | null>(() => {
+  if (!workbenchSummary.value) return null
+  return books.value.reduce((total, book) => {
+    const item = book.id != null ? summaryMap.value[book.id] : undefined
+    return total + (item?.totalWordCount ?? 0)
+  }, 0)
+})
+
+const headerSubtitle = computed(() => {
+  if (books.value.length === 0) {
+    return '从一支笔、一叠稿纸开始——你的下一部作品。'
+  }
+  if (totalManuscriptWords.value != null) {
+    return `案头 ${books.value.length} 部手稿 · 累计 ${totalManuscriptWords.value.toLocaleString('en-US')} 字`
+  }
+  return `案头 ${books.value.length} 部手稿`
+})
+
+/* ---------------- 视图切换与筛选（仅 ≥ 3 部手稿时展开筛选条） ---------------- */
+
+const viewMode = ref<WorkbenchViewMode>(readStoredViewMode())
+const VIEW_MODE_OPTIONS: SegmentedOption[] = [
+  { label: '书稿卡', value: 'cards', attrs: { 'data-workbench-view-cards': '' } },
+  { label: '书封', value: 'covers', attrs: { 'data-workbench-view-covers': '' } },
+]
+
+function setViewMode(mode: string) {
+  const next: WorkbenchViewMode = mode === 'covers' ? 'covers' : 'cards'
+  viewMode.value = next
+  writeStoredViewMode(next)
+}
+
+const searchQuery = ref('')
+const statusFilter = ref<WorkbenchStatusFilter>('all')
+const STATUS_FILTER_OPTIONS: ReadonlyArray<{ value: WorkbenchStatusFilter; label: string }> = [
+  { value: 'all', label: '全部' },
+  { value: 'active', label: '整书进行中' },
+  { value: 'finished', label: '已完结' },
+]
+
+const showFilters = computed(() => books.value.length >= 3)
+
+const filteredBooks = computed<BookInfoVo[]>(() => {
+  if (!showFilters.value) return books.value
+  const keyword = searchQuery.value.trim().toLowerCase()
+  return books.value.filter((book) => {
+    if (statusFilter.value === 'active') {
+      const summary = book.id != null ? summaryMap.value[book.id] : undefined
+      if (!summary?.activeRun) return false
+    } else if (statusFilter.value === 'finished') {
+      if (book.bookStatus !== 1) return false
+    }
+    if (!keyword) return true
+    const haystack = [book.bookName, book.bookDesc, book.workDirection, book.categoryName]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase()
+    return haystack.includes(keyword)
+  })
+})
+
+function resetFilters() {
+  searchQuery.value = ''
+  statusFilter.value = 'all'
+}
+
 const loading = ref(false)
 const loadError = ref<string | null>(null)
 const creating = ref(false)
@@ -514,10 +636,36 @@ async function handleWholeCreate() {
 
 <template>
   <div>
-    <PageHeader title="创作工作台" description="从一支笔、一叠稿纸开始——你的下一部作品。">
-      <template #actions>
-        <Button variant="ghost" size="icon-sm" aria-label="刷新" title="刷新" :loading="loading" @click="loadBooks">
-          <RefreshCw class="size-4" />
+    <header class="flex flex-wrap items-end justify-between gap-4 border-b border-mist-line/80 pb-4">
+      <div class="min-w-0">
+        <h1 class="font-book text-h1 font-semibold leading-tight text-ink">
+          {{ greetingTitle }}
+        </h1>
+        <p class="mt-1 text-body-sm tabular-nums text-ink-secondary">
+          {{ headerSubtitle }}
+        </p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          aria-label="刷新"
+          title="刷新"
+          :disabled="loading"
+          class="liquid-glass-control inline-flex size-8 items-center justify-center rounded-md text-ink-secondary hover:text-ink focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-indigo/60 disabled:pointer-events-none disabled:opacity-50"
+          @click="loadBooks"
+        >
+          <RefreshCw :class="cn('size-4', loading && 'animate-spin')" aria-hidden="true" />
+        </button>
+        <Button
+          v-if="!loading && !loadError && books.length > 0"
+          variant="outline"
+          size="sm"
+          data-whole-book-entry
+          @click="openWholeCreate"
+        >
+          <BookOpen class="size-3.5" aria-hidden="true" />
+          <span>AI 规划整书</span>
         </Button>
         <Button
           v-if="loading || !!loadError || serviceUnavailable || books.length > 0"
@@ -525,11 +673,11 @@ async function handleWholeCreate() {
           size="sm"
           @click="openCreate()"
         >
-          <Plus class="size-3.5" />
-          新建作品
+          <Plus class="size-3.5" aria-hidden="true" />
+          <span>新建作品</span>
         </Button>
-      </template>
-    </PageHeader>
+      </div>
+    </header>
 
     <div
       v-if="serviceUnavailable"
@@ -542,85 +690,245 @@ async function handleWholeCreate() {
       <Button variant="ghost" size="sm" class="ml-auto" @click="retryNow">立即重试</Button>
     </div>
 
-    <!-- 有作品时展示双栏创作焦点卡；无作品/加载失败时保留原整书说明卡 -->
-    <WorkbenchHero
-      v-if="!loadError && books.length > 0 && heroBook"
-      class="mt-4"
-      :book="heroBook"
-      :summary="heroBook.id != null ? summaryMap[heroBook.id] ?? null : null"
-      @open-whole-create="openWholeCreate"
-    />
-    <section v-else class="mt-4" aria-label="AI 整书创作">
-      <div class="flex flex-col items-start gap-3 rounded-lg border border-mist-line bg-paper-surface px-5 py-4 shadow-card sm:flex-row sm:items-center">
-        <span class="flex size-10 shrink-0 items-center justify-center rounded-md bg-ink-indigo/10 text-ink-indigo" data-whole-book-entry-icon>
-          <BookOpen class="size-5" />
-        </span>
-        <div class="min-w-0 flex-1">
-          <p class="font-book text-body font-semibold text-ink" data-whole-book-entry-title>AI 整书创作</p>
-          <p class="mt-0.5 text-caption leading-relaxed text-ink-secondary" data-whole-book-entry-desc>
-            填书名与简介，AI 生成章节规划并连续写完整本书；默认 12 章中篇，可全程介入审阅。
-          </p>
+    <!-- 状态 1：加载骨架屏（绝不闪现 0 本空舞台） -->
+    <div v-if="loading" data-workbench-loading class="mt-5 space-y-6">
+      <div class="stage-dotted-grid rounded-xl border border-mist-line p-4 sm:p-5">
+        <div class="flex gap-4 rounded-lg border border-mist-line bg-paper-surface p-5 shadow-card">
+          <Skeleton class="aspect-[4/5] w-24 shrink-0 rounded-md sm:w-28" />
+          <div class="min-w-0 flex-1 space-y-2.5 pt-1">
+            <Skeleton class="h-3.5 w-24" />
+            <Skeleton class="h-6 w-1/2" />
+            <Skeleton class="h-4 w-4/5" />
+            <Skeleton class="h-4 w-2/5" />
+          </div>
         </div>
-        <button
-          type="button"
-          data-whole-book-entry
-          class="shrink-0 rounded-sm text-body-sm font-medium text-ink-indigo underline-offset-4 transition-colors hover:text-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
-          @click="openWholeCreate"
+      </div>
+
+      <div :class="viewMode === 'covers' ? 'grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4' : 'grid grid-cols-1 gap-4 lg:grid-cols-2'">
+        <div
+          v-for="i in 4"
+          :key="i"
+          :class="viewMode === 'covers'
+            ? 'space-y-2'
+            : 'flex gap-3.5 rounded-lg border border-mist-line bg-paper-surface p-4 shadow-card'"
         >
-          用 AI 规划整书
-        </button>
-      </div>
-    </section>
-
-    <!-- 作品陈列 -->
-    <section class="mt-6" aria-label="我的作品">
-      <div v-if="loading" class="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
-        <div v-for="i in 4" :key="i" class="space-y-2">
-          <Skeleton class="aspect-[4/5] w-full rounded-lg" />
-          <Skeleton class="h-4 w-3/4" />
+          <Skeleton :class="viewMode === 'covers' ? 'aspect-[4/5] w-full rounded-lg' : 'aspect-[4/5] w-20 shrink-0 rounded-md'" />
+          <div v-if="viewMode === 'covers'" class="space-y-2">
+            <Skeleton class="h-4 w-3/4" />
+          </div>
+          <div v-else class="min-w-0 flex-1 space-y-2 pt-1">
+            <Skeleton class="h-4 w-1/2" />
+            <Skeleton class="h-3.5 w-1/3" />
+            <Skeleton class="h-3.5 w-full" />
+          </div>
         </div>
       </div>
+    </div>
 
-      <InkError
-        v-else-if="loadError"
-        title="作品列表加载失败"
-        :description="loadError"
-        @retry="loadBooks"
+    <!-- 状态 2：列表加载失败 -->
+    <InkError
+      v-else-if="loadError"
+      class="mt-6"
+      title="作品列表加载失败"
+      :description="loadError"
+      @retry="loadBooks"
+    />
+
+    <!-- 状态 3：有作品 —— 微点阵焦点舞台 + 我的手稿（书稿卡 / 书封） -->
+    <template v-else-if="books.length > 0 && heroBook">
+      <WorkbenchHero
+        class="mt-5"
+        :book="heroBook"
+        :summary="heroBook.id != null ? summaryMap[heroBook.id] ?? null : null"
+        :pending-books="pendingBooks"
       />
 
-      <div v-else-if="books.length > 0" class="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
-        <BookScrollCard
-          v-for="(book, index) in books"
-          :key="book.id"
-          :book="book"
-          :workbench-summary="book.id != null ? summaryMap[book.id] ?? null : null"
-          editable
-          deletable
-          exportable
-          governable
-          :link-to="`/creator/${book.id}`"
-          :style="{ '--stagger-index': Math.min(index, 8) }"
-          class="motion-stagger"
-          @edit="openEdit"
-          @delete="openDelete"
-          @export="handleExport"
-          @govern="openGovernance"
-        />
+      <section class="mt-7" aria-label="我的手稿">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-baseline gap-2">
+            <h2 class="font-book text-title font-semibold text-ink">我的手稿</h2>
+            <span class="text-caption tabular-nums text-ink-tertiary">
+              {{ filteredBooks.length === books.length ? `${books.length} 部` : `${filteredBooks.length}/${books.length} 部` }}
+            </span>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <template v-if="showFilters">
+              <div class="relative flex items-center">
+                <Search class="pointer-events-none absolute left-2.5 size-3.5 text-ink-tertiary" aria-hidden="true" />
+                <input
+                  v-model="searchQuery"
+                  type="search"
+                  data-workbench-search
+                  aria-label="搜索手稿"
+                  placeholder="筛选书名、简介或方向"
+                  class="h-8 w-44 rounded-md border border-mist-line bg-paper-surface pl-8 pr-7 text-caption text-ink placeholder:text-ink-tertiary focus:border-ink-indigo/50 focus:outline-none focus:ring-2 focus:ring-ink-indigo/20 sm:w-52"
+                />
+                <button
+                  v-if="searchQuery"
+                  type="button"
+                  aria-label="清空搜索"
+                  class="absolute right-1.5 inline-flex size-5 items-center justify-center rounded-sm text-ink-tertiary transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+                  @click="searchQuery = ''"
+                >
+                  <X class="size-3.5" aria-hidden="true" />
+                </button>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-1" role="group" aria-label="手稿状态筛选">
+                <button
+                  v-for="opt in STATUS_FILTER_OPTIONS"
+                  :key="opt.value"
+                  type="button"
+                  :data-workbench-filter="opt.value"
+                  :aria-pressed="statusFilter === opt.value"
+                  :class="cn(
+                    'inline-flex h-8 items-center rounded-md border px-2.5 text-caption font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40',
+                    statusFilter === opt.value
+                      ? 'border-ink-indigo/30 bg-ink-indigo/10 text-ink-indigo'
+                      : 'border-mist-line bg-paper-surface text-ink-secondary hover:border-ink-indigo/30 hover:text-ink',
+                  )"
+                  @click="statusFilter = opt.value"
+                >
+                  {{ opt.label }}
+                </button>
+              </div>
+            </template>
+
+            <SegmentedControl
+              :model-value="viewMode"
+              :options="VIEW_MODE_OPTIONS"
+              size="sm"
+              aria-label="手稿视图切换"
+              data-workbench-view
+              @update:model-value="setViewMode"
+            />
+          </div>
+        </div>
+
+        <div
+          v-if="filteredBooks.length > 0 && viewMode === 'cards'"
+          data-workbench-grid="cards"
+          class="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2"
+        >
+          <WorkbenchBookCard
+            v-for="(book, index) in filteredBooks"
+            :key="book.id"
+            :book="book"
+            :workbench-summary="book.id != null ? summaryMap[book.id] ?? null : null"
+            :style="{ '--stagger-index': Math.min(index, 8) }"
+            class="motion-stagger"
+            @edit="openEdit"
+            @delete="openDelete"
+            @export="handleExport"
+            @govern="openGovernance"
+          />
+        </div>
+
+        <div
+          v-else-if="filteredBooks.length > 0"
+          data-workbench-grid="covers"
+          class="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4"
+        >
+          <BookScrollCard
+            v-for="(book, index) in filteredBooks"
+            :key="book.id"
+            :book="book"
+            :workbench-summary="book.id != null ? summaryMap[book.id] ?? null : null"
+            editable
+            deletable
+            exportable
+            governable
+            :link-to="`/creator/${book.id}`"
+            :style="{ '--stagger-index': Math.min(index, 8) }"
+            class="motion-stagger"
+            @edit="openEdit"
+            @delete="openDelete"
+            @export="handleExport"
+            @govern="openGovernance"
+          />
+        </div>
+
+        <div
+          v-else
+          class="mt-4 flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-mist-line bg-paper-surface/75 px-6 py-10 text-center"
+        >
+          <p class="text-body-sm text-ink-secondary">没有符合筛选条件的手稿</p>
+          <Button
+            variant="outline"
+            size="sm"
+            data-workbench-filter-reset
+            @click="resetFilters"
+          >
+            清空筛选
+          </Button>
+        </div>
+      </section>
+    </template>
+
+    <!-- 状态 4：0 本空态 —— 微点阵双入口开篇舞台（仅保留一个实心主按钮） -->
+    <section
+      v-else
+      aria-label="开始创作"
+      class="stage-dotted-grid mt-5 rounded-xl border border-mist-line p-6 shadow-card sm:p-8"
+    >
+      <div class="max-w-xl">
+        <h2 class="font-book text-h2 font-semibold text-ink">立起第一叠稿纸</h2>
+        <p class="mt-1.5 text-body-sm leading-relaxed text-ink-secondary">
+          选择适合你的开笔方式：亲自搭建章节脉络，或交给 AI 生成整书规划后全程审阅执笔。
+        </p>
       </div>
 
-      <!-- 空态：首屏即创作 -->
-      <InkEmpty
-        v-else
-        title="还没有作品"
-        description="立起第一叠稿纸：创建作品后即可用四档流水线与朱批旁注协作成书。"
-      >
-        <template #action>
-          <Button variant="default" @click="openCreate()">
-            <Feather class="size-4" />
-            新建作品
-          </Button>
-        </template>
-      </InkEmpty>
+      <div class="mt-6 grid gap-4 md:grid-cols-2">
+        <div class="flex flex-col justify-between gap-5 rounded-lg border border-mist-line bg-paper-surface p-5 shadow-card">
+          <div class="flex items-start gap-3">
+            <span class="flex size-10 shrink-0 items-center justify-center rounded-md bg-paper text-ink-indigo">
+              <Feather class="size-5" aria-hidden="true" />
+            </span>
+            <div class="min-w-0 flex-1">
+              <p class="font-book text-body-lg font-semibold leading-snug text-ink">自己执笔新建</p>
+              <p class="mt-1 text-caption leading-relaxed text-ink-secondary">
+                创建作品后即可进入稿纸创作台，随时调起四档 AI 流水线与朱批旁注协作成书。
+              </p>
+            </div>
+          </div>
+          <div>
+            <Button variant="default" size="sm" @click="openCreate()">
+              <Feather class="size-4" aria-hidden="true" />
+              <span>新建作品</span>
+            </Button>
+          </div>
+        </div>
+
+        <div class="flex flex-col justify-between gap-5 rounded-lg border border-ink-indigo/20 bg-paper-surface p-5 shadow-card">
+          <div class="flex items-start gap-3">
+            <span
+              class="flex size-10 shrink-0 items-center justify-center rounded-md bg-ink-indigo/10 text-ink-indigo"
+              data-whole-book-entry-icon
+            >
+              <BookOpen class="size-5" aria-hidden="true" />
+            </span>
+            <div class="min-w-0 flex-1">
+              <p class="font-book text-body-lg font-semibold leading-snug text-ink" data-whole-book-entry-title>
+                AI 整书创作
+              </p>
+              <p class="mt-1 text-caption leading-relaxed text-ink-secondary" data-whole-book-entry-desc>
+                填书名与简介，AI 生成章节规划并连续写完整本书；默认 12 章中篇，可全程介入审阅。
+              </p>
+            </div>
+          </div>
+          <div>
+            <Button
+              variant="outline"
+              size="sm"
+              data-whole-book-entry
+              @click="openWholeCreate"
+            >
+              用 AI 规划整书
+            </Button>
+          </div>
+        </div>
+      </div>
     </section>
 
     <!-- 统一新建作品对话框：自己写（普通建书）/ AI 整书（建书 + 发起章节卡规划） -->

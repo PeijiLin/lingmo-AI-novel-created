@@ -1,33 +1,43 @@
 <script setup lang="ts">
 /**
- * 创作工作台顶部双栏焦点卡：
- * 左栏「继续上次创作」直达最新草稿与整书工作室；右栏「AI 整书创作」突出整书规划能力入口。
+ * 创作工作台顶部微点阵案头舞台：
+ * 全宽展示最近编辑手稿（封面、简介、最新章节、双编码运行徽标与双段进度条），
+ * 并在其他书稿存在卡点/待处理/待确认/待采用章节时于底部给出跨书提示条。
  */
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
-import { BookOpen, Layers, PenLine, ShieldCheck, Sparkles } from 'lucide-vue-next'
+import { AlertCircle, BookOpen, PenLine } from 'lucide-vue-next'
 import BookCover from '@/components/base/BookCover.vue'
-import { Button, buttonVariants } from '@/components/ui'
+import { buttonVariants } from '@/components/ui'
 import { cn } from '@/utils/cn'
+import { formatDateTime } from '@/utils/datetime'
 import { resolveWorkbenchRunPill } from '@/utils/workbenchRunPill'
+import { computeWorkbenchRunProgress } from '@/utils/workbenchRunProgress'
 import type { BookWorkbenchSummaryItem } from '@/api/books'
 import type { BookInfoVo } from '@/api/types'
+
+export interface WorkbenchPendingBook {
+  book: BookInfoVo
+  summary: BookWorkbenchSummaryItem
+}
 
 const props = withDefaults(
   defineProps<{
     book: BookInfoVo
     summary?: BookWorkbenchSummaryItem | null
+    pendingBooks?: ReadonlyArray<WorkbenchPendingBook>
   }>(),
   {
     summary: null,
+    pendingBooks: () => [],
   },
 )
 
-const emit = defineEmits<{
-  'open-whole-create': []
-}>()
-
 const latestChapter = computed(() => props.summary?.latestChapter ?? null)
+
+const latestUpdatedText = computed(() => formatDateTime(latestChapter.value?.updatedTime))
+
+const bookDescText = computed(() => props.book.bookDesc?.trim() ?? '')
 
 const chapterSummaryText = computed(() => {
   const count = props.summary?.chapterCount ?? 0
@@ -47,52 +57,105 @@ const continueWriteLink = computed(() => {
 /** 整书运行语义徽标：统一由 resolveWorkbenchRunPill 解析（符号 + 中文文本双编码） */
 const runPill = computed(() => resolveWorkbenchRunPill(props.summary?.activeRun))
 
-const WHOLE_BOOK_BADGES = [
-  { label: '分卷规划', icon: Layers },
-  { label: '流式执笔', icon: Sparkles },
-  { label: '冲突可控', icon: ShieldCheck },
-]
+/** 双段进度条（已生成 / 已采用）：统一由 computeWorkbenchRunProgress 钳位计算 */
+const runProgress = computed(() => computeWorkbenchRunProgress(props.summary?.activeRun))
+
+/** 跨书待处理项：附带解析后的双编码徽标，避免遗漏非焦点书的卡点或待采用章节 */
+const pendingItems = computed(() =>
+  props.pendingBooks.flatMap((entry) => {
+    const pill = resolveWorkbenchRunPill(entry.summary.activeRun)
+    if (!pill || entry.book.id == null) return []
+    return [{ book: entry.book, pill }]
+  }),
+)
 </script>
 
 <template>
   <section
-    aria-label="创作焦点与整书入口"
-    class="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]"
+    aria-label="继续上次创作"
+    class="stage-dotted-grid rounded-xl border border-mist-line p-4 shadow-card sm:p-5"
   >
-    <!-- 左栏：继续上次创作 -->
     <div
       data-workbench-continue
-      class="flex min-w-0 flex-col justify-between gap-4 rounded-lg border border-mist-line bg-paper-surface p-5 shadow-card"
+      class="flex min-w-0 flex-col gap-4 rounded-lg border border-mist-line bg-paper-surface p-5 shadow-card"
     >
-      <div class="flex min-w-0 items-start gap-4">
+      <div class="flex min-w-0 items-start gap-4 sm:gap-5">
         <BookCover
           :src="book.picUrl"
           :title="book.bookName"
-          compact
-          class="aspect-[4/5] w-16 shrink-0 overflow-hidden rounded-md border border-mist-line"
+          class="aspect-[4/5] w-24 shrink-0 overflow-hidden rounded-md border border-mist-line sm:w-28"
         />
-        <div class="min-w-0 flex-1 space-y-1.5">
-          <p class="text-caption font-medium text-ink-tertiary">继续上次创作</p>
-          <h2 class="truncate font-book text-title font-semibold leading-snug text-ink" :title="book.bookName">
+
+        <div class="min-w-0 flex-1 space-y-2">
+          <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+            <p class="text-caption font-medium text-ink-tertiary">继续上次创作</p>
+            <span
+              v-if="latestUpdatedText"
+              class="text-caption tabular-nums text-ink-tertiary"
+            >
+              更新于 {{ latestUpdatedText }}
+            </span>
+          </div>
+
+          <h2
+            class="truncate font-book text-h2 font-semibold leading-snug text-ink"
+            :title="book.bookName"
+          >
             {{ book.bookName }}
           </h2>
+
+          <p
+            v-if="bookDescText"
+            class="line-clamp-2 text-body-sm leading-relaxed text-ink-secondary"
+          >
+            {{ bookDescText }}
+          </p>
+
           <p class="text-body-sm tabular-nums text-ink-secondary">
             {{ chapterSummaryText }}
             <span v-if="latestChapter && summary" class="text-ink-tertiary">
               · 共 {{ summary.chapterCount }} 章
             </span>
           </p>
-          <RouterLink
-            v-if="runPill"
-            :to="`/creation/${book.id}`"
-            data-workbench-run-pill
-            :class="cn(
-              'inline-flex max-w-full items-center gap-1 rounded-sm border px-1.5 py-0.5 text-caption font-medium leading-tight tabular-nums transition-opacity hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40',
-              runPill.cls,
-            )"
-          >
-            <span aria-hidden="true">{{ runPill.symbol }}</span>{{ ' ' }}<span class="truncate">{{ runPill.label }}</span>
-          </RouterLink>
+
+          <div v-if="runPill || runProgress" class="flex flex-col items-start gap-2 pt-0.5">
+            <RouterLink
+              v-if="runPill"
+              :to="`/creation/${book.id}`"
+              data-workbench-run-pill
+              :class="cn(
+                'inline-flex max-w-full items-center gap-1 rounded-sm border px-1.5 py-0.5 text-caption font-medium leading-tight tabular-nums transition-opacity hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40',
+                runPill.cls,
+              )"
+            >
+              <span aria-hidden="true">{{ runPill.symbol }}</span>{{ ' ' }}<span class="truncate">{{ runPill.label }}</span>
+            </RouterLink>
+
+            <div v-if="runProgress" data-hero-run-progress class="w-full max-w-sm space-y-1">
+              <div
+                class="relative h-1.5 w-full overflow-hidden rounded-full bg-mist-line/60"
+                role="progressbar"
+                :aria-valuenow="runProgress.adoptedPercent"
+                aria-valuemin="0"
+                aria-valuemax="100"
+                :aria-label="runProgress.label"
+              >
+                <span
+                  data-progress-completed
+                  class="absolute inset-y-0 left-0 rounded-full bg-ink-indigo/30 transition-[width] duration-300"
+                  :style="{ width: `${runProgress.completedPercent}%` }"
+                />
+                <span
+                  data-progress-adopted
+                  class="absolute inset-y-0 left-0 rounded-full bg-success transition-[width] duration-300"
+                  :style="{ width: `${runProgress.adoptedPercent}%` }"
+                />
+              </div>
+              <p class="text-caption tabular-nums text-ink-tertiary">
+                {{ runProgress.label }}
+              </p>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -111,55 +174,39 @@ const WHOLE_BOOK_BADGES = [
           :class="cn(buttonVariants({ variant: 'outline', size: 'sm' }))"
         >
           <BookOpen class="size-3.5" aria-hidden="true" />
-          <span>整书工作室</span>
+          <span>进入整书驾驶舱</span>
         </RouterLink>
+        <span
+          v-if="summary"
+          class="ml-auto text-caption tabular-nums text-ink-tertiary"
+        >
+          累计 {{ summary.totalWordCount.toLocaleString('en-US') }} 字
+        </span>
       </div>
     </div>
 
-    <!-- 右栏：AI 整书创作 -->
+    <!-- 跨书待处理提示条：非焦点书有卡点/待处理/待确认/待采用章节时直接曝光 -->
     <div
-      class="flex min-w-0 flex-col justify-between gap-4 rounded-lg border border-ink-indigo/20 bg-ink-indigo/5 p-5 shadow-card"
+      v-if="pendingItems.length > 0"
+      data-workbench-pending-strip
+      class="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-warning/25 bg-warning-wash/80 px-3.5 py-2.5 text-caption"
     >
-      <div class="space-y-3">
-        <div class="flex items-start gap-3">
-          <span
-            class="flex size-10 shrink-0 items-center justify-center rounded-md bg-ink-indigo/10 text-ink-indigo"
-            data-whole-book-entry-icon
-          >
-            <BookOpen class="size-5" aria-hidden="true" />
-          </span>
-          <div class="min-w-0 flex-1">
-            <p class="font-book text-body-lg font-semibold leading-snug text-ink" data-whole-book-entry-title>
-              AI 整书创作
-            </p>
-            <p class="mt-1 text-caption leading-relaxed text-ink-secondary" data-whole-book-entry-desc>
-              填书名与简介，AI 生成章节规划并连续写完整本书；默认 12 章中篇，可全程介入审阅。
-            </p>
-          </div>
-        </div>
-
-        <ul class="flex flex-wrap items-center gap-2" aria-label="整书创作核心能力">
-          <li
-            v-for="badge in WHOLE_BOOK_BADGES"
-            :key="badge.label"
-            class="inline-flex items-center gap-1 rounded-sm border border-ink-indigo/15 bg-paper-surface/80 px-2 py-0.5 text-caption font-medium text-ink-secondary"
-          >
-            <component :is="badge.icon" class="size-3 shrink-0 text-ink-indigo" aria-hidden="true" />
-            <span>{{ badge.label }}</span>
-          </li>
-        </ul>
-      </div>
-
-      <div>
-        <Button
-          variant="outline"
-          size="sm"
-          data-whole-book-entry
-          @click="emit('open-whole-create')"
-        >
-          用 AI 规划整书
-        </Button>
-      </div>
+      <span class="inline-flex items-center gap-1.5 font-medium text-warning">
+        <AlertCircle class="size-3.5 shrink-0" aria-hidden="true" />
+        <span>其他书稿待处理</span>
+      </span>
+      <RouterLink
+        v-for="item in pendingItems"
+        :key="item.book.id"
+        :to="`/creation/${item.book.id}`"
+        class="inline-flex max-w-full items-center gap-1.5 rounded-sm border border-warning/25 bg-paper-surface/90 px-2 py-0.5 font-medium text-ink transition-colors hover:border-warning/50 hover:text-ink-indigo focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink-indigo/40"
+      >
+        <span class="max-w-[10rem] truncate">{{ item.book.bookName }}</span>
+        <span aria-hidden="true" class="text-ink-tertiary">·</span>
+        <span class="shrink-0 tabular-nums text-warning">
+          {{ item.pill.symbol }} {{ item.pill.label }}
+        </span>
+      </RouterLink>
     </div>
   </section>
 </template>

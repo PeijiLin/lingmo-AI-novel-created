@@ -529,3 +529,188 @@ describe('WorkbenchView · 工作台焦点卡与批量摘要', () => {
     wrapper.unmount()
   })
 })
+
+describe('WorkbenchView · 视图切换、筛选、加载态与跨书待处理条', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    localStorage.clear()
+  })
+  afterEach(() => {
+    document.body.innerHTML = ''
+  })
+
+  const bookA = { id: 7, bookName: '雾港夜行', bookDesc: '悬疑推理', workDirection: '男频', bookStatus: 0 }
+  const bookB = { id: 9, bookName: '青灯录', bookDesc: '古风志怪', workDirection: '男频', bookStatus: 1 }
+  const bookC = { id: 11, bookName: '北岸风雪', bookDesc: '都市成长', workDirection: '女频', bookStatus: 0 }
+
+  function mountView() {
+    return mount(WorkbenchView, {
+      attachTo: document.body,
+      global: { stubs: { AppShell: { template: '<div><slot /></div>' } } },
+    })
+  }
+
+  it('默认渲染横版书稿卡视图，切换到书封视图后写入 localStorage 并在重载时恢复', async () => {
+    books.listAuthorBooks.mockResolvedValue([bookA, bookB])
+    books.listCategories.mockResolvedValue({})
+    books.getWorkbenchSummary.mockResolvedValue({
+      lastEditedBookId: 7,
+      items: [
+        { bookId: 7, chapterCount: 5, totalWordCount: 12000, latestChapter: null, activeRun: null },
+        { bookId: 9, chapterCount: 10, totalWordCount: 25000, latestChapter: null, activeRun: null },
+      ],
+    })
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(wrapper.find('[data-workbench-grid="cards"]').exists()).toBe(true)
+    await wrapper.get('[data-workbench-view-covers]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-workbench-grid="covers"]').exists()).toBe(true)
+    expect(localStorage.getItem('lingmo:workbench-view')).toBe('covers')
+    wrapper.unmount()
+
+    const reloaded = mountView()
+    await flushPromises()
+    expect(reloaded.find('[data-workbench-grid="covers"]').exists()).toBe(true)
+    reloaded.unmount()
+  })
+
+  it('≥ 3 部手稿时支持关键词搜索、状态筛选（全部/整书进行中/已完结）与零匹配清空', async () => {
+    books.listAuthorBooks.mockResolvedValue([bookA, bookB, bookC])
+    books.listCategories.mockResolvedValue({})
+    books.getWorkbenchSummary.mockResolvedValue({
+      lastEditedBookId: 7,
+      items: [
+        { bookId: 7, chapterCount: 5, totalWordCount: 12000, latestChapter: null, activeRun: null },
+        { bookId: 9, chapterCount: 10, totalWordCount: 25000, latestChapter: null, activeRun: null },
+        {
+          bookId: 11,
+          chapterCount: 6,
+          totalWordCount: 15000,
+          latestChapter: null,
+          activeRun: {
+            runId: 50,
+            status: 'RUNNING',
+            waitingReason: null,
+            startOrdinal: 1,
+            endOrdinal: 6,
+            totalChapters: 6,
+            completedChapters: 2,
+            adoptedChapters: 0,
+            blockedChapters: 0,
+          },
+        },
+      ],
+    })
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    // 焦点书仍保留在下方网格（N = books.length），顶栏提供 AI 规划整书入口
+    expect(wrapper.findAll('[data-book-card-menu]')).toHaveLength(3)
+    expect(wrapper.find('[data-whole-book-entry]').exists()).toBe(true)
+    expect(wrapper.find('[data-workbench-search]').exists()).toBe(true)
+
+    await wrapper.get('[data-workbench-filter="active"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('[data-book-card-menu]')).toHaveLength(1)
+    expect(wrapper.get('[data-workbench-grid="cards"]').text()).toContain('北岸风雪')
+
+    await wrapper.get('[data-workbench-filter="finished"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('[data-book-card-menu]')).toHaveLength(1)
+    expect(wrapper.get('[data-workbench-grid="cards"]').text()).toContain('青灯录')
+
+    await wrapper.get('[data-workbench-filter="all"]').trigger('click')
+    await wrapper.get('[data-workbench-search]').setValue('不存在的书名')
+    await flushPromises()
+    expect(wrapper.findAll('[data-book-card-menu]')).toHaveLength(0)
+    expect(wrapper.find('[data-workbench-filter-reset]').exists()).toBe(true)
+
+    await wrapper.get('[data-workbench-filter-reset]').trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('[data-book-card-menu]')).toHaveLength(3)
+    wrapper.unmount()
+  })
+
+  it('loading 态渲染骨架屏且不闪现 0 本空舞台', async () => {
+    let resolveBooks!: (value: unknown[]) => void
+    books.listAuthorBooks.mockReturnValue(new Promise((resolve) => { resolveBooks = resolve }))
+    books.listCategories.mockResolvedValue({})
+    books.getWorkbenchSummary.mockResolvedValue({ lastEditedBookId: null, items: [] })
+
+    const wrapper = mountView()
+    await Promise.resolve()
+
+    expect(wrapper.find('[data-workbench-loading]').exists()).toBe(true)
+    expect(wrapper.find('[data-whole-book-entry]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('立起第一叠稿纸')
+
+    resolveBooks([])
+    await flushPromises()
+    expect(wrapper.find('[data-workbench-loading]').exists()).toBe(false)
+    expect(wrapper.find('[data-whole-book-entry]').exists()).toBe(true)
+    expect(wrapper.find('[data-whole-book-entry-icon]').exists()).toBe(true)
+    expect(wrapper.find('[data-whole-book-entry-title]').text()).toContain('AI 整书创作')
+    expect(wrapper.find('[data-whole-book-entry-desc]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('非焦点书存在卡点或待采用章节时，在焦点舞台底部渲染跨书待处理条', async () => {
+    books.listAuthorBooks.mockResolvedValue([bookA, bookB, bookC])
+    books.listCategories.mockResolvedValue({})
+    books.getWorkbenchSummary.mockResolvedValue({
+      lastEditedBookId: 7,
+      items: [
+        { bookId: 7, chapterCount: 5, totalWordCount: 12000, latestChapter: null, activeRun: null },
+        {
+          bookId: 9,
+          chapterCount: 10,
+          totalWordCount: 25000,
+          latestChapter: null,
+          activeRun: {
+            runId: 61,
+            status: 'READY',
+            waitingReason: null,
+            startOrdinal: 1,
+            endOrdinal: 4,
+            totalChapters: 4,
+            completedChapters: 4,
+            adoptedChapters: 2,
+            blockedChapters: 1,
+          },
+        },
+        {
+          bookId: 11,
+          chapterCount: 6,
+          totalWordCount: 15000,
+          latestChapter: null,
+          activeRun: {
+            runId: 62,
+            status: 'READY',
+            waitingReason: null,
+            startOrdinal: 1,
+            endOrdinal: 5,
+            totalChapters: 5,
+            completedChapters: 5,
+            adoptedChapters: 2,
+            blockedChapters: 0,
+          },
+        },
+      ],
+    })
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    const strip = wrapper.get('[data-workbench-pending-strip]')
+    expect(strip.text()).toContain('青灯录')
+    expect(strip.text()).toContain('1 处卡点')
+    expect(strip.text()).toContain('北岸风雪')
+    expect(strip.text()).toContain('待采用 3 章')
+    wrapper.unmount()
+  })
+})
